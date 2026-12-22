@@ -1,8 +1,8 @@
 // Terminal streams: a paired client watching and typing into an agent's herdr-core terminal through the daemon (see
 // "Terminal streams" in docs/architecture.org). The daemon only relays: for each stream it starts `hc connect` (or
 // `ssh HOST hc connect` for a host this core has not added), attaches to one terminal the agents board lists, and maps
-// the client's WebSocket frames onto the attach channel's frames. It never parses terminal output or starts programs,
-// and offers two scoped hc methods on that same terminal: terminal.put (upload a file) and terminal.kill + terminal.rm
+// the client's WebSocket frames onto the attach channel's frames. It never parses terminal output, and
+// starts nothing but a saved session a person asked to see again (hello's reopen, src/start.ts reopener). It offers two scoped hc methods on that same terminal: terminal.put (upload a file) and terminal.kill + terminal.rm
 // (close the pane on explicit user request).
 import { type ChildProcess, spawn } from "node:child_process";
 import type { AgentSummary } from "./tools/herdr.ts";
@@ -45,11 +45,14 @@ export type TerminalOptions = {
 	readonly editors?: (host: string) => Promise<AgentSummary[]>;
 	/** Whether this core has HOST added as a machine. */
 	readonly native: (host: string) => Promise<boolean>;
+	/** Start the session LINK names again on HOST, when a hello asks for one that has closed; its agent once hc lists it. */
+	readonly reopen?: (host: string, link: string) => Promise<AgentSummary>;
 	/** Tests replace hc. */
 	readonly spawn?: (argv: string[]) => ChildProcess;
 };
 
 const LINK = /^herdr:([a-z0-9-]+)\/([a-z]+):((?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))(?:@[A-Za-z0-9:]+)?$/;
+const NOT_RUNNING = "not running";
 const ADDRESS = /^t[0-9a-z]{1,8}$/;
 const size = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 1000 ? n : undefined);
 
@@ -71,7 +74,7 @@ export async function findAgent(hello: Record<string, unknown>, options: Termina
 	const agents = await options.agents(host);
 	const found = agents.find((a) => (session !== undefined ? a.session === session : a.terminal === terminal)) ??
 		(session === undefined ? (await options.editors?.(host).catch(() => []))?.find((a) => a.terminal === terminal) : undefined);
-	if (found === undefined) return session !== undefined ? "not running" : "not an agent terminal";
+	if (found === undefined) return session !== undefined ? NOT_RUNNING : "not an agent terminal";
 	return found;
 }
 
@@ -213,7 +216,16 @@ export function openTerminal(hello: Record<string, unknown>, device: string, soc
 	let sessionOf: string | undefined;
 
 	void (async () => {
-		const found = await findAgent(hello, options).catch((error: Error) => `lookup failed: ${error.message}`);
+		let found = await findAgent(hello, options).catch((error: Error) => `lookup failed: ${error.message}`);
+		// Only when a person opened it: a reconnect must not bring back a session that was closed meanwhile.
+		if (found === NOT_RUNNING && hello.reopen === true && options.reopen && !done) {
+			const link = String(hello.link);
+			socket.text({ type: "reopening" });
+			log.info("session_reopening", { device, link });
+			found = await options.reopen(LINK.exec(link)![1]!, link).catch((error: Error) => `could not reopen it: ${error.message}`);
+			if (typeof found === "string") log.warn("session_reopen_failed", { device, link, error: found.slice(0, 300) });
+			else log.info("session_reopened", { device, link, terminal: `${found.host}/${found.terminal}` });
+		}
 		if (done) return;
 		if (typeof found === "string") return finish(NOT_FOUND, found);
 		hostOf = found.host;

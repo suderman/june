@@ -189,6 +189,22 @@ export class Herdr {
 	}
 
 	/**
+	 * The terminal on HOST running the session its herdr: LINK names, started again from its saved file when none does
+	 * (herdr-link open, there, which knows its folder, account and space). Only on machines this core reaches itself.
+	 */
+	async reopen(host: string, link: string): Promise<string> {
+		if (!(await this.#native(host))) throw new Error(`${host} is not connected, so June cannot reopen a session there`);
+		const there = host === this.#config.host ? [] : ["hc", "exec", "--on", host, "--timeout", "40"];
+		const out = await this.#run([...there, "herdr-link", "open", link], 45_000).catch((error: Error & { stderr?: string }) => {
+			const why = /^herdr-link: (.+)$/m.exec(error.stderr ?? "")?.[1];
+			throw why ? new Error(why) : error;
+		});
+		const address = out.trim().split("\n").pop() ?? "";
+		if (!/^t[0-9a-z]{1,8}$/.test(address)) throw new Error(`herdr-link on ${host} named no terminal`);
+		return address;
+	}
+
+	/**
 	 * The herdr-app space on HOST named NAME, as the dispatcher finds one (org-dispatch--space): a live terminal there whose
 	 * place reads "NAME / TAB" carries its id as herdr.space. Undefined when no terminal is in such a space.
 	 */

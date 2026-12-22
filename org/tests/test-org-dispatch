@@ -395,7 +395,7 @@ echo "$*" >>"$FAKE_HC_LOG"
 case "$1" in
   ls)
     if [[ "$*" == *org.session=* ]]; then
-      if [[ -n ${FAKE_LIVE:-} ]]; then printf '{"terminals":[{"address":"%s","state":"live"}]}\n' "$FAKE_LIVE"
+      if [[ -n ${FAKE_LIVE:-} ]]; then printf '{"terminals":[{"address":"%s","state":"live","agent":"%s","status":%s}]}\n' "$FAKE_LIVE" "${FAKE_AGENT:-claude-code}" "${FAKE_STATUS:-null}"
       else echo '{"terminals":[]}'; fi
     else
       printf '{"terminals":%s}\n' "${FAKE_TERMINALS:-[]}"
@@ -420,6 +420,12 @@ calls=$(FAKE_LIVE=t-live link pi)
 check "herdr-link finds a live session by its label" has "$calls" "^ls --json --label org.session=$FAKE_SESSION$"
 check "herdr-link attaches to the labelled terminal" has "$calls" "^attach t-live$"
 check "herdr-link starts nothing for a live session" lacks "$calls" "^run "
+# open prints the terminal instead of attaching, for June's daemon.
+rm -f "$FAKE_HC_LOG"
+check "herdr-link open prints a live session's terminal" test "$(FAKE_LIVE=t-live "$org/bin/herdr-link" open "herdr:$host/pi:$FAKE_SESSION@t1")" = t-live
+check "herdr-link open starts and attaches nothing for it" lacks "$(cat "$FAKE_HC_LOG")" "^\(run\|attach\|label\) "
+out=$("$org/bin/herdr-link" open "herdr:not-$host/pi:$FAKE_SESSION" 2>&1 || true)
+check "herdr-link open runs only on the session's host" has "$out" "open runs on the session's own host"
 
 # A closed dispatched session reopens in the space of the Org file that links it.
 mkdir -p "$HOME/.pi/agent/sessions/x" "$HOME/org/projects/june"
@@ -432,6 +438,16 @@ check "herdr-link reopens pi in its project's space, labelled and parentless" ha
   "^run --json --bg --no-parent --cwd /tmp --label org.agent=pi --label org.session=$FAKE_SESSION --label herdr.space=sp-june -- sh -c exec pi --session .*2026_$FAKE_SESSION.jsonl$"
 check "herdr-link reads only the matching project's space" lacks "$calls" "^get --json t-bug"
 check "herdr-link attaches to the reopened terminal" has "$calls" "^attach t-new$"
+# A shell the agent was quit from still has the label, but runs nothing.
+rm -f "$FAKE_HC_LOG"
+check "herdr-link open reopens a session whose terminal is only a shell now" test \
+  "$(FAKE_LIVE=t-shell FAKE_AGENT=zsh "$org/bin/herdr-link" open "herdr:$host/pi:$FAKE_SESSION@t1")" = t-new
+calls=$(cat "$FAKE_HC_LOG")
+check "herdr-link takes the label off that shell first" has "$(grep -n -E '^(label|run) ' <<<"$calls" | cut -d' ' -f1-3 | tr '\n' ' ')" "^[0-9]*:label t-shell org.session= [0-9]*:run "
+check "herdr-link open attaches nothing" lacks "$calls" "^attach "
+rm -f "$FAKE_HC_LOG"
+check "herdr-link keeps a shell with an agent's status" test \
+  "$(FAKE_LIVE=t-busy FAKE_AGENT=zsh FAKE_STATUS='"done"' "$org/bin/herdr-link" open "herdr:$host/pi:$FAKE_SESSION@t1")" = t-busy
 calls=$(FAKE_TERMINALS='[]' link pi)
 check "herdr-link reopens without a space when the project has none" has "$calls" "^run --json --bg --no-parent --cwd /tmp --label org.agent=pi --label org.session=$FAKE_SESSION -- "
 calls=$(FAKE_TERMINALS='[{"address":"t-main","state":"live","where":"main / 1"}]' link pi)
@@ -441,27 +457,25 @@ rm "$HOME/org/projects/june/june.org"
 calls=$(FAKE_TERMINALS=$june_space link pi)
 check "herdr-link without a linking file opens without a space" lacks "$calls" "herdr.space="
 
-# Claude stores its display name as custom-title, not pi's session_info. Account
-# launchers fix CLAUDE_CONFIG_DIR, so the default directory resumes through
-# claude-direct with the directory named, and status reporting is switched on.
+# Claude stores its display name as custom-title, not pi's session_info. It
+# resumes under its own name, whose launcher picks a signed-in account, with
+# status reporting switched on.
 mkdir -p "$HOME/.claude/projects/x"
 printf '{"type":"user","cwd":"/tmp"}\n{"type":"custom-title","customTitle":"auto · Fix the thing"}\n' \
   >"$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
 printf '* LOOK Fix the thing\n:SESSIONS:\n- [[herdr:kit/claude:%s@t7][claude@kit/2026-10-26T1500]]\n:END:\n' "$FAKE_SESSION" \
   >"$HOME/org/projects/june/june.org"
-printf '#!/bin/sh\nexit 0\n' >"$fixture/bin/claude-direct"
-chmod +x "$fixture/bin/claude-direct"
 calls=$(FAKE_TERMINALS=$june_space link claude)
 check "herdr-link reopens Claude in its project's space" has "$calls" "^run .*--label herdr.space=sp-june -- "
-check "herdr-link resumes Claude by ID in its config directory" has "$calls" \
-  "^run .* -- sh -c exec CLAUDE_CONFIG_DIR='$HOME/.claude' claude-direct --resume $FAKE_SESSION --settings "
+check "herdr-link resumes Claude by ID on whichever account its launcher picks" has "$calls" \
+  "^run .* -- sh -c exec claude --resume $FAKE_SESSION --settings "
 check "herdr-link turns on Claude's status reporting" has "$calls" 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE":""'
 # Historical links still route to native resume after immediate archive. hc
 # and agent startup are mocked; no real historical session is reopened here.
 mv "$HOME/org/projects/june/june.org" "$HOME/org/projects/june/archive.org"
 before=$(sha256sum "$HOME/org/projects/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")
 calls=$(link claude)
-check "archived Claude link still routes to native resume" has "$calls" "^run .* claude-direct --resume $FAKE_SESSION "
+check "archived Claude link still routes to native resume" has "$calls" "^run .* claude --resume $FAKE_SESSION "
 calls=$(link pi)
 check "archived pi link still routes to its saved session file" has "$calls" "^run .* pi --session .*2026_$FAKE_SESSION.jsonl$"
 check "historical resume routing preserves Org and both saved sessions" test "$before" = "$(sha256sum "$HOME/org/projects/june/archive.org" "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl" "$HOME/.pi/agent/sessions/x/2026_$FAKE_SESSION.jsonl")"
@@ -469,7 +483,6 @@ check "historical resume routing preserves Org and both saved sessions" test "$b
 rm -f "$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
 out=$("$org/bin/herdr-link" attach "herdr:$host/claude:$FAKE_SESSION@t7" 2>&1 || true)
 check "herdr-link reports a session that no longer exists" has "$out" "not found on $host"
-rm -f "$fixture/bin/claude-direct"
 # Stamping labels the calling terminal and links its session.
 rm -f "$FAKE_HC_LOG"
 out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID=$FAKE_SESSION PI_SESSION_ID= "$org/bin/herdr-link" stamp "Review Run!")
@@ -514,7 +527,7 @@ calls=$(FAKE_TERMINALS='[]' link codex)
 check "herdr-link resumes an account's own Codex session as that account" has "$calls" "--cwd /tmp/codex-work .* -- sh -c exec codex2 resume $FAKE_SESSION$"
 printf '{"type":"user","cwd":"/tmp"}\n' >"$own/claude2/projects/x/$FAKE_SESSION.jsonl"
 calls=$(FAKE_TERMINALS='[]' link claude)
-check "and an account's own Claude session in its folder" has "$calls" "CLAUDE_CONFIG_DIR='$own/claude2' claude[a-z-]* --resume $FAKE_SESSION "
+check "and an account's own Claude session" has "$calls" "-- sh -c exec claude2 --resume $FAKE_SESSION "
 : >"$own/agy1/conversations/$FAKE_SESSION.db"
 printf '{"workspace":"/tmp/agy-own","conversationId":"%s"}\n' "$FAKE_SESSION" >"$own/agy1/history.jsonl"
 calls=$(FAKE_TERMINALS='[]' link agy)

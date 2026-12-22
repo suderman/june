@@ -8,7 +8,7 @@
 import { homedir } from "node:os";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
 import { findCard, readClankers } from "./clankers.ts";
-import type { Herdr } from "./tools/herdr.ts";
+import type { AgentSummary, Herdr } from "./tools/herdr.ts";
 
 /** What a client asks to start: a CLANKER, or a HARNESS on HOST, on its ACCOUNT (claude2) if named; DIR is "~" or empty for home. */
 export type StartRequest = { host?: string; harness?: string; account?: string; clanker?: string; dir?: string };
@@ -52,6 +52,28 @@ export async function startAgent(herdr: Herdr, dataDir: string, request: StartRe
 	const command = account || harness;
 	const terminal = await herdr.start(host, [command], { name: `${command}-${stamp(now)}`, ...(dir ? { dir } : {}), labels: { "june.deploy": harness, ...(await spaceFor(herdr, host, dir, options.home)) } });
 	return { host, terminal, listed: await listed(herdr, host, terminal, options.waitMs) };
+}
+
+/**
+ * Reopen the session a herdr: LINK names on HOST: the agent in the terminal that now runs it, once hc lists it. Asks for
+ * one session at the same time share one start.
+ */
+export function reopener(herdr: Herdr, waitMs = 15_000): (host: string, link: string) => Promise<AgentSummary> {
+	const opening = new Map<string, Promise<AgentSummary>>();
+	return (host, link) => {
+		const key = link.replace(/@[^@]*$/, "");
+		const held = opening.get(key);
+		if (held) return held;
+		const run = (async () => {
+			const terminal = await herdr.reopen(host, link);
+			await listed(herdr, host, terminal, waitMs);
+			const agent = (await herdr.agents(host)).find((a) => a.terminal === terminal);
+			if (agent === undefined) throw new Error(`The session was reopened in ${host}/${terminal}, but its agent has not come up`);
+			return agent;
+		})().finally(() => opening.delete(key));
+		opening.set(key, run);
+		return run;
+	};
 }
 
 /**

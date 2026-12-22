@@ -209,9 +209,11 @@ Item {
            "#5B6683", "#F38BA8", "#A6E3A1", "#F9E2AF", "#89B4FA", "#CBA6F7", "#94E2D5", "#FFFFFF"],
   }
 
-  function restart() {
+  // Whether a person just asked for this session (TerminalOverlay.takeAsked), so a closed one is started again.
+  property var takeAsked: () => false
+  function restart(asked) {
     stream.stop();
-    if (live && target !== "") stream.start(false);
+    if (live && target !== "") stream.start(false, asked === true || takeAsked());
   }
   onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; if (finding) closeFind(); typing = false; }
   onLiveChanged: restart()
@@ -578,7 +580,7 @@ Item {
     height: statusText.implicitHeight + 12
     radius: height / 2
     color: Qt.rgba(0, 0, 0, 0.55)
-    // Once it has ended, another attach (a session that was resumed, a terminal that came back).
+    // Once it has ended: a session starts again, and any other terminal is tried again.
     width: statusRow.implicitWidth + 24
     Row {
       id: statusRow
@@ -589,18 +591,18 @@ Item {
       color: pane.colors.fg
       font.family: "CommitMono"
       font.pixelSize: 13
-      text: stream.state === "connecting" ? "connecting…"
+      text: stream.state === "connecting" ? (stream.reopening ? "reopening the session…" : "connecting…")
         : stream.state === "dropped" ? "reconnecting" + (stream.reason ? ": " + stream.reason : "…")
         : stream.reason || "closed"
     }
     Text {
       objectName: "terminalRetry"
       visible: stream.state === "closed"
-      text: "try again"
+      text: pane.link !== "" ? "reopen" : "try again"
       color: pane.colors.cursor
       font.family: "CommitMono"
       font.pixelSize: 13
-      MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: pane.restart() }
+      MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: pane.restart(true) }
     }
     }
   }

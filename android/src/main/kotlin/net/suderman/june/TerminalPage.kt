@@ -213,7 +213,7 @@ internal fun TerminalPage(
     val context = LocalContext.current
     val openMedia = LocalOpenMedia.current
     val termColors = remember(palette.kind, palette.dark) { TerminalColors.of(palette) }
-    var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting) }
+    var state by remember(target) { mutableStateOf<TerminalStream.State>(TerminalStream.State.Connecting()) }
     val view = remember(target) { TerminalView(context, Terminals.fontSize(context), termColors) }
     val stream = remember(target) { TerminalStream(context, target, view) { state = it } }
     // The keyboard goes first: its closing otherwise cuts the pager's scroll back short of the board.
@@ -249,10 +249,12 @@ internal fun TerminalPage(
     // during a swipe must not take the terminal's size from the desktop. Leaving for another board releases focus at
     // once and waits a few seconds before detaching, so peeking at a board and swiping back keeps the live stream.
     val shown by androidx.compose.runtime.rememberUpdatedState(active)
-    LaunchedEffect(active) {
+    // Asked for again while on show, a session that has closed since starts again.
+    val asked = !editor && link.terminalAsked == target.key
+    LaunchedEffect(active, asked) {
         if (active) {
             if (lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                stream.start()
+                stream.start(asked = !editor && link.takeAsked(target))
                 stream.focus(true)
             }
         } else {
@@ -267,7 +269,7 @@ internal fun TerminalPage(
         if (lifecycle == null) return@DisposableEffect onDispose {}
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> if (shown) { stream.start(); stream.focus(true) }
+                Lifecycle.Event.ON_START -> if (shown) { stream.start(asked = !editor && link.takeAsked(target)); stream.focus(true) }
                 Lifecycle.Event.ON_STOP -> stream.stop()
                 else -> {}
             }
@@ -679,7 +681,7 @@ internal fun TerminalPage(
                 },
                 modifier = mod.barSwipe(swipe, draft.text.isEmpty(), { heads.size > 1 }) { way ->
                     val from = if (shown < 0 && way > 0) -1 else maxOf(0, shown)
-                    link.openTerminal(headTarget(heads[(from + way + heads.size) % heads.size]))
+                    link.openTerminal(headTarget(heads[(from + way + heads.size) % heads.size]), asked = false)
                 },
                 framed = framed,
                 onFocusChange = { composing = it },
@@ -741,18 +743,20 @@ internal fun TerminalPage(
                 ) {
                     Text(
                         when (s) {
-                            is TerminalStream.State.Connecting -> "Attaching…"
+                            is TerminalStream.State.Connecting -> if (s.reopening) "Reopening the session…" else "Attaching…"
                             is TerminalStream.State.Dropped -> "Reconnecting: ${s.reason}"
                             is TerminalStream.State.Closed -> s.reason
                             else -> ""
                         },
                         color = ink, fontSize = 14.sp,
                     )
-                    // When June cannot show it (a session that ended, an old link), Termux can still attach or resume it.
+                    // A session that has ended starts again here. Termux is left for when June cannot.
+                    if (s is TerminalStream.State.Closed) Text(
+                        if (target.link.isNotEmpty()) "reopen" else "try again", Modifier.clickable { stream.start(asked = true) }.padding(6.dp), color = action, fontSize = 14.sp,
+                    )
                     if (s is TerminalStream.State.Closed && target.link.isNotEmpty()) Text(
                         "open in Termux", Modifier.clickable { Links.termux(context, target.link) }.padding(6.dp), color = action, fontSize = 14.sp,
                     )
-                    if (s is TerminalStream.State.Closed) Text("try again", Modifier.clickable { stream.start() }.padding(6.dp), color = action, fontSize = 14.sp)
                 }
             }
             // Above the shared capsule's line when it draws the compose bar.
@@ -807,7 +811,7 @@ internal fun TerminalPage(
                             } else {
                                 Terminals.drafts.remove(target.key)
                                 if (editor) { link.editorClosed(); link.leaveTerminal() }
-                                else if (next != null) link.openTerminal(next)
+                                else if (next != null) link.openTerminal(next, asked = false)
                                 else {
                                     Terminals.clearLast(context)
                                     link.terminal = null

@@ -314,3 +314,44 @@ test("kill ends and removes only the stream's own terminal, waiting past channel
 	assert.deepEqual(o.texts.at(-1), { type: "killed", error: "this herdr-core cannot close terminals" });
 	assert.equal(old.kills.length, 0);
 });
+
+test("a closed session starts again only when a person asks for it by its link, and then attaches", async () => {
+	const link = "herdr:cog/claude:0123abcd-0000-4000-8000-00000000ffff@t2";
+	const asked: string[][] = [];
+	const reopened: AgentSummary = { host: "cog", terminal: "t8", agent: "claude", status: "idle", cwd: "/", session: "0123abcd-0000-4000-8000-00000000ffff" };
+	const ask = async (hello: object, reopen?: TerminalOptions["reopen"]) => {
+		const core = fakeCore();
+		const c = client();
+		openTerminal({ cols: 80, rows: 24, ...hello }, "gem", c.socket, { ...options(core.spawn), reopen: reopen ?? (async (host, l) => { asked.push([host, l]); return reopened; }) });
+		await until(() => c.ended() !== undefined || c.texts.some((t) => t.type === "attached"));
+		return { core, c };
+	};
+	// A reconnect, June coming back on screen, and a client that does not know to ask.
+	for (const hello of [{ link }, { link, resumed: true }, { link, reopen: "yes" }]) assert.deepEqual((await ask(hello)).c.ended(), { code: 4404, reason: "not running" });
+	// A terminal by its address names no session; a running session needs no start; a link of another shape is refused.
+	assert.deepEqual((await ask({ host: "kit", terminal: "t1", reopen: true })).c.ended(), { code: 4404, reason: "not an agent terminal" });
+	assert.equal((await ask({ link: `herdr:kit/pi:${SESSION}`, reopen: true })).core.attaches[0].terminal, "t7");
+	assert.deepEqual((await ask({ link: "herdr:cog/claude:$(id)", reopen: true })).c.ended(), { code: 4404, reason: "not a session link" });
+	assert.deepEqual((await ask({ link: link.replace("cog", "mars"), reopen: true })).c.ended(), { code: 4404, reason: "unknown host" });
+	assert.deepEqual(asked, []);
+
+	const { core, c } = await ask({ link, reopen: true });
+	assert.deepEqual(asked, [["cog", link]]);
+	assert.deepEqual(c.texts.map((t) => [t.type, t.terminal]), [["reopening", undefined], ["attached", "t8"]]);
+	assert.equal(core.attaches[0].terminal, "cog/t8");
+
+	const failed = await ask({ link, reopen: true }, async () => { throw new Error("session not found on cog"); });
+	assert.deepEqual(failed.c.ended(), { code: 4404, reason: "could not reopen it: session not found on cog" });
+	assert.equal(failed.core.argv.length, 0);
+
+	// The client leaves while it starts: nothing attaches.
+	let release!: (a: AgentSummary) => void;
+	const gone = fakeCore();
+	const g = client();
+	const stream = openTerminal({ link, reopen: true }, "gem", g.socket, { ...options(gone.spawn), reopen: () => new Promise((resolve) => (release = resolve)) });
+	await until(() => g.texts.some((t) => t.type === "reopening"));
+	stream.close();
+	release(reopened);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	assert.equal(gone.argv.length, 0);
+});

@@ -379,6 +379,67 @@ Item {
 	await waitFor("VIEW 3");
 });
 
+test("Qt's terminal asks for a closed session to be reopened only when a person opened it, until that is settled", { skip: !qml, timeout: 20000 }, async (t) => {
+	const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+	await once(server, "listening");
+	t.after(() => { for (const ws of server.clients) ws.terminate(); server.close(); });
+	const dir = await mkdtemp(join(tmpdir(), "june-reopen-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await writeFile(join(dir, "main.qml"), `
+import QtQuick
+import ${JSON.stringify(new URL("../desktop", import.meta.url).href)}
+Item {
+  QtObject {
+    id: grid
+    property int cols: 80; property int rows: 24; property int cellWidth: 8; property int cellHeight: 16
+    property color foreground: "white"; property color background: "black"; property color cursorColor: "red"
+    signal input(var bytes, bool automatic); signal gridChanged()
+    function reset() {}
+    function feed(b) {}
+  }
+  TerminalStream {
+    id: stream
+    url: "ws://127.0.0.1:${server.address().port}"; token: "t"; screen: grid; link: "herdr:kit/claude:s"
+    property int step: 0
+    onReopeningChanged: console.log("REOPENING " + reopening + " " + state)
+    onStateChanged: {
+      if (state !== "closed" && state !== "attached") return;
+      step++;
+      // 1: a quiet attach finds it closed. 2: a person asks, the link drops while it starts, and it attaches. 3: it ends.
+      // 4: a quiet attach again. 5: asked, but it cannot be reopened. 6: a quiet one. 7: asked, put away, then quiet.
+      if (step === 1) Qt.callLater(() => start(false, true));
+      else if (step === 3 || step === 5) Qt.callLater(() => start(false));
+      else if (step === 4) Qt.callLater(() => start(false, true));
+      else if (step === 6) Qt.callLater(() => { screenless(); });
+      else if (step === 7) { console.log("DONE"); Qt.quit(); }
+    }
+    function screenless() { grid.cols = 0; start(false, true); stop(); grid.cols = 80; start(false); }
+    Component.onCompleted: start(false)
+  }
+}
+`);
+	const hellos = [];
+	server.on("connection", (ws) => ws.on("message", (data) => {
+		const m = JSON.parse(data.toString());
+		if (m.op !== "hello") return;
+		const n = hellos.push([m.reopen === true, m.resumed]);
+		const refuse = (reason) => { ws.send(JSON.stringify({ type: "ended", code: 4404, reason })); ws.close(4404, reason); };
+		if (n === 2) { ws.send('{"type":"reopening"}'); setTimeout(() => ws.terminate(), 50); }
+		else if (n === 3) { ws.send('{"type":"attached","host":"kit","terminal":"t9","agent":"claude"}'); setTimeout(() => { ws.send('{"type":"closed","reason":"killed"}'); ws.close(1000); }, 50); }
+		else refuse(m.reopen ? "could not reopen it: gone" : "not running");
+	}));
+	const child = spawn(qml, ["-f", join(dir, "main.qml")], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	t.after(() => child.kill());
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
+	const timer = setTimeout(() => child.kill(), 15000);
+	await once(child, "close");
+	clearTimeout(timer);
+	assert.match(output, /DONE/, `${output}\n${JSON.stringify(hellos)}`);
+	assert.match(output, /REOPENING true connecting/);
+	assert.deepEqual(hellos, [[false, false], [true, false], [true, true], [false, false], [true, false], [false, false], [false, false]]);
+});
+
 test("Qt retries a socket that opens but never answers hello", { skip: !qml, timeout: 10000 }, async (t) => {
 	const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
 	await once(server, "listening");

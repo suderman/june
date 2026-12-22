@@ -74,7 +74,7 @@ import { headingOf, TaskEdits } from "./board-edit.ts";
 import { monthArchives, shelvedTasks } from "./archived.ts";
 import { answerDialog } from "./answer.ts";
 import { editClanker } from "./clankers.ts";
-import { startAgent } from "./start.ts";
+import { reopener, startAgent } from "./start.ts";
 import { type DocumentRead, documentFile, fromHome } from "./document.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors, fileLink, idLink } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
@@ -501,7 +501,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The listener is a convenience beside the socket: a port already taken is logged and shown in status, not fatal.
 		if (config.remote) {
 			try {
-				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: (host, path) => mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), evidence: (path, line) => { const file = evidenceFile(path); return file === undefined ? undefined : readEvidence(file, line); }, terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host) }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
+				const reopenSession = reopener(herdr);
+				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: (host, path) => mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), evidence: (path, line) => { const file = evidenceFile(path); return file === undefined ? undefined : readEvidence(file, line); }, terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host), reopen: reopenSession }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
 			} catch (error) {
 				remoteError = (error as Error).message;
 				log.error("remote_listen_failed", { port: config.remote.port, error: remoteError });

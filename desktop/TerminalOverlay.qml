@@ -145,12 +145,23 @@ Item {
   // The file: link June's terminal Emacs was asked to show (shell.qml editInTerminal), for "Open in Emacs", which opens
   // it in GUI Emacs; empty on any other terminal.
   property string editing: ""
+  // When a session was asked for: the attach that follows may start it again if it has closed. Good once, and briefly,
+  // since both overlays hear each ask and the one not on show must not act on it later.
+  property real askedAt: 0
+  function takeAsked() {
+    const fresh = Date.now() - askedAt < 5000;
+    askedAt = 0;
+    return fresh;
+  }
   onAskChanged: {
     if (!ask) return;
+    askedAt = Date.now();
     target = { host: ask.host ?? "", terminal: ask.terminal ?? "", link: ask.link ?? "" };
     editing = ask.edit ?? "";
     asked = true;
     choosing = false;
+    // The same session again, closed since: its target did not change, so nothing else starts it.
+    if (open && askedAt > 0 && pane?.stream?.state === "closed") pane.restart();
     Qt.callLater(focusScreen);
   }
 
@@ -541,6 +552,7 @@ Item {
       onLoaded: {
         // Before the target, which reads the draft for it.
         item.drafts = overlay.drafts;
+        item.takeAsked = () => overlay.takeAsked();
         // Docked, the card ends at the tab bar and the loader's 6 px margin is under it: 2 more puts the bar 8 px
         // above the tab bar, where the chat's composer sits.
         item.composeBottom = Qt.binding(() => overlay.docked ? 2 : 8);

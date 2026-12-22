@@ -6,6 +6,7 @@ set -euo pipefail
 #   herdr-link stamp [TAG]  print an Org link for the calling agent's session
 #   herdr-link jump LINK    show the session's terminal, resuming the session if needed
 #   herdr-link attach LINK  attach this terminal to it, resuming likewise
+#   herdr-link open LINK    print its terminal's address, resuming likewise, on the link's own host
 #   herdr-link pick         choose a live agent on this host and attach to it
 #
 # LINK is [herdr:]HOST/AGENT:SESSION[@WHERE]. SESSION is the Claude, Codex or
@@ -100,16 +101,18 @@ on_host() {
 }
 
 # Print the address of the live terminal running the link's session, if any.
-# Only the labels count: the hint names where it ran, not where it runs now.
+# Only the labels count: the hint names where it ran, not where it runs now. A
+# shell its agent was quit from keeps the label but no longer runs the session.
+empty_shell='(.status == null and ((.agent // "") | test("^(zsh|bash|fish)$")))'
 live_terminal() {
   on_host hc ls --json --label "org.session=$session" | jq -r '
-    [.terminals[] | select(.state == "live") | .address] | if length > 1 then error("session runs in \(length) terminals") else .[0] // empty end'
+    [.terminals[] | select(.state == "live") | select('"$empty_shell"' | not) | .address] | if length > 1 then error("session runs in \(length) terminals") else .[0] // empty end'
 }
 
 # Find the session file on its host and set the directory and resume command.
-# June's account folders share each harness's sessions; one only in a single
-# account's folder resumes as that account. Claude resumes with claude-direct
-# (or claude) and CLAUDE_CONFIG_DIR set.
+# June's account folders share each harness's sessions, so the harness's own name
+# picks a signed-in account; one only in a single account's folder resumes as
+# that account.
 find_session() {
   local found slot
   found=$(
@@ -118,7 +121,7 @@ find_session() {
       echo 'a=$1 s=$2 p=0'
       cat "$HERDR_LINK_SESSION_FILE"
       cat <<'EOF'
-d= name= run=
+d= name=
 # OpenCode's own export says whether it has the session.
 [ -n "$f" ] || [ "$a" = opencode ] || exit 1
 slot=$(echo "$f" | sed -n 's|.*/\.local/state/june/accounts/\([a-z]*[0-9]*\)/.*|\1|p')
@@ -135,22 +138,16 @@ case $a in
     d=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)
     name=$(jq -r 'select(.type == "session_info" or .type == "custom-title") | .name // .customTitle // empty' "$f" | tail -n1) ;;
 esac
-if [ "$a" = claude ]; then
-  c=~/.claude
-  [ -z "$slot" ] || c=~/.local/state/june/accounts/$slot
-  if command -v claude-direct >/dev/null 2>&1; then run="CLAUDE_CONFIG_DIR='$c' claude-direct"
-  else run="CLAUDE_CONFIG_DIR='$c' claude"; fi
-fi
-printf '%s\n%s\n%s\n%s\n%s\n' "$d" "$f" "$name" "$run" "$slot"
+printf '%s\n%s\n%s\n%s\n' "$d" "$f" "$name" "$slot"
 EOF
     } | on_host sh -s -- "$agent" "$session"
   ) || die "session $agent:$session not found on $host; it may have been deleted"
   cwd=$(sed -n 1p <<<"$found")
   name=$(sed -n 3p <<<"$found")
-  slot=$(sed -n 5p <<<"$found")
+  slot=$(sed -n 4p <<<"$found")
   case $agent in
     # Clearing CLAUDE_CODE_DISABLE_TERMINAL_TITLE lets Claude report its status to hc.
-    claude) cmd="$(sed -n 4p <<<"$found") --resume $session --settings '{\"env\":{\"CLAUDE_CODE_DISABLE_TERMINAL_TITLE\":\"\"}}'" ;;
+    claude) cmd="${slot:-claude} --resume $session --settings '{\"env\":{\"CLAUDE_CODE_DISABLE_TERMINAL_TITLE\":\"\"}}'" ;;
     pi) cmd="pi --session $(printf '%q' "$(sed -n 2p <<<"$found")")" ;;
     codex) cmd="${slot:-codex} resume $session" ;;
     agy) cmd="${slot:-agy} --conversation $session" ;;
@@ -188,7 +185,12 @@ space_for() {
 # Start the saved session again in a new terminal of its own, labelled so this
 # link finds it. It must not end with whoever ran herdr-link.
 resume() {
-  local space=${1:-} labels=(--label "org.agent=$agent" --label "org.session=$session")
+  local space=${1:-} labels=(--label "org.agent=$agent" --label "org.session=$session") old
+  # The label goes with the session, so no shell it was quit from is taken for it.
+  for old in $(on_host hc ls --json --label "org.session=$session" |
+    jq -r ".terminals[] | select(.state == \"live\") | select($empty_shell) | .address"); do
+    on_host hc label "$old" "org.session=" >/dev/null
+  done
   [[ -z $space ]] || labels+=(--label "herdr.space=$space")
   on_host hc run --json --bg --no-parent --cwd "$cwd" "${labels[@]}" -- sh -c "exec $cmd" | jq -r '.address // empty'
 }
@@ -232,6 +234,21 @@ jump() {
   herdr-app 'do' agent.focus --terminal "$target" >/dev/null
 }
 
+# Print the session's terminal, resuming the session when none runs it: for
+# June's daemon, which then shows that terminal itself (src/start.ts).
+open_session() {
+  local target
+  parse "$1"
+  [[ -z $remote ]] || die "open runs on the session's own host, $host"
+  target=$(live_terminal)
+  if [[ -z $target ]]; then
+    find_session
+    target=$(resume "$(space_for)")
+    [[ -n $target ]] || die "could not resume $agent:$session"
+  fi
+  printf '%s\n' "$target"
+}
+
 # Attach this terminal to the session's agent, as over ssh from a phone.
 # Detaching (Ctrl+\) leaves the agent running and the desktop as it was.
 attach() {
@@ -239,12 +256,7 @@ attach() {
   parse "$1"
   # Attaching needs a terminal on the link's host, so hand the link to it.
   [[ -z $remote ]] || exec ssh -t "$host" "$(printf '%q ' herdr-link attach "$1")"
-  target=$(live_terminal)
-  if [[ -z $target ]]; then
-    find_session
-    target=$(resume "$(space_for)")
-    [[ -n $target ]] || die "could not resume $agent:$session"
-  fi
+  target=$(open_session "$1") || exit 1
   exec hc attach "$target"
 }
 
@@ -269,6 +281,7 @@ case ${1:-} in
   stamp) [[ $# -le 2 ]] || die "usage: herdr-link stamp [TAG]"; stamp "${2:-}" ;;
   jump) [[ $# -eq 2 ]] || die "usage: herdr-link jump LINK"; jump "$2" ;;
   attach) [[ $# -eq 2 ]] || die "usage: herdr-link attach LINK"; attach "$2" ;;
+  open) [[ $# -eq 2 ]] || die "usage: herdr-link open LINK"; open_session "$2" ;;
   pick) pick ;;
-  *) die "usage: herdr-link stamp [TAG] | herdr-link jump LINK | herdr-link attach LINK | herdr-link pick" ;;
+  *) die "usage: herdr-link stamp [TAG] | herdr-link jump LINK | herdr-link attach LINK | herdr-link open LINK | herdr-link pick" ;;
 esac

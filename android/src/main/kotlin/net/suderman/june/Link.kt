@@ -163,18 +163,26 @@ class Link(private val context: Context) {
     var terminalLeft by mutableStateOf(0)
     fun leaveTerminal() { terminalLeft++ }
 
+    /** The key of a session a person just opened, whose attach may start it again if it has closed (TerminalPage.kt). */
+    var terminalAsked: String? by mutableStateOf(null)
+        private set
+    /** Whether TARGET was just asked for; answers yes once. */
+    fun takeAsked(target: TerminalTarget): Boolean = (terminalAsked == target.key).also { if (it) terminalAsked = null }
+
     /** A terminal or the Editor page asked for while the link was (re)connecting: opened once it is linked. */
-    private var terminalOnLink: TerminalTarget? = null
+    private var terminalOnLink: Pair<TerminalTarget, Boolean>? = null
     private var editorOnLink = false
 
-    fun openTerminal(target: TerminalTarget) {
+    /** Show TARGET's terminal. ASKED is false when the person did not pick this session: then a closed one stays closed. */
+    fun openTerminal(target: TerminalTarget, asked: Boolean = true) {
         // June opened from the widget or a link reconnects first; the terminal waits for that, as the Editor does.
         if (active && status !is LinkStatus.Linked) {
-            terminalOnLink = target
+            terminalOnLink = target to asked
             if (status !is LinkStatus.Connecting) notice = "Terminals need a connection"
             return
         }
         terminal = target
+        terminalAsked = if (asked) target.key else null
         terminalWanted = true
         wantBoards()
     }
@@ -1177,7 +1185,7 @@ class Link(private val context: Context) {
                             if (first) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
-                                terminalOnLink?.let { terminalOnLink = null; openTerminal(it) }
+                                terminalOnLink?.let { (target, asked) -> terminalOnLink = null; openTerminal(target, asked) }
                                 if (editorOnLink) {
                                     editorOnLink = false
                                     if (!openEditor() && !editSupported) notice = NO_EDITOR

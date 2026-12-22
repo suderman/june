@@ -40,7 +40,8 @@ class TerminalStream(
     private val onState: (State) -> Unit,
 ) {
     sealed interface State {
-        data object Connecting : State
+        /** REOPENING: the session had closed, and the daemon is starting it again. */
+        data class Connecting(val reopening: Boolean = false) : State
         data class Attached(val host: String, val terminal: String, val agent: String) : State
         data class Closed(val reason: String) : State
         data class Dropped(val reason: String) : State
@@ -53,6 +54,8 @@ class TerminalStream(
     private var automatic = false
     private var running = false
     private var focused = false
+    // A person asked for this session, so the daemon may start it again if it has closed; kept until that is settled.
+    private var reopen = false
     private var cols = 0
     private var rows = 0
     private var backoffMs = 1_000L
@@ -106,8 +109,9 @@ class TerminalStream(
     }
 
     /** Attach at the view's size; RESUMED after a drop, so the size is taken only once the user types or resizes. */
-    fun start(resumed: Boolean = false) {
+    fun start(resumed: Boolean = false, asked: Boolean = false) {
         running = true
+        if (asked) reopen = true
         cancelRetry()
         watchNetwork()
         if (socket != null || view.cols == 0) return
@@ -120,8 +124,8 @@ class TerminalStream(
             .put("cols", cols).put("rows", rows).put("history", 2000).put("resumed", resumed)
             .put("display", JSONObject().put("fg", hex(view.foreground)).put("bg", hex(view.background)).put("cursor", hex(view.cursorColor))
                 .put("cell", JSONArray().put(view.cellWidth).put(view.cellHeight)))
-        if (target.link.isNotEmpty()) hello.put("link", target.link) else hello.put("host", target.host).put("terminal", target.terminal)
-        onState(State.Connecting)
+        if (target.link.isNotEmpty()) hello.put("link", target.link).apply { if (reopen) put("reopen", true) } else hello.put("host", target.host).put("terminal", target.terminal)
+        onState(State.Connecting())
         val url = pairing.url.trimEnd('/') + "/terminal"
         socket = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -136,6 +140,7 @@ class TerminalStream(
                         attached = true
                         main.post {
                             if (socket !== webSocket) return@post
+                            reopen = false
                             backoffMs = 1_000L
                             onState(State.Attached(m.optString("host"), m.optString("terminal"), m.optString("agent")))
                             if (focused) webSocket.send(JSONObject().put("op", "focus").put("on", true).toString())
@@ -143,6 +148,7 @@ class TerminalStream(
                             if (view.cols != cols || view.rows != rows) resize(view.cols, view.rows)
                         }
                     }
+                    "reopening" -> main.post { if (socket === webSocket) onState(State.Connecting(reopening = true)) }
                     "closed" -> main.post {
                         if (socket !== webSocket) return@post
                         running = false
@@ -199,6 +205,7 @@ class TerminalStream(
                         scheduleReconnect(3_000L)
                     } else {
                         running = false
+                        reopen = false
                         cancelRetry()
                         unwatchNetwork()
                         if (code != 1000 || reason != "closed by client") {
@@ -276,6 +283,7 @@ class TerminalStream(
         running = false
         focused = false
         attached = false
+        reopen = false
         backoffMs = 1_000L
         cancelRetry()
         unwatchNetwork()

@@ -95,4 +95,4 @@ In June's Android settings, *Agent terminals* defaults to *In June* (embedded =l
 - *Copy, scroll and zoom:* vertical drag and fling scroll history (or send wheel/arrows when the program tracks the mouse or uses the alternate screen). Pinch to zoom font size (persisted across sessions; *reset zoom* in the copy sheet). Long-press opens a full-screen copy sheet matching the terminal's grid.
 - *Find in output:* long-press the terminal and tap the magnifier, then type; the up and down arrows step to older and newer matches.
 - *Closing a pane:* long-press the terminal to open the copy sheet and tap the trash icon (left of paste), then confirm to end the terminal program and remove the pane (=terminal.kill= + =terminal.rm=).
-- *Limits:* attaches only to live agent terminals listed on the floor (not arbitrary shells or finished sessions); if a session has ended, *open in Termux* falls back to resuming it through =herdr-link attach=.
+- *Limits:* attaches only to agent terminals (not arbitrary shells). Opening a session whose terminal has closed starts it again in a new one; if that fails, *open in Termux* tries =herdr-link attach= over SSH.

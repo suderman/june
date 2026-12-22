@@ -34,6 +34,10 @@ QtObject {
   property int rows: 0
   property int backoff: 1000
   property bool resumed: false
+  // A person asked for this session, so the daemon may start it again if it has closed; kept until that is settled.
+  property bool reopen: false
+  // The daemon is starting it again.
+  property bool reopening: false
   // What the daemon said as it ended the stream: {code, reason}, or {closed: reason} when the program ended.
   property var ending: null
 
@@ -43,8 +47,9 @@ QtObject {
   function text(value) { if (socket.status === WebSocket.Open) socket.sendTextMessage(JSON.stringify(value)); }
 
   // Attach at the screen's size; RESUMED after a drop, so the size is taken only once the user types or resizes.
-  function start(resumed) {
+  function start(resumed, asked) {
     running = true;
+    if (asked) reopen = true;
     retry.stop();
     if (socket.active || !screen || screen.cols === 0 || address === "") return;
     screen.reset();
@@ -52,6 +57,7 @@ QtObject {
     rows = screen.rows;
     stream.resumed = resumed === true;
     ending = null;
+    reopening = false;
     state = "connecting";
     socket.url = address;
     socket.active = true;
@@ -68,6 +74,7 @@ QtObject {
       socket.active = false;
     }
     attached = false;
+    reopen = false;
     state = "idle";
   }
 
@@ -100,7 +107,7 @@ QtObject {
       cols: cols, rows: rows, history: 2000, resumed: stream.resumed,
       display: { fg: hex(screen.foreground), bg: hex(screen.background), cursor: hex(screen.cursorColor), cell: [screen.cellWidth, screen.cellHeight] },
     };
-    if (link !== "") message.link = link;
+    if (link !== "") { message.link = link; if (reopen) message.reopen = true; }
     else { message.host = host; message.terminal = terminal; }
     socket.sendTextMessage(JSON.stringify(message));
   }
@@ -138,6 +145,7 @@ QtObject {
     } else if (m.type === "attached") {
       automatic = m.automaticInput === true;
       attached = true;
+      reopen = false;
       backoff = 1000;
       agent = m.agent ?? "";
       attachedHost = m.host ?? "";
@@ -147,6 +155,8 @@ QtObject {
       if (focused) text({ op: "focus", on: true });
       // The screen may have changed size while attaching.
       if (screen.cols !== cols || screen.rows !== rows) { const c = screen.cols, r = screen.rows; cols = -1; resize(c, r); }
+    } else if (m.type === "reopening") {
+      reopening = true;
     } else if (m.type === "closed") {
       ending = { closed: m.reason ?? "" };
     } else if (m.type === "ended") {
@@ -165,6 +175,7 @@ QtObject {
     const e = ending;
     ending = null;
     if (!running) return;
+    if (e && e.code !== 4409) reopen = false;
     if (e && e.closed !== undefined) {
       running = false;
       state = "closed";

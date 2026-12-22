@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { startAgent, startDir } from "../src/start.ts";
+import { reopener, startAgent, startDir } from "../src/start.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -22,6 +22,16 @@ function fakeHc(live: Record<string, any[]> = {}) {
 			(live[host] ??= []).push({ address, state: "live", agent: argv.at(-1) === "start" || argv.at(-2) === "start" ? "claude" : argv.at(-1), status: { state: "idle" }, labels });
 			return JSON.stringify({ address });
 		}
+		if (argv.includes("herdr-link")) {
+			runs.push([...argv]);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const host = /^herdr:([a-z]+)\//.exec(argv.at(-1)!)![1]!;
+			if (argv.at(-1)!.includes("dead")) throw Object.assign(new Error("hc exec: failed"), { stderr: `herdr-link: session claude:dead not found on ${host}; it may have been deleted\n` });
+			const terminal = argv.at(-1)!.includes("ends") ? "t8" : "t9";
+			(live[host] ??= []).push({ address: `${host === "kit" ? "" : host + "/"}${terminal}`, state: terminal === "t8" ? "finished" : "live", agent: "claude-code", status: { state: "idle" }, labels: { "org.session": "s" } });
+			return `${terminal}\n`;
+		}
+		if (argv[1] === "read") return "No conversation found\n";
 		if (argv[1] === "ls") {
 			const all = Object.values(live).flat();
 			const label = argv.indexOf("--label") >= 0 ? argv[argv.indexOf("--label") + 1]!.split("=") : undefined;
@@ -147,4 +157,19 @@ test("a host without a main space gets one made through the Herdr app when a sta
 		return "{}";
 	});
 	assert.equal((await startAgent(none, tmp.dir, { host: "kit", harness: "pi" }, { waitMs: 0 })).terminal, "t5");
+});
+
+test("a closed session reopens on its own host through herdr-link, once however many ask, and says why when it cannot", async () => {
+	const { herdr, runs } = fakeHc();
+	const reopen = reopener(herdr, 0);
+	const both = await Promise.all([reopen("cog", "herdr:cog/claude:abc@t2"), reopen("cog", "herdr:cog/claude:abc@t7")]);
+	assert.deepEqual(both.map((a) => [a.host, a.terminal, a.agent]), [["cog", "t9", "claude"], ["cog", "t9", "claude"]]);
+	assert.deepEqual(runs, [["hc", "exec", "--on", "cog", "--timeout", "40", "herdr-link", "open", "herdr:cog/claude:abc@t2"]], "two asks, one start");
+	await reopen("kit", "herdr:kit/claude:abc");
+	assert.deepEqual(runs[1], ["herdr-link", "open", "herdr:kit/claude:abc"], "here, without hc exec");
+	await assert.rejects(reopen("cog", "herdr:cog/claude:dead"), /^Error: session claude:dead not found on cog; it may have been deleted$/);
+	await assert.rejects(reopen("cog", "herdr:cog/claude:ends"), /ended at once: No conversation found/);
+	await assert.rejects(reopen("lux", "herdr:lux/claude:abc"), /lux is not connected/);
+	await reopen("cog", "herdr:cog/claude:abc");
+	assert.equal(runs.length, 5, "a later ask looks again");
 });
