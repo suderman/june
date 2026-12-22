@@ -263,9 +263,10 @@ test("patter hears the recent conversation and new steps, but no results", async
 	t.after(() => daemon.close());
 	assert.equal((await ask(tmp.paths.socket, "count the wombats")).text, "The wombats are counted.");
 	assert.equal((await ask(tmp.paths.socket, "now the slow part")).text, "Both done.");
-	const opener = patter.heard[0]!.update;
+	// On a loaded machine the first, quick turn can outlast the opener's delay and get a line of its own.
+	const opener = patter.heard.find((h) => /Alex just said: now the slow part/.test(h.update))?.update;
+	assert.ok(opener, `the slow part got an opener: ${JSON.stringify(patter.heard.map((h) => h.update))}`);
 	assert.match(opener, /Recent conversation:\nAlex: count the wombats\nJune: The wombats are counted\./);
-	assert.match(opener, /Alex just said: now the slow part/);
 	assert.doesNotMatch(patter.heard.map((h) => h.all).join("\n"), /\b(42|56|72)\b/, "results stay out, finished or still printing");
 	assert.ok(patter.heard.some((h) => /Still running:\n- bash/.test(h.update)), "patter still hears what is running");
 	const later = patter.heard.find((h) => /New since your last line:\n- bash command=echo \$\(\(8\*9\)\); sleep 0\.6/.test(h.update));
