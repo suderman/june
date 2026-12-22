@@ -25,9 +25,20 @@ what to stress. It outranks your own reading.
 
 Run `track where`. It lists the headings that already link this session.
 
-- **An open one covers this work:** update that task instead, as
+Read each one it lists, then compare it with what this session has done since.
+
+- **Everything is already on record:** Jon has probably run this by mistake or
+  forgotten. Write nothing and change no state. Tell him which task it is and
+  the state it is in, and stop.
+- **An open one covers this work:** bring that task up to date, as
   `project-org-tasks` describes, and say so. Do not add another.
-- **Only finished, archived or unrelated ones:** carry on.
+- **A finished one, and the new work is a follow-up to it:** reopen that task
+  as `project-org-tasks` describes, rather than adding another.
+- **The new work is separate from all of them, or there are none:** carry on.
+  Write only the new work, not what those tasks already hold.
+
+If you cannot tell which, write nothing and ask him in one line. A message
+that only talks about `/track` is not a request to run it.
 
 Then pick the file and read it. `project-org-tasks` says which: the project
 whose repository this session worked in, else the project it was about, else an
@@ -77,7 +88,9 @@ EOF
 `LOOK`, `DONE` and `HOLD` also take a one-line report in your own voice as a
 last argument. The script adds the ID, state and session link, and writes on
 the host where June writes Org. If it fails, it says whether anything was
-written. Running the same command again never makes a second task. Do not edit
+written. Running the same command again never makes a second task. It
+refuses when an open task already links this session. Pass `--separate` after
+`new` only when step 1 showed that this is different work. Do not edit
 the file by hand to get around a failure. If the SSH key is locked, ask Jon to
 unlock it.
 

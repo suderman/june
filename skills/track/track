@@ -5,7 +5,10 @@ set -euo pipefail
 usage() {
 	cat <<'EOF'
 usage: track where                               the headings that already link this session: FILE<TAB>HEADING
-       track new FILE STATE TITLE [REPORT] <BODY  a new task at the top of FILE, in STATE, linking this session
+       track new [--separate] FILE STATE TITLE [REPORT] <BODY
+                                                 a new task at the top of FILE, in STATE, linking this session
+
+An open task that already links this session is refused, listing it; --separate says this is different work.
 
 FILE is relative to ~/org, such as projects/june/june.org. STATE is WORK, LOOK, DONE, HOLD or TODO; all but WORK and
 TODO need REPORT, one line in your own words. BODY is Org text with headings from level 2, and no drawers or dates.
@@ -42,6 +45,9 @@ where() {
 }
 
 new() {
+	local separate='' held
+	[[ $1 != --separate ]] || { separate=1; shift; }
+	[[ $# -eq 3 || $# -eq 4 ]] || { usage >&2; exit 2; }
 	local file=$1 state=$2 title=$3 report=${4:-} body spec out id path
 	case $state in
 		WORK | TODO) ;;
@@ -50,6 +56,10 @@ new() {
 	esac
 	[[ $file != /* && $file != *..* && $file == *.org ]] || die "FILE is relative to ~/org, not $file"
 	path=$HOME/org/$file
+	if [[ -z $separate && -n $link ]]; then
+		held=$(where | grep -E $'\t\\*+ (TODO|AUTO|WORK|LOOK|HOLD) ' || true)
+		[[ -z $held ]] || die "nothing was written: this session already has an open task. Update it, or pass --separate if this is different work:"$'\n'"$held"
+	fi
 	body=$(cat)
 	# The same request again, after a failure halfway, finds the task it wrote rather than writing another.
 	spec=$(jq -cn --arg title "$title" --arg body "$body" --arg request "track:$(printf '%s' "$link$title" | sed 's/@.*\]\]//' | sha256sum | cut -c1-32)" \
@@ -72,7 +82,7 @@ case ${1:-} in
 esac
 case ${1:-} in
 	where) [[ $# -eq 1 ]] || { usage >&2; exit 2; }; where ;;
-	new) [[ $# -eq 4 || $# -eq 5 ]] || { usage >&2; exit 2; }; new "${@:2}" ;;
+	new) [[ $# -ge 4 ]] || { usage >&2; exit 2; }; new "${@:2}" ;;
 	-h | --help) usage ;;
 	*) usage >&2; exit 2 ;;
 esac

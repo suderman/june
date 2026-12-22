@@ -1068,16 +1068,21 @@ check "track puts it first, in its state" bash -c "grep -m1 '^\* ' '$track_file'
 check "track keeps the body's words" line "$track_file" "^Keep \"quotes\", \\\$HOME, \`ticks\` and 'these' as written\.$"
 check "track links the session" line "$track_file" "^- \[\[herdr:kit/claude:$track_session@t7\]"
 check "track where then names the task" has "$(track where)" "^projects/demo/demo.org	\* WORK Ship Jon's thing$"
-check "track refuses a title an open task has" has "$(track new projects/demo/demo.org WORK "Existing task" <<<"$body")" 'already has an open task named'
-out=$(TRACK_HOST=elsewhere track new projects/demo/demo.org LOOK "Done over there" "It's ready; \$HOME says so." <<<"$body")
+out=$(track new projects/demo/demo.org WORK "The same again, reworded" <<<"$body")
+check "track run by mistake names the open task and writes nothing" bash -c "grep -q 'nothing was written' <<<\"\$1\" && grep -q 'WORK Ship' <<<\"\$1\" && ! grep -q reworded '$track_file'" _ "$out"
+check "track refuses a title an open task has" has "$(track new --separate projects/demo/demo.org WORK "Existing task" <<<"$body")" 'already has an open task named'
+out=$(TRACK_HOST=elsewhere track new --separate projects/demo/demo.org LOOK "Done over there" "It's ready; \$HOME says so." <<<"$body")
 check "track writes on June's host over ssh" has "$out" '^LOOK Done over there$'
 check "with the report as given" line "$track_file" "^  It's ready; \\\$HOME says so\.$"
 check "and the session linked there" test "$(grep -c "$track_session" "$track_file")" = 2
 check "track needs a report for LOOK" has "$(track new projects/demo/demo.org LOOK "No report" <<<"$body")" 'needs a one-line report'
 check "track never queues" has "$(track new projects/demo/demo.org AUTO "Queue me" <<<"$body")" 'not AUTO'
 check "track stays inside ~/org" has "$(track new ../x.org WORK "Outside" <<<"$body")" 'relative to ~/org'
-out=$(track new projects/demo/demo.org WORK "Bad body" <<<"* A heading of its own")
+out=$(track new --separate projects/demo/demo.org WORK "Bad body" <<<"* A heading of its own")
 check "track passes on why org-edit refused, and writes nothing" bash -c "grep -q 'nothing was written' <<<\"\$1\" && ! grep -q 'Bad body' '$track_file'" _ "$out"
+sed -i -E 's/^\* (WORK Ship|LOOK Done over)/* DONE \1/' "$track_file"
+out=$(track new projects/demo/demo.org WORK "New work after a finished task" <<<"$body")
+check "track adds new work once this session's tasks are finished" has "$out" '^WORK New work after a finished task$'
 out=$(NO_TERMINAL=1 track new projects/demo/demo.org TODO "No terminal" <<<"$body")
 check "track outside Herdr still writes, and says there is no link" bash -c "grep -q 'no session linked' <<<\"\$1\" && grep -q '^\* TODO No terminal' '$track_file'" _ "$out"
 
