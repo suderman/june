@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Put the calling agent's session on record as an Org task. See SKILL.md beside it, which says what to write.
+set -euo pipefail
+
+usage() {
+	cat <<'EOF'
+usage: track where                               the headings that already link this session: FILE<TAB>HEADING
+       track new FILE STATE TITLE [REPORT] <BODY  a new task at the top of FILE, in STATE, linking this session
+
+FILE is relative to ~/org, such as projects/june/june.org. STATE is WORK, LOOK, DONE, HOLD or TODO; all but WORK and
+TODO need REPORT, one line in your own words. BODY is Org text with headings from level 2, and no drawers or dates.
+EOF
+}
+
+die() {
+	echo "track: $*" >&2
+	exit 1
+}
+
+# June's daemon and the dispatcher write Org on this host, so the task is written there too.
+writer=${JUNE_DAEMON_HOST:-bot}
+here=$(cat /proc/sys/kernel/hostname)
+
+# Run org-edit on the writer, passing this session's link for it to record.
+org_edit() {
+	if [[ $writer == "$here" ]]; then
+		ORG_EDIT_SESSION=$link org-edit "$@"
+	else
+		ssh -o BatchMode=yes -o ConnectTimeout=5 "$writer" "ORG_EDIT_SESSION=$(printf '%q' "$link") org-edit$(printf ' %q' "$@")"
+	fi
+}
+
+where() {
+	local session file
+	session=${link#*:}
+	session=${session#*:}
+	session=${session%%@*}
+	[[ -n $session ]] || die "this session has no link; it is not in an hc terminal"
+	while IFS= read -r file; do
+		awk -v s=":$session" -v f="${file#"$HOME/org/"}" '/^\*+ / { h = $0 } index($0, s) && h != last { print f "\t" h; last = h }' "$file"
+	done < <(grep -rlF --include='*.org' --exclude='*.sync-conflict-*' --exclude=trash.org ":$session" "$HOME/org" || true)
+}
+
+new() {
+	local file=$1 state=$2 title=$3 report=${4:-} body spec out id path
+	case $state in
+		WORK | TODO) ;;
+		LOOK | DONE | HOLD) [[ -n $report ]] || die "$state needs a one-line report" ;;
+		*) die "STATE is WORK, LOOK, DONE, HOLD or TODO, not $state" ;;
+	esac
+	[[ $file != /* && $file != *..* && $file == *.org ]] || die "FILE is relative to ~/org, not $file"
+	path=$HOME/org/$file
+	body=$(cat)
+	# The same request again, after a failure halfway, finds the task it wrote rather than writing another.
+	spec=$(jq -cn --arg title "$title" --arg body "$body" --arg request "track:$(printf '%s' "$link$title" | sed 's/@.*\]\]//' | sha256sum | cut -c1-32)" \
+		'{request: $request, title: $title, body: $body}')
+	out=$(org_edit add-task "$path" "$spec") || die "nothing was written${out:+: $out}"
+	id=$(jq -r '.id // empty' <<<"$out")
+	[[ $(jq -r '.created // false' <<<"$out") == true && -n $id ]] ||
+		die "$file already has an open task named \"$title\"${id:+ (id:$id)}; update that one instead"
+	if [[ $state == TODO ]]; then
+		[[ -z $link ]] || org_edit session "$path" "id:$id" >/dev/null
+	else
+		org_edit todo "$path" "id:$id" "$state" ${report:+--report "$report"} >/dev/null
+	fi || die "the task was written (id:$id in $file), but its state or session was not; run the same command again"
+	printf '%s %s\n%s id:%s\n' "$state" "$title" "$file" "$id"
+	[[ -n $link ]] || echo "track: no session linked, since this is not an hc terminal" >&2
+}
+
+case ${1:-} in
+	where | new) link=$(herdr-link stamp 2>/dev/null || true) ;;
+esac
+case ${1:-} in
+	where) [[ $# -eq 1 ]] || { usage >&2; exit 2; }; where ;;
+	new) [[ $# -eq 4 || $# -eq 5 ]] || { usage >&2; exit 2; }; new "${@:2}" ;;
+	-h | --help) usage ;;
+	*) usage >&2; exit 2 ;;
+esac

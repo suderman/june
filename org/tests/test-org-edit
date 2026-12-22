@@ -1044,6 +1044,43 @@ check "create-task refuses AUTO without agent" has "$out_bad" "AUTO requires an 
 out_bad2=$(run create-task "$create_file" '{"title":"Assigned TODO","state":"TODO","agent":"pax","host":"kit","request":"create-4"}')
 check "create-task refuses agent with non-AUTO state" has "$out_bad2" "Assigning an agent requires state AUTO"
 
+# track (skills/track): the calling session as a task, written once and linked, from whatever host June writes on.
+track="$org/../skills/track/track"
+track_file="$HOME/org/projects/demo/demo.org"
+mkdir -p "$(dirname "$track_file")" "$fixture/trackbin"
+printf '#+TITLE: Demo\n\n* TODO Existing task\n' >"$track_file"
+printf '%s\n' "$track_file" >"$XDG_STATE_HOME/org-dispatch/agenda-files"
+track_session=0a1b2c3d-0000-4000-8000-00000000000c
+printf '#!%s\n[[ -z ${NO_TERMINAL:-} ]] || exit 1\necho "[[herdr:kit/claude:%s@t7][claude@kit/2026-12-22T$((RANDOM %% 9000 + 1000))]]"\n' "$BASH" "$track_session" >"$fixture/trackbin/herdr-link"
+printf '#!%s\n[[ -z ${FAIL_TODO:-} || $1 != todo ]] || exit 1\nexec bash "%s" "$@"\n' "$BASH" "$edit" >"$fixture/trackbin/org-edit"
+# ssh runs its command line here through a shell, as the other host's login shell would.
+printf '#!%s\necho "$*" >>"%s"\nexec bash -c "${@: -1}"\n' "$BASH" "$fixture/ssh.log" >"$fixture/trackbin/ssh"
+chmod +x "$fixture/trackbin/"*
+track() { PATH="$fixture/trackbin:$PATH" JUNE_DAEMON_HOST=${TRACK_HOST-$(</proc/sys/kernel/hostname)} bash "$track" "$@" 2>&1 || true; }
+body=$'** Scope\nKeep "quotes", $HOME, `ticks` and \'these\' as written.\n\n** Checklist\n- [X] One\n- [ ] Two'
+check "track finds no task for a new session" test -z "$(track where)"
+out=$(FAIL_TODO=1 track new projects/demo/demo.org WORK "Ship Jon's thing" <<<"$body")
+check "track says a task was written when its state was not" has "$out" 'the task was written (id:.*run the same command again'
+out=$(track new projects/demo/demo.org WORK "Ship Jon's thing" <<<"$body")
+check "track run again finishes the same task" has "$out" "^WORK Ship Jon's thing$"
+check "and wrote it once" test "$(grep -c "Ship Jon's thing" "$track_file")" = 1
+check "track puts it first, in its state" bash -c "grep -m1 '^\* ' '$track_file' | grep -q '^\* WORK Ship'"
+check "track keeps the body's words" line "$track_file" "^Keep \"quotes\", \\\$HOME, \`ticks\` and 'these' as written\.$"
+check "track links the session" line "$track_file" "^- \[\[herdr:kit/claude:$track_session@t7\]"
+check "track where then names the task" has "$(track where)" "^projects/demo/demo.org	\* WORK Ship Jon's thing$"
+check "track refuses a title an open task has" has "$(track new projects/demo/demo.org WORK "Existing task" <<<"$body")" 'already has an open task named'
+out=$(TRACK_HOST=elsewhere track new projects/demo/demo.org LOOK "Done over there" "It's ready; \$HOME says so." <<<"$body")
+check "track writes on June's host over ssh" has "$out" '^LOOK Done over there$'
+check "with the report as given" line "$track_file" "^  It's ready; \\\$HOME says so\.$"
+check "and the session linked there" test "$(grep -c "$track_session" "$track_file")" = 2
+check "track needs a report for LOOK" has "$(track new projects/demo/demo.org LOOK "No report" <<<"$body")" 'needs a one-line report'
+check "track never queues" has "$(track new projects/demo/demo.org AUTO "Queue me" <<<"$body")" 'not AUTO'
+check "track stays inside ~/org" has "$(track new ../x.org WORK "Outside" <<<"$body")" 'relative to ~/org'
+out=$(track new projects/demo/demo.org WORK "Bad body" <<<"* A heading of its own")
+check "track passes on why org-edit refused, and writes nothing" bash -c "grep -q 'nothing was written' <<<\"\$1\" && ! grep -q 'Bad body' '$track_file'" _ "$out"
+out=$(NO_TERMINAL=1 track new projects/demo/demo.org TODO "No terminal" <<<"$body")
+check "track outside Herdr still writes, and says there is no link" bash -c "grep -q 'no session linked' <<<\"\$1\" && grep -q '^\* TODO No terminal' '$track_file'" _ "$out"
+
 if ((failures)); then
   echo "$failures failed"
   exit 1

@@ -13,7 +13,7 @@ org/
 ├── bin/session-file.sh        find an agent session's file, for herdr-link, the dispatcher and the daemon
 ├── bin/herdr-notify           agent notices through ntfy, and the one hc event watcher
 └── tests/                     batch tests with fixtures
-skills/                        project-org-tasks, org-triage, org-conflicts, for every agent
+skills/                        project-org-tasks, org-triage, org-conflicts, track, for every agent
 #+end_src
 
 ** Where each piece runs
