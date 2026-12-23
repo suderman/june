@@ -3,12 +3,14 @@
 // included, to the harness's usual home, so a session started on one account resumes on another. A wrapper of the
 // same name in ~/.local/state/june/bin, linked into ~/.local/bin, launches the harness with that folder. Which harnesses
 // have how many accounts is `accounts` in config.json; who each number is, and the address each login must be, is the
-// private ACCOUNTS.org table beside SOUL.org. Quota is read from each provider's usage endpoint with a login's own token,
-// as CLIProxyAPI's sampler did; tokens are read, never refreshed or printed.
-import { execFileSync } from "node:child_process";
+// private ACCOUNTS.org table beside SOUL.org. Quota is read the way each harness offers (readQuota): Codex's app-server,
+// `agy usage`, a small Claude request, or else the provider's usage endpoint with a login's own token. Tokens are never printed.
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, type HarnessName, type Provider } from "../shared/harnesses.mjs";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
@@ -580,6 +582,8 @@ export type Quota = {
 	/** Provider-reported model names or families belonging to each quota group, when the provider names them. */
 	groups?: QuotaGroup[];
 	plan?: string;
+	/** Free full resets the account holds, spent only by its owner in Codex, and when the first of them lapses (epoch s). */
+	resets?: { available: number; expiresAt?: number };
 	/** Epoch seconds of the last successful read. */
 	fetched?: number;
 	/** Read by running the harness, which spends a little quota, so read at most every PROBE_S. */
@@ -618,6 +622,60 @@ export function openaiWindows(payload: any): { windows: Window[]; plan?: string 
 		return window(name, raw.used_percent, raw.reset_at, seconds) ?? [];
 	});
 	return { windows, ...(payload?.plan_type ? { plan: String(payload.plan_type) } : {}) };
+}
+
+/** Codex's account/rateLimits/read: the account's own bucket ("codex"), its windows named by length, and its free resets. */
+export function codexWindows(result: any): { windows: Window[]; plan?: string; resets?: Quota["resets"] } {
+	const limits = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits ?? {};
+	const read = openaiWindows({
+		plan_type: limits.planType,
+		rate_limit: Object.fromEntries(
+			(["primary", "secondary"] as const).map((key) => {
+				const minutes = num(limits[key]?.windowDurationMins);
+				return [`${key}_window`, { used_percent: limits[key]?.usedPercent, reset_at: limits[key]?.resetsAt, ...(minutes === undefined ? {} : { limit_window_seconds: minutes * 60 }) }];
+			}),
+		),
+	});
+	const available = num(result?.rateLimitResetCredits?.availableCount) ?? 0;
+	const lapses = (result?.rateLimitResetCredits?.credits ?? []).filter((c: any) => c?.status === "available").flatMap((c: any) => num(c.expiresAt) ?? []);
+	return { ...read, ...(available > 0 ? { resets: { available, ...(lapses.length ? { expiresAt: Math.min(...lapses) } : {}) } } : {}) };
+}
+
+/**
+ * Ask Codex itself, through the account's wrapper: account/rateLimits/read on its app-server, the documented way to
+ * read these limits. The server leaves when its stdin closes, so that stays open until it has answered. It is asked to
+ * leave, never killed outright: it may be saving a renewed token, and ChatGPT's refresh tokens change on use.
+ */
+function codexRead(source: string, p: Places, timeoutMs: number): Promise<any> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(join(p.bin, source), ["app-server"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, HOME: p.home, JUNE_TRUSTED: "1" } });
+		const finish = (error: Error | undefined, result?: any) => {
+			clearTimeout(timer);
+			child.stdin.end();
+			setTimeout(() => child.kill(), 3_000).unref();
+			if (error) reject(error);
+			else resolve(result);
+		};
+		const timer = setTimeout(() => finish(new Error(`codex app-server gave no answer in ${timeoutMs / 1000} s`)), timeoutMs);
+		const send = (message: unknown) => child.stdin.write(JSON.stringify(message) + "\n");
+		child.on("error", (error) => finish(error));
+		child.stdin.on("error", () => {});
+		child.on("close", () => finish(new Error("codex app-server ended without an answer")));
+		createInterface({ input: child.stdout }).on("line", (line) => {
+			let message: any;
+			try {
+				message = JSON.parse(line);
+			} catch {
+				return;
+			}
+			if (message?.id !== 1 && message?.id !== 2) return;
+			if (message.error) return finish(new Error(`codex app-server: ${String(message.error.message ?? "refused").slice(0, 300)}`));
+			if (message.id === 2) return finish(undefined, message.result);
+			send({ method: "initialized" });
+			send({ id: 2, method: "account/rateLimits/read" });
+		});
+		send({ id: 1, method: "initialize", params: { clientInfo: { name: "june", version: "1" } } });
+	});
 }
 
 const titleCase = (slug: string) =>
@@ -753,17 +811,57 @@ async function getJson(fetcher: Fetch, url: string, headers: Record<string, stri
 	return response.json();
 }
 
-/** Read one login's quota windows from its provider; Antigravity's through its own `agy usage`, run as RUN would. */
+/**
+ * `agy usage` (agy 1.5.22 and later), Antigravity's own command for the quota its /usage shows, through the account's
+ * wrapper; it renews the folder's token as any agy call does. Google's backend now and then leaves a request hanging for
+ * a minute or answers 503 where the next one takes two seconds, so each try is short. A hung agy ignores SIGTERM, hence
+ * the kill. Three tries fit in the half minute a refresh waits.
+ */
+const AGY_TRIES = 3;
+const AGY_TRY_S = 8;
+async function agyUsage(l: Login, run: Run, p: Places): Promise<{ windows: Window[]; groups?: QuotaGroup[] }> {
+	let failure = "";
+	for (let i = 0; i < AGY_TRIES; i++) {
+		try {
+			// JUNE_TRUSTED skips the wrapper's trust step: it needs no project.
+			const out = await run(["timeout", "-k", "1", String(AGY_TRY_S), "env", "JUNE_TRUSTED=1", join(p.bin, l.source), "usage", "--json"], (AGY_TRY_S + 5) * 1000);
+			let parsed: any;
+			try {
+				parsed = JSON.parse(out.slice(out.indexOf("{")));
+			} catch {
+				throw new Error("printed no JSON");
+			}
+			if (parsed?.status !== "SUCCESS") throw new Error(String(parsed?.status ?? "no status"));
+			const read = googleWindows(parsed?.command?.data);
+			if (!read.windows.length) throw new Error("no quota windows in its answer");
+			return read;
+		} catch (error) {
+			const { exitCode, timedOut, stderr, message } = error as Error & { exitCode?: number; timedOut?: boolean; stderr?: string };
+			failure = timedOut || exitCode === 124 || exitCode === 137 ? `timed out after ${AGY_TRY_S} s` : (stderr?.trim().split("\n").at(-1) || message).replace(/^Error: /, "").slice(0, 300);
+		}
+	}
+	throw new Error(`agy usage failed ${AGY_TRIES} times: ${failure}`);
+}
+
+/**
+ * Read one login's quota windows, by the route its harness documents where there is one: Codex's app-server and
+ * `agy usage`. Claude's one-year tokens have none, so a small request reports them (anthropicProbe). Pi and OpenCode
+ * logins, and Codex when its app-server fails, ask ChatGPT's own usage endpoint.
+ */
 export async function readQuota(
 	provider: Provider,
 	l: Login,
 	fetcher: Fetch = fetch as unknown as Fetch,
 	options: { run?: Run; places?: Places } = {},
-): Promise<{ windows: Window[]; groups?: QuotaGroup[]; plan?: string; probe?: boolean }> {
+): Promise<Pick<Quota, "windows" | "groups" | "plan" | "probe" | "resets">> {
 	if (provider === "anthropic" && l.longLived) return anthropicProbe(l, options.run ?? runProcess, options.places ?? places());
 	const auth = { Authorization: `Bearer ${l.token}`, "Content-Type": "application/json" };
 	switch (provider) {
 		case "openai":
+			if (/^codex\d$/.test(l.source)) {
+				const read = await codexRead(l.source, options.places ?? places(), 10_000).then(codexWindows, () => undefined);
+				if (read?.windows.length) return read;
+			}
 			return openaiWindows(
 				await getJson(fetcher, "https://chatgpt.com/backend-api/wham/usage", {
 					...auth,
@@ -775,21 +873,8 @@ export async function readQuota(
 			return anthropicWindows(
 				await getJson(fetcher, "https://api.anthropic.com/api/oauth/usage", { ...auth, "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-cli/2.1.330 (external, cli)" }),
 			);
-		case "google": {
-			// agy usage (agy 1.5.22 and later) reports the quota agy's own /usage shows, through the account's wrapper, and
-			// renews the folder's token as any agy call does. JUNE_TRUSTED skips the wrapper's trust step: it needs no project.
-			const out = await (options.run ?? runProcess)(["env", "JUNE_TRUSTED=1", join((options.places ?? places()).bin, l.source), "usage", "--json"], 90_000);
-			let parsed: any;
-			try {
-				parsed = JSON.parse(out.slice(out.indexOf("{")));
-			} catch {
-				throw new Error("agy usage printed no JSON");
-			}
-			if (parsed?.status !== "SUCCESS") throw new Error(`agy usage: ${String(parsed?.status ?? "no status")}`);
-			const read = googleWindows(parsed?.command?.data);
-			if (!read.windows.length) throw new Error("usage response has no quota windows");
-			return read;
-		}
+		case "google":
+			return agyUsage(l, options.run ?? runProcess, options.places ?? places());
 	}
 }
 
@@ -817,10 +902,10 @@ export async function quotas(
 		if (!accounts.has(key)) accounts.set(key, []);
 		accounts.get(key)!.push(s);
 	}
-	const out: Quota[] = [];
-	for (const candidates of accounts.values()) {
+	// All at once, so one slow provider holds no other account up.
+	const readAccount = async (candidates: Slot[]): Promise<Quota | undefined> => {
 		const { provider, number } = candidates[0]!;
-		if (options.only && !options.only({ provider, number })) continue;
+		if (options.only && !options.only({ provider, number })) return undefined;
 		const label = people.labels.get(number);
 		const email = people.emails.get(provider)?.get(number);
 		const row: Quota = { provider, number, ...(label ? { label } : {}), ...(email ? { email } : {}), windows: [] };
@@ -847,8 +932,9 @@ export async function quotas(
 				row.error = `${l.source}: ${(error as Error).message}`;
 			}
 		}
-		out.push(row);
-	}
+		return row;
+	};
+	const out = (await Promise.all([...accounts.values()].map(readAccount))).filter((row): row is Quota => !!row);
 	return out.sort((a, b) => a.provider.localeCompare(b.provider) || a.number - b.number);
 }
 
@@ -904,12 +990,15 @@ export function keepGood(previous: readonly Quota[], next: readonly Quota[], now
 	return out.sort((a, b) => a.provider.localeCompare(b.provider) || a.number - b.number);
 }
 
-/** Whether an account may be read now: past any rate limit wait, and not read in the last MIN_READ_S (PROBE_S for a probe). */
-export function due(row: Quota | undefined, now = Date.now()): boolean {
+/**
+ * Whether an account may be read now: past any rate limit wait, and not read in the last MIN_READ_S (PROBE_S for a
+ * probe, unless FORCE: someone asked for the number now, which is worth a probe).
+ */
+export function due(row: Quota | undefined, now = Date.now(), force = false): boolean {
 	const at = now / 1000;
 	if (!row) return true;
 	if (row.retryAt && row.retryAt > at) return false;
-	return !(row.fetched && !row.stale && !row.error && at - row.fetched < (row.probe ? PROBE_S : MIN_READ_S));
+	return !(row.fetched && !row.stale && !row.error && at - row.fetched < (row.probe && !force ? PROBE_S : MIN_READ_S));
 }
 
 /**
@@ -931,30 +1020,36 @@ export function savedQuotas(file: string): { at: number; quotas: Quota[] } | und
 /**
  * The quota as the daemon host keeps it in FILE: its saved rows while they are under MAXAGE seconds old, else a new
  * read of the accounts that are due (see `due`), kept over the last good one (`keepGood`) and saved. One reader at a
- * time: while another holds the read's lock, the saved rows stand. FORCE reads every due account whatever the age.
+ * time: while another holds the read's lock, the saved rows stand. FORCE reads every due account whatever the age, and
+ * waits up to WAITMS for a reader already at it, whose rows then count as just read.
  * Only the daemon's host reads providers; other hosts ask its listener (`june quota`, GET /quota).
  */
 export async function sharedQuotas(
 	config: AccountsConfig,
 	people: People,
 	file: string,
-	options: { maxAge: number; force?: boolean; now?: number; read?: typeof quotas } = { maxAge: 300 },
+	options: { maxAge: number; force?: boolean; waitMs?: number; now?: number; read?: typeof quotas } = { maxAge: 300 },
 ): Promise<Quota[]> {
-	const now = options.now ?? Date.now();
 	const saved = savedQuotas(file);
-	if (saved && !options.force && now / 1000 - saved.at < options.maxAge) return saved.quotas;
+	if (saved && !options.force && (options.now ?? Date.now()) / 1000 - saved.at < options.maxAge) return saved.quotas;
 	const lock = `${file}.lock`;
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-	try {
-		// A lock older than two minutes, by the real clock, is a reader that died.
-		if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 120_000) rmSync(lock, { force: true });
-		writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-	} catch {
-		return saved?.quotas ?? [];
+	const until = Date.now() + (options.force ? options.waitMs ?? 25_000 : 0);
+	for (;;) {
+		try {
+			// A lock older than two minutes, by the real clock, is a reader that died.
+			if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 120_000) rmSync(lock, { force: true });
+			writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+			break;
+		} catch {
+			if (Date.now() >= until) return savedQuotas(file)?.quotas ?? [];
+			await sleep(200);
+		}
 	}
 	try {
-		const previous = saved?.quotas ?? [];
-		const fresh = await (options.read ?? quotas)(config, people, { now, only: (q) => due(previous.find((p) => p.provider === q.provider && p.number === q.number), now) });
+		const now = options.now ?? Date.now();
+		const previous = savedQuotas(file)?.quotas ?? [];
+		const fresh = await (options.read ?? quotas)(config, people, { now, only: (q) => due(previous.find((p) => p.provider === q.provider && p.number === q.number), now, options.force) });
 		const rows = keepGood(previous, fresh, now);
 		save(file, rows, now);
 		return rows;
@@ -1244,6 +1339,9 @@ export function budget(read: Quota, now = Date.now(), target?: BudgetTarget): Bu
 	return perGroup.sort((a, b) => (b.weekly ?? -1) - (a.weekly ?? -1))[0] ?? { rate: 0 };
 }
 
+/** A failed read that says nothing about the login, only that its provider was slow or busy. */
+const passing = (error: string) => /rate limited|timed out|deadline exceeded|unavailable|HTTP 5\d\d|fetch failed/i.test(error);
+
 export type Ranked = { slot: string; usable: boolean; score: number; reason: string; budget?: Budget };
 
 /**
@@ -1251,13 +1349,15 @@ export type Ranked = { slot: string; usable: boolean; score: number; reason: str
  * over hours until it resets, the pace needed to spend it all. A little left with the reset hours away outranks a lot
  * left with days to go, which is rationed. The five-hour window gates rather than scores: under 10% the account waits
  * for it, unless it resets within a quarter hour; at 0% it always waits, since every request would fail until then. An
- * account with no weekly quota left waits for its reset.
+ * account with no weekly quota left waits for its reset. A read that failed in passing leaves the last good one in use
+ * while it is fresh; past that, or when the login itself may be at fault, the budget is only for showing, marked stale.
  */
 export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = Date.now(), target?: BudgetTarget): Ranked[] {
 	const out = accounts.map(({ slot, quota }): Ranked & { number: number } => {
 		const base = { slot: slot.name, number: slot.number, usable: false, score: 0 };
-		if (!quota || quota.error || !quota.fetched || now / 1000 - quota.fetched > (quota.probe ? PROBE_FRESH_S : 600)) return { ...base, reason: quota?.error ?? "no fresh quota" };
+		if (!quota?.fetched || !quota.windows.length) return { ...base, reason: quota?.error ?? "no fresh quota" };
 		const b = budget(quota, now, target);
+		if (now / 1000 - quota.fetched > (quota.probe ? PROBE_FRESH_S : 600) || (quota.error && !passing(quota.error))) return { ...base, reason: quota.error ?? "no fresh quota", ...(quota.stale ? { budget: b } : {}) };
 		if (b.missingGroup) return { ...base, reason: typeof target === "string" ? `no quota group for ${target}` : "no matching quota group", budget: b };
 		if (b.weekly === undefined) return { ...base, reason: "no quota windows", budget: b };
 		const blocked = budgetBlock(b);

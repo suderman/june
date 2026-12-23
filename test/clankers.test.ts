@@ -593,6 +593,19 @@ test("a task's host is the first usable clanker's it names; a harness or a broke
 	assert.equal(impliedHost(cards, ["claude", undefined, ""]), undefined);
 });
 
+test("Crew shows an account's last good level, with its age, when its newest read failed", () => {
+	const now = Date.UTC(2026, 11, 23);
+	const slot = { name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, loggedIn: true, problems: [] };
+	const row = (age: number) => ({ provider: slot.provider, number: 1, fetched: now / 1000 - age, stale: true, error: "agy1: agy usage failed 3 times: timed out after 8 s", windows: [{ group: "Gemini Models", name: "Weekly", remaining: 90, resetAt: now / 1000 + 360000 }] });
+	const account = (age: number) => accountBatteries([slot], [row(age)], now)[0]!.accounts[0]!;
+	assert.deepEqual(account(300), { account: "agy1", spends: "google 1", usable: true, next: true, weekly: 90, hours: 100, stale: true, fetched: now / 1000 - 300 });
+	assert.deepEqual([account(1800).usable, account(1800).weekly, account(1800).fetched], [false, 90, now / 1000 - 1800]);
+	const battery = batteryOf("agy", [slot], [row(1800)], now) as { weekly: number; stale: boolean; wait: string };
+	assert.deepEqual([battery.weekly, battery.stale, battery.wait], [90, true, "quota unread"]);
+	const gated = { ...row(300), windows: [...row(300).windows, { group: "Gemini Models", name: "5 hour", remaining: 3, resetAt: now / 1000 + 7200 }] };
+	assert.equal((batteryOf("agy", [slot], [gated], now) as { wait: string }).wait, "5 hour at 3%", "a stale reading's own limit is still the reason");
+});
+
 test("Crew keeps agy's Gemini windows together even when another pool wins routing", () => {
 	const now = Date.UTC(2026, 11, 14);
 	const slot = { name: "agy1", harness: "agy" as const, provider: "google" as const, number: 1, loggedIn: true, problems: [] };

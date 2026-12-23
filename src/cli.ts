@@ -1148,7 +1148,9 @@ async function quotaCommand(p: ReturnType<typeof paths>, args: string[], json: b
 	for (const q of rows) {
 		console.log(`${a.PROVIDERS[q.provider]} ${q.number}${q.label ? ` (${q.label})` : ""}${q.email ? ` ${q.email}` : ""}${q.source ? `, via ${q.source}` : ""}`);
 		if (q.error) console.log(`  ${q.error}`);
+		if (q.fetched) console.log(`  read ${reset(q.fetched)}`);
 		for (const w of q.windows) console.log(`  ${w.group ? `${w.group}: ` : ""}${w.name}: ${w.remaining}% left, resets ${reset(w.resetAt)}`);
+		if (q.resets) console.log(`  ${q.resets.available} free full reset${q.resets.available === 1 ? "" : "s"} to use${q.resets.expiresAt ? `, lapses ${reset(q.resets.expiresAt)}` : ""}`);
 	}
 	return rows.some((q) => q.error) ? 1 : 0;
 }

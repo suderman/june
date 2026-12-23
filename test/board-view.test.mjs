@@ -291,6 +291,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(accountCaptions("work", 49, "cooling · 1h"), ["work 49% · cooling 1h", "work 49% · cooling", "work 49%"]);
 	assert.deepEqual(accountCaptions("work", 49, "cooling"), ["work 49% · cooling", "work 49%"]);
 	assert.deepEqual(accountCaptions("home", -1, ""), ["home ?"]);
+	assert.deepEqual(accountCaptions("home", 90, "", "12 min"), ["home 90% · read 12 min ago", "home 90%"]);
 	// A host's meters: green when light, red near full.
 	assert.deepEqual([loadTone(-1), loadTone(0), loadTone(30), loadTone(70), loadTone(89), loadTone(90), loadTone(100)], ["", "light", "light", "busy", "busy", "full", "full"]);
 	assert.deepEqual(heatOf({ usable: true }), { heat: -1, heatTone: "", cooling: "" });
@@ -846,6 +847,19 @@ test("a harness that spends another's accounts is that one's row again, left out
 	};
 	const v = agentsView(agents, Date.UTC(2026, 11, 11, 12), "2026-12-11", "Alex");
 	assert.deepEqual(v.crew.accounts.map((r) => [r.harness, r.repeats ?? ""]), [["codex", ""], ["pi", "codex"], ["agy", ""], ["claude", ""]], "pi spends codex's; an older daemon's rows without spends are each kept");
+});
+
+test("the accounts card keeps an account's last good level, greyed with its age, when its quota could not be read", () => {
+	const now = Date.UTC(2026, 11, 23, 15);
+	const row = (a) => {
+		const agents = { workers: [], hosts: [], tasks: {}, needs: [], queued: [], recent: [], reviewing: [], roster: [], accounts: [{ harness: "agy", accounts: [{ account: "agy1", label: "home", weekly: 90, hours: 120, five: 100, fiveHours: 5, stale: true, ...a }] }] };
+		const r = agentsView(agents, now, "2026-12-23", "Alex").crew.accounts[0];
+		const x = r.accounts[0];
+		return [r.note, x.level, x.tone, x.captions[0], x.why];
+	};
+	assert.deepEqual(row({ usable: true, next: true, fetched: now / 1000 - 300 }), ["home resets 5d", 90, "stale", "home 90% · read 5 min ago", ""]);
+	assert.deepEqual(row({ usable: false, fetched: now / 1000 - 1800, reason: "agy1: agy usage failed 3 times: timed out after 8 s" }), ["quota unread", 90, "stale", "home 90% · read 30 min ago", "quota unread"]);
+	assert.equal(row({ usable: false, five: 3, fetched: now / 1000 - 300, reason: "5 hour at 3%" })[4], "5 hour at 3%", "its own limit is still why it waits");
 });
 
 test("the crew rail fans its sides together when crowded so walkers keep a lane, and walkers without one stand", () => {

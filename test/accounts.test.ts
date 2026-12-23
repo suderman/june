@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
+import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, codexWindows, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { failOver, retryAt } from "../src/models.ts";
 import { tempDir } from "./helpers.ts";
@@ -286,6 +286,67 @@ test("a probe of a Claude account at its limit reads the windows Claude Code pri
 	assert.equal(broken!.error, "claude1: env JUNE_TRUSTED=1 claude1 -p: Command failed");
 });
 
+test("a Codex login's limits come from its own app-server, else from ChatGPT's usage endpoint", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const p = places(tmp.dir);
+	mkdirSync(join(tmp.dir, ".codex"), { recursive: true });
+	mkdirSync(join(tmp.dir, ".local/libexec/june"), { recursive: true });
+	const config = accountsConfig({ codex: 1 });
+	apply(config, p);
+	const now = Date.parse("2026-12-23T15:00:00Z");
+	writeFileSync(join(p.root, "codex1/auth.json"), JSON.stringify({ tokens: { access_token: jwt({ exp: now / 1000 + 86400 }), id_token: jwt({ email: "a@x" }) } }));
+	const people = parseAccountsOrg("| Number | Label | OpenAI |\n| 1 | personal | a@x |\n");
+	const limits = { limitId: "codex", primary: { usedPercent: 18, windowDurationMins: 300, resetsAt: 1798049074 }, secondary: { usedPercent: 78, windowDurationMins: 10080, resetsAt: 1798322616 }, planType: "plus" };
+	const credit = (status: string, expiresAt: number) => ({ status, expiresAt });
+	const result = { rateLimits: limits, rateLimitResetCredits: { availableCount: 2, credits: [credit("redeemed", 1798000000), credit("available", 1798261516), credit("available", 1798300000)] } };
+	// Like the real one, it says other things first, and leaves without answering if its stdin closes early.
+	const codex = join(tmp.dir, ".local/libexec/june/codex");
+	writeFileSync(codex, `#!/bin/sh\nread -r a; echo '{"id":1,"result":{}}'; echo '{"method":"other"}'\nread -r b; read -r c || exit 0\necho '${JSON.stringify({ id: 2, result })}'\n`);
+	chmodSync(codex, 0o755);
+	const [row] = await quotas(config, people, { places: p, now, fetcher: async () => assert.fail("the app-server answered") });
+	assert.deepEqual([row!.error, row!.source, row!.plan, row!.resets], [undefined, "codex1", "plus", { available: 2, expiresAt: 1798261516 }]);
+	assert.deepEqual(row!.windows, [{ name: "5 hour", remaining: 82, resetAt: 1798049074, seconds: 18000 }, { name: "Weekly", remaining: 22, resetAt: 1798322616, seconds: 604800 }]);
+	assert.equal(codexWindows({ rateLimits: limits, rateLimitResetCredits: null }).resets, undefined);
+	writeFileSync(codex, "#!/bin/sh\nexit 1\n");
+	const fetcher = async () => ({ status: 200, json: async () => ({ rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 604800 } } }) });
+	const [fallback] = await quotas(config, people, { places: p, now, fetcher });
+	assert.deepEqual([fallback!.error, fallback!.windows.map((w) => w.remaining)], [undefined, [90]]);
+});
+
+test("a hung agy usage is given up on quickly and asked again", async () => {
+	const answer = JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ name: "Gemini Models", buckets: [{ window: "weekly", remaining_fraction: 0.9 }] }] } } });
+	const hung = () => Object.assign(new Error("timeout: Command failed"), { exitCode: 124, stderr: "" });
+	const busy = () => Object.assign(new Error("timeout: Command failed"), { exitCode: 1, stderr: "Error: retrieving quota summary: context deadline exceeded\n" });
+	const reads = (...answers: (Error | string)[]) => {
+		let asked = 0;
+		const run: Run = async () => {
+			const next = answers[asked++]!;
+			if (typeof next === "string") return next;
+			throw next;
+		};
+		return readQuota("google", { token: "t", source: "agy1" }, undefined, { places: places("/home/x"), run });
+	};
+	assert.deepEqual((await reads(hung(), busy(), answer)).windows.map((w) => w.remaining), [90]);
+	await assert.rejects(reads(hung(), hung(), hung()), /agy usage failed 3 times: timed out after 8 s$/);
+	await assert.rejects(reads(hung(), hung(), busy(), answer), /agy usage failed 3 times: retrieving quota summary: context deadline exceeded$/);
+});
+
+test("after a read that failed in passing the last good one is still used while fresh; a login at fault is only shown", () => {
+	const now = Date.parse("2026-12-23T15:00:00Z");
+	const [g1] = slots(accountsConfig({ agy: 1 }), places("/h"));
+	const row = (age: number, error: string) => ({ provider: "google" as const, number: 1, windows: [{ name: "Weekly", remaining: 90, seconds: 604800, resetAt: now / 1000 + 432000 }], fetched: now / 1000 - age, stale: true, error });
+	const ranked = (age: number, error: string) => {
+		const r = rank([{ slot: g1!, quota: row(age, error) }], now)[0]!;
+		return [r.usable, r.budget?.weekly, r.usable ? "" : r.reason];
+	};
+	const slow = "agy1: agy usage failed 3 times: timed out after 8 s";
+	assert.deepEqual(ranked(300, slow), [true, 90, ""]);
+	assert.deepEqual(ranked(900, slow), [false, 90, slow], "too old to spend by, but still known");
+	assert.deepEqual(ranked(300, "agy1: signed out"), [false, 90, "agy1: signed out"]);
+	assert.equal(rank([{ slot: g1!, quota: { provider: "google", number: 1, windows: [], error: slow } }], now)[0]!.budget, undefined);
+});
+
 test("each harness signs in through its own wrapper, by device code where it can", () => {
 	const [claude2, codex3, pi1, opencode2, agy1] = slots(accountsConfig({ claude: 2, codex: 3, pi: 1, opencode: 2, agy: 1 }), places("/h")).filter((s) =>
 		["claude2", "codex3", "pi1", "opencode2", "agy1"].includes(s.name),
@@ -464,7 +525,7 @@ test("provider-reported quota groups share pools across models, fail closed on u
 	const agyPlaces = places("/home/x");
 	const noFetch = async () => assert.fail("Antigravity quota is read through agy, not fetched");
 	const read = await readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async (argv) => (ran.push(argv), JSON.stringify(usage)) });
-	assert.deepEqual(ran, [["env", "JUNE_TRUSTED=1", join(agyPlaces.bin, "agy1"), "usage", "--json"]]);
+	assert.deepEqual(ran, [["timeout", "-k", "1", "8", "env", "JUNE_TRUSTED=1", join(agyPlaces.bin, "agy1"), "usage", "--json"]]);
 	assert.deepEqual(read, {
 		windows: [
 			{ name: "Weekly", remaining: 55.6, resetAt: Date.parse("2026-12-12T21:59:09Z") / 1000, seconds: 604800, group: "Gemini Models" },
@@ -476,7 +537,7 @@ test("provider-reported quota groups share pools across models, fail closed on u
 			{ name: "Claude and GPT models", models: ["Claude Opus 5.5"] },
 		],
 	});
-	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => JSON.stringify({ status: "ERROR" }) }), /agy usage: ERROR/);
+	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => JSON.stringify({ status: "ERROR" }) }), /agy usage failed 3 times: ERROR/);
 	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => "not signed in" }), /printed no JSON/);
 
 	// Worker-host fallback fills lapsed local accounts from the daemon host when provider, number and email match.
@@ -805,10 +866,25 @@ test("one reader keeps the quota: a fresh copy stands, a busy lock leaves it, an
 	assert.deepEqual(asked, [2], "the rate limited account waits out its ten minutes");
 	asked.length = 0;
 	writeFileSync(`${file}.lock`, "1");
-	const held = await sharedQuotas(config, people, file, { maxAge: 0, force: true, now: now + 400_500, read });
+	const held = await sharedQuotas(config, people, file, { maxAge: 0, now: now + 400_500, read });
 	assert.deepEqual(asked, [], "another reader holds the lock");
 	assert.equal(held.length, 2);
 	assert.equal(savedQuotas(file)!.quotas.length, 2);
+	// A forced read waits for that reader, then reads what it left due.
+	const forced = sharedQuotas(config, people, file, { maxAge: 0, force: true, now: now + 500_000, read });
+	setTimeout(() => rmSync(`${file}.lock`), 300);
+	await forced;
+	assert.deepEqual(asked, [2]);
+	asked.length = 0;
+	writeFileSync(`${file}.lock`, "1");
+	await sharedQuotas(config, people, file, { maxAge: 0, force: true, waitMs: 250, now: now + 600_000, read });
+	assert.deepEqual(asked, [], "it does not wait for ever");
+});
+
+test("a probe waits fifteen minutes between reads, or one when someone asks for the number now", () => {
+	const now = 1_800_000_000_000;
+	const row = (age: number) => ({ provider: "anthropic" as const, number: 1, windows: [], probe: true, fetched: now / 1000 - age });
+	assert.deepEqual([due(row(300), now), due(row(300), now, true), due(row(30), now, true), due(row(901), now)], [false, true, false, true]);
 });
 
 test("each Antigravity account keeps its login in its own folder, never the shared keyring item", async (t) => {

@@ -1789,11 +1789,11 @@ export function loadTone(level) {
 /**
  * An account's caption under its bar, longest first, for the bar to take the first that fits (Jon, 2026-12-11: rather
  * than "work cooling …", say "work 50%", in red while it cools): its label and weekly level, and while the five-hour
- * window cools it, for how long.
+ * window cools it, for how long. READ is how long ago a level kept over a failed read was read.
  */
-export function accountCaptions(label, level, cooling) {
+export function accountCaptions(label, level, cooling, read = "") {
 	const short = `${label} ${level >= 0 ? `${level}%` : "?"}`;
-	if (!cooling) return [short];
+	if (!cooling) return read ? [`${short} · read ${read} ago`, short] : [short];
 	const wait = cooling.replace(/^cooling( · )?/, "");
 	return [...(wait ? [`${short} · cooling ${wait}`] : []), `${short} · cooling`, short];
 }
@@ -1881,7 +1881,7 @@ function crewView(agents, cards, hostRows, needs, now) {
 		const accts = row.accounts.map((a) => {
 			const v = batteryView(a.usable || typeof a.weekly === "number" ? a : { reason: a.reason }, now);
 			const heat = heatOf(a);
-			return Object.assign({ key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.reason ?? "", captions: accountCaptions(a.label ?? a.account, v.batteryLevel, heat.cooling) }, heat);
+			return Object.assign({ key: `${row.harness}|${a.account}`, account: a.account, label: a.label ?? a.account, level: v.batteryLevel, tone: v.batteryTone, next: a.next === true, usable: a.usable, text: v.batteryText, why: a.stale && a.reason && !/ at \d+(\.\d+)?%$/.test(a.reason) ? quotaWhy(a.reason) : a.reason ?? "", captions: accountCaptions(a.label ?? a.account, v.batteryLevel, heat.cooling, a.stale && typeof a.fetched === "number" ? since(a.fetched * 1000, now) : "") }, heat);
 		});
 		const next = row.accounts.find((a) => a.next);
 		const known = accts.filter((a) => a.level >= 0);

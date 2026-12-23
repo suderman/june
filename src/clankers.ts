@@ -482,7 +482,8 @@ export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas
 	const reason = ranked.map((r) => `${r.slot}: ${r.reason}`).join("; ");
 	// Ranked spent accounts keep their order (the lowest number first), as the wrapper would try them.
 	const known = ranked.find((r) => r.budget?.weekly !== undefined && r.budget.hours !== undefined);
-	return known ? { ...level(known), reason, wait: known.reason } : { reason };
+	// Waiting on a reading rather than a window: say so, not the failed command's words.
+	return known ? { ...level(known), reason, wait: quotas.some((q) => q.error === known.reason) ? "quota unread" : known.reason } : { reason };
 }
 
 /**
@@ -506,7 +507,7 @@ export function boardQuota(q: Quota): Quota {
 /** One account's level for the crew sheet: its weekly and five-hour quota left, or why none is known or usable. */
 // SPENDS names the provider account behind the login ("openai 1"), so the boards can tell a harness that spends another's
 // accounts (pi spends codex's) and show those once.
-export type AccountBattery = { account: string; label?: string; spends?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
+export type AccountBattery = { account: string; /** When a STALE level was read (epoch s). */ fetched?: number; label?: string; spends?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
 
 /**
  * Every signed-in account of each harness with its level, in their configured order, for the crew sheet. NEXT marks
@@ -537,7 +538,7 @@ export function accountBatteries(logins: readonly SlotStatus[], quotas: readonly
 				...(b?.five !== undefined ? { five: b.five } : {}),
 				...(b?.fiveHours !== undefined ? { fiveHours: b.fiveHours } : {}),
 				...(r.usable ? {} : { reason: r.reason }),
-				...(row?.stale ? { stale: true as const } : {}),
+				...(row?.stale ? { stale: true as const, ...(row.fetched ? { fetched: row.fetched } : {}) } : {}),
 				...(b?.weeklyMissing ? { weeklyUnread: true as const } : {}),
 				...(week?.weekly !== undefined && !week.resetAt ? { resetUnknown: true as const } : {}),
 				...(r.usable && slot.name === next ? { next: true as const } : {}),
