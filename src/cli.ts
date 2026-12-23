@@ -1138,7 +1138,7 @@ async function quotaCommand(p: ReturnType<typeof paths>, args: string[], json: b
 		}
 		only = (q) => q.provider === provider && q.number === Number(m[2]);
 	}
-	let rows = await currentQuotas(a, config, p, refresh);
+	let rows = (await currentQuotas(a, config, p, refresh)).map((q) => a.sinceReset(q));
 	if (only) rows = rows.filter(only);
 	if (json) {
 		console.log(JSON.stringify(rows));

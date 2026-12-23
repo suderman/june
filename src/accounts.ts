@@ -912,6 +912,16 @@ export function due(row: Quota | undefined, now = Date.now()): boolean {
 	return !(row.fetched && !row.stale && !row.error && at - row.fetched < (row.probe ? PROBE_S : MIN_READ_S));
 }
 
+/**
+ * QUOTA with each window whose reset has passed since it was read counted as full: what was spent before a reset says
+ * nothing about after it, and the next reading may be half an hour off. Its next reset is unknown until then. For
+ * showing and choosing only, never saved. A failed read's row stays the last good reading it says it is.
+ */
+export function sinceReset(quota: Quota, now = Date.now()): Quota {
+	if (quota.error) return quota;
+	return { ...quota, windows: quota.windows.map(({ resetAt, ...w }) => (resetAt === undefined ? w : resetAt <= now / 1000 ? { ...w, remaining: 100 } : { ...w, resetAt })) };
+}
+
 /** The saved quota file's rows and when they were saved, whatever their age; undefined when there is none. */
 export function savedQuotas(file: string): { at: number; quotas: Quota[] } | undefined {
 	const saved = readJson(file);
@@ -1191,7 +1201,8 @@ const budgetUsable = (b: Budget) => b.weekly !== undefined && budgetBlock(b) ===
  * plus any account-wide ungrouped windows. Never falls back to an unrelated group when a disjoint-group provider lacks
  * a match; without TARGET on a multi-group provider, picks the best independent group without mixing windows across groups.
  */
-export function budget(quota: Quota, now = Date.now(), target?: BudgetTarget): Budget {
+export function budget(read: Quota, now = Date.now(), target?: BudgetTarget): Budget {
+	const quota = sinceReset(read, now);
 	const hoursTo = (w: Window) => (w.resetAt ? Math.max(0, (w.resetAt - now / 1000) / 3600) : (w.seconds ?? 604800) / 3600);
 	const least = (ws: Window[]) => (ws.length ? ws.reduce((x, y) => (y.remaining < x.remaining ? y : x)) : undefined);
 	const compute = (windows: Window[], group?: string): Budget => {

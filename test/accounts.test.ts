@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
+import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { failOver, retryAt } from "../src/models.ts";
 import { tempDir } from "./helpers.ts";
@@ -326,6 +326,24 @@ test("quota a probe read stays fresh for about two missed probes, where an endpo
 	assert.equal(rank([{ slot: c1!, quota: row(1200) }], now)[0]!.reason, "no fresh quota");
 	assert.equal(rank([{ slot: c1!, quota: row(2400, true) }], now)[0]!.usable, true);
 	assert.equal(rank([{ slot: c1!, quota: row(2800, true) }], now)[0]!.reason, "no fresh quota");
+});
+
+test("a window whose reset has passed since it was read counts as full, with its next reset unknown", () => {
+	const now = Date.parse("2026-12-23T01:22:00Z");
+	const [c1] = slots(accountsConfig({ claude: 1 }), places("/h"));
+	const spent = { name: "5 hour", remaining: 0, seconds: 18000, resetAt: now / 1000 - 120 };
+	const week = { name: "Weekly", remaining: 79, seconds: 604800, resetAt: now / 1000 + 6 * 86400 };
+	const row = { provider: "anthropic" as const, number: 1, windows: [spent, week], fetched: now / 1000 - 600, probe: true };
+	assert.deepEqual(sinceReset(row, now).windows, [{ name: "5 hour", remaining: 100, seconds: 18000 }, week]);
+	assert.equal(row.windows[0]!.remaining, 0, "the saved reading is left alone");
+	const picked = rank([{ slot: c1!, quota: row }], now)[0]!;
+	assert.deepEqual([picked.usable, picked.budget!.five], [true, 100]);
+	// Until the reset it is still spent, and a weekly window is judged on its own reset.
+	assert.equal(rank([{ slot: c1!, quota: row }], now - 180_000)[0]!.reason, "5 hour at 0%");
+	assert.equal(rank([{ slot: c1!, quota: { ...row, windows: [spent, { ...week, remaining: 0 }] } }], now)[0]!.reason, "weekly at 0%");
+	// A row kept because its newest read failed stays the last good reading it says it is.
+	const failed = { ...row, stale: true, error: "claude1: signed out" };
+	assert.deepEqual(sinceReset(failed, now), failed);
 });
 
 test("ranking spends first what would otherwise be lost: weekly quota left over hours to its reset", () => {
