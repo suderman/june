@@ -484,7 +484,7 @@ const readJson = (file: string): any => {
 };
 
 /** A login's bearer token, expiry (epoch ms), account address and provider-specific extras. Never logged. */
-export type Login = { email?: string; token?: string; expires?: number; accountId?: string; longLived?: boolean; source: string };
+export type Login = { email?: string; token?: string; expires?: number; accountId?: string; longLived?: boolean; /** A Claude /login's token kept beside a one-year one, which alone may read the account. */ profile?: string; source: string };
 
 /** The login in `slot` on this host, if any. */
 export async function login(slot: Slot, run: Run = runProcess): Promise<Login | undefined> {
@@ -582,8 +582,8 @@ export type Quota = {
 	/** Provider-reported model names or families belonging to each quota group, when the provider names them. */
 	groups?: QuotaGroup[];
 	plan?: string;
-	/** Free full resets the account holds, spent only by its owner in Codex, and when the first of them lapses (epoch s). */
-	resets?: { available: number; expiresAt?: number };
+	/** Free limit resets the account holds, which June never spends; when the first lapses and when they were READ (epoch s). */
+	resets?: { available: number; expiresAt?: number; read?: number };
 	/** Epoch seconds of the last successful read. */
 	fetched?: number;
 	/** Read by running the harness, which spends a little quota, so read at most every PROBE_S. */
@@ -717,6 +717,17 @@ async function anthropicProbe(l: Login, run: Run, p: Places): Promise<{ windows:
 
 const percent = (fraction: unknown) => (typeof fraction === "number" ? fraction * 100 : undefined);
 
+/**
+ * The free limit resets oauth/usage lists as cedar_ember, when asked as Claude Code's /limit-reset asks: the grants with
+ * a reset left. Listing them uses none.
+ */
+export function anthropicResets(payload: any): Quota["resets"] {
+	const grants = (payload?.cedar_ember?.grants ?? []).filter((g: any) => (num(g?.resets_left) ?? 0) > 0 && !g.paused);
+	if (!grants.length) return undefined;
+	const lapses = grants.flatMap((g: any) => epoch(g.ends_at) ?? []);
+	return { available: grants.reduce((sum: number, g: any) => sum + num(g.resets_left)!, 0), ...(lapses.length ? { expiresAt: Math.min(...lapses) } : {}) };
+}
+
 /** Anthropic's oauth/usage: account-wide five_hour/seven_day plus any active scoped or promotional buckets. */
 export function anthropicWindows(payload: any): { windows: Window[] } {
 	const windows: Window[] = [];
@@ -847,8 +858,9 @@ async function agyUsage(l: Login, run: Run, p: Places): Promise<{ windows: Windo
 
 /**
  * Read one login's quota windows, by the route its harness documents where there is one: Codex's app-server and
- * `agy usage`. Claude's one-year tokens have none, so a small request reports them (anthropicProbe). Pi and OpenCode
- * logins, and Codex when its app-server fails, ask ChatGPT's own usage endpoint.
+ * `agy usage`. Pi and OpenCode logins, and Codex when its app-server fails, ask ChatGPT's own usage endpoint. A Claude
+ * /login reads oauth/usage as Claude Code does, free resets included and no quota spent; a one-year token may not, so
+ * without a /login beside it a small request reports the windows alone (anthropicProbe).
  */
 export async function readQuota(
 	provider: Provider,
@@ -856,8 +868,7 @@ export async function readQuota(
 	fetcher: Fetch = fetch as unknown as Fetch,
 	options: { run?: Run; places?: Places } = {},
 ): Promise<Pick<Quota, "windows" | "groups" | "plan" | "probe" | "resets">> {
-	if (provider === "anthropic" && l.longLived) return anthropicProbe(l, options.run ?? runProcess, options.places ?? places());
-	const auth = { Authorization: `Bearer ${l.token}`, "Content-Type": "application/json" };
+	const auth = { Authorization: `Bearer ${l.longLived ? l.profile : l.token}`, "Content-Type": "application/json" };
 	switch (provider) {
 		case "openai":
 			if (/^codex\d$/.test(l.source)) {
@@ -871,13 +882,32 @@ export async function readQuota(
 					...(l.accountId ? { "ChatGPT-Account-Id": l.accountId } : {}),
 				}),
 			);
-		case "anthropic":
-			return anthropicWindows(
-				await getJson(fetcher, "https://api.anthropic.com/api/oauth/usage", { ...auth, "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-cli/2.1.330 (external, cli)" }),
-			);
+		case "anthropic": {
+			const usage = async () => {
+				const payload = await getJson(fetcher, "https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1", { ...auth, "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-cli/2.1.357 (external, cli)" });
+				const resets = anthropicResets(payload);
+				return { ...anthropicWindows(payload), ...(resets ? { resets } : {}) };
+			};
+			if (!l.longLived) return usage();
+			const read = l.profile ? await usage().catch(() => undefined) : undefined;
+			return read?.windows.length ? read : anthropicProbe(l, options.run ?? runProcess, options.places ?? places());
+		}
 		case "google":
 			return agyUsage(l, options.run ?? runProcess, options.places ?? places());
 	}
+}
+
+/**
+ * The token of the Claude /login still beside SLOT's one-year token, renewed while it has under four of its eight hours
+ * left, since a renewal waits until no session uses the login. Undefined once that sign-in has ended.
+ */
+async function profileToken(slot: Slot, now: number, renew: () => Promise<string>): Promise<string | undefined> {
+	const saved = () => readJson(join(slot.dir!, ".credentials.json"))?.claudeAiOauth;
+	let oauth = saved();
+	if (!oauth?.refreshToken || !oauth.scopes?.includes("user:profile")) return undefined;
+	const ended = (oauth.refreshTokenExpiresAt ?? Infinity) <= now;
+	if (!ended && !(oauth.expiresAt > now + 4 * 3_600_000) && (await renew()) === "refreshed") oauth = saved();
+	return oauth.accessToken && oauth.expiresAt > now + 60_000 ? oauth.accessToken : undefined;
 }
 
 /** Every provider account the config names, with its quota read through the first login here that has a live token. */
@@ -915,10 +945,14 @@ export async function quotas(
 		for (const s of candidates) {
 			if (s.dir && !existsSync(s.dir)) continue;
 			let l = await login(s, options.run);
+			const renew = () => refresh(s, { ...(options.fetcher ? { fetcher: options.fetcher } : {}), now, ...(options.busy ? { busy: options.busy } : {}), ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) });
 			// An idle login's token lapses (Claude's after eight hours); renew it as the harness would. agy usage renews its own.
 			if (l?.token && s.harness !== "agy" && l.expires !== undefined && l.expires <= now + 300_000) {
-				const renewed = await refresh(s, { ...(options.fetcher ? { fetcher: options.fetcher } : {}), now, ...(options.busy ? { busy: options.busy } : {}), ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) });
-				if (renewed === "refreshed") l = await login(s, options.run);
+				if ((await renew()) === "refreshed") l = await login(s, options.run);
+			}
+			if (l?.longLived) {
+				const profile = await profileToken(s, now, renew);
+				if (profile) l = { ...l, profile };
 			}
 			if (l?.token) found.push(l);
 		}
@@ -928,6 +962,7 @@ export async function quotas(
 		for (const l of live) {
 			try {
 				Object.assign(row, await readQuota(provider, l, options.fetcher, { ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) }), { source: l.source, fetched: Math.floor(now / 1000) });
+				if (row.resets) row.resets.read = row.fetched!;
 				delete row.error;
 				break;
 			} catch (error) {
@@ -982,7 +1017,9 @@ export function keepGood(previous: readonly Quota[], next: readonly Quota[], now
 	const out = next.map((row) => {
 		const old = before(row);
 		const limited = /rate limited/.test(row.error ?? "");
-		if (!row.error) return { ...row, stale: undefined, retryAt: undefined };
+		// A probe cannot tell whether a free reset is still there, so one read in the last day stands until it lapses.
+		const resets = row.resets ?? (row.probe && old?.resets && at - (old.resets.read ?? 0) < 86_400 ? old.resets : undefined);
+		if (!row.error) return { ...row, ...(resets ? { resets } : {}), stale: undefined, retryAt: undefined };
 		const wait = limited ? { retryAt: at + BACKOFF_S } : {};
 		if (old && old.windows.length && old.fetched)
 			return { ...old, error: row.error, stale: true, ...wait, ...(row.label ? { label: row.label } : {}), ...(row.email ? { email: row.email } : {}) };
@@ -1006,9 +1043,12 @@ export function due(row: Quota | undefined, now = Date.now(), force = false): bo
 /**
  * QUOTA with each window whose reset has passed since it was read counted as full: what was spent before a reset says
  * nothing about after it, and the next reading may be half an hour off. Its next reset is unknown until then. For
- * showing and choosing only, never saved. A failed read's row stays the last good reading it says it is.
+ * showing and choosing only, never saved. A failed read's row stays the last good reading it says it is. Free resets
+ * that have lapsed are gone either way.
  */
-export function sinceReset(quota: Quota, now = Date.now()): Quota {
+export function sinceReset(read: Quota, now = Date.now()): Quota {
+	const { resets, ...rest } = read;
+	const quota = resets?.expiresAt !== undefined && resets.expiresAt <= now / 1000 ? rest : read;
 	if (quota.error) return quota;
 	return { ...quota, windows: quota.windows.map(({ resetAt, ...w }) => (resetAt === undefined ? w : resetAt <= now / 1000 ? { ...w, remaining: 100 } : { ...w, resetAt })) };
 }

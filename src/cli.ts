@@ -1150,7 +1150,7 @@ async function quotaCommand(p: ReturnType<typeof paths>, args: string[], json: b
 		if (q.error) console.log(`  ${q.error}`);
 		if (q.fetched) console.log(`  read ${reset(q.fetched)}`);
 		for (const w of q.windows) console.log(`  ${w.group ? `${w.group}: ` : ""}${w.name}: ${w.remaining}% left, resets ${reset(w.resetAt)}`);
-		if (q.resets) console.log(`  ${q.resets.available} free full reset${q.resets.available === 1 ? "" : "s"} to use${q.resets.expiresAt ? `, lapses ${reset(q.resets.expiresAt)}` : ""}`);
+		if (q.resets) console.log(`  ${q.resets.available} free limit reset${q.resets.available === 1 ? "" : "s"} to use${q.resets.expiresAt ? `, by ${new Date(q.resets.expiresAt * 1000).toLocaleString("en-CA", { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}` : ""}`);
 	}
 	return rows.some((q) => q.error) ? 1 : 0;
 }

@@ -264,6 +264,48 @@ test("a Claude account's one-year token stands in for its ended sign-in, and is 
 	assert.deepEqual([row!.loggedIn, row!.email, row!.problems], [true, "a@x", []]);
 });
 
+test("a Claude sign-in still beside the one-year token reads the account and its free resets without a probe", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const p = places(tmp.dir);
+	mkdirSync(join(tmp.dir, ".claude"), { recursive: true });
+	const config = accountsConfig({ claude: 1 });
+	apply(config, p);
+	const now = Date.parse("2026-12-23T16:00:00Z");
+	const file = join(p.root, "claude1/.credentials.json");
+	const signIn = (expiresAt: number, ends: number) => writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: "old", refreshToken: "r1", expiresAt, refreshTokenExpiresAt: ends, scopes: ["user:inference", "user:profile"] } }));
+	writeFileSync(join(p.root, "claude1/.oauth-token"), "sk-ant-oat-one-year\n");
+	const people = parseAccountsOrg("| Number | Label | Anthropic |\n| 1 | personal | a@x |\n");
+	const grant = (left: number, ends: string, paused = false) => ({ resets_left: left, ends_at: ends, paused });
+	const payload = { five_hour: { utilization: 40, resets_at: "2026-12-23T18:10:00Z" }, seven_day: { utilization: 34, resets_at: "2026-12-29T01:00:00Z" }, seven_day_breakdown: { rows: [] }, cedar_ember: { grants: [grant(1, "2026-12-25T07:59:00Z"), grant(0, "2026-12-24T00:00:00Z"), grant(1, "2026-12-24T00:00:00Z", true)] } };
+	const asked: string[] = [];
+	const fetcher = async (url: string, init: { headers: Record<string, string> }) => {
+		asked.push(`${new URL(url).pathname} ${init.headers.Authorization ?? ""}`.trim());
+		return { status: 200, json: async () => (url.includes("/token") ? { access_token: "new", refresh_token: "r2", expires_in: 28_800 } : payload) };
+	};
+	const probed = JSON.stringify({ type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0.4 }, seven_day: { utilization: 0.34 } } } });
+	const free = { places: p, fetcher, now, busy: () => false, run: async () => assert.fail("no probe while the sign-in can read") };
+	const lapse = Date.parse("2026-12-25T07:59:00Z") / 1000;
+	signIn(now + 3_600_000, now + 86_400_000);
+	const [row] = await quotas(config, people, free);
+	assert.deepEqual([row!.error, row!.probe, row!.windows.map((w) => [w.name, w.remaining]), row!.resets], [undefined, undefined, [["5 hour", 60], ["Weekly", 66]], { available: 1, expiresAt: lapse, read: now / 1000 }]);
+	assert.deepEqual(asked, ["/v1/oauth/token", "/api/oauth/usage Bearer new"], "renewed early, then read with it");
+	// In use it cannot be renewed, but serves until it lapses; then, or once the sign-in has ended, the probe reads instead.
+	asked.length = 0;
+	signIn(now + 3_600_000, now + 86_400_000);
+	await quotas(config, people, { ...free, busy: () => true });
+	assert.deepEqual(asked, ["/api/oauth/usage Bearer old"]);
+	signIn(now - 1000, now - 1000);
+	const [probe] = await quotas(config, people, { ...free, fetcher: async () => assert.fail("an ended sign-in is left alone"), run: async () => probed });
+	assert.deepEqual([probe!.probe, probe!.resets], [true, undefined]);
+	// The probe cannot see resets, so the last ones read stand for a day, and are gone once they lapse or are used.
+	const [kept] = keepGood([row!], [probe!], now);
+	assert.equal(kept!.resets?.available, 1);
+	assert.equal(keepGood([row!], [probe!], now + 90_000_000)[0]!.resets, undefined);
+	assert.equal(keepGood([row!], [{ ...row!, resets: undefined }], now)[0]!.resets, undefined, "a read that can see them says none are left");
+	assert.equal(sinceReset(kept!, lapse * 1000 + 1).resets, undefined);
+});
+
 test("a probe of a Claude account at its limit reads the windows Claude Code printed before it failed", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
@@ -305,7 +347,7 @@ test("a Codex login's limits come from its own app-server, else from ChatGPT's u
 	writeFileSync(codex, `#!/bin/sh\nread -r a; echo '{"id":1,"result":{}}'; echo '{"method":"other"}'\nread -r b; read -r c || exit 0\necho '${JSON.stringify({ id: 2, result })}'\n`);
 	chmodSync(codex, 0o755);
 	const [row] = await quotas(config, people, { places: p, now, fetcher: async () => assert.fail("the app-server answered") });
-	assert.deepEqual([row!.error, row!.source, row!.plan, row!.resets], [undefined, "codex1", "plus", { available: 2, expiresAt: 1798261516 }]);
+	assert.deepEqual([row!.error, row!.source, row!.plan, row!.resets], [undefined, "codex1", "plus", { available: 2, expiresAt: 1798261516, read: now / 1000 }]);
 	assert.deepEqual(row!.windows, [{ name: "5 hour", remaining: 82, resetAt: 1798049074, seconds: 18000 }, { name: "Weekly", remaining: 22, resetAt: 1798322616, seconds: 604800 }]);
 	assert.equal(codexWindows({ rateLimits: limits, rateLimitResetCredits: null }).resets, undefined);
 	writeFileSync(codex, "#!/bin/sh\nexit 1\n");
