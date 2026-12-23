@@ -837,7 +837,9 @@ async function agyUsage(l: Login, run: Run, p: Places): Promise<{ windows: Windo
 			return read;
 		} catch (error) {
 			const { exitCode, timedOut, stderr, message } = error as Error & { exitCode?: number; timedOut?: boolean; stderr?: string };
-			failure = timedOut || exitCode === 124 || exitCode === 137 ? `timed out after ${AGY_TRY_S} s` : (stderr?.trim().split("\n").at(-1) || message).replace(/^Error: /, "").slice(0, 300);
+			// `timeout` exits 124 when agy stops at SIGTERM; when it takes the kill, that ends `timeout` too, with no exit code.
+			const killed = stderr !== undefined && exitCode === undefined && !/ENOENT/.test(message);
+			failure = timedOut || exitCode === 124 || killed ? `timed out after ${AGY_TRY_S} s` : (stderr?.trim().split("\n").at(-1) || message).replace(/^Error: /, "").slice(0, 300);
 		}
 	}
 	throw new Error(`agy usage failed ${AGY_TRIES} times: ${failure}`);

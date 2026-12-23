@@ -107,6 +107,8 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 		try {
 			const quotas = await options.quota(refresh);
 			if (!link.closed) link.socket.send({ type: "quota", ...(id ? { id } : {}), at: Date.now(), quotas });
+			// What one host asked for is new to the others too.
+			if (refresh) for (const other of links.values()) if (other !== link) void push(other, false);
 		} catch (error) {
 			log.warn("runner_quota_failed", { host: link.host, error: (error as Error).message.slice(0, 200) });
 			if (!link.closed && id) link.socket.send({ type: "quota", id, error: "the daemon could not read quota" });

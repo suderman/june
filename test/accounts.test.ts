@@ -316,7 +316,8 @@ test("a Codex login's limits come from its own app-server, else from ChatGPT's u
 
 test("a hung agy usage is given up on quickly and asked again", async () => {
 	const answer = JSON.stringify({ status: "SUCCESS", command: { data: { groups: [{ name: "Gemini Models", buckets: [{ window: "weekly", remaining_fraction: 0.9 }] }] } } });
-	const hung = () => Object.assign(new Error("timeout: Command failed"), { exitCode: 124, stderr: "" });
+	// What runProcess gives for `timeout -k`, killed along with a program deaf to SIGTERM.
+	const hung = () => Object.assign(new Error("timeout -k 1 8: Command failed: timeout -k 1 8 agy1"), { exitCode: undefined, stdout: "", stderr: "" });
 	const busy = () => Object.assign(new Error("timeout: Command failed"), { exitCode: 1, stderr: "Error: retrieving quota summary: context deadline exceeded\n" });
 	const reads = (...answers: (Error | string)[]) => {
 		let asked = 0;
@@ -329,6 +330,8 @@ test("a hung agy usage is given up on quickly and asked again", async () => {
 	};
 	assert.deepEqual((await reads(hung(), busy(), answer)).windows.map((w) => w.remaining), [90]);
 	await assert.rejects(reads(hung(), hung(), hung()), /agy usage failed 3 times: timed out after 8 s$/);
+	const stopped = Object.assign(new Error("timeout -k 1 8: Command failed"), { exitCode: 124, stderr: "" });
+	await assert.rejects(reads(hung(), hung(), stopped), /timed out after 8 s$/);
 	await assert.rejects(reads(hung(), hung(), busy(), answer), /agy usage failed 3 times: retrieving quota summary: context deadline exceeded$/);
 });
 
