@@ -33,9 +33,13 @@ in
       export ANDROID_NDK_HOME=${ndk}
       zig build --system ${deps} -Demit-lib-vt -Dlib-version-string=${version} -Dtarget=aarch64-linux-android \
         -Doptimize=ReleaseFast -Dsimd=false -Dstrip=true -p $TMPDIR/vt
+      # Its wuffs stands in for a missing libc with a free that does nothing (pkg/wuffs/src/main.zig), which would win over
+      # Android's here and leak every buffer the bridge frees.
+      ${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy --redefine-sym free=wuffs_free --redefine-sym calloc=wuffs_calloc \
+        $TMPDIR/vt/lib/libghostty-vt.a
       ${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android33-clang++ -std=c++17 -O2 -fPIC -shared -Wall \
         -I$TMPDIR/vt/include ${./native/june_terminal_jni.cpp} $TMPDIR/vt/lib/libghostty-vt.a \
-        -static-libstdc++ -llog -Wl,--no-undefined -Wl,--gc-sections -s \
+        -static-libstdc++ -llog -ljnigraphics -Wl,--no-undefined -Wl,--gc-sections -s \
         -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -o libjuneterm.so
       runHook postBuild
     '';

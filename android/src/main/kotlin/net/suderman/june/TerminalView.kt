@@ -1,9 +1,11 @@
 package net.suderman.june
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.InputType
 import android.util.TypedValue
@@ -129,6 +131,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         typeface = faces.regular
     }
     private val fill = Paint()
+    private val picturePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    // The pictures on show, by image: its generation, which changes with its pixels, and the bitmap. The main thread's.
+    private var bitmaps = HashMap<Int, Pair<Long, Bitmap?>>()
 
     /** What the keyboard is composing (a swiped or spoken word), drawn at the cursor until it is committed. */
     var composing = ""
@@ -146,6 +151,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     var cellHeight = 1
         private set
     private var baseline = 0f
+    // The cell size the emulator has, which places the pictures.
+    private var toldWidth = 1
+    private var toldHeight = 1
     private var handle = 0L
     private val lock = Any()
     var cols = 0
@@ -181,6 +189,8 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         synchronized(lock) {
             if (handle == 0L) handle = TerminalBridge.nativeCreate(cols, rows, cellWidth, cellHeight, foreground, background, cursorColor, palette)
             else TerminalBridge.nativeResize(handle, cols, rows, cellWidth, cellHeight)
+            toldWidth = cellWidth
+            toldHeight = cellHeight
         }
         onGrid(cols, rows, cellWidth, cellHeight)
     }
@@ -204,6 +214,8 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     fun reset() = synchronized(lock) {
         if (handle != 0L) TerminalBridge.nativeDestroy(handle)
         handle = if (cols > 0) TerminalBridge.nativeCreate(cols, rows, cellWidth, cellHeight, foreground, background, cursorColor, palette) else 0L
+        toldWidth = cellWidth
+        toldHeight = cellHeight
         postInvalidateOnAnimation()
     }
 
@@ -226,7 +238,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     }
 
     /** The screen and its history as text. */
-    fun text(): String = synchronized(lock) { if (handle == 0L) "" else String(TerminalBridge.nativeText(handle), Charsets.UTF_8) }
+    fun text(): String = synchronized(lock) { if (handle == 0L) "" else String(TerminalBridge.nativeText(handle), Charsets.UTF_8) }.replace(PLACEHOLDER, " ")
 
     /** Paste TEXT as the program expects a paste, never as typed Enters. */
     fun paste(text: String) {
@@ -269,6 +281,30 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         recalcGrid()
     }
 
+    /** A picture on the viewport: its image, layer, place in pixels from the grid's corner, and the part of it shown. */
+    private class Picture(val id: Int, val generation: Long, val layer: Int, val place: Rect, val source: Rect)
+
+    /** The snapshot's pictures, with [bitmaps] holding theirs and no others: a picture scrolled away is read again. */
+    private fun pictures(b: ByteBuffer): List<Picture> {
+        fun rect(): Rect {
+            val x = b.int
+            val y = b.int
+            return Rect(x, y, x + b.int, y + b.int)
+        }
+        val list = List(b.short.toInt() and 0xFFFF) { Picture(b.int, b.long, b.get().toInt(), rect(), rect()) }
+        val shown = HashMap<Int, Pair<Long, Bitmap?>>()
+        for (p in list) if (p.id !in shown) shown[p.id] = bitmaps[p.id]?.takeIf { it.first == p.generation } ?: (p.generation to bitmap(p.id))
+        bitmaps = shown
+        return list
+    }
+
+    private fun bitmap(id: Int): Bitmap? {
+        val bytes = synchronized(lock) { if (handle == 0L) return null else TerminalBridge.nativePicture(handle, id) }
+        if (bytes.size < 8) return null
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return Bitmap.createBitmap(b.int, b.int, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(b) }
+    }
+
     override fun onDraw(canvas: Canvas) {
         val bytes = synchronized(lock) { if (handle == 0L) return else TerminalBridge.nativeSnapshot(handle) }
         if (bytes.size < 32) return
@@ -293,10 +329,24 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         if (runChars.size < cs) runChars = CharArray(cs)
         // Style flags that affect glyph rendering: bold, italic, strikethrough, underline.
         val styleMask = 1 or 2 or (1 shl 5) or (1 shl 7)
+        val pictures = pictures(b)
+        // Kitty's order: pictures under the backgrounds, backgrounds, pictures under the text, text, pictures over it.
+        fun drawPictures(layer: Int) {
+            if (pictures.none { it.layer == layer }) return
+            canvas.save()
+            canvas.translate(left, top)
+            canvas.clipRect(0, 0, cs * cellWidth, rs * cellHeight)
+            // Placed by the cell size the emulator last heard, which a pinch runs ahead of.
+            canvas.scale(cellWidth.toFloat() / toldWidth, cellHeight.toFloat() / toldHeight)
+            for (p in pictures) if (p.layer == layer) bitmaps[p.id]?.second?.let { canvas.drawBitmap(it, p.source, p.place, picturePaint) }
+            canvas.restore()
+        }
+        drawPictures(0)
+        val rowStarts = IntArray(rs)
+        val rowCells = IntArray(rs)
         for (y in 0 until rs) {
             val py = top + y * cellHeight
-            val baseY = py + baseline
-            val rowPos = b.position()
+            rowStarts[y] = b.position()
             // Pass 1: coalesce contiguous non-default background runs across the row.
             var bgColor = defaultBg
             var bgStart = -1
@@ -329,9 +379,16 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                 fill.color = bgColor
                 canvas.drawRect(left + bgStart * cellWidth, py, left + cellsRead * cellWidth, py + cellHeight, fill)
             }
+            rowCells[y] = cellsRead
+            if (cellsRead < cs) break
+        }
+        drawPictures(1)
+        for (y in 0 until rs) {
+            val py = top + y * cellHeight
+            val baseY = py + baseline
+            val cellsRead = rowCells[y]
             // Pass 2: coalesce contiguous ASCII runs of matching style; draw non-ASCII graphemes at exact cells.
-            val rowEnd = b.position()
-            b.position(rowPos)
+            b.position(rowStarts[y])
             var runLen = 0
             var runStart = 0
             var runFg = 0
@@ -385,9 +442,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                 }
             }
             flushRun()
-            b.position(rowEnd)
             if (cellsRead < cs) return
         }
+        drawPictures(2)
         if (composing.isNotEmpty() && cx < cs && cy < rs) {
             // The word the keyboard is still composing, over the cursor, underlined as keyboards mark it.
             val px = left + cx * cellWidth
@@ -573,6 +630,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         val cs = b.short.toInt() and 0xFFFF
         val rs = b.short.toInt() and 0xFFFF
         b.short; b.short; b.get(); b.get(); b.get(); b.get(); b.int; b.int; b.int
+        b.position(b.position() + 2 + (b.getShort(b.position()).toInt() and 0xFFFF) * PICTURE_BYTES)
         return List(rs) {
             val line = StringBuilder(cs)
             for (x in 0 until cs) {
@@ -766,6 +824,10 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         /** A find's match: amber under near-black text, as a browser's find shows it. */
         const val MATCH_BG = 0xFFFFC857.toInt()
         const val MATCH_FG = 0xFF14161F.toInt()
+        /** A picture in the snapshot (june_terminal_jni.cpp, nativeSnapshot). */
+        private const val PICTURE_BYTES = 45
+        /** A cell that stands for a piece of a picture (the kitty graphics protocol), and the marks naming the piece. */
+        private val PLACEHOLDER = Regex("\\x{10EEEE}\\p{M}*")
         const val DEFAULT_SP = 12.5f
         const val MIN_SP = 8.5f
         const val MAX_SP = 22f
