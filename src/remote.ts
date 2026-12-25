@@ -95,6 +95,29 @@ export function avatarFile(root: string, path: string): { file: string; type: st
 	return { file, type };
 }
 
+/** Answers with FILE's bytes under HEADERS: all of its SIZE, or the one byte range asked for, so a player can seek. */
+function sendFile(request: IncomingMessage, response: ServerResponse, file: string, size: number, headers: Record<string, string>): void {
+	const all = { ...headers, "accept-ranges": "bytes" };
+	const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ""));
+	let start = 0;
+	let end = size - 1;
+	if (range && (range[1] !== "" || range[2] !== "")) {
+		start = range[1] === "" ? Math.max(0, size - Number(range[2])) : Number(range[1]);
+		end = range[1] !== "" && range[2] !== "" ? Math.min(Number(range[2]), size - 1) : size - 1;
+		if (start > end || start >= size) {
+			response.writeHead(416, { "content-range": `bytes */${size}` });
+			response.end();
+			return;
+		}
+		response.writeHead(206, { ...all, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) });
+	} else response.writeHead(200, { ...all, "content-length": String(size) });
+	if (request.method === "HEAD" || size === 0) {
+		response.end();
+		return;
+	}
+	createReadStream(file, { start, end }).on("error", () => response.destroy()).pipe(response);
+}
+
 export async function startRemote(options: RemoteOptions): Promise<Remote> {
 	const { devices, log } = options;
 	const helloMs = options.helloMs ?? 10_000;
@@ -209,28 +232,13 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 					} catch {
 						return notFound();
 					}
-					const headers: Record<string, string> = {
+					sendFile(request, response, found.path, size, {
 						"content-type": found.mimeType,
-						"accept-ranges": "bytes",
 						"content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.name)}`,
 						"content-security-policy": "sandbox",
 						"x-content-type-options": "nosniff",
 						"cache-control": "private, max-age=60",
-					};
-					const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range ?? ""));
-					let start = 0;
-					let end = size - 1;
-					if (range && (range[1] !== "" || range[2] !== "")) {
-						start = range[1] === "" ? Math.max(0, size - Number(range[2])) : Number(range[1]);
-						end = range[1] !== "" && range[2] !== "" ? Math.min(Number(range[2]), size - 1) : size - 1;
-						if (start > end || start >= size) {
-							response.writeHead(416, { "content-range": `bytes */${size}` });
-							return response.end();
-						}
-						response.writeHead(206, { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) });
-					} else response.writeHead(200, { ...headers, "content-length": String(size) });
-					if (request.method === "HEAD" || size === 0) return response.end();
-					createReadStream(found.path, { start, end }).on("error", () => response.destroy()).pipe(response);
+					});
 				},
 				() => notFound(),
 			);
@@ -272,9 +280,8 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						size = -1;
 					}
 					if (found === undefined || size < 0) return notFound();
-					response.writeHead(200, {
+					sendFile(request, response, found.path, size, {
 						"content-type": found.mimeType,
-						"content-length": String(size),
 						// Opened in place, under its own name. A sandbox keeps a sent HTML or SVG file from running script on
 						// this origin, where the device's paths are.
 						"content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(found.name)}`,
@@ -283,8 +290,6 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						// The inbox drops it after 30 days, so a client asks again rather than keeping it for good.
 						"cache-control": "private, no-cache",
 					});
-					if (request.method === "HEAD") return response.end();
-					createReadStream(found.path).on("error", () => response.destroy()).pipe(response);
 				},
 				() => notFound(),
 			);

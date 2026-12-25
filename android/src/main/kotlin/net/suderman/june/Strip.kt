@@ -365,8 +365,8 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
 internal class Pictures(val attachments: Attachments?, val open: (List<Previewing>, Int) -> Unit)
 
 /**
- * What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "text", "file"), at `path` under the
- * hello's `attached`; or a task's media (board.mjs mediaRefs, "video" and "audio" too), at a "media/" path.
+ * What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "video", "audio", "text", "file"), at
+ * `path` under the hello's `attached`; or a task's media (board.mjs mediaRefs), at a "media/" path.
  */
 data class Previewing(
     val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null,

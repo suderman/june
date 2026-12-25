@@ -9,7 +9,7 @@ import "scroll.mjs" as Scroll
 
 Item {
   id: preview
-  // { kind: "picture" | "pdf" | "text" | "file" (Strip.previewKind), url, name }, or null when closed. Opened from a
+  // { kind: "picture" | "pdf" | "video" | "audio" | "text" | "file" (Strip.previewKind), url, name }, or null when closed. Opened from a
   // message, it also carries `set`, everything the message brought, and `at`, its place there, to step through.
   property var what: null
   property var set: []

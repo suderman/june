@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -621,9 +622,10 @@ internal fun TerminalPage(
         ) {
             StateKey(shownHead.optString("state"), 18.dp, working = shownHead.optString("status") == "working")
             val project = shownHead.optString("project")
-            if (project.isNotEmpty()) Text(project, color = muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+            // A long project name is cut, so it never takes the title's room or squeezes "task ›" to a letter a line.
+            if (project.isNotEmpty()) Text(project, Modifier.widthIn(max = 120.dp), color = muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(shownHead.optString("taskTitle"), Modifier.weight(1f), color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("task ›", color = palette.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text("task ›", color = palette.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
         // Files another app shared, waiting for Jon to send them here or switch first; and how sending is going.

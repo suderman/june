@@ -468,11 +468,14 @@ export function shownFiles(item) {
 
 /**
  * How a preview shows a file of `type`: "picture" fitted to the window, "pdf" a page at a time as the daemon renders
- * them, "text" as its words, or "file", only its name, for anything else. Every preview also offers the browser.
+ * them, "video" and "audio" in the client's own player, "text" as its words, or "file", only its name, for anything
+ * else. Every preview also offers the browser.
  */
 export function previewKind(type) {
 	if (type.startsWith("image/")) return "picture";
 	if (type === "application/pdf") return "pdf";
+	if (type.startsWith("video/")) return "video";
+	if (type.startsWith("audio/")) return "audio";
 	if (type.startsWith("text/") || type === "application/json") return "text";
 	return "file";
 }

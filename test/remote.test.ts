@@ -344,6 +344,12 @@ test("a paired device opens a file a message brought while the inbox keeps it, s
 	assert.equal(pdf.headers.get("content-type"), "application/pdf");
 	assert.equal(pdf.headers.get("content-disposition"), "inline; filename*=UTF-8''My%20notes.pdf");
 	assert.equal(await pdf.text(), "%PDF-1.4 tiny");
+	// A player asks for a part, to seek in a video or a recording June showed.
+	const part = await fetch(`${base}${sent.id}/file/0`, { headers: { range: "bytes=1-3" } });
+	assert.equal(part.status, 206);
+	assert.equal(part.headers.get("content-range"), "bytes 1-3/13");
+	assert.equal(await part.text(), "PDF");
+	assert.equal((await fetch(`${base}${sent.id}/file/0`, { headers: { range: "bytes=99-" } })).status, 416);
 	const html = await fetch(`${base}${sent.id}/file/1`);
 	assert.equal(html.headers.get("content-security-policy"), "sandbox", "a sent page cannot run script on this origin");
 	// Code for a preview, as coloured tokens: the page by its extension, and nothing for a file that is not text.
