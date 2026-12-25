@@ -4,7 +4,7 @@
 // private check of the items that are hers to move, a few minutes after they change and then every hour or so, never
 // while she is busy, the user is chatting, or a heartbeat is due. At night the notice hold in notify.ts keeps whatever
 // she writes from alerting until morning, and her first heartbeat of the day tells the user what moved.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
@@ -12,7 +12,8 @@ import { bool, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { type Conversation, defineExtension, defineTool, type Harness, LiveDoc, section } from "@earendil-works/pi-durable";
 import { isJuneInputText } from "../shared/sources.ts";
 import type { Config, PromptFiles } from "./config.ts";
-import { within } from "./heartbeat.ts";
+import { writeAtomic } from "./harness/files.ts";
+import { answerText, within } from "./heartbeat.ts";
 import { read, replaceIfUnchanged } from "./journal.ts";
 import { admitNotice } from "./notify.ts";
 import type { Logger } from "./runtime.ts";
@@ -199,8 +200,7 @@ function closedLog(state: string): Closed[] {
 function logClosed(state: string, entry: Closed): void {
 	const week = entry.at - 7 * 86_400_000;
 	const kept = [...closedLog(state).filter((c) => c.at >= week), entry];
-	mkdirSync(state, { recursive: true });
-	writeFileSync(join(state, "open-closed.json"), `${JSON.stringify(kept)}\n`);
+	writeAtomic(join(state, "open-closed.json"), `${JSON.stringify(kept)}\n`);
 }
 
 /** One line for an item, as her prompt and her checks show it. */
@@ -433,7 +433,7 @@ export function createOpenPass(options: {
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, notice), BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("open_pass_unanswered", { status: settled.status });
-				const answer = reply((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
+				const answer = answerText((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
 				const left = items(file);
 				const moved = ready.filter((i) => !left.some((l) => l.id === i.id && l.tried > 0)).length;
 				log.info(isQuiet(answer) || answer === "" ? "open_pass_quiet" : "open_pass_spoke", { looked: ready.length, moved, night: !waking });
@@ -445,14 +445,4 @@ export function createOpenPass(options: {
 		return () => clearInterval(timer);
 	};
 	return { start };
-}
-
-function reply(message: unknown): string {
-	const content = (message as { content?: unknown })?.content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.filter((block) => block.type === "text")
-		.map((block) => block.text)
-		.join("")
-		.trim();
 }

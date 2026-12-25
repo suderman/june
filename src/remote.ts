@@ -144,6 +144,12 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 			response.writeHead(404, { "content-type": "text/plain" });
 			response.end("not found\n");
 		};
+		// Nothing above catches what an answer throws, and an unhandled rejection would end the daemon.
+		const failed = (error: Error) => {
+			log.warn("remote_answer_failed", { error: error.message.slice(0, 200) });
+			if (response.headersSent) response.destroy();
+			else notFound();
+		};
 		const [url, query] = (request.url ?? "").split("?") as [string, string | undefined];
 		// The daemon's quota for a paired device, its token as a bearer, so worker hosts never read providers themselves.
 		if (url === "/quota" && request.method === "GET" && options.quota !== undefined) {
@@ -178,8 +184,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 					response.writeHead(200, { "content-type": found.mimeType, "cache-control": "private, max-age=31536000, immutable", "content-length": String(bytes.length) });
 					response.end(request.method === "HEAD" ? undefined : bytes);
 				},
-				() => notFound(),
-			);
+			).catch(failed);
 			return;
 		}
 		// Recall evidence June cited: /evidence/<key>/<line>/<path, URI-encoded as one segment>, as JSON (src/evidence.ts).
@@ -240,8 +245,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						"cache-control": "private, max-age=60",
 					});
 				},
-				() => notFound(),
-			);
+			).catch(failed);
 			return;
 		}
 		// A file, or for a PDF its page count (`/pages`) or one page as a picture (`/page/<p>`, from 1), or for code its
@@ -291,8 +295,7 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						"cache-control": "private, no-cache",
 					});
 				},
-				() => notFound(),
-			);
+			).catch(failed);
 			return;
 		}
 		const m = /^\/avatar\/([\w-]+)\/(.+)$/.exec(url);

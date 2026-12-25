@@ -4,13 +4,13 @@
 // conversation, so the view hides it and its quiet answer exactly as a heartbeat's, and its message goes where the user
 // last spoke. A receipt in the state directory makes it once a day, across restarts.
 import { isJuneInputText } from "../shared/sources.ts";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
-import type { Message } from "@earendil-works/pi-ai";
 import { type Conversation, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { Config, PromptFiles } from "./config.ts";
-import { within } from "./heartbeat.ts";
+import { writeAtomic } from "./harness/files.ts";
+import { answerText, userText, within } from "./heartbeat.ts";
 import { daySection, localStamp, read } from "./journal.ts";
 import { admitNotice } from "./notify.ts";
 import type { Logger } from "./runtime.ts";
@@ -59,12 +59,11 @@ export function createLooseEnds(options: {
 			try {
 				const since = startOf(day);
 				const { messages } = await root.context(BG);
-				const spoke = messages.filter((m) => m.role === "user" && m.timestamp >= since && !isJuneInputText(text(m)));
+				const spoke = messages.filter((m) => m.role === "user" && m.timestamp >= since && !isJuneInputText(userText(m)));
 				const { journalFile, heartbeatFile } = options.files();
 				const found = journalFile === undefined ? undefined : daySection(read(journalFile), day);
 				// The receipt first: a crash after it costs one evening; one before it would ask twice.
-				mkdirSync(options.state, { recursive: true });
-				writeFileSync(receipt, `${JSON.stringify({ day, at: at.getTime() })}\n`);
+				writeAtomic(receipt, `${JSON.stringify({ day, at: at.getTime() })}\n`);
 				// A day the user shared nothing has no loose ends of theirs, whatever June wrote herself, so the model is not asked.
 				if (spoke.length === 0) return log.info("loose_ends_quiet", { day, reason: "user said nothing today" });
 				const chatting = at.getTime() - (spoke.at(-1)?.timestamp ?? 0) < options.chattingMinutes * 60_000;
@@ -73,7 +72,7 @@ export function createLooseEnds(options: {
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, { requestId: `loose-ends:${day}`, content, source: "heartbeat", label: "loose ends" }), BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("loose_ends_unanswered", { day, status: settled.status });
-				const answer = reply((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
+				const answer = answerText((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
 				if (isQuiet(answer) || answer === "") return log.info("loose_ends_quiet", { day });
 				log.info("loose_ends_asked", { day, chars: answer.length });
 			} finally {
@@ -125,19 +124,4 @@ function standing(file: string | undefined): string {
 	} catch {
 		return "";
 	}
-}
-
-function text(m: Message): string {
-	if (m.role !== "user") return "";
-	return typeof m.content === "string" ? m.content : m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
-}
-
-function reply(message: unknown): string {
-	const content = (message as { content?: unknown })?.content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.filter((block) => block.type === "text")
-		.map((block) => block.text)
-		.join("")
-		.trim();
 }

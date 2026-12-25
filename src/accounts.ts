@@ -978,27 +978,6 @@ export async function quotas(
 	return out.sort((a, b) => a.provider.localeCompare(b.provider) || a.number - b.number);
 }
 
-/**
- * Fill any locally failed or empty quota rows (for instance, a worker host whose idle token lapsed) from a daemon
- * host's fresher read of the same provider account, checking email equality when both carry one.
- */
-export function mergeQuotas(local: readonly Quota[], remote: readonly Quota[], host: string): Quota[] {
-	return local.map((row) => {
-		if (!row.error && row.fetched && row.windows.length) return row;
-		const peer = remote.find(
-			(r) =>
-				r.provider === row.provider &&
-				r.number === row.number &&
-				!r.error &&
-				r.fetched &&
-				r.windows.length &&
-				(!row.email || !r.email || row.email === r.email),
-		);
-		if (!peer) return row;
-		return { ...peer, ...(row.label ? { label: row.label } : {}), source: `${host}/${peer.source ?? host}` };
-	});
-}
-
 /** How long an account waits after its provider rate limits a read, and the least time between reads of it. */
 export const BACKOFF_S = 600;
 export const MIN_READ_S = 60;
@@ -1150,7 +1129,7 @@ const OAUTH: Partial<Record<Provider, { url: string; clientId: string; scope?: s
 	openai: { url: "https://auth.openai.com/oauth/token", clientId: "app_EMoamEEZ73f0CkXaXp7hrann", scope: "openid profile email" },
 };
 
-const writePrivate = (file: string, value: unknown) => {
+export const writePrivate = (file: string, value: unknown) => {
 	writeFileSync(`${file}.june-tmp`, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
 	renameSync(`${file}.june-tmp`, file);
 };

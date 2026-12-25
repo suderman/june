@@ -2,12 +2,13 @@
 // every conflict copy under the Org root that adds nothing, and any Org copy left for judgment goes to June as a private,
 // heartbeat-tagged look, so she reconciles it with the same skill coding agents use. A receipt in the state directory
 // makes it once a day, across restarts.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { type Conversation, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { Config } from "./config.ts";
-import { within } from "./heartbeat.ts";
+import { writeAtomic } from "./harness/files.ts";
+import { answerText, within } from "./heartbeat.ts";
 import { opened } from "./loose.ts";
 import { admitNotice } from "./notify.ts";
 import type { Logger } from "./runtime.ts";
@@ -70,8 +71,7 @@ export function createConflicts(options: {
 			busy = true;
 			try {
 				// The receipt first: a crash after it costs one night; one before it could ask twice.
-				mkdirSync(options.state, { recursive: true });
-				writeFileSync(receipt, `${JSON.stringify({ day, at: at.getTime() })}\n`);
+				writeAtomic(receipt, `${JSON.stringify({ day, at: at.getTime() })}\n`);
 				const { retired, left } = parseSweep(await run([ORG_CONFLICT, "sweep", options.root], 120_000));
 				const judge = left.filter((each) => each.status === "diverged" || each.status === "orphan");
 				log.info("conflicts_swept", { day, retired, left: left.length, judge: judge.length });
@@ -80,7 +80,7 @@ export function createConflicts(options: {
 				const id = await root.commit((tx) => admitNotice(tx, root, root.id, { requestId: `conflicts:${day}`, content, source: "heartbeat", label: "sync conflicts" }), BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("conflicts_unanswered", { day, status: settled.status });
-				const answer = reply((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
+				const answer = answerText((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
 				log.info(isQuiet(answer) || answer === "" ? "conflicts_quiet" : "conflicts_told", { day });
 			} finally {
 				busy = false;
@@ -99,14 +99,4 @@ export function prompt({ retired, judge }: { retired: number; judge: readonly Le
 		`Read the org-conflicts skill with skill_read and resolve each one now: merge what a copy alone holds into its live file, then retire the copy. For a long or tangled one, hand it to a working context with work, naming the skill and the copy, rather than reading long diffs here. ${User()} keeps backups and wants these handled without being asked.`,
 		`When you are done, answer with exactly ${QUIET} and nothing else, unless something truly needs ${user()}; then answer with only a short message for them.`,
 	].join("\n\n");
-}
-
-function reply(message: unknown): string {
-	const content = (message as { content?: unknown })?.content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.filter((block) => block.type === "text")
-		.map((block) => block.text)
-		.join("")
-		.trim();
 }

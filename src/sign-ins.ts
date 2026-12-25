@@ -2,9 +2,10 @@
 // writes the ones that kept failing, even on a fresh look, to a file: {"sites": {ORIGIN: {"incident": {"kind", "since"}}}}.
 // June hears of each incident once. One that ends leaves the file, so the next one, with a new `since`, is news again.
 // Only the host name, the kind and the time reach her, each checked here, whatever else the file holds.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
+import { writeAtomic } from "./harness/files.ts";
 import { localStamp } from "./journal.ts";
 import type { Logger } from "./runtime.ts";
 import { User, user } from "./user.ts";
@@ -64,11 +65,9 @@ export function createSignIns(options: { config: NonNullable<Config["signIns"]>;
 				`${User()} signs in there themselves. Do not open, reload or sign in to these sites for this.`,
 			].join("\n"),
 			told: () => {
-				mkdirSync(options.state, { recursive: true });
 				// What ended drops out with it.
 				const keys = [...before.filter((key) => incidents.some((each) => each.key === key)), ...fresh.map((each) => each.key)];
-				writeFileSync(`${toldFile}.tmp`, `${JSON.stringify({ told: keys })}\n`);
-				renameSync(`${toldFile}.tmp`, toldFile);
+				writeAtomic(toldFile, `${JSON.stringify({ told: keys })}\n`);
 				log.info("sign_ins_told", { count: fresh.length });
 			},
 		};

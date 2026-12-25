@@ -2,7 +2,7 @@
 // its harness writes, the way the task sheet reads the Org file Emacs edits (Jon, 2026-12-13). Tool calls fold into a
 // count with their names, and thinking stays out. The live terminal stays the one place the session runs; the sheet
 // answers it by typing into that terminal (Herdr.say).
-import { SAID_AGENTS, SESSION_FILE, SESSION_ID } from "./said.ts";
+import { SAID_AGENTS, SESSION_FILE, SESSION_ID, time } from "./said.ts";
 
 export type ThreadItem =
 	| { kind: "you"; text: string; at?: number; pictures?: string[] }
@@ -80,12 +80,6 @@ export function threadArgs(agent: string, session: string | undefined, pid: numb
 	const most = (n: number) => String(Math.max(1000, Math.floor(n)));
 	return [agent, session !== undefined && SESSION.test(session) ? session : "-", pid !== undefined && Number.isInteger(pid) && pid > 0 ? String(pid) : "0", most(bytes), most(raw)];
 }
-
-const time = (value: unknown): number | undefined => {
-	if (typeof value === "number" && Number.isFinite(value)) return value;
-	const t = typeof value === "string" ? Date.parse(value) : NaN;
-	return Number.isFinite(t) ? t : undefined;
-};
 
 const cut = (text: string): string => (text.length > THREAD_TEXT ? `${text.slice(0, THREAD_TEXT - 1)}…` : text);
 

@@ -4,12 +4,13 @@
 // and its quiet answers, showing only a real message. Like patter and the reflection, it is an in-memory loop
 // with a receipt in the state directory, so a restart neither skips a beat for long nor repeats one.
 import { isJuneInputText } from "../shared/sources.ts";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { type Conversation, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { Config, PromptFiles } from "./config.ts";
+import { writeAtomic } from "./harness/files.ts";
 import { admitNotice } from "./notify.ts";
 import type { Logger } from "./runtime.ts";
 import { isQuiet, QUIET } from "./transcript.ts";
@@ -62,12 +63,11 @@ export function createHeartbeat(options: {
 			busy = true;
 			try {
 				const { messages } = await root.context(BG);
-				const said = messages.findLast((m) => m.role === "user" && !isJuneInputText(text(m)));
+				const said = messages.findLast((m) => m.role === "user" && !isJuneInputText(userText(m)));
 				const chatting = said !== undefined && at.getTime() - said.timestamp < config.chattingMinutes * 60_000;
 				const lines = (await options.situation.render(at)).split("\n").slice(2);
 				// The receipt first: a crash after it costs one beat; one before it would repeat the beat.
-				mkdirSync(options.state, { recursive: true });
-				writeFileSync(receiptFile, `${JSON.stringify({ at: at.getTime(), lines })}\n`);
+				writeAtomic(receiptFile, `${JSON.stringify({ at: at.getTime(), lines })}\n`);
 				// Mail since the last check, or the last cadence on a first check, so a restart does not replay the morning.
 				const mail = options.mail ? await options.mail.render(new Date(before.at || at.getTime() - config.everyMinutes * 60_000), at) : "";
 				const recall = options.recall ? await options.recall.render(at) : "";
@@ -82,7 +82,7 @@ export function createHeartbeat(options: {
 				if (settled.status !== "done") return log.warn("heartbeat_unanswered", { status: settled.status });
 				// Only now: a check that never got an answer brings them again.
 				signIns?.told();
-				const answer = reply((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
+				const answer = answerText((await root.commit((tx) => tx.entry(settled.answer!), BG))?.model?.[0]);
 				if (isQuiet(answer) || answer.trim() === "") return log.info("heartbeat_quiet", {});
 				log.info("heartbeat_spoke", { chars: answer.length });
 			} finally {
@@ -136,12 +136,14 @@ export function within(at: Date, { start, end }: { start: string; end: string })
 	return from <= to ? now >= from && now < to : now >= from || now < to;
 }
 
-function text(m: Message): string {
+/** The words of a user message, "" for any other. */
+export function userText(m: Message): string {
 	if (m.role !== "user") return "";
 	return typeof m.content === "string" ? m.content : m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
 }
 
-function reply(message: unknown): string {
+/** The words of a settled answer, as the model wrote them. */
+export function answerText(message: unknown): string {
 	const content = (message as { content?: unknown })?.content;
 	if (!Array.isArray(content)) return "";
 	return content

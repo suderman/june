@@ -3,9 +3,10 @@
 // from Jon's declared config in ~/.agents/claude (state.json, mcp.json), so a new login opens like the others.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type Places, type Slot, trust } from "./accounts.ts";
+import { type Places, type Slot, trust, writePrivate } from "./accounts.ts";
+import { onPath } from "./harness/files.ts";
 
 const readJson = (file: string): any => {
 	try {
@@ -14,24 +15,6 @@ const readJson = (file: string): any => {
 		return undefined;
 	}
 };
-
-const writePrivate = (file: string, value: unknown) => {
-	writeFileSync(`${file}.june-tmp`, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
-	renameSync(`${file}.june-tmp`, file);
-};
-
-/** Whether `command` is an executable on PATH, or at that path. */
-export function onPath(command: string, path = process.env.PATH ?? ""): boolean {
-	const candidates = command.includes("/") ? [command] : path.split(":").filter(Boolean).map((dir) => join(dir, command));
-	return candidates.some((file) => {
-		try {
-			accessSync(file, constants.X_OK);
-			return statSync(file).isFile();
-		} catch {
-			return false;
-		}
-	});
-}
 
 /**
  * The folders Claude should trust without asking: /tmp, home, ~/src and ~/org, and every checkout under those two. A

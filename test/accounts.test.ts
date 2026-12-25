@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, codexWindows, googleWindows, inUse, loginCommand, mergeQuotas, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
+import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, codexWindows, googleWindows, inUse, loginCommand, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { failOver, retryAt } from "../src/models.ts";
 import { tempDir } from "./helpers.ts";
@@ -586,30 +586,6 @@ test("provider-reported quota groups share pools across models, fail closed on u
 	});
 	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => JSON.stringify({ status: "ERROR" }) }), /agy usage failed 3 times: ERROR/);
 	await assert.rejects(() => readQuota("google", { token: "t", source: "agy1" }, noFetch, { places: agyPlaces, run: async () => "not signed in" }), /printed no JSON/);
-
-	// Worker-host fallback fills lapsed local accounts from the daemon host when provider, number and email match.
-	const merged = mergeQuotas(
-		[
-			{ provider: "google", number: 1, label: "home", email: "a@x", windows: [], error: "expired" },
-			{ provider: "anthropic", number: 1, label: "home", email: "a@x", windows: [], error: "expired" },
-			{ provider: "openai", number: 2, label: "work", email: "b@x", source: "codex2", fetched: now / 1000, windows: [{ name: "Weekly", remaining: 73 }] },
-		],
-		[
-			{ provider: "google", number: 1, email: "a@x", source: "agy1", fetched: now / 1000, windows: [{ name: "Weekly", remaining: 87, group: "Gemini Models" }], groups: [{ name: "Gemini Models", models: ["Gemini 4 Neon"] }] },
-			{ provider: "anthropic", number: 1, email: "other@x", source: "claude1", fetched: now / 1000, windows: [{ name: "Weekly", remaining: 99 }] },
-			{ provider: "openai", number: 2, email: "b@x", source: "codex2", fetched: now / 1000, windows: [{ name: "Weekly", remaining: 50 }] },
-		],
-		"kit",
-	);
-	assert.equal(merged[0]!.source, "kit/agy1");
-	assert.equal(merged[0]!.error, undefined);
-	assert.equal(merged[0]!.windows[0]!.remaining, 87);
-	assert.equal(merged[0]!.label, "home");
-	// Mismatched email is never merged across accounts.
-	assert.equal(merged[1]!.error, "expired");
-	// Healthy local readings stay local.
-	assert.equal(merged[2]!.source, "codex2");
-	assert.equal(merged[2]!.windows[0]!.remaining, 73);
 });
 
 test("an idle login's lapsed token is renewed into the harness's own file; a busy one is left alone", async (t) => {

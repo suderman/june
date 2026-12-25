@@ -12,6 +12,8 @@ import type { Message, Models } from "@earendil-works/pi-ai";
 import { type Conversation, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { Logger } from "./runtime.ts";
 import type { Config, ModelChoice, PromptFiles } from "./config.ts";
+import { writeAtomic } from "./harness/files.ts";
+import { userText } from "./heartbeat.ts";
 import { checkJournalConflicts, DIGEST, daySection, entryUnder, localStamp, type Period, putDigest, read, replaceDay, replaceIfUnchanged } from "./journal.ts";
 import { checkConflicts, memoryBrief } from "./memory.ts";
 import { applyPeople, type PersonUpdate } from "./people.ts";
@@ -119,8 +121,7 @@ export function createReflection(options: {
 		}
 	};
 	const mark = (key: "day" | Period, date: string) => {
-		mkdirSync(options.state, { recursive: true });
-		writeFileSync(receipt, `${JSON.stringify({ ...receipts(), [key]: date })}\n`);
+		writeAtomic(receipt, `${JSON.stringify({ ...receipts(), [key]: date })}\n`);
 	};
 	let busy = false;
 	/** A failed pass waits before trying again, so a broken model or file is not asked every minute. */
@@ -138,7 +139,7 @@ export function createReflection(options: {
 			if (!nightly && due === undefined) return;
 			if ((await harness.snapshot(LiveDoc, root.id, BG))?.run !== undefined) return;
 			const { messages } = await root.context(BG);
-			const last = messages.findLast((m) => m.role === "user" && !isJuneInputText(text(m)));
+			const last = messages.findLast((m) => m.role === "user" && !isJuneInputText(userText(m)));
 			if (last !== undefined && at.getTime() - last.timestamp < config.quietMinutes * 60_000) return;
 			busy = true;
 			try {
@@ -406,11 +407,6 @@ function checkDay(day: unknown, heading: string): string {
 	if (lines.slice(1).some((line) => /^\*{1,3} /.test(line))) throw new Error("reflection wrote a heading above an entry");
 	if (!lines.some((line) => line.startsWith("**** "))) throw new Error("reflection left the day empty");
 	return lines.join("\n");
-}
-
-function text(m: Message): string {
-	if (m.role !== "user") return "";
-	return typeof m.content === "string" ? m.content : m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
 }
 
 /** The people a nightly pass returned, or an error for anything malformed, so nothing is written from a bad answer. */

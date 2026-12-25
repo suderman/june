@@ -101,7 +101,8 @@ export function parseLimits(output: string, agents: ReadonlyMap<string, string>)
 	return out;
 }
 
-const time = (value: unknown): number | undefined => {
+/** A session file's timestamp in ms, from a number or a date string. */
+export const time = (value: unknown): number | undefined => {
 	if (typeof value === "number" && Number.isFinite(value)) return value;
 	const t = typeof value === "string" ? Date.parse(value) : NaN;
 	return Number.isFinite(t) ? t : undefined;

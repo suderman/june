@@ -2,9 +2,10 @@
 // Slack, Telegram, iMessage and Google Messages, and email threads, where someone else spoke last and the user has not
 // answered on that channel. Like mail, June sees it framed as outside text; what is new since her last check comes in
 // full, and what she has already seen in a short line, so a check every hour does not present old news as new.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
+import { writeAtomic } from "./harness/files.ts";
 import type { Logger } from "./runtime.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 import { user } from "./user.ts";
@@ -69,8 +70,7 @@ export function createRecall(options: { config: Config["recall"]; log: Logger; s
 		if (items === undefined) return "";
 		const before = seen();
 		// Only what still waits is kept, so a conversation answered and raised again counts as new.
-		mkdirSync(options.state, { recursive: true });
-		writeFileSync(seenFile, `${JSON.stringify(Object.fromEntries(items.map((w) => [key(w), w.timestamp])))}\n`);
+		writeAtomic(seenFile, `${JSON.stringify(Object.fromEntries(items.map((w) => [key(w), w.timestamp])))}\n`);
 		const fresh = items.filter((w) => before[key(w)] === undefined || Date.parse(w.timestamp) > Date.parse(before[key(w)]!));
 		return section(fresh, items.filter((w) => !fresh.includes(w)), config.days, at);
 	};

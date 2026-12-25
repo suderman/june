@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
@@ -360,6 +360,11 @@ test("a paired device opens a file a message brought while the inbox keeps it, s
 	assert.equal((await fetch(`${base}${sent.id}/file/0/highlight`)).status, 404, "a PDF is not code");
 	assert.equal(html.headers.get("x-content-type-options"), "nosniff");
 	assert.equal(await html.text(), page);
+	// A file that cannot be read any more answers as missing; thrown unhandled, it would end the daemon.
+	const inbox = (await readdir(tmp.dir, { recursive: true })).filter((name) => name.endsWith("page.html"));
+	assert.equal(inbox.length, 1);
+	await chmod(join(tmp.dir, inbox[0]!), 0);
+	assert.equal((await fetch(`${base}${sent.id}/file/1/highlight`)).status, 404);
 	assert.equal((await fetch(`${base}${sent.id}/file/3`)).status, 404, "only the files it brought");
 
 	// A PDF's pages, for a preview: its count, then each page as a picture.

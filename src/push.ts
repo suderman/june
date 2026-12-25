@@ -9,9 +9,9 @@
 // things need the user, or which permissions and questions wait changes, it posts "floor", and the phone reads the
 // agents board itself to keep its quiet ongoing notification current (android FloorNotice.kt). A push carries only
 // that word, so no task's words pass through ntfy.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import type { Agents, Boards } from "./board.ts";
+import { writeAtomic } from "./harness/files.ts";
 import type { Logger } from "./runtime.ts";
 
 type Post = (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
@@ -78,9 +78,8 @@ export class Pushes {
 		this.#endpoints[device] = endpoint;
 		if (floor) this.#floorDevices.add(device);
 		else this.#floorDevices.delete(device);
-		mkdirSync(dirname(this.#o.file), { recursive: true });
 		const kept = Object.fromEntries(Object.entries(this.#endpoints).map(([d, e]) => [d, this.#floorDevices.has(d) ? { endpoint: e, floor: true } : e]));
-		writeFileSync(this.#o.file, `${JSON.stringify(kept)}\n`);
+		writeAtomic(this.#o.file, `${JSON.stringify(kept)}\n`);
 		this.#o.log.info("push_registered", { device });
 		this.#watch();
 	}

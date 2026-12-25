@@ -3,13 +3,14 @@
 // small ledger. When a run reaches LOOK, HOLD, or DONE, or its agent is blocked, the change waits in the ledger until the
 // user's waking hours and at least `gapMinutes` since her last such notice, then all pending changes reach June as one
 // [watch] input, which she turns into a short message. Tasks she queued herself are left to their follow tasks.
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import type { Conversation, Harness, RegistrySnapshot, TaskId } from "@earendil-works/pi-durable";
 import type { Logger } from "./runtime.ts";
 import type { Config } from "./config.ts";
+import { writeAtomic } from "./harness/files.ts";
 import { within } from "./heartbeat.ts";
 import { admitNotice, clankerNote, clankerSaid, holdsNights, type Notice, type WorkerHeadline } from "./notify.ts";
 import { appendParity, type SubscriptionMode, tell, toldSince } from "./run-news.ts";
@@ -72,11 +73,8 @@ export function createWatch(options: {
 		}
 	};
 	const save = (ledger: Ledger) => {
-		mkdirSync(options.state, { recursive: true });
 		// Whole or not at all: a half-written ledger reads as none, and the watch would learn every run again.
-		const temp = `${file}.${process.pid}.tmp`;
-		writeFileSync(temp, `${JSON.stringify(ledger)}\n`);
-		renameSync(temp, file);
+		writeAtomic(file, `${JSON.stringify(ledger)}\n`);
 	};
 
 	/** Every run record on `host`, or undefined when it cannot be reached, such as a laptop asleep. */

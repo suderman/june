@@ -2,8 +2,8 @@
 // alerts `app`, as one answering a phone message or a notice routed there does) is posted to the user's ntfy topic,
 // once, unless the June app has the conversation open, where it already shows. A tap opens the app on it. The watcher
 // reads the same folded view clients do; a receipt of the newest entry it has seen keeps a restart from sending again.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
+import { writeAtomic } from "./harness/files.ts";
 import { orgToMarkdown } from "./org.ts";
 import type { Reply } from "./protocol.ts";
 import type { Logger } from "./runtime.ts";
@@ -45,10 +45,7 @@ export function createNtfy(options: {
 		seen = Number(JSON.parse(readFileSync(options.state, "utf8")).seen) || undefined;
 	} catch {}
 	let items: ViewItem[] = [];
-	const save = () => {
-		mkdirSync(dirname(options.state), { recursive: true });
-		writeFileSync(options.state, `${JSON.stringify({ seen })}\n`);
-	};
+	const save = () => writeAtomic(options.state, `${JSON.stringify({ seen })}\n`);
 	const send = (item: Extract<ViewItem, { kind: "assistant" }>) =>
 		post(options.url, { method: "POST", body: notificationText(item), headers: { Title: "June", Click: OPEN_APP, Tags: "speech_balloon" } }).then(
 			(r) => (r.ok ? options.log.info("ntfy_sent", { item: item.id }) : options.log.warn("ntfy_refused", { item: item.id, status: r.status })),

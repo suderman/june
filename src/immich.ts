@@ -249,7 +249,7 @@ export function watchImmich(immich: Immich, options: { file: string; everyMs?: n
 		try {
 			const response = await get(`${immich.url}/api/server/ping`, { redirect: "error", signal: AbortSignal.timeout(5_000) });
 			if (response.redirected) throw new Error("Redirected response");
-		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			record(true);
 		} catch (error) {
 			record(false, (error as Error).message);
