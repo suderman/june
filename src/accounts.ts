@@ -80,6 +80,8 @@ export const HARNESSES: Record<HarnessName, Harness> = Object.fromEntries(
 	}),
 ) as Record<HarnessName, Harness>;
 
+export const isHarness = (name: string): name is HarnessName => Object.hasOwn(HARNESSES, name);
+
 /** Whether each login of a harness gets its own folder, by a variable or a flag. */
 const hasFolders = (spec: Harness) => !!(spec.env || spec.folderFlag);
 
@@ -94,15 +96,15 @@ export function accountsConfig(raw: unknown): AccountsConfig {
 	const { commands = {}, ...counts } = raw as Record<string, unknown>;
 	const harnesses: AccountsConfig["harnesses"] = {};
 	for (const [name, count] of Object.entries(counts)) {
-		if (!(name in HARNESSES)) throw new Error(`accounts.${name}: unknown harness; known are ${Object.keys(HARNESSES).join(", ")}`);
+		if (!isHarness(name)) throw new Error(`accounts.${name}: unknown harness; known are ${Object.keys(HARNESSES).join(", ")}`);
 		if (!(Number.isInteger(count) && (count as number) >= 1 && (count as number) <= 9)) throw new Error(`accounts.${name} must be a count from 1 to 9`);
-		if (!hasFolders(HARNESSES[name as HarnessName]) && (count as number) > 1)
+		if (!hasFolders(HARNESSES[name]) && (count as number) > 1)
 			throw new Error(`accounts.${name}: one account per host, since June has no way to give it an account folder`);
-		harnesses[name as HarnessName] = count as number;
+		harnesses[name] = count as number;
 	}
 	if (typeof commands !== "object" || commands === null || Array.isArray(commands)) throw new Error("accounts.commands must be an object");
 	for (const [name, command] of Object.entries(commands)) {
-		if (!(name in HARNESSES)) throw new Error(`accounts.commands.${name}: unknown harness`);
+		if (!isHarness(name)) throw new Error(`accounts.commands.${name}: unknown harness`);
 		if (!(typeof command === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(command))) throw new Error(`accounts.commands.${name} must be a command name`);
 	}
 	return { harnesses, commands: commands as AccountsConfig["commands"] };
@@ -487,7 +489,7 @@ const readJson = (file: string): any => {
 export type Login = { email?: string; token?: string; expires?: number; accountId?: string; longLived?: boolean; /** A Claude /login's token kept beside a one-year one, which alone may read the account. */ profile?: string; source: string };
 
 /** The login in `slot` on this host, if any. */
-export async function login(slot: Slot, run: Run = runProcess): Promise<Login | undefined> {
+export async function login(slot: Slot): Promise<Login | undefined> {
 	const dir = slot.dir;
 	switch (slot.harness) {
 		case "claude": {
@@ -550,18 +552,19 @@ export async function login(slot: Slot, run: Run = runProcess): Promise<Login | 
 export type SlotStatus = Slot & { label?: string; expected?: string; email?: string; loggedIn: boolean; problems: string[] };
 
 /** Each configured login on this host: present, as whom, and whether that is who its number says. */
-export async function status(config: AccountsConfig, people: People, p: Places = places(), run: Run = runProcess): Promise<SlotStatus[]> {
+export async function status(config: AccountsConfig, people: People, p: Places = places()): Promise<SlotStatus[]> {
 	const out: SlotStatus[] = [];
 	for (const slot of slots(config, p)) {
 		const expected = people.emails.get(slot.provider)?.get(slot.number);
 		const label = people.labels.get(slot.number);
 		const problems: string[] = [];
-		if (slot.dir && !existsSync(slot.dir)) problems.push("no account folder; run june accounts apply");
+		const missing = slot.dir !== undefined && !existsSync(slot.dir);
+		if (missing) problems.push("no account folder; run june accounts apply");
 		if (!existsSync(join(p.links, slot.name))) problems.push("no wrapper on PATH; run june accounts apply");
 		const marker = HARNESSES[slot.harness].marker;
-		if (marker && slot.dir && existsSync(slot.dir) && !markerFresh(join(slot.dir, marker)))
+		if (marker && slot.dir && !missing && !markerFresh(join(slot.dir, marker)))
 			problems.push(`${marker} is missing or lapsing, so ${slot.harness} would use the shared keyring login; run june accounts apply`);
-		const found = slot.dir && !existsSync(slot.dir) ? undefined : await login(slot, run);
+		const found = missing ? undefined : await login(slot);
 		if (found?.email && expected && found.email !== expected) problems.push(`logged in as ${found.email}, but ACCOUNTS.org says ${expected}`);
 		if (!expected) problems.push(`ACCOUNTS.org names no ${PROVIDERS[slot.provider]} account ${slot.number}`);
 		out.push({ ...slot, ...(label ? { label } : {}), ...(expected ? { expected } : {}), ...(found?.email ? { email: found.email } : {}), loggedIn: !!found, problems });
@@ -944,11 +947,11 @@ export async function quotas(
 		const found: Login[] = [];
 		for (const s of candidates) {
 			if (s.dir && !existsSync(s.dir)) continue;
-			let l = await login(s, options.run);
+			let l = await login(s);
 			const renew = () => refresh(s, { ...(options.fetcher ? { fetcher: options.fetcher } : {}), now, ...(options.busy ? { busy: options.busy } : {}), ...(options.run ? { run: options.run } : {}), ...(options.places ? { places: options.places } : {}) });
 			// An idle login's token lapses (Claude's after eight hours); renew it as the harness would. agy usage renews its own.
 			if (l?.token && s.harness !== "agy" && l.expires !== undefined && l.expires <= now + 300_000) {
-				if ((await renew()) === "refreshed") l = await login(s, options.run);
+				if ((await renew()) === "refreshed") l = await login(s);
 			}
 			if (l?.longLived) {
 				const profile = await profileToken(s, now, renew);

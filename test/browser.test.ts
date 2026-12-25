@@ -215,6 +215,7 @@ test("refused actions send no input: newlines, credentials, disabled, stale, cov
 	await assert.rejects(browser.type(TAB_A, refOf(look, "Password"), "hunter2"), /refused: .*never type credentials/);
 	await assert.rejects(browser.type(TAB_A, refOf(look, "Add"), "x"), /refused: .*not a field/);
 	await assert.rejects(browser.click(TAB_A, refOf(look, "Off")), /refused: That control is disabled/);
+	await assert.rejects(browser.key(TAB_A, "constructor" as Parameters<Browser["key"]>[1], undefined), /refused: Only .* can be pressed/);
 	await assert.rejects(browser.key(TAB_A, "Enter", undefined), /refused: Name the focused control/);
 	await assert.rejects(browser.key(TAB_A, "Enter", refOf(look, "Message")), /refused: .*does not have focus/);
 	await assert.rejects(browser.navigate(TAB_A, "javascript:alert(1)"), /refused: Only http and https/);
@@ -265,7 +266,7 @@ test("other people's sites get a person's pace; the user's local pages do not", 
 });
 
 test("a break after input began is uncertain and says how far it got; a stop while waiting sends nothing", async (t) => {
-	const fake = await fakeBrowser([desk()], { onInput: (method, params, ws, n) => (method === "Input.dispatchKeyEvent" && n === 8 ? (ws.terminate(), true) : false) });
+	const fake = await fakeBrowser([desk()], { onInput: (method, _params, ws, n) => (method === "Input.dispatchKeyEvent" && n === 8 ? (ws.terminate(), true) : false) });
 	t.after(fake.close);
 	const browser = new Browser({ endpoint: fake.endpoint });
 	await assert.rejects(browser.type(TAB_A, refOf(await browser.inspect(TAB_A), "Message"), "hello"), /uncertain: The action broke off after typing 2 characters: .*inspect the tab before doing anything else/);

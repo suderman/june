@@ -20,6 +20,7 @@ test("a help flag prints that command's usage and is never sent as a message or 
 	assert.match(ask.stdout, /^usage:\n  june ask \[--json\] TEXT/);
 	assert.doesNotMatch(ask.stdout, /june status/, "only the command asked about");
 
+	assert.match(run("ask", "--json", "--help").stdout, /^usage:\n  june ask /);
 	const quota = run("quota", "-h");
 	assert.equal(quota.status, 0);
 	assert.match(quota.stdout, /june quota \[NAME\]/);
@@ -30,6 +31,27 @@ test("a help flag prints that command's usage and is never sent as a message or 
 	const words = run("ask", "what", "does", "ls", "-h", "do");
 	assert.equal(words.status, 3, "it went looking for the daemon");
 	assert.doesNotMatch(words.stdout, /usage:/);
+});
+
+test("a failed login command cannot report success from a previous sign-in", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const bin = join(tmp.dir, ".local/bin");
+	const account = join(tmp.dir, ".local/state/june/accounts/codex1");
+	await mkdir(bin, { recursive: true });
+	await mkdir(account, { recursive: true });
+	await writeFile(join(tmp.dir, "config.json"), JSON.stringify({ accounts: { codex: 1 } }));
+	await writeFile(join(tmp.dir, "ACCOUNTS.org"), "| Number | OpenAI |\n| 1 | one@example.org |\n");
+	await writeFile(join(account, "auth.json"), JSON.stringify({ tokens: { access_token: "old" } }));
+	const env = { ...process.env, HOME: tmp.dir, PATH: bin, JUNE_CONFIG_DIR: tmp.dir, JUNE_DATA_DIR: tmp.dir, JUNE_STATE_DIR: tmp.dir };
+	const login = () => spawnSync(process.execPath, [cli, "accounts", "login", "codex1"], { env, encoding: "utf8" });
+	await writeFile(join(bin, "codex1"), "#!/bin/sh\nexit 7\n", { mode: 0o700 });
+	const failed = login();
+	assert.equal(failed.status, 1, failed.stdout);
+	assert.match(failed.stderr, /codex1.*exit.*7/);
+	assert.doesNotMatch(failed.stdout, /signed in as/);
+	await writeFile(join(bin, "codex1"), "#!/no/such/interpreter\n");
+	assert.match(login().stderr, /codex1.*ENOENT/);
 });
 
 test("status uses the explicit SSH destination with malformed or missing local topology", async (t) => {

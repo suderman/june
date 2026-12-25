@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
-import { HARNESSES, type HarnessName, type Quota, rank, resolveGroup, type SlotStatus } from "./accounts.ts";
+import { HARNESSES, type HarnessName, isHarness, type Quota, rank, resolveGroup, type SlotStatus } from "./accounts.ts";
 import { expandHome } from "./config.ts";
 import type { AgentSummary } from "./tools/herdr.ts";
 
@@ -67,7 +67,7 @@ export function parseCards(text: string): Card[] {
 		if (!slug) problems.push("no name");
 		const harness = props.HARNESS?.toLowerCase();
 		if (!harness) problems.push("no :HARNESS:");
-		else if (!(harness in HARNESSES)) problems.push(`:HARNESS: ${harness} is not one of ${Object.keys(HARNESSES).join(", ")}`);
+		else if (!isHarness(harness)) problems.push(`:HARNESS: ${harness} is not one of ${Object.keys(HARNESSES).join(", ")}`);
 		if (!props.HOST) problems.push("no :HOST:");
 		const effort = props.EFFORT?.toLowerCase();
 		if (effort && !(EFFORTS as readonly string[]).includes(effort)) problems.push(`:EFFORT: ${effort} is not one of ${EFFORTS.join(", ")}`);
@@ -80,7 +80,7 @@ export function parseCards(text: string): Card[] {
 			name,
 			slug,
 			...(props.HOST ? { host: props.HOST } : {}),
-			...(harness && harness in HARNESSES ? { harness: harness as HarnessName } : {}),
+			...(harness && isHarness(harness) ? { harness } : {}),
 			...(props.MODEL ? { model: props.MODEL } : {}),
 			...(effort ? { effort } : {}),
 			...(tasks && !Number.isNaN(tasks) ? { tasks } : {}),
@@ -232,7 +232,7 @@ export function launchInstructions(card: Card, taskFile?: string): string {
  * instructions flag prepend the card's instructions to the prompt, and an interactive start without a prompt goes without them.
  */
 export function launchArgs(card: Card, prompt?: string): string[] {
-	if (!card.harness || !(card.harness in HARNESS_TABLE)) throw new Error(`${card.name} has no harness`);
+	if (!card.harness || !isHarness(card.harness)) throw new Error(`${card.name} has no harness`);
 	const { cli } = HARNESS_TABLE[card.harness];
 	const { model, effort } = card;
 	const text = launchInstructions(card);
@@ -320,7 +320,7 @@ export function pickAgent(
 		names.flatMap((name): PickOption[] => {
 			const row = rows.find((r) => r.card === findCard(rows.map((x) => x.card), name));
 			if (row) return [option(row, multitask)];
-			if (name in HARNESSES) {
+			if (isHarness(name)) {
 				if (harnesses && !harnesses.includes(name)) return [{ name, available: false, reason: `the dispatcher cannot start ${name} yet` }];
 				return [{ name, legacy: name, available: true, reason: `an unnamed ${name} worker` }];
 			}
@@ -636,7 +636,7 @@ export function editClanker(dataDir: string, edit: ClankerEdit, now = new Date()
 	const host = oneLine(edit.host, "host");
 	if (!host) throw new Error("host is required");
 	const harness = oneLine(edit.harness, "harness").toLowerCase();
-	if (!(harness in HARNESSES)) throw new Error(`harness must be one of ${Object.keys(HARNESSES).join(", ")}`);
+	if (!isHarness(harness)) throw new Error(`harness must be one of ${Object.keys(HARNESSES).join(", ")}`);
 	const model = oneLine(edit.model ?? "", "model");
 	const effort = oneLine(edit.effort ?? "", "effort").toLowerCase();
 	if (effort && !(EFFORTS as readonly string[]).includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(", ")}`);

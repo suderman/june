@@ -220,19 +220,22 @@ export function resetTime(text: string, at: number): number | undefined {
 	}
 	const found = claude ? { month: claude[1], day: claude[2], year: undefined, hour: claude[3]!, minute: claude[4] ?? "0", half: claude[5]!, zone: claude[6] } : codex ? { month: codex[1], day: codex[2], year: codex[3], hour: codex[4]!, minute: codex[5]!, half: codex[6]!, zone: undefined } : undefined;
 	if (!found) return undefined;
-	let zone = found.zone?.trim();
+	let zone = found.zone?.trim() || undefined;
 	try { if (zone) new Intl.DateTimeFormat("en-US", { timeZone: zone }); } catch { zone = undefined; }
-	const hour = (Number(found.hour) % 12) + (found.half.toLowerCase() === "pm" ? 12 : 0);
+	const clock = Number(found.hour);
 	const minute = Number(found.minute);
-	if (hour > 23 || minute > 59) return undefined;
+	if (clock < 1 || clock > 12 || minute > 59) return undefined;
+	const hour = clock % 12 + (found.half.toLowerCase() === "pm" ? 12 : 0);
 	const now = partsIn(at, zone);
 	if (found.month !== undefined) {
 		const month = MONTH.indexOf(found.month.slice(0, 3).toLowerCase());
 		if (month < 0) return undefined;
 		let year = found.year !== undefined ? Number(found.year) : now.y;
-		let when = zoned(year, month, Number(found.day), hour, minute, zone);
-		if (found.year === undefined && when < at - 86_400_000) when = zoned(++year, month, Number(found.day), hour, minute, zone);
-		return when;
+		const day = Number(found.day);
+		let when = zoned(year, month, day, hour, minute, zone);
+		if (found.year === undefined && when < at - 86_400_000) when = zoned(++year, month, day, hour, minute, zone);
+		// Only a time without a date can roll into the next month.
+		return day >= 1 && day <= new Date(Date.UTC(year, month + 1, 0)).getUTCDate() ? when : undefined;
 	}
 	const today = zoned(now.y, now.mo, now.d, hour, minute, zone);
 	return today > at - 60_000 ? today : zoned(now.y, now.mo, now.d + 1, hour, minute, zone);

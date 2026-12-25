@@ -19,6 +19,8 @@ test("accounts config takes harness counts and refuses unknown harnesses; every 
 	assert.deepEqual(accountsConfig({ claude: 2, codex: 4 }), { harnesses: { claude: 2, codex: 4 }, commands: {} });
 	assert.deepEqual(accountsConfig(undefined).harnesses, {});
 	assert.throws(() => accountsConfig({ gemini: 1 }), /unknown harness/);
+	assert.throws(() => accountsConfig({ constructor: 1 }), /unknown harness/);
+	assert.throws(() => accountsConfig({ commands: { toString: "unknown" } }), /unknown harness/);
 	assert.throws(() => accountsConfig({ codex: 0 }), /count from 1 to 9/);
 	assert.deepEqual(accountsConfig({ agy: 2 }).harnesses, { agy: 2 }, "every harness can have numbered accounts");
 	assert.throws(() => accountsConfig({ commands: { codex: "codex --x" } }), /command name/);

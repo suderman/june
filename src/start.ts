@@ -6,7 +6,7 @@
 // folder (june for ~/src/suderman/june), else the host's main space, made then if the host has none, so the app shows
 // it; a terminal hc starts with no space stays hidden there.
 import { homedir } from "node:os";
-import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
+import { HARNESSES, isHarness } from "./accounts.ts";
 import { findCard, readClankers } from "./clankers.ts";
 import type { AgentSummary, Herdr } from "./tools/herdr.ts";
 
@@ -43,7 +43,7 @@ export async function startAgent(herdr: Herdr, dataDir: string, request: StartRe
 		return { host, terminal, listed: await listed(herdr, host, terminal, options.waitMs) };
 	}
 	const harness = String(request.harness ?? "");
-	if (!(harness in HARNESS_TABLE)) throw new Error(`Harness must be one of ${Object.keys(HARNESS_TABLE).join(", ")}`);
+	if (!isHarness(harness)) throw new Error(`Harness must be one of ${Object.keys(HARNESSES).join(", ")}`);
 	// An account is one of the harness's numbered logins, each run by its wrapper of the same name (accounts.ts).
 	const account = String(request.account ?? "");
 	if (account !== "" && !new RegExp(`^${harness}[1-9][0-9]{0,2}$`).test(account)) throw new Error(`Account must be one of ${harness}'s, such as ${harness}1, not ${account.slice(0, 40)}`);

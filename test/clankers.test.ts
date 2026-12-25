@@ -52,6 +52,7 @@ test("cards take their properties, keep child headings as instructions, and repo
 	});
 	assert.deepEqual([rivet!.name, rivet!.slug, rivet!.harness, rivet!.model, rivet!.problems], ["Rivet Jr", "rivet-jr", "codex", undefined, []]);
 	assert.deepEqual(broken!.problems, [":HARNESS: gemini is not one of claude, codex, pi, opencode, agy", "no :HOST:", ":EFFORT: huge is not one of low, medium, high, xhigh, max"]);
+	assert.equal(parseCards(ROSTER.replace("gemini", "constructor"))[2]!.harness, undefined);
 	assert.equal(findCard(parseCards(ROSTER), "RIVET JR")?.slug, "rivet-jr");
 });
 

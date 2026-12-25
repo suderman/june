@@ -68,7 +68,8 @@ test("a raw harness starts on its host as typed, in the folder, labelled, and wa
 	await startAgent(herdr, tmp.dir, { host: "kit", harness: "pi" }, { now, waitMs: 0 });
 	assert.deepEqual(runs[1], ["hc", "run", "--json", "--bg", "--no-parent", "--name", "pi-170509", "--label", "june.deploy=pi", "--", "pi"], "here, at home: no --on, no --cwd");
 	await assert.rejects(startAgent(herdr, tmp.dir, { host: "lux", harness: "pi" }, { waitMs: 0 }), /has not added lux/);
-	await assert.rejects(startAgent(herdr, tmp.dir, { host: "cog", harness: "gemini" }, { waitMs: 0 }), /Harness must be one of/);
+	for (const harness of ["gemini", "constructor"])
+		await assert.rejects(startAgent(herdr, tmp.dir, { host: "cog", harness }, { waitMs: 0 }), /Harness must be one of/);
 	await assert.rejects(startAgent(herdr, tmp.dir, { host: "mars", harness: "pi" }, { waitMs: 0 }), /Host must be one of/);
 });
 

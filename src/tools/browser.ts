@@ -401,7 +401,7 @@ export class Browser {
 	}
 
 	async key(tab: string, key: Key, ref: string | undefined, signal?: AbortSignal): Promise<string> {
-		if (!(key in KEY_CODES)) throw new BrowserError("refused", `Only ${KEYS.join(", ")} can be pressed.`);
+		if (!Object.hasOwn(KEY_CODES, key)) throw new BrowserError("refused", `Only ${KEYS.join(", ")} can be pressed.`);
 		if (key === "Enter" && ref === undefined) throw new BrowserError("refused", "Name the focused control that Enter goes to with ref.");
 		return this.#with(tab, async (s, target, stop) => {
 			this.#guard(tab);

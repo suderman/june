@@ -213,7 +213,8 @@ test("reset times read from Claude's and Codex's words, a bare time being its ne
 	assert.equal(resetTime("resets 9am (Europe/London)", at), Date.parse("2026-12-19T09:00:00Z"));
 	assert.equal(resetTime("try again in 3 days 1 hour", at), at + 3 * 86_400_000 + 3_600_000);
 	assert.equal(resetTime("You've hit your limit", at), undefined);
-	assert.equal(resetTime("try again at 25:99 PM", at), undefined);
+	for (const message of ["try again at 25:99 PM", "try again at 13:00 PM", "resets 0am", "resets Apr 31, 3pm (UTC)", "resets Jan 0, 7am (UTC)"])
+		assert.equal(resetTime(message, at), undefined, message);
 	const local = resetTime("try again at Dec 20th, 2026 3:05 PM.", at)!;
 	assert.equal(new Date(local).getHours(), 15, "Codex's times are this machine's");
 });

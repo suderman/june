@@ -129,15 +129,15 @@ export function usageFor(command: string): string {
 // Exit codes: 0 ok, 1 failed or unanswered, 2 usage, 3 daemon unavailable.
 async function main(argv: string[]): Promise<number> {
 	const [command = "tui", ...rest] = argv;
-	// `june ask --help` once sent "--help" to June as a message, and `june quota --help` took it for an account. A help
-	// flag is never passed on: anywhere for most commands, first only for ask and start, whose words are free text.
+	const json = rest.includes("--json");
+	const args = rest.filter((a) => a !== "--json");
+	// After the first word, ask and start take free text that can include a help flag.
 	const help = (a: string) => a === "--help" || a === "-h";
-	if (["ask", "start"].includes(command) ? help(rest[0] ?? "") : rest.some(help)) {
+	const freeText = command === "ask" || command === "start";
+	if (freeText ? help(args[0] ?? "") : args.some(help)) {
 		console.log(usageFor(command));
 		return 0;
 	}
-	const json = rest.includes("--json");
-	const args = rest.filter((a) => a !== "--json");
 	const p = paths();
 	// A run's start and end go in this host's own run log before anything is sent to the daemon host's history.
 	const forwarded = command === "agents" && args[0] === "record" && args.includes("--forwarded");
@@ -933,8 +933,13 @@ async function accountsLogin(a: typeof import("./accounts.ts"), config: import("
 		if (slot.harness === "agy") console.log("Antigravity starts; sign in there, then quit it.");
 		const command = a.loginCommand(slot, slot.expected);
 		const run = spawnSync(command[0]!, command.slice(1), { stdio: "inherit" });
+		if (run.error || run.status !== 0) {
+			console.error(`${slot.name}: login failed: ${run.error?.message ?? run.signal ?? `exit ${run.status}`}`);
+			failed++;
+			continue;
+		}
 		const now = (await a.status(config, who)).find((r) => r.name === slot.name)!;
-		// OpenCode exits 0 when its login fails, so only the account's own state says whether it signed in.
+		// OpenCode can exit 0 even when sign-in failed. Check the account too.
 		if (!now.loggedIn) {
 			console.log(`${slot.name}: not signed in.`);
 			failed++;
@@ -1023,7 +1028,7 @@ async function accountsPick(
 	trustHere = false,
 	model?: string,
 ): Promise<number> {
-	if (!(harness in a.HARNESSES) || !config.harnesses[harness as keyof typeof a.HARNESSES]) {
+	if (!a.isHarness(harness) || !config.harnesses[harness]) {
 		console.error(`june accounts pick: ${harness} has no accounts here`);
 		return 2;
 	}
@@ -1131,7 +1136,7 @@ async function quotaCommand(p: ReturnType<typeof paths>, args: string[], json: b
 	let only: ((q: { provider: string; number: number }) => boolean) | undefined;
 	if (name) {
 		const m = /^([a-z]+)(\d)$/.exec(name);
-		const provider = m && (m[1]! in a.HARNESSES ? a.HARNESSES[m[1] as keyof typeof a.HARNESSES].provider : m[1] in a.PROVIDERS ? m[1] : undefined);
+		const provider = m && (a.isHarness(m[1]!) ? a.HARNESSES[m[1]!].provider : Object.hasOwn(a.PROVIDERS, m[1]!) ? m[1] : undefined);
 		if (!m || !provider) {
 			console.error(`june quota: ${name} is not an account such as codex2 or openai2`);
 			return 2;
