@@ -1,8 +1,9 @@
 // Synced upper-taskbar items across all clients (desktop, phone, TUI): open tasks, media previews, and Recall
 // evidence in order. Window geometry, split height, and raised/minimized state stay local to each device so opening
 // an item on one client adds it minimized on the others without stealing focus.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 export type TaskbarMediaRef = {
 	kind: string;
@@ -120,16 +121,17 @@ export class TaskbarStore {
 		this.#items = items;
 	}
 
-	#save(): void {
+	#save(state: TaskbarState): void {
 		if (!this.#file) return;
 		mkdirSync(dirname(this.#file), { recursive: true });
 		const tmp = `${this.#file}.${process.pid}.tmp`;
-		writeFileSync(tmp, `${JSON.stringify({ revision: this.#revision, items: this.#items })}\n`);
-		renameSync(tmp, this.#file);
-	}
-
-	#notify(): void {
-		for (const fn of this.#listeners) fn();
+		try {
+			writeFileSync(tmp, `${JSON.stringify(state)}\n`, { mode: 0o600 });
+			renameSync(tmp, this.#file);
+		} catch (error) {
+			rmSync(tmp, { force: true });
+			throw error;
+		}
 	}
 
 	state(): TaskbarState {
@@ -142,19 +144,19 @@ export class TaskbarStore {
 	}
 
 	apply(edit: TaskbarEdit): TaskbarState {
-		const before = JSON.stringify(this.#items);
+		let items = this.#items.slice();
 		if (edit.action === "add") {
 			const entry = sanitizeTaskbarEntry(edit.item);
 			if (!entry) throw new Error("Invalid taskbar item");
-			const index = this.#items.findIndex((x) => x.key === entry.key);
-			if (index >= 0) this.#items[index] = entry;
-			else if (this.#items.length < MAX_ITEMS) this.#items.push(entry);
+			const index = items.findIndex((x) => x.key === entry.key);
+			if (index >= 0) items[index] = entry;
+			else if (items.length < MAX_ITEMS) items.push(entry);
 		} else if (edit.action === "dismiss") {
 			const key = str(edit.key, 4200);
-			if (key) this.#items = this.#items.filter((x) => x.key !== key);
+			if (key) items = items.filter((x) => x.key !== key);
 		} else if (edit.action === "reorder") {
 			if (!Array.isArray(edit.keys)) throw new Error("reorder needs keys");
-			const byKey = new Map(this.#items.map((x) => [x.key, x]));
+			const byKey = new Map(items.map((x) => [x.key, x]));
 			const next: TaskbarEntry[] = [];
 			const seen = new Set<string>();
 			for (const raw of edit.keys) {
@@ -166,27 +168,28 @@ export class TaskbarStore {
 				}
 			}
 			// Keep any items concurrently added by another device at the end.
-			for (const item of this.#items) if (!seen.has(item.key)) next.push(item);
-			this.#items = next;
+			for (const item of items) if (!seen.has(item.key)) next.push(item);
+			items = next;
 		} else if (edit.action === "move") {
 			const oldKey = str(edit.oldKey, 500).trim();
 			const newKey = str(edit.newKey, 500).trim();
 			if (oldKey && newKey && oldKey !== newKey) {
-				const index = this.#items.findIndex((x) => x.kind === "task" && x.key === oldKey);
-				if (index >= 0) {
-					const moved = { ...(this.#items[index] as Extract<TaskbarEntry, { kind: "task" }>), key: newKey };
-					this.#items = this.#items.filter((x, i) => i === index || x.key !== newKey);
-					const at = this.#items.findIndex((x) => x.key === oldKey);
-					if (at >= 0) this.#items[at] = moved;
+				const index = items.findIndex((x) => x.key === oldKey);
+				const task = items[index];
+				if (task?.kind === "task") {
+					items[index] = { ...task, key: newKey };
+					items = items.filter((x, i) => i === index || x.key !== newKey);
 				}
 			}
 		} else {
 			throw new Error(`Unknown taskbar action ${String((edit as { action?: unknown }).action)}`);
 		}
-		if (JSON.stringify(this.#items) !== before) {
-			this.#revision += 1;
-			this.#save();
-			this.#notify();
+		if (!isDeepStrictEqual(items, this.#items)) {
+			// Commit only after the write succeeds, so a retry sees the old revision.
+			this.#save({ revision: this.#revision + 1, items });
+			this.#items = items;
+			this.#revision++;
+			for (const fn of this.#listeners) fn();
 		}
 		return this.state();
 	}

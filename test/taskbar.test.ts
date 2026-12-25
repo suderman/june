@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -39,4 +39,24 @@ test("TaskbarStore persists ordered tasks, media, and Recall evidence with confl
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("a failed taskbar save leaves the old revision intact so the same edit can be retried", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "june-taskbar-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "taskbar.json");
+	const store = new TaskbarStore(file);
+	const edit = { action: "add", item: { kind: "task", key: "task", source: "desk" } } as const;
+	let changes = 0;
+	store.onChange(() => changes++);
+	mkdirSync(file); // Make the rename fail after the temporary file was written.
+	assert.throws(() => store.apply(edit), /EISDIR/);
+	assert.deepEqual(store.state(), { revision: 0, items: [] });
+	assert.deepEqual(readdirSync(dir), ["taskbar.json"]);
+	assert.equal(changes, 0);
+	rmSync(file, { recursive: true });
+	store.apply(edit);
+	store.apply(edit);
+	assert.equal(changes, 1);
+	assert.deepEqual(new TaskbarStore(file).state(), { revision: 1, items: [edit.item] });
 });
