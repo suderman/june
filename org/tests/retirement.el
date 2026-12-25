@@ -295,7 +295,8 @@
 
 (ert-deftest retirement-agent-states-and-session-links ()
   (retirement-fixture
-   (dolist (agent '("pi" "claude"))
+   (should (seq-every-p (lambda (agent) (member agent org-dispatch-launchable)) '("pi" "claude" "codex" "agy")))
+   (dolist (agent org-dispatch-launchable)
      (retirement-task (car retirement-agenda) "DONE" nil agent)
      (dolist (status '("idle" "done" "working" "blocked" "unknown"))
        (setq retirement-workers (list (retirement-worker status agent)))

@@ -3151,7 +3151,8 @@ only files whose text contains one of those strings."
                  (let ((text (org-dispatch--subtree-text)) (start 0) sessions)
                    (while (string-match
                            (concat "herdr:" (regexp-quote org-dispatch-host)
-                                   "/\\(pi\\|claude\\):\\([0-9a-f-]+\\)\\(?:@[^] \n]+\\)?\\]") text start)
+                                   "/\\(" (mapconcat #'regexp-quote org-dispatch-launchable "\\|")
+                                   "\\):\\(" org-dispatch-session-re "\\)\\(?:@[^] \n]+\\)?\\]") text start)
                      (push (cons (match-string 1 text) (match-string 2 text)) sessions)
                      (setq start (match-end 0)))
                    (push (list :id (org-entry-get nil "ID") :file file :hash hash
