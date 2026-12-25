@@ -65,7 +65,6 @@ class Link(private val context: Context) {
     /** Where the daemon serves Recall evidence June cites (the hello's `evidence`, src/evidence.ts; Evidence.kt). */
     var evidencePath: String? by mutableStateOf(null)
         private set
-    /** A command's reply or an error, shown briefly. */
     internal var pictureStamp: ReadCache.Stamp? by mutableStateOf(null)
         private set
     internal var keepPictures: Boolean by mutableStateOf(false)
@@ -86,6 +85,7 @@ class Link(private val context: Context) {
     private var pastFetchedAt by mutableStateOf(0L)
     val shownFetchedAt: Long get() = if (past == null) chatFetchedAt else pastFetchedAt
 
+    /** A command's reply or an error, shown briefly. */
     var notice: String by mutableStateOf("")
         private set
 
@@ -1140,6 +1140,7 @@ class Link(private val context: Context) {
                             sayAsks.clear()
                             headingRequests.clear()
                             documentAsks.clear()
+                            activityAsks.clear()
                             latestHeading.clear()
                             ReadCache.accept(start)
                             checking = true
@@ -1423,6 +1424,8 @@ class Link(private val context: Context) {
                                 sayAsks.remove(reqId)?.second?.invoke(false, reply.optString("message").ifEmpty { "not sent" })
                             } else if (reqId.isNotEmpty() && reqId in documentAsks) {
                                 documentAnswered(reqId, JSONObject().put("error", reply.optString("message")))
+                            } else if (reqId.isNotEmpty() && activityAsks.remove(reqId) != null) {
+                                // Asked every two seconds while a session shows: the next ask tells, not a notice.
                             } else if (reqId.isNotEmpty() && reqId in headingRequests) {
                                 headingAnswered(reqId, JSONObject().put("error", reply.optString("message")))
                             } else {
@@ -1501,6 +1504,10 @@ class Link(private val context: Context) {
             startPendingId = ""
             startBusy = false
             startNotice = "The connection dropped; look at the floor before starting it again"
+        }
+        if (identityPendingId.isNotEmpty()) {
+            identityPendingId = ""
+            identity = JSONObject(identity.toString()).put("busy", false).put("notice", "The connection dropped")
         }
         agentsFetching = false
     }

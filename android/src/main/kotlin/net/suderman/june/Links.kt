@@ -48,11 +48,6 @@ object Links {
         else -> "June cannot open that kind of link"
     }
 
-    /**
-     * A new Termux session, shown, attached to the agent's hc terminal on its host: ssh-unlock unlocks the ssh key with
-     * a fingerprint, then herdr-link attach finds the terminal by its session or resumes the session. Needs Termux's RUN_COMMAND, which
-     * the install app grants, and allow-external-apps in ~/.termux/termux.properties.
-     */
     /** The agent's terminal inside June (TerminalPage.kt), through the full screen's june://terminal, which takes it in place when it shows. */
     private fun embedded(context: Context, url: String): String? = runCatching {
         context.startActivity(
@@ -61,6 +56,11 @@ object Links {
         )
     }.exceptionOrNull()?.let { "June could not open it: ${it.message}" }
 
+    /**
+     * A new Termux session, shown, attached to the agent's hc terminal on its host: ssh-unlock unlocks the ssh key with
+     * a fingerprint, then herdr-link attach finds the terminal by its session or resumes the session. Needs Termux's RUN_COMMAND, which
+     * the install app grants, and allow-external-apps in ~/.termux/termux.properties.
+     */
     fun termux(context: Context, url: String): String? {
         val path = url.removePrefix("herdr:")
         val host = path.substringBefore('/')

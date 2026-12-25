@@ -375,7 +375,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The floor's find, in the same capsule (Boards.kt FloorPage): it searches what the board holds, so no request.
     var floorQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var floorEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(deskQuery) {
+    // Asked again on a new link: one asked while there was none found nothing.
+    LaunchedEffect(deskQuery, linked) {
         val q = deskQuery.trim()
         if (q.isEmpty()) return@LaunchedEffect
         kotlinx.coroutines.delay(250)

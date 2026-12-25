@@ -413,22 +413,5 @@ class TerminalStream(
 
     companion object {
         private val client by lazy { OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build() }
-
-        /**
-         * The private OSC june-leave writes, which herdr-core passes on live (an attach redraws the screen without it)
-         * and Ghostty ignores: ESC ] 6973 ; leave BEL.
-         */
-        val LEAVE = byteArrayOf(0x1b, 0x5d) + "6973;leave".toByteArray() + byteArrayOf(0x07)
-
-        /** Whether OUT, after TAIL (the end of the frame before), holds LEAVE; and the tail to keep for the next frame. */
-        fun leaveIn(tail: ByteArray, out: ByteArray): Pair<Boolean, ByteArray> {
-            val bytes = if (tail.isEmpty()) out else tail + out
-            var i = 0
-            while (i <= bytes.size - LEAVE.size) {
-                if (bytes[i] == LEAVE[0] && (1 until LEAVE.size).all { bytes[i + it] == LEAVE[it] }) return true to ByteArray(0)
-                i++
-            }
-            return false to bytes.copyOfRange(maxOf(0, bytes.size - (LEAVE.size - 1)), bytes.size)
-        }
     }
 }

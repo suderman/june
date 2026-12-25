@@ -136,9 +136,6 @@ class ConversationActivity : ComponentActivity() {
             })
     }
 
-    // Checked every time the screen comes to the front, not only when it is made: Android brings back an existing one
-    // over the lock screen, and one made while the phone was unlocked would otherwise show the conversation there.
-    // isDeviceLocked, not isKeyguardLocked: the phone wants the user's credentials, whatever shows on screen.
     // The widget or a reminder opened June over herself: june://task?key=KEY, june://projects, june://editor.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -169,6 +166,9 @@ class ConversationActivity : ComponentActivity() {
         }
     }
 
+    // Checked every time the screen comes to the front, not only when it is made: Android brings back an existing one
+    // over the lock screen, and one made while the phone was unlocked would otherwise show the conversation there.
+    // isDeviceLocked, not isKeyguardLocked: the phone wants the user's credentials, whatever shows on screen.
     override fun onStart() {
         super.onStart()
         Keep.restore(this)

@@ -32,7 +32,8 @@ import java.util.UUID
  */
 class Hands : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().build()
+    // Only reads while idle, so without pings a link the daemon gave up on would look alive for good.
+    private val client = OkHttpClient.Builder().pingInterval(30, java.util.concurrent.TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var connected = false
     private var backoff = 2_000L
@@ -126,6 +127,11 @@ class Hands : AccessibilityService() {
                         }
                     }
                 }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+                ended(webSocket, code, reason)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = ended(webSocket, code, reason)

@@ -1339,13 +1339,17 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
         }
     }
     // Kept for June with what the desk showed (board.mjs captureWhere); the field empties once it is kept.
+    // One at a time, so a second tap before it is kept does not file it twice.
+    var keeping by remember { mutableStateOf(false) }
     val capture: () -> Unit = capture@{
         val words = q
-        if (words.isEmpty()) return@capture
+        if (words.isEmpty() || keeping) return@capture
+        keeping = true
         val agenda = link.agenda
         scope.launch {
             val where = runCatching { decisions.captureWhere(v, agenda) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: "the desk"
             Delivery.send(context, "capture", words, emptyList(), where = where) { error ->
+                keeping = false
                 android.widget.Toast.makeText(context, if (error == null) "Captured for June to file" else "Not saved on this phone: ${error.message}", android.widget.Toast.LENGTH_SHORT).show()
                 if (error == null) onCaptured()
             }

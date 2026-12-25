@@ -148,7 +148,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val open = PendingIntent.getActivity(context, id(due), Intent(context, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
             .setData(AgendaWidget.taskUri(due.key)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         fun action(label: String, action: String) = Notification.Action.Builder(null, label,
-            PendingIntent.getBroadcast(context, listOf(due.key, action).hashCode(), intent(context, action, due), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+            PendingIntent.getBroadcast(context, listOf(due.key, due.what, action).hashCode(), intent(context, action, due), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
         val builder = Notification.Builder(context, Reminders.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(due.title)

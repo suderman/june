@@ -14,7 +14,8 @@ import java.io.File
 /**
  * An invisible step between June and the system's photo picker, file picker, or camera: the assistant sheet is a
  * session, not an activity, so it cannot receive what they return. What is chosen joins the Outbox, then this closes;
- * opened from the sheet, it shows the sheet again over the app Jon was in. None of the three needs a permission.
+ * opened from the sheet, it shows the sheet again over the app Jon was in. None of the three needs a permission;
+ * the gallery grid does, and asks for it here.
  */
 class AttachActivity : ComponentActivity() {
     private val photos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Outbox.MAX_PICTURES)) { done(it) }
