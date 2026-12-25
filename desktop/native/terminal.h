@@ -8,6 +8,8 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
+#include <QHash>
+#include <QImage>
 #include <QMutex>
 #include <QQuickPaintedItem>
 #include <QRawFont>
@@ -140,12 +142,27 @@ class TerminalScreen : public QQuickPaintedItem {
   void selected(bool any);
   void copy();
   bool pasteFiles();
+  // A picture on the viewport (kitty graphics): its image, layer, place in the emulator's pixels, and the part shown.
+  struct Picture {
+    uint32_t id;
+    uint64_t generation;
+    GhosttyImageLayer layer;
+    int32_t z;
+    QRect place, source;
+  };
+  std::vector<Picture> pictures();
+  QImage image(uint32_t id);
 
   QMutex m_lock;
   GhosttyTerminal m_term = nullptr;
   GhosttyRenderState m_render = nullptr;
   GhosttyRenderStateRowIterator m_rowIt = nullptr;
   GhosttyRenderStateRowCells m_cells = nullptr;
+  GhosttyRenderStateImageIterator m_images = nullptr;
+  // The pictures on show, by image: its generation, which changes with its pixels, and the pixels.
+  QHash<uint32_t, std::pair<uint64_t, QImage>> m_pictures;
+  // The cell size the emulator has, which places the pictures.
+  int m_toldWidth = 1, m_toldHeight = 1;
   GhosttyKeyEncoder m_keys = nullptr;
   GhosttyKeyEvent m_key = nullptr;
   GhosttyMouseEncoder m_mouse = nullptr;

@@ -57,6 +57,22 @@ Item {
       compare(field.text, "original-text");
     }
 
+    // A picture as Claude Code sends it: a PNG through the kitty graphics protocol, shown by two rows of placeholder
+    // cells (red over blue; a square stays square, centred in them), with a later one that never arrived.
+    function test_picture() {
+      const cell = (row, col) => "\u{10EEEE}" + ["\u0305", "\u030D"][row] + ["\u0305", "\u030D"][col];
+      const output = "\x1b[2J\x1b[H\x1b_Ga=T,U=1,q=2,f=100,i=7,c=2,r=2,p=1;iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFklEQVR42mP4z8CAFTFQUYKqhmGXAADpMD/BcEiM2AAAAABJRU5ErkJggg==\x1b\\"
+        + "a\x1b[38;2;0;0;7m" + cell(0, 0) + cell(0, 1) + "\x1b[mb\r\n"
+        + "c\x1b[38;2;0;0;7m" + cell(1, 0) + cell(1, 1) + "\x1b[md\r\n"
+        + "e\x1b[38;2;0;0;9m" + cell(0, 0) + cell(0, 1) + "\x1b[mf";
+      screen.feed(new Uint8Array(Array.from(unescape(encodeURIComponent(output)), c => c.charCodeAt(0))).buffer);
+      const image = grabImage(screen), x = screen.cellWidth * 2, h = screen.cellHeight;
+      compare(image.pixel(x, h * 0.8), "#ff0000");
+      compare(image.pixel(x, h * 1.2), "#0000ff");
+      for (let y = h * 2 + 1; y < h * 3; y++) compare(image.pixel(x, y), screen.background, "a missing picture is blank");
+      compare(screen.text().trim(), "a  b\nc  d\ne  f");
+    }
+
     function test_editor() {
       screen.localSelection = false;
       drag();

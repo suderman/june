@@ -8,6 +8,7 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QImage>
+#include <QImageReader>
 #include <QMimeData>
 #include <QFontMetricsF>
 #include <QGlyphRun>
@@ -15,6 +16,7 @@
 #include <QKeyEvent>
 #include <QMutexLocker>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QStyleHints>
 #include <QWheelEvent>
 
@@ -23,6 +25,9 @@
 #include <cstring>
 
 namespace {
+
+constexpr uint32_t kPlaceholder = 0x10EEEE;
+constexpr size_t kPictureLimit = 10'000'000;  // Decoded bytes: what libghostty-vt keeps for a whole screen by default.
 
 GhosttyColorRgb Rgb(const QColor& c) { return {uint8_t(c.red()), uint8_t(c.green()), uint8_t(c.blue())}; }
 QColor Qc(GhosttyColorRgb c) { return QColor(c.r, c.g, c.b); }
@@ -138,6 +143,29 @@ GhosttyMods Mods(Qt::KeyboardModifiers m) {
 
 }  // namespace
 
+// Text the emulator formatted, with a space for each cell that stands for a piece of a picture.
+static QString Plain(const uint8_t* data, size_t len) {
+  static const QRegularExpression placeholder(QStringLiteral("\\x{10EEEE}\\p{M}*"), QRegularExpression::UseUnicodePropertiesOption);
+  QString out = QString::fromUtf8(reinterpret_cast<const char*>(data), qsizetype(len));
+  return out.contains(QChar(0xDBFB)) ? out.replace(placeholder, QStringLiteral(" ")) : out;
+}
+
+// libghostty-vt has no PNG decoder of its own; Qt's. An image too large to keep is not decoded.
+static bool DecodePng(void*, const GhosttyAllocator* allocator, const uint8_t* data, size_t len, GhosttySysImage* out) {
+  QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char*>(data), qsizetype(len));
+  QBuffer buffer(&bytes);
+  QImageReader reader(&buffer, "png");
+  const QSize size = reader.size();
+  if (size.isEmpty() || size_t(size.width()) * size_t(size.height()) * 4 > kPictureLimit) return false;
+  const QImage image = reader.read().convertToFormat(QImage::Format_RGBA8888);
+  if (image.isNull()) return false;
+  uint8_t* pixels = ghostty_alloc(allocator, size_t(image.sizeInBytes()));
+  if (pixels == nullptr) return false;
+  std::memcpy(pixels, image.constBits(), size_t(image.sizeInBytes()));
+  *out = {uint32_t(image.width()), uint32_t(image.height()), pixels, size_t(image.sizeInBytes())};
+  return true;
+}
+
 void OnTerminalWrite(GhosttyTerminal, void* userdata, const uint8_t* data, size_t len) {
   auto* self = static_cast<TerminalScreen*>(userdata);
   if (self != nullptr && data != nullptr) self->m_replies.append(reinterpret_cast<const char*>(data), qsizetype(len));
@@ -152,6 +180,9 @@ void OnTerminalTitle(GhosttyTerminal term, void* userdata) {
 }
 
 TerminalScreen::TerminalScreen(QQuickItem* parent) : QQuickPaintedItem(parent) {
+  // The decoder is the process's, not a terminal's: set once, before any terminal exists.
+  static const auto decoder = ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, reinterpret_cast<const void*>(DecodePng));
+  Q_UNUSED(decoder);
   setFlag(ItemAcceptsInputMethod, false);
   setFlag(ItemIsFocusScope, false);
   setAcceptedMouseButtons(Qt::LeftButton | Qt::MiddleButton | Qt::RightButton);
@@ -220,8 +251,11 @@ void TerminalScreen::regrid() {
   m_rows = rows;
   {
     QMutexLocker lock(&m_lock);
-    if (m_term != nullptr && cols > 0)
+    if (m_term != nullptr && cols > 0) {
       ghostty_terminal_resize(m_term, uint16_t(cols), uint16_t(rows), uint32_t(cellWidth()), uint32_t(cellHeight()));
+      m_toldWidth = cellWidth();
+      m_toldHeight = cellHeight();
+    }
   }
   if (m_term == nullptr && cols > 0) create();
   emit gridChanged();
@@ -239,7 +273,8 @@ void TerminalScreen::create() {
   if (ghostty_terminal_new(nullptr, &m_term, uint16_t(m_cols), uint16_t(m_rows)) != GHOSTTY_SUCCESS ||
       ghostty_render_state_new(nullptr, &m_render) != GHOSTTY_SUCCESS ||
       ghostty_render_state_row_iterator_new(nullptr, &m_rowIt) != GHOSTTY_SUCCESS ||
-      ghostty_render_state_row_cells_new(nullptr, &m_cells) != GHOSTTY_SUCCESS || ghostty_key_encoder_new(nullptr, &m_keys) != GHOSTTY_SUCCESS ||
+      ghostty_render_state_row_cells_new(nullptr, &m_cells) != GHOSTTY_SUCCESS ||
+      ghostty_render_state_image_iterator_new(nullptr, &m_images) != GHOSTTY_SUCCESS || ghostty_key_encoder_new(nullptr, &m_keys) != GHOSTTY_SUCCESS ||
       ghostty_key_event_new(nullptr, &m_key) != GHOSTTY_SUCCESS || ghostty_mouse_encoder_new(nullptr, &m_mouse) != GHOSTTY_SUCCESS ||
       ghostty_mouse_event_new(nullptr, &m_wheel) != GHOSTTY_SUCCESS) {
     lock.unlock();
@@ -261,6 +296,8 @@ void TerminalScreen::create() {
     ghostty_terminal_set(m_term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, colors);
   }
   ghostty_terminal_resize(m_term, uint16_t(m_cols), uint16_t(m_rows), uint32_t(cellWidth()), uint32_t(cellHeight()));
+  m_toldWidth = cellWidth();
+  m_toldHeight = cellHeight();
 }
 
 void TerminalScreen::destroy() {
@@ -275,6 +312,7 @@ void TerminalScreen::destroy() {
   ghostty_mouse_encoder_free(m_mouse);
   ghostty_key_event_free(m_key);
   ghostty_key_encoder_free(m_keys);
+  ghostty_render_state_image_iterator_free(m_images);
   ghostty_render_state_row_cells_free(m_cells);
   ghostty_render_state_row_iterator_free(m_rowIt);
   ghostty_render_state_free(m_render);
@@ -283,6 +321,8 @@ void TerminalScreen::destroy() {
   m_mouse = nullptr;
   m_key = nullptr;
   m_keys = nullptr;
+  m_images = nullptr;
+  m_pictures.clear();
   m_cells = nullptr;
   m_rowIt = nullptr;
   m_render = nullptr;
@@ -389,7 +429,7 @@ QString TerminalScreen::text() {
   size_t len = 0;
   QString out;
   if (ghostty_formatter_format_alloc(f, nullptr, &buf, &len) == GHOSTTY_SUCCESS && buf != nullptr) {
-    out = QString::fromUtf8(reinterpret_cast<const char*>(buf), qsizetype(len));
+    out = Plain(buf, len);
     ghostty_free(nullptr, buf, len);
   }
   ghostty_formatter_free(f);
@@ -571,7 +611,7 @@ QString TerminalScreen::selectedText() {
   size_t len = 0;
   QString out;
   if (ghostty_formatter_format_alloc(f, nullptr, &buf, &len) == GHOSTTY_SUCCESS && buf != nullptr) {
-    out = QString::fromUtf8(reinterpret_cast<const char*>(buf), qsizetype(len));
+    out = Plain(buf, len);
     ghostty_free(nullptr, buf, len);
   }
   ghostty_formatter_free(f);
@@ -969,6 +1009,77 @@ void TerminalScreen::focusOutEvent(QFocusEvent* event) {
   update();
 }
 
+// The pictures on the viewport, in drawing order. One shown through placeholder cells comes as a strip a row; strips that
+// continue each other are joined, so scaling leaves no seams. The phone's Pictures (june_terminal_jni.cpp) does the same.
+std::vector<TerminalScreen::Picture> TerminalScreen::pictures() {
+  std::vector<Picture> out;
+  if (ghostty_render_state_get(m_render, GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &m_images) != GHOSTTY_SUCCESS) return out;
+  while (ghostty_render_state_image_iterator_next(m_images)) {
+    Picture a{};
+    GhosttyImageProtocol protocol{};
+    int32_t col = 0, row = 0;
+    uint32_t dx = 0, dy = 0, w = 0, h = 0, sx = 0, sy = 0, sw = 0, sh = 0;
+    const GhosttyRenderStateImageData keys[] = {
+        GHOSTTY_RENDER_STATE_IMAGE_DATA_PROTOCOL,      GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_ID,      GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_GENERATION,
+        GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER,         GHOSTTY_RENDER_STATE_IMAGE_DATA_Z,             GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL,
+        GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW,  GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X, GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y,
+        GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH,   GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT,  GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_X,
+        GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_Y,      GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH,  GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT};
+    void* values[] = {&protocol, &a.id, &a.generation, &a.layer, &a.z, &col, &row, &dx, &dy, &w, &h, &sx, &sy, &sw, &sh};
+    if (ghostty_render_state_image_get_multi(m_images, std::size(keys), keys, values, nullptr) != GHOSTTY_SUCCESS || protocol != GHOSTTY_IMAGE_PROTOCOL_KITTY) continue;
+    a.place = QRect(col * m_toldWidth + int(dx), row * m_toldHeight + int(dy), int(w), int(h));
+    a.source = QRect(int(sx), int(sy), int(sw), int(sh));
+    auto above = std::find_if(out.rbegin(), out.rend(), [&a](const Picture& b) {
+      return b.id == a.id && b.layer == a.layer && b.z == a.z && b.place.x() == a.place.x() && b.place.width() == a.place.width() &&
+             b.source.x() == a.source.x() && b.source.width() == a.source.width() && b.place.y() + b.place.height() == a.place.y() &&
+             b.source.y() + b.source.height() == a.source.y();
+    });
+    if (above != out.rend()) {
+      above->place.setHeight(above->place.height() + a.place.height());
+      above->source.setHeight(above->source.height() + a.source.height());
+    } else {
+      out.push_back(a);
+    }
+  }
+  std::stable_sort(out.begin(), out.end(), [](const Picture& a, const Picture& b) { return a.layer != b.layer ? a.layer < b.layer : a.z < b.z; });
+  // Keep the pixels of these and no others: a picture scrolled away is read again.
+  QHash<uint32_t, std::pair<uint64_t, QImage>> shown;
+  for (const Picture& a : out) {
+    if (shown.contains(a.id)) continue;
+    const auto had = m_pictures.constFind(a.id);
+    shown.insert(a.id, had != m_pictures.constEnd() && had->first == a.generation ? *had : std::pair(a.generation, image(a.id)));
+  }
+  m_pictures.swap(shown);
+  return out;
+}
+
+// Image ID's pixels; null when the terminal no longer has it.
+QImage TerminalScreen::image(uint32_t id) {
+  GhosttyKittyGraphics graphics = nullptr;
+  if (ghostty_terminal_get(m_term, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS) return {};
+  GhosttyKittyGraphicsImage from = ghostty_kitty_graphics_image(graphics, id);
+  uint32_t width = 0, height = 0;
+  GhosttyKittyImageFormat format{};
+  GhosttyString pixels{};
+  if (from == nullptr || ghostty_kitty_graphics_image_get(from, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_WIDTH, &width) != GHOSTTY_SUCCESS ||
+      ghostty_kitty_graphics_image_get(from, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_HEIGHT, &height) != GHOSTTY_SUCCESS ||
+      ghostty_kitty_graphics_image_get(from, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_FORMAT, &format) != GHOSTTY_SUCCESS ||
+      ghostty_kitty_graphics_image_get(from, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_PIXELS, &pixels) != GHOSTTY_SUCCESS)
+    return {};
+  const bool grey = format == GHOSTTY_KITTY_IMAGE_FORMAT_GRAY || format == GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA;
+  const bool alpha = format == GHOSTTY_KITTY_IMAGE_FORMAT_RGBA || format == GHOSTTY_KITTY_IMAGE_FORMAT_GRAY_ALPHA;
+  const size_t step = (grey ? 1 : 3) + (alpha ? 1 : 0);
+  if (pixels.len != size_t(width) * height * step) return {};
+  QImage out(int(width), int(height), QImage::Format_ARGB32_Premultiplied);
+  if (out.isNull()) return {};
+  const uint8_t* at = pixels.ptr;
+  for (uint32_t y = 0; y < height; y++) {
+    auto* row = reinterpret_cast<QRgb*>(out.scanLine(int(y)));
+    for (uint32_t x = 0; x < width; x++, at += step) row[x] = qPremultiply(qRgba(at[0], at[grey ? 0 : 1], at[grey ? 0 : 2], alpha ? at[step - 1] : 255));
+  }
+  return out;
+}
+
 void TerminalScreen::paint(QPainter* p) {
   p->fillRect(QRectF(0, 0, width(), height()), m_bg);
   QMutexLocker lock(&m_lock);
@@ -991,7 +1102,22 @@ void TerminalScreen::paint(QPainter* p) {
     bool underline = false, strike = false, invisible = false;
     QString text;
   };
-  std::vector<Cell> line(cols);
+  std::vector<Cell> grid(size_t(cols) * rows);
+  std::vector<uint16_t> filled(rows);
+  const std::vector<Picture> shown = pictures();
+  // Kitty's order: pictures under the backgrounds, backgrounds, pictures under the text, text, pictures over it.
+  const auto draw = [&](GhosttyImageLayer layer) {
+    if (std::none_of(shown.begin(), shown.end(), [layer](const Picture& a) { return a.layer == layer; })) return;
+    p->save();
+    p->setClipRect(QRectF(0, 0, cols * m_cw, rows * m_ch));
+    // Placed by the whole-pixel cells the emulator was told, on a grid whose cells may be a fraction wider.
+    p->scale(m_cw / m_toldWidth, m_ch / m_toldHeight);
+    p->setRenderHint(QPainter::SmoothPixmapTransform);
+    for (const Picture& a : shown)
+      if (const QImage& from = m_pictures[a.id].second; a.layer == layer && !from.isNull()) p->drawImage(a.place, from, a.source);
+    p->restore();
+  };
+  draw(GHOSTTY_IMAGE_LAYER_BELOW_BACKGROUND);
   uint32_t cps[32];
   std::vector<quint32> glyphs;
   std::vector<QPointF> positions;
@@ -1001,7 +1127,8 @@ void TerminalScreen::paint(QPainter* p) {
   while (y < rows && ghostty_render_state_row_iterator_next(m_rowIt)) {
     ghostty_render_state_row_get(m_rowIt, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &m_cells);
     const qreal top = y * m_ch;
-    uint16_t n = 0;
+    Cell* line = &grid[size_t(y) * cols];
+    uint16_t& n = filled[y];
     while (n < cols && ghostty_render_state_row_cells_next(m_cells)) {
       Cell& c = line[n];
       GhosttyStyle style{};
@@ -1028,7 +1155,7 @@ void TerminalScreen::paint(QPainter* p) {
       ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &len);
       if (len > 0) {
         GhosttyCodepointBuffer buf{cps, 32, 0};
-        if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &buf) == GHOSTTY_SUCCESS)
+        if (ghostty_render_state_row_cells_get(m_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &buf) == GHOSTTY_SUCCESS && cps[0] != kPlaceholder)
           c.text = QString::fromUcs4(reinterpret_cast<const char32_t*>(cps), qsizetype(std::min<size_t>(buf.len, 32)));
       }
       ++n;
@@ -1040,6 +1167,13 @@ void TerminalScreen::paint(QPainter* p) {
       if (line[x].bg != defaultBg) p->fillRect(QRectF(x * m_cw, top, (end - x) * m_cw, m_ch), line[x].bg);
       x = end;
     }
+    ++y;
+  }
+  draw(GHOSTTY_IMAGE_LAYER_BELOW_TEXT);
+  for (y = 0; y < rows; ++y) {
+    const qreal top = y * m_ch;
+    const Cell* line = &grid[size_t(y) * cols];
+    const uint16_t n = filled[y];
     // ASCII as glyph runs placed at exact cells, so columns never drift; anything else drawn on its own with the
     // font's fallbacks (symbols, CJK, emoji).
     for (uint16_t x = 0; x < n;) {
@@ -1084,8 +1218,8 @@ void TerminalScreen::paint(QPainter* p) {
       if (c.underline) p->fillRect(QRectF(x * m_cw, top + m_ascent + 2, m_cw, 1), c.fg);
       if (c.strike) p->fillRect(QRectF(x * m_cw, top + m_ch / 2, m_cw, 1), c.fg);
     }
-    ++y;
   }
+  draw(GHOSTTY_IMAGE_LAYER_ABOVE_TEXT);
   if (cursor.visible && cursor.viewport_has_value && cursor.viewport_x < cols && cursor.viewport_y < rows) {
     const QColor col = colors.cursor_has_value ? Qc(colors.cursor) : defaultFg;
     const QRectF cell(cursor.viewport_x * m_cw, cursor.viewport_y * m_ch, m_cw, m_ch);
