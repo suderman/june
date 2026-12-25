@@ -138,6 +138,8 @@ case $a in
     d=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | cut -d'"' -f4)
     name=$(jq -r 'select(.type == "session_info" or .type == "custom-title") | .name // .customTitle // empty' "$f" | tail -n1) ;;
 esac
+# A folder since moved or deleted gives way to the nearest one above it still there; nothing starts in one that is gone.
+case $d in /*) while [ -n "$d" ] && [ ! -d "$d" ]; do d=${d%/*}; done ;; esac
 printf '%s\n%s\n%s\n%s\n' "$d" "$f" "$name" "$slot"
 EOF
     } | on_host sh -s -- "$agent" "$session"

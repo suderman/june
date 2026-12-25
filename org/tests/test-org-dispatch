@@ -470,6 +470,11 @@ check "herdr-link reopens Claude in its project's space" has "$calls" "^run .*--
 check "herdr-link resumes Claude by ID on whichever account its launcher picks" has "$calls" \
   "^run .* -- sh -c exec claude --resume $FAKE_SESSION --settings "
 check "herdr-link turns on Claude's status reporting" has "$calls" 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE":""'
+# The folder it ran in has moved: it resumes in the nearest one above still there.
+mkdir -p "$fixture/moved"
+printf '{"type":"user","cwd":"%s/moved/work/june"}\n' "$fixture" >"$HOME/.claude/projects/x/$FAKE_SESSION.jsonl"
+calls=$(link claude)
+check "herdr-link reopens a session whose folder is gone in the nearest one left" has "$calls" "--cwd $fixture/moved --label .* claude --resume $FAKE_SESSION "
 # Historical links still route to native resume after immediate archive. hc
 # and agent startup are mocked; no real historical session is reopened here.
 mv "$HOME/org/projects/june/june.org" "$HOME/org/projects/june/archive.org"
@@ -518,37 +523,38 @@ out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= CODEX_SESSION_ID=
 check "and takes the session Codex names over any lock" has "$out" "^\[\[herdr:$host/codex:$told@t9\]"
 out=$(HC_TERMINAL_ID=t9 CLAUDE_CODE_SESSION_ID= PI_SESSION_ID= CODEX_SESSION_ID=$told "$org/bin/herdr-link" stamp 2>&1 || true)
 check "but not one inherited outside a Codex" has "$out" "no agent session in this terminal"
+mkdir -p "$fixture/codex-work" "$fixture/agy-own" "$fixture/agy-work" "$fixture/opencode-work"
 # A session only one account holds resumes as that account.
 own="$HOME/.local/state/june/accounts"
 mkdir -p "$own/codex2/sessions/2026/12/15" "$own/claude2/projects/x" "$own/agy1/conversations"
-printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/tmp/codex-work"}}\n' "$FAKE_SESSION" \
+printf '{"type":"session_meta","payload":{"id":"%s","cwd":"'"$fixture"'/codex-work"}}\n' "$FAKE_SESSION" \
   >"$own/codex2/sessions/2026/12/15/rollout-2026-12-15T10-00-00-$FAKE_SESSION.jsonl"
 calls=$(FAKE_TERMINALS='[]' link codex)
-check "herdr-link resumes an account's own Codex session as that account" has "$calls" "--cwd /tmp/codex-work .* -- sh -c exec codex2 resume $FAKE_SESSION$"
+check "herdr-link resumes an account's own Codex session as that account" has "$calls" "--cwd $fixture/codex-work .* -- sh -c exec codex2 resume $FAKE_SESSION$"
 printf '{"type":"user","cwd":"/tmp"}\n' >"$own/claude2/projects/x/$FAKE_SESSION.jsonl"
 calls=$(FAKE_TERMINALS='[]' link claude)
 check "and an account's own Claude session" has "$calls" "-- sh -c exec claude2 --resume $FAKE_SESSION "
 : >"$own/agy1/conversations/$FAKE_SESSION.db"
-printf '{"workspace":"/tmp/agy-own","conversationId":"%s"}\n' "$FAKE_SESSION" >"$own/agy1/history.jsonl"
+printf '{"workspace":"'"$fixture"'/agy-own","conversationId":"%s"}\n' "$FAKE_SESSION" >"$own/agy1/history.jsonl"
 calls=$(FAKE_TERMINALS='[]' link agy)
-check "and an account's own agy conversation, in the folder its history gives" has "$calls" "--cwd /tmp/agy-own .* -- sh -c exec agy1 --conversation $FAKE_SESSION$"
+check "and an account's own agy conversation, in the folder its history gives" has "$calls" "--cwd $fixture/agy-own .* -- sh -c exec agy1 --conversation $FAKE_SESSION$"
 rm -rf "$own"
 # A closed Codex session resumes by ID in its folder; an agy conversation in the folder its history gives.
 mkdir -p "$HOME/.codex/sessions/2026/12/14" "$HOME/.gemini/antigravity-cli/conversations"
-printf '{"type":"session_meta","payload":{"id":"%s","cwd":"/tmp/codex-work"}}\n' "$FAKE_SESSION" \
+printf '{"type":"session_meta","payload":{"id":"%s","cwd":"'"$fixture"'/codex-work"}}\n' "$FAKE_SESSION" \
   >"$HOME/.codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-$FAKE_SESSION.jsonl"
 calls=$(FAKE_TERMINALS='[]' link codex)
-check "herdr-link resumes Codex by ID in its folder" has "$calls" "^run --json --bg --no-parent --cwd /tmp/codex-work --label org.agent=codex --label org.session=$FAKE_SESSION -- sh -c exec codex resume $FAKE_SESSION$"
+check "herdr-link resumes Codex by ID in its folder" has "$calls" "^run --json --bg --no-parent --cwd $fixture/codex-work --label org.agent=codex --label org.session=$FAKE_SESSION -- sh -c exec codex resume $FAKE_SESSION$"
 : >"$HOME/.gemini/antigravity-cli/conversations/$FAKE_SESSION.db"
-printf '{"display":"go","workspace":"/tmp/agy-work","conversationId":"%s","type":"prompt"}\n' "$FAKE_SESSION" >"$HOME/.gemini/antigravity-cli/history.jsonl"
+printf '{"display":"go","workspace":"'"$fixture"'/agy-work","conversationId":"%s","type":"prompt"}\n' "$FAKE_SESSION" >"$HOME/.gemini/antigravity-cli/history.jsonl"
 calls=$(FAKE_TERMINALS='[]' link agy)
-check "herdr-link resumes an agy conversation in its folder" has "$calls" "^run --json --bg --no-parent --cwd /tmp/agy-work --label org.agent=agy --label org.session=$FAKE_SESSION -- sh -c exec agy --conversation $FAKE_SESSION$"
+check "herdr-link resumes an agy conversation in its folder" has "$calls" "^run --json --bg --no-parent --cwd $fixture/agy-work --label org.agent=agy --label org.session=$FAKE_SESSION -- sh -c exec agy --conversation $FAKE_SESSION$"
 # An OpenCode session's ID is ses_ and letters; its export names its folder.
-printf '#!/bin/sh\n[ "$1 $2 $3" = "session export ses_0a1b2c3d4e5f6g7h8i9j0k" ] || exit 1\necho %s\n' "'{\"info\":{\"location\":{\"directory\":\"/tmp/opencode-work\"}}}'" >"$fixture/bin/opencode"
+printf '#!/bin/sh\n[ "$1 $2 $3" = "session export ses_0a1b2c3d4e5f6g7h8i9j0k" ] || exit 1\necho %s\n' "'{\"info\":{\"location\":{\"directory\":\"$fixture/opencode-work\"}}}'" >"$fixture/bin/opencode"
 chmod +x "$fixture/bin/opencode"
 rm -f "$FAKE_HC_LOG"
 "$org/bin/herdr-link" attach "herdr:$host/opencode:ses_0a1b2c3d4e5f6g7h8i9j0k@t2" >/dev/null 2>&1 || true
-check "herdr-link resumes an OpenCode session in the folder its export names" has "$(cat "$FAKE_HC_LOG" 2>/dev/null)" "^run --json --bg --no-parent --cwd /tmp/opencode-work --label org.agent=opencode --label org.session=ses_0a1b2c3d4e5f6g7h8i9j0k -- sh -c exec opencode --session ses_0a1b2c3d4e5f6g7h8i9j0k$"
+check "herdr-link resumes an OpenCode session in the folder its export names" has "$(cat "$FAKE_HC_LOG" 2>/dev/null)" "^run --json --bg --no-parent --cwd $fixture/opencode-work --label org.agent=opencode --label org.session=ses_0a1b2c3d4e5f6g7h8i9j0k -- sh -c exec opencode --session ses_0a1b2c3d4e5f6g7h8i9j0k$"
 out=$("$org/bin/herdr-link" attach "herdr:$host/opencode:ses_x;rm@t2" 2>&1 || true)
 check "herdr-link refuses a session ID that is neither" has "$out" "bad link"
 rm -f "$fixture/bin/opencode"
