@@ -621,18 +621,14 @@ export class SocketLink implements DaemonLink {
 	readonly #socket: string;
 	readonly #log: Logger;
 	#client: Client | undefined;
-	#ready: Promise<Client>;
-	#resolve!: (client: Client) => void;
+	#ready: Promise<Client | undefined>;
+	#resolve!: (client?: Client) => void;
 	readonly #stop = new AbortController();
-	/** Rejects once stopped, so a request waiting for the daemon gives up. */
-	readonly #halted: Promise<never>;
 
 	constructor(socket: string, log: Logger) {
 		this.#socket = socket;
 		this.#log = log;
 		this.#ready = new Promise((resolve) => (this.#resolve = resolve));
-		this.#halted = new Promise((_, reject) => this.#stop.signal.addEventListener("abort", () => reject(new Error("The bridge is stopping"))));
-		this.#halted.catch(() => {});
 	}
 
 	/** Connect and keep connected; every reply goes to `onReply`, and `onClose` hears each lost connection. */
@@ -642,21 +638,23 @@ export class SocketLink implements DaemonLink {
 			let client: Client | undefined;
 			try {
 				client = await Client.open(this.#socket);
+				if (this.#stop.signal.aborted) return client.close();
+				this.#client = client;
 				client.on(onReply);
 				const attached = await client.request({ op: "attach", requestId: randomUUID() });
 				if (attached.type === "error") throw new Error(attached.message);
-				this.#client = client;
 				this.#resolve(client);
 				this.#log.info("telegram_attached");
 				delay = 1000;
 				await client.closed;
+				// Only replace a promise that resolved. Failed connection attempts still have waiters.
+				this.#ready = new Promise((resolve) => (this.#resolve = resolve));
 				this.#log.warn("telegram_daemon_closed");
 			} catch (error) {
 				client?.close();
 				this.#log.debug("telegram_daemon_unavailable", { error: (error as Error).message });
 			}
 			this.#client = undefined;
-			this.#ready = new Promise((resolve) => (this.#resolve = resolve));
 			onClose();
 			if (this.#stop.signal.aborted) return;
 			await sleep(delay, undefined, { signal: this.#stop.signal }).catch(() => {});
@@ -666,17 +664,20 @@ export class SocketLink implements DaemonLink {
 
 	async request(request: Request, options: { retry?: boolean } = {}): Promise<Reply> {
 		for (;;) {
-			const client = this.#client ?? (await Promise.race([this.#ready, this.#halted]));
+			const client = this.#stop.signal.aborted ? undefined : await this.#ready;
+			if (!client) throw new Error("The bridge is stopping");
 			try {
 				return await client.request(request);
 			} catch (error) {
 				if (!options.retry || this.#stop.signal.aborted) throw error;
+				await client.closed;
 			}
 		}
 	}
 
 	stop(): void {
 		this.#stop.abort();
+		this.#resolve();
 		this.#client?.close();
 	}
 }

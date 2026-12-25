@@ -299,10 +299,10 @@ export class DaemonUnavailable extends Error {
 	}
 }
 
-/** A connection to the daemon. `request` resolves with the first reply carrying its request id. */
+/** Requests with the same ID on this connection share one send and the first non-settled reply. */
 export class Client {
 	readonly #socket: Socket;
-	readonly #pending = new Map<string, (reply: Reply) => void>();
+	readonly #pending = new Map<string, ((reply?: Reply) => void)[]>();
 	readonly #listeners = new Set<(reply: Reply) => void>();
 	readonly closed: Promise<void>;
 
@@ -311,14 +311,21 @@ export class Client {
 		readLines(socket, (value) => {
 			const reply = value as Reply;
 			const id = "requestId" in reply ? reply.requestId : undefined;
-			const waiter = id === undefined ? undefined : this.#pending.get(id);
-			if (waiter !== undefined && reply.type !== "settled") {
-				this.#pending.delete(id!);
-				waiter(reply);
+			if (id !== undefined && reply.type !== "settled") {
+				const waiting = this.#pending.get(id);
+				this.#pending.delete(id);
+				for (const finish of waiting ?? []) finish(reply);
 			}
 			for (const listener of this.#listeners) listener(reply);
 		});
-		this.closed = new Promise((resolve) => socket.once("close", () => resolve()));
+		// One close handler for the connection. A callback on closed per request would
+		// retain every completed request until the TUI or Telegram disconnected.
+		this.closed = new Promise((resolve) => socket.once("close", () => {
+			resolve();
+			for (const waiting of this.#pending.values()) for (const finish of waiting) finish();
+			this.#pending.clear();
+			this.#listeners.clear();
+		}));
 	}
 
 	static open(socketPath: string, timeoutMs = 3000): Promise<Client> {
@@ -343,9 +350,15 @@ export class Client {
 
 	request(request: Request): Promise<Reply> {
 		return new Promise((resolve, reject) => {
-			this.#pending.set(request.requestId, resolve);
-			void this.closed.then(() => reject(new Error("June closed the connection")));
+			const finish = (reply?: Reply) => reply ? resolve(reply) : reject(new Error("June closed the connection"));
+			if (!this.#socket.writable) return finish();
+			const waiting = this.#pending.get(request.requestId);
+			if (waiting) {
+				waiting.push(finish);
+				return;
+			}
 			writeLine(this.#socket, request);
+			this.#pending.set(request.requestId, [finish]);
 		});
 	}
 

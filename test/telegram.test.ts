@@ -435,6 +435,21 @@ test("the retry policy waits out 429s and never resends a message Telegram may h
 	assert.equal(calls, 3, "an edit is safe to retry");
 });
 
+test("a request waiting through a failed connection reaches the daemon when it appears", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const link = new SocketLink(tmp.paths.socket, log);
+	let failed = false;
+	const running = link.run(() => {}, () => { failed = true; });
+	t.after(async () => { link.stop(); await running; });
+	const pending = link.request({ op: "status", requestId: "before-start" });
+	await until(() => failed);
+	await openTestDaemon({ ...tmp, faux: fauxProvider() });
+	const timer = setTimeout(() => link.stop(), 5_000);
+	t.after(() => clearTimeout(timer));
+	assert.equal((await pending).type, "status");
+});
+
 test("a submit waiting for an absent daemon gives up when the bridge stops", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
