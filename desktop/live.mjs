@@ -175,22 +175,6 @@ export function excerpt(text, max = 200) {
 	return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : max)}…`;
 }
 
-/**
- * Live June's art from one avatar set, by state, with URLs under `base`: a still, or a sprite sheet with `frames` and
- * `fps`. Lenient where src/avatar.ts is strict: an entry the desktop client cannot show is skipped.
- */
-export function readLive(manifest, base) {
-	const out = {};
-	const live = manifest && typeof manifest.live === "object" && manifest.live !== null ? manifest.live : {};
-	for (const state of Object.keys(live)) {
-		const a = live[state];
-		if (!LIVE_STATES.includes(state) || !a || typeof a.file !== "string") continue;
-		const sheet = Number.isInteger(a.frames) && a.frames > 1 && a.fps > 0;
-		out[state] = { url: base + a.file, play: ["still", "loop", "once"].includes(a.play) ? a.play : "still", frames: sheet ? a.frames : 1, fps: sheet ? a.fps : 0 };
-	}
-	return out;
-}
-
 /** How long a popped-up reply stays to be read, in ms: five seconds plus about 60 ms a character, 5 to 30 seconds. */
 export function readingTime(text) {
 	return Math.round(Math.min(30000, Math.max(5000, 5000 + (text ?? "").length * 60)));
@@ -203,38 +187,3 @@ export const RECENT_MS = 10 * 60 * 1000;
 export function recent(at, now) {
 	return at > 0 && now - at <= RECENT_MS;
 }
-
-/** Live June's chibi reactions from one avatar set, by expression, with URLs under `base`; anything unusable is skipped. */
-export function readChibi(manifest, base) {
-	const out = {};
-	const chibi = manifest && typeof manifest.chibi === "object" && manifest.chibi !== null ? manifest.chibi : {};
-	for (const name of Object.keys(chibi)) {
-		const a = chibi[name];
-		if (!a || typeof a.file !== "string") continue;
-		out[name] = { url: base + a.file };
-	}
-	return out;
-}
-
-/** How long live June holds her reaction before going back to what she is doing, in ms. */
-export const REACTION_MS = 2600;
-
-/**
- * The newest reply whose face has been picked, when it is not `seen`; null when there is none or it was seen. Live June
- * reacts once to each.
- */
-export function newFace(items, seen) {
-	for (let i = items.length - 1; i >= 0; i--) {
-		const item = items[i];
-		if (item.kind !== "assistant" || !item.expression) continue;
-		return item.id === seen ? null : item;
-	}
-	return null;
-}
-
-/** The chibi for an expression: the first in its fallback chain (`chain`, from compose.mjs) that the set has. */
-export function reactionArt(chibi, chain) {
-	for (const name of chain) if (chibi[name]) return chibi[name];
-	return null;
-}
-

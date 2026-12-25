@@ -8,14 +8,6 @@ export const COLUMNS = ["agents", "chat", "projects"];
 export const AGENT_SECTIONS = ["crew", "activity"];
 export const PROJECT_SECTIONS = ["agenda", "tasks", "projects"];
 
-/** Moves column focus left (-1) or right (+1), clamped to the three columns (agents, chat, projects). */
-export function stepColumn(current, delta) {
-	const i = COLUMNS.indexOf(current);
-	const from = i >= 0 ? i : 1;
-	const next = Math.max(0, Math.min(COLUMNS.length - 1, from + delta));
-	return COLUMNS[next];
-}
-
 /** The pages in the navbar's order, which h and l walk as the phone's swipes do. */
 export const PAGES = ["terminal", "agents", "chat", "projects", "editor"];
 
@@ -74,11 +66,6 @@ export function cycleSection(sections, current, delta) {
 	const i = sections.indexOf(current);
 	const from = i >= 0 ? i : 0;
 	return sections[(from + delta + sections.length) % sections.length];
-}
-
-/** Jon's Emacs `Z`: jump to bottom; if already at bottom, jump to top instead. */
-export function nextZTarget(atBottom) {
-	return atBottom ? "top" : "bottom";
 }
 
 /** Clamps a stepped row cursor into [0, length - 1], returning 0 for empty lists. */

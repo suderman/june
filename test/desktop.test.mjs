@@ -11,9 +11,9 @@ import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPape
 import { CUTAWAY_PIECES as SCENE_CUTAWAY_PIECES, MAX_PROPS, focusBlur, panelScene, SEASONS as SCENE_SEASONS, SETTINGS as SCENE_SETTINGS, SPOTS, choosePlate, chooseProps, chooseRoom, mergeScenery, placeProps, placeRoom, readScenery, roomPoint, season } from "../desktop/scenery.mjs";
 import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src/avatar.ts";
 import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
-import { FACES, LOOKS, face, liveFace, lines as consoleLines } from "../desktop/console.mjs";
-import { LIVE_STATES as LIVE, RECENT_MS, REACTION_MS, cycleAction, excerpt, idleState, liveState, newFace, newReply, nextPatrolStep, patrolSeed, patrolStartX, reactionArt, readChibi, readLive, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
-import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, nextZTarget, panelActions, panelCopyText, recallStep, stepColumn, suggestionStep } from "../desktop/keys.mjs";
+import { FACES, LOOKS, face, lines as consoleLines } from "../desktop/console.mjs";
+import { LIVE_STATES as LIVE, RECENT_MS, cycleAction, excerpt, idleState, liveState, newReply, nextPatrolStep, patrolSeed, patrolStartX, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
+import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, panelActions, panelCopyText, recallStep, suggestionStep } from "../desktop/keys.mjs";
 
 import { replyParts } from "../src/artifact.ts";
 import { fold } from "../src/transcript.ts";
@@ -633,17 +633,6 @@ test("she pops up for a newly finished desktop reply, once, with its opening lin
 	assert.ok(excerpt("a".repeat(50) + " " + "b".repeat(300), 200).endsWith("…"), "or at a word, with an ellipsis");
 });
 
-test("live June's art is read by state, a sprite sheet keeping its frames, an unknown state skipped", () => {
-	const art = readLive(manifest, "file:///set/");
-	assert.equal(Object.keys(art).length, LIVE.length, "the placeholder set covers every state");
-	assert.equal(art.typing.url, "file:///set/live/typing.svg");
-	assert.equal(art["pop-in"].play, "once");
-	const sheet = readLive({ live: { typing: { file: "t.png", play: "loop", frames: 8, fps: 8 }, dancing: { file: "d.png", play: "loop" }, sipping: { play: "loop" } } }, "");
-	assert.deepEqual(Object.keys(sheet), ["typing"]);
-	assert.deepEqual([sheet.typing.frames, sheet.typing.fps], [8, 8]);
-	assert.deepEqual(readLive({}, ""), {});
-});
-
 test("a popped-up reply stays as long as it takes to read, and a recent one shows again when she is summoned", () => {
 	assert.equal(readingTime("hi!"), 5180, "a word: about five seconds");
 	assert.equal(readingTime("x".repeat(200)), 17000, "a few sentences: longer");
@@ -735,22 +724,6 @@ test("a settled panel shows the face the daemon picked for its reply, the pose w
 	assert.deepEqual(picked(noPose[0]), { expression: "warm" });
 	assert.equal(choosePose(POSES, picked(noPose[0])).expression, "warm");
 	assert.equal(picked(panels([user("u1"), june("a1", "not yet")])[0]), null, "before the pick: none, so the stand-in shows");
-});
-
-test("live June reacts once to each newly picked face, with the nearest chibi along its chain", () => {
-	const chibi = readChibi(manifest, "file:///set/");
-	assert.equal(Object.keys(chibi).length, 10);
-	assert.equal(chibi.smug.url, "file:///set/chibi/smug.svg");
-	assert.equal(reactionArt(chibi, chain("smug")).url, "file:///set/chibi/smug.svg");
-	assert.equal(reactionArt(chibi, chain("indignant")).url, "file:///set/chibi/exasperated.svg", "indignant falls back to exasperated");
-	assert.equal(reactionArt(chibi, chain("serious")).url, "file:///set/chibi/idle.svg", "no serious chibi: idle");
-	assert.equal(reactionArt({}, chain("smug")), null);
-	const faced = { ...june("a2", "a hollow victory."), expression: "wry" };
-	assert.equal(newFace([user("u1"), june("a1", "no face yet")], null), null);
-	assert.equal(newFace([user("u1"), faced], null).id, "a2");
-	assert.equal(newFace([user("u1"), faced], "a2"), null, "once");
-	assert.equal(newFace([user("u1"), faced, user("u2"), june("a3", "pending")], "a1").id, "a2", "the newest that has a face");
-	assert.ok(REACTION_MS >= 2000 && REACTION_MS <= 4000);
 });
 
 
@@ -1111,9 +1084,6 @@ test("the console style gives every expression a text face, never an emoji", () 
 	assert.equal(face("wry"), ";)");
 	assert.equal(face("nonsense"), FACES.idle);
 	assert.equal(face(undefined), FACES.idle);
-	assert.equal(liveFace("offline", "warm"), "x_x");
-	assert.equal(liveFace("snoozing", "warm"), "-.-");
-	assert.equal(liveFace("typing", "smug"), ":>");
 });
 
 test("messages keep their own sent time across comic beats and console lines", () => {
@@ -1742,15 +1712,9 @@ test("desktop tab names normalize strip to chat and companion app launchers resp
 
 test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, SPC leader, mini shelf, and DWIM panel actions", () => {
 	assert.deepEqual(COLUMNS, ["agents", "chat", "projects"]);
-	assert.equal(stepColumn("chat", -1), "agents");
-	assert.equal(stepColumn("agents", -1), "agents", "clamps at left edge");
-	assert.equal(stepColumn("chat", 1), "projects");
-	assert.equal(stepColumn("projects", 1), "projects", "clamps at right edge");
 	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "crew");
 	assert.equal(cycleSection(AGENT_SECTIONS, "crew", -1), "activity");
 	assert.equal(cycleSection(PROJECT_SECTIONS, "agenda", 1), "tasks");
-	assert.equal(nextZTarget(false), "bottom", "Z goes to bottom first");
-	assert.equal(nextZTarget(true), "top", "Z toggles to top when already at bottom");
 	assert.equal(initialNormalMode({ tab: "chat", narrow: true, past: false }), false);
 	assert.equal(initialNormalMode({ tab: "agents", narrow: true, past: false }), true, "board tab starts in NORMAL");
 	assert.equal(initialNormalMode({ tab: "chat", narrow: false, past: true }), true, "past day starts in NORMAL");

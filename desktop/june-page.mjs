@@ -81,11 +81,6 @@ export function presence(items, state, page) {
 	return { text: parts.join(" · "), you: asked.length > 0 };
 }
 
-/** The Agents board's Needs You count, for the floor's badge on the navbar. */
-export function needsCount(agents) {
-	return agents && agents.needs ? agents.needs.length : 0;
-}
-
 const RAIL_HEADS = 6;
 
 /**

@@ -1,7 +1,7 @@
 // One Org heading read for its task page (desktop/heading.mjs), shared by the desktop client and the phone.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkStats, dialogThread, documentLink, documentName, documentPage, fromHeadingFile, headingLine, initialView, inlineRuns, markdownRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
+import { checkStats, dialogThread, documentLink, documentName, documentPage, fromHeadingFile, headingLine, inlineRuns, markdownRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
 import { keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
@@ -237,16 +237,6 @@ test("a message's links are all found", () => {
 	const page = taskPage(text, "Jon", ROSTER);
 	const message = page.thread.find((x) => x.kind === "message");
 	assert.deepEqual(message.links.map((l) => l.target), ["file:~/a.org", "herdr:kit/claude:abc@t1", "https://example.com"]);
-});
-
-test("the first view follows how the task was opened, and a heading without Dialog opens on Task", () => {
-	assert.equal(initialView("agenda", true, false, "dialog"), "task");
-	assert.equal(initialView("reply", true, false, ""), "dialog");
-	assert.equal(initialView("reply", false, false, ""), "task");
-	assert.equal(initialView("needs", true, true, ""), "dialog");
-	assert.equal(initialView("needs", true, false, ""), "task");
-	assert.equal(initialView("reopen", true, false, "properties"), "properties");
-	assert.equal(initialView("reopen", true, false, "bogus"), "task");
 });
 
 test("property groups and secrets by name", () => {

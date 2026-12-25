@@ -38,13 +38,6 @@ export function face(expression) {
 	return FACES.idle;
 }
 
-/** Live June's face in the console: her latest expression, except asleep or out of touch. */
-export function liveFace(state, expression) {
-	if (state === "offline") return "x_x";
-	if (state === "snoozing") return "-.-";
-	return face(expression);
-}
-
 const SOURCE_ALIASES = { kitty: "tui", apk: "app", telegram: "tgm" };
 const MARKS = { ok: "✓", error: "✗", running: "…" };
 

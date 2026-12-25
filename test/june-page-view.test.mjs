@@ -1,7 +1,7 @@
 // June's page as both clients draw it (desktop/june-page.mjs): the status line and the tabs.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ago, needsCount, presence, rail, tabs, when } from "../desktop/june-page.mjs";
+import { ago, presence, rail, tabs, when } from "../desktop/june-page.mjs";
 
 const now = new Date(2026, 11, 4, 14, 0).getTime();
 const page = {
@@ -24,7 +24,6 @@ test("the status line says who is waiting on whom", () => {
 	});
 	assert.equal(presence([], {}, { briefs: [], promised: [], following: page.following }).text, "keeping an eye on 1 task");
 	assert.equal(presence([], {}, null).text, "free");
-	assert.equal(needsCount({ needs: [{}, {}] }), 2);
 });
 
 test("the tabs list her work, promises, follows, schedule and files", () => {

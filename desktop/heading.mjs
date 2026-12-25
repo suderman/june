@@ -464,19 +464,6 @@ export function dialogThread(entries, logbook, user, roster) {
 }
 
 /**
- * Which view a task's page opens on: Dialog from an agent's reply or a "needs you" item about a conversation, else
- * Task. A heading without Dialog always opens on Task. LAST is the view the user left this task on, kept for an
- * explicit reopen, which wins only where nothing more meaningful asks.
- */
-export function initialView(from, hasDialog, asked, last) {
-	if (!hasDialog) return "task";
-	if (from === "reply") return "dialog";
-	if (from === "needs") return asked ? "dialog" : "task";
-	if (from === "reopen" && (last === "task" || last === "dialog" || last === "properties")) return last;
-	return "task";
-}
-
-/**
  * Blocks with their text as runs to draw, list items' and table cells' too, all through the blocks of sections and
  * their children. READ turns text into runs (a document's, documentPage); without it, Org's, links starting from DIR.
  */
