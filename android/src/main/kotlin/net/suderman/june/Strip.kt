@@ -316,14 +316,15 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
     val art = rememberArt(link, decisions, avatar)
     val ready = art > 0
     val panels by produceState(JSONArray(), art, link.shownItems, link.shownState) {
-        if (ready) value = JSONArray(decisions.call("panels", JSONArray(link.shownItems.map { it.raw }), link.shownState.raw, false))
+        // On a failure the panels already drawn stay.
+        if (ready) decisions.callOrNull("panels", JSONArray(link.shownItems.map { it.raw }), link.shownState.raw, false)?.let { value = JSONArray(it) }
     }
     // The clock, for panels lit by the hour now (a reply still streaming), ticking each minute; the daemon's sky.
     val now by produceState(System.currentTimeMillis()) { while (true) { kotlinx.coroutines.delay(60_000); value = System.currentTimeMillis() } }
     val sky = link.state.raw.optJSONObject("sky")
     BoxWithConstraints(modifier) {
         val width = maxWidth
-        val metrics by produceState<JSONObject?>(null, width) { value = JSONObject(decisions.call("compose.metrics", width.value.toDouble())) }
+        val metrics by produceState<JSONObject?>(null, width) { decisions.callOrNull("compose.metrics", width.value.toDouble())?.let { value = JSONObject(it) } }
         val m = metrics ?: return@BoxWithConstraints
         // One snapshot for the list: `panels` is state, and read inside the list's lambdas it could be newer than the
         // count, which crashed the app (and June's hands with it) when the view changed under the lock screen.
@@ -1747,7 +1748,8 @@ private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     var art by remember { mutableStateOf(0) }
     LaunchedEffect(decisions, avatar, link.avatarPath) {
         val daemon = avatar.daemonManifest(link.avatarPath)
-        decisions.call("setArt", avatar.manifest, daemon)
+        // Counted even when it fails, so her words still show.
+        decisions.callOrNull("setArt", avatar.manifest, daemon)
         art++
     }
     return art

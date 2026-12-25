@@ -1,7 +1,9 @@
 package net.suderman.june
 
 import android.content.Context
+import android.util.Log
 import com.dokar.quickjs.QuickJs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,6 +26,24 @@ class Decisions private constructor(private val js: QuickJs) {
         val list = JSONArray()
         for (arg in args) list.put(arg ?: JSONObject.NULL)
         js.evaluate<String>("JSON.stringify(June.$path(...JSON.parse(${JSONObject.quote(list.toString())})))")
+    }
+
+    /**
+     * `call` for what a screen draws straight from an effect, where an error would stop the app: tried once more, then
+     * null. The engine itself has failed here ("not a function", with no JavaScript stack, on 2026-12-22 and 12-23) on
+     * a call that was fine moments later.
+     */
+    suspend fun callOrNull(path: String, vararg args: Any?): String? {
+        repeat(2) { n ->
+            try {
+                return call(path, *args)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "decision $path failed, try ${n + 1}: ${e.message}")
+            }
+        }
+        return null
     }
 
     /** Call `June.<path>` off the UI thread and parse the JSON object result off the UI thread too. */
