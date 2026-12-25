@@ -11,6 +11,9 @@ import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,11 +32,13 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * screen it shows only a prompt to unlock and does not connect. Each invocation is still recorded (how it was opened,
  * what screen context arrived) to logcat under the tag June and for the launcher activity.
  */
-class JuneSession(context: Context) : VoiceInteractionSession(context), LifecycleOwner, SavedStateRegistryOwner {
+class JuneSession(context: Context) : VoiceInteractionSession(context), LifecycleOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedState = SavedStateRegistryController.create(this)
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
+    // Back closes what is open on the sheet (Sheet.kt DetailSheet), else puts June away.
+    override val onBackPressedDispatcher = OnBackPressedDispatcher { hide() }
 
     private val link = Link(context)
     private var locked by mutableStateOf(false)
@@ -49,12 +54,16 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
     }
 
-    // Compose needs a lifecycle and saved state, which a session does not have; it is its own owner of both.
+    // Compose needs a lifecycle, saved state and, for any BackHandler, a back dispatcher, or it throws as it first
+    // draws. An activity has them and a session does not, so it is its own owner of all three.
     override fun onCreateContentView(): View = ComposeView(context).apply {
         setViewTreeLifecycleOwner(this@JuneSession)
         setViewTreeSavedStateRegistryOwner(this@JuneSession)
+        setViewTreeOnBackPressedDispatcherOwner(this@JuneSession)
         setContent { Conversation(link, locked, screen, dismiss = { hide() }, unlock = ::unlock) }
     }
+
+    override fun onBackPressed() = onBackPressedDispatcher.onBackPressed()
 
     // Summoned over June's own full screen: no sheet over her, the full screen takes the words instead.
     private var overJune = false
