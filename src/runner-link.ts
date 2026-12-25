@@ -12,7 +12,7 @@ import { hostOfDestination } from "../shared/daemon-address.ts";
 import { readRunLog } from "./runlog.ts";
 import { readDocument } from "./document.ts";
 import { readMedia } from "./media.ts";
-import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp, type RunnerOp } from "./runners.ts";
+import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
 /** One of the four commands, run by this host's own checks; resolves with what the local tool would have returned. */

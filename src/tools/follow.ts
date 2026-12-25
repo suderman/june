@@ -6,7 +6,7 @@ import { admitNotice, clankerNote, clankerSaid, type Notice } from "../notify.ts
 import { appendParity, RUN_SIGNALS, runGoingOn, type SubscriptionMode, tell, toldSince } from "../run-news.ts";
 import type { Herdr } from "./herdr.ts";
 import { type Org, underAgentReview } from "./org.ts";
-import { User, user } from "../user.ts";
+import { user } from "../user.ts";
 
 export type FollowInput = {
 	/** The heading's Org ID, or for a heading without one, a key made from `file` and `title`. */

@@ -6,13 +6,16 @@ import { test } from "node:test";
 import { archivedTasks, parseArchive, shelvedTasks } from "../src/archived.ts";
 import { tempDir } from "./helpers.ts";
 
-const archive = (from: string, entries: string[]) => entries.join("\n");
 const entry = (title: string, time: string, from: string, extra = "") =>
 	`* DONE ${title} :kit:\nCLOSED: [2026-12-01 Tue 10:00]\n:PROPERTIES:\n${extra}:ARCHIVE_TIME: ${time}\n:ARCHIVE_FILE: ${from}\n:ARCHIVE_CATEGORY: site\n:ARCHIVE_TODO: DONE\n:END:\nNotes.\n** DONE A step\n`;
 
 test("an archive.org's archived tasks: each archived heading with when, where from, and how org-edit names it", () => {
 	const root = join(homedir(), "org");
-	const text = "\n" + archive("", [entry("Ship the page", "2026-12-02 Wed 09:30", "~/org/projects/site/site.org", ":ID:       a1\n"), entry("Old one", "2026-11-01 Sun", `${root}/projects/site/site.org`)]);
+	const text = [
+		"",
+		entry("Ship the page", "2026-12-02 Wed 09:30", "~/org/projects/site/site.org", ":ID:       a1\n"),
+		entry("Old one", "2026-11-01 Sun", `${root}/projects/site/site.org`),
+	].join("\n");
 	const tasks = parseArchive(text, "projects/site/archive.org", root);
 	assert.deepEqual(tasks.map((t) => [t.title, t.state, t.heading, t.from, t.category, t.line]), [
 		["Ship the page", "DONE", "id:a1", "projects/site/site.org", "site", 2],

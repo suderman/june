@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
 import { promptFiles } from "../src/config.ts";
-import { Client, parseCommand, type Reply } from "../src/protocol.ts";
+import { Client, parseCommand } from "../src/protocol.ts";
 import { createCodingExtension } from "../src/tools/coding.ts";
 import { ask, attachView, lines, openTestDaemon, routed, tempDir, until } from "./helpers.ts";
 

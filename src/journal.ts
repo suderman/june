@@ -2,7 +2,7 @@
 // Org date tree (year, month, day), the shape of the user's own journal.org, so the latest days are easy to find.
 import { closeSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { User, user } from "./user.ts";
+import { user } from "./user.ts";
 
 export type JournalEntry = { readonly date: string; readonly time?: string; readonly title: string; readonly text: string };
 

@@ -8,7 +8,7 @@ import { basename } from "node:path";
 import type { Logger } from "./runtime.ts";
 import type { Config } from "./config.ts";
 import { parseHeading } from "./tools/org.ts";
-import { User, user } from "./user.ts";
+import { user } from "./user.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Person = { name: string; zone: string; since: Date };
