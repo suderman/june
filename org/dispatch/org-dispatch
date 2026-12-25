@@ -18,6 +18,14 @@ if [[ -z ${TZDIR:-} && ! -d /usr/share/zoneinfo && -d /etc/zoneinfo ]]; then exp
 if [[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} != *[Uu][Tt][Ff]*8* ]]; then export LC_ALL=C.UTF-8; fi
 batch=(emacs -Q --batch -l "$ORG_DISPATCH_EL")
 
+# Run a batch command under the lock a dispatcher pass holds, waiting a few seconds for a board's edit to end.
+locked() {
+  local status=0
+  flock --close -w 5 -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f "$@" || status=$?
+  if [[ $status == 75 ]]; then echo "dispatcher or task edit busy; nothing was changed, so run this again in a minute" >&2; fi
+  exit "$status"
+}
+
 case ${1:-run} in
   # The run takes the lock itself, after listing the agenda files (org-dispatch--with-lock).
   run)
@@ -47,7 +55,7 @@ case ${1:-run} in
   finish)
     [[ $# -ge 3 ]] || { echo "usage: org-dispatch finish ID LOOK|HOLD|DONE [NOTE] [--report LINE]" >&2; exit 2; }
     shift
-    exec flock --close -n "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f org-dispatch-finish "$@"
+    locked org-dispatch-finish "$@"
     ;;
   plan)
     [[ $# -eq 2 ]] || { echo "usage: org-dispatch plan SPEC.json" >&2; exit 2; }
@@ -58,7 +66,7 @@ case ${1:-run} in
   retry)
     [[ $# -ge 4 ]] || { echo "usage: org-dispatch retry ID WHEN NOTE" >&2; exit 2; }
     shift
-    exec flock --close -n "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f org-dispatch-retry "$@"
+    locked org-dispatch-retry "$@"
     ;;
   *) echo "usage: org-dispatch [run|scan|reconcile --dry-run|plan SPEC.json|finish ID STATE [NOTE] [--report LINE]|retry ID WHEN NOTE]" >&2; exit 2 ;;
 esac

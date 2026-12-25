@@ -121,7 +121,12 @@ case ${1:-} in
       exit "$status"
     }
     ;;
-  todo | schedule | deadline | date | id)
+  # Reads and writes no Org file, so it needs no lock.
+  date)
+    shift
+    "${batch[@]}" -f org-edit-date "$@" 2> >(grep -v -e '^Loading' >&2)
+    ;;
+  todo | schedule | deadline | id)
     command=$1
     shift
     flock "${lockwait[@]}" -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f "org-edit-$command" "$@" 2> >(grep -v -e '^Loading' -e 'state changed to' -e '^Scheduled to' -e '^Deadline on' -e '^Entry repeats' -e '^Note stored' >&2) || {

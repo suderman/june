@@ -48,14 +48,6 @@
   (let ((id (org-entry-get nil "ID")))
     (if id (concat "id:" id) (format "%s::%d" buffer-file-name (line-number-at-pos)))))
 
-(defun june-agenda--section (title)
-  "Text of this entry's child section TITLE, without its heading line."
-  (when-let* ((bounds (org-dispatch--section-bounds title)))
-    (string-trim
-     (buffer-substring-no-properties
-      (save-excursion (goto-char (car bounds)) (forward-line 1) (point))
-      (cdr bounds)))))
-
 (defun june-agenda--said ()
   "What was said about this entry, oldest first, as lines \"- WHO [STAMP]: WORDS\"
 from its LOGBOOK (`org-dispatch--log-words'), or nil."

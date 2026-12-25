@@ -464,6 +464,16 @@ check "a queued AUTO task takes a new title" has "$(run update-task "$queued" "Q
 check "a renamed queued task stays AUTO" line "$queued" '^\* AUTO Queued renamed$'
 printf -v spec '{"revision":"%s","request":"fixture:queued-scope","note":"Jon rescoped it.","scope":"Other work."}' "$(printf '* AUTO Queued scope\nWork.' | sha256sum | cut -d' ' -f1)"
 check "a queued AUTO task keeps its Scope" has "$(run update-task "$queued" "Queued scope" "$spec")" 'queued AUTO tasks only renamed'
+# A title may begin with a word that is a state only in capitals.
+worded="$HOME/org/worded.org"
+printf '* TODO Furnace\nWork.\n' >"$worded"
+worded_revision=$(printf '* TODO Furnace\nWork.' | sha256sum | cut -d' ' -f1)
+printf -v spec '{"revision":"%s","request":"fixture:state","note":"Jon renamed it.","title":"LOOK into furnace noise"}' "$worded_revision"
+check "a title may not carry a state" has "$(run update-task "$worded" "Furnace" "$spec")" 'title must be one line without keyword'
+printf -v spec '{"revision":"%s","request":"fixture:worded","note":"Jon renamed it.","title":"Look into furnace noise"}' "$worded_revision"
+check "a title may start with an ordinary word such as Look" has "$(run update-task "$worded" "Furnace" "$spec")" '"written":true'
+date_while_locked() { flock "$XDG_RUNTIME_DIR/org-dispatch.lock" bash "$edit" date 2026-11-20 >/dev/null 2>&1; }
+check "date needs no lock, since it writes nothing" date_while_locked
 # Replies: the user's entry in the task's LOGBOOK from June's boards, and nothing else.
 reply_file="$HOME/org/reply.org"
 cat >"$reply_file" <<'EOF'

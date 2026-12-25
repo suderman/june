@@ -1025,7 +1025,9 @@ The wrapper holds the launch lock. Replays find the receipt even after a rename.
     (when (plist-member spec :title)
       (unless (and (stringp title) (not (string-empty-p title)) (equal title (string-trim title))
                    (not (string-match-p "[[:cntrl:]]" title))
-                   (not (string-match-p (concat "\\`\\(?:\\*+\\|\\[#[^]]+\\]\\|" org-dispatch--state-pattern "\\)\\(?:[ \t]\\|\\'\\)") title))
+                   ;; "Look into it" is a title; "LOOK into it" carries a state.
+                   (let ((case-fold-search nil))
+                     (not (string-match-p (concat "\\`\\(?:\\*+\\|\\[#[^]]+\\]\\|" org-dispatch--state-pattern "\\)\\(?:[ \t]\\|\\'\\)") title)))
                    (not (string-match-p "[ \t]+:[[:alnum:]_@#%:]+:\\'" title)))
         (error "title must be one line without keyword, priority, stars or tags")))
     (when (plist-member spec :scope)
@@ -1666,8 +1668,15 @@ log without one the latest inactive date in it, or nil."
           (goto-char end)))
       (cons preamble (nreverse entries)))))
 
-(defun org-edit--rewrite (file preamble entries)
-  "Write PREAMBLE and the texts of ENTRIES to FILE."
+(defun org-edit--unchanged (file text)
+  "Signal an error unless FILE still holds TEXT, as read before the work.
+Emacs and Syncthing write these files without the dispatcher's lock."
+  (unless (equal text (org-dispatch--file-text file))
+    (error "%s changed while it was read; it is left for the next run" file)))
+
+(defun org-edit--rewrite (file text preamble entries)
+  "Write PREAMBLE and the texts of ENTRIES to FILE, which held TEXT."
+  (org-edit--unchanged file text)
   (let ((buffer (find-file-noselect file t)) (create-lockfiles t) (file-precious-flag t))
     (unwind-protect
         (with-current-buffer buffer
@@ -1695,7 +1704,8 @@ defaults to the Org root."
                (moved 0))
     (when (cdr args) (error "usage: org-edit rotate [--dry-run] [ROOT]"))
     (dolist (file (org-edit--shelves root "archive.org"))
-      (pcase-let* ((`(,preamble . ,entries) (with-temp-buffer (insert-file-contents file) (org-edit--entries)))
+      (pcase-let* ((text (org-dispatch--file-text file))
+                   (`(,preamble . ,entries) (with-temp-buffer (insert text) (goto-char (point-min)) (org-edit--entries)))
                    (groups nil) (kept nil))
         (dolist (entry entries)
           (let ((key (and (cdr entry) (string-match "\\`\\([0-9]\\{4\\}-[0-9]\\{2\\}\\)" (cdr entry))
@@ -1722,7 +1732,7 @@ defaults to the Org root."
                         (insert (mapconcat #'car texts ""))
                         (save-buffer))
                     (kill-buffer buffer))))))
-          (unless dry (org-edit--rewrite file preamble (nreverse kept))))))
+          (unless dry (org-edit--rewrite file text preamble (nreverse kept))))))
     (princ (format "%s %d archived entries from before %s\n" (if dry "Would move" "Moved") moved month))))
 
 (defun org-edit-purge ()
@@ -1736,7 +1746,8 @@ the Org root."
     (unless (and days (null (cddr args))) (error "usage: org-edit purge DAYS [--dry-run] [ROOT]"))
     (let ((cutoff (time-subtract nil (days-to-time days))))
       (dolist (file (org-edit--shelves root "trash.org"))
-        (pcase-let* ((`(,preamble . ,entries) (with-temp-buffer (insert-file-contents file) (org-edit--entries)))
+        (pcase-let* ((text (org-dispatch--file-text file))
+                   (`(,preamble . ,entries) (with-temp-buffer (insert text) (goto-char (point-min)) (org-edit--entries)))
                      (kept (seq-remove (lambda (entry)
                                          (and (cdr entry)
                                               (time-less-p (org-time-string-to-time (cdr entry)) cutoff)))
@@ -1746,7 +1757,9 @@ the Org root."
             (setq purged (+ purged gone))
             (princ (format "%s%s: %d\n" (if dry "would purge " "") (file-relative-name file root) gone))
             (unless dry
-              (if kept (org-edit--rewrite file preamble kept) (delete-file file)))))))
+              (if kept (org-edit--rewrite file text preamble kept)
+                (org-edit--unchanged file text)
+                (delete-file file)))))))
     (princ (format "%s %d trashed entries older than %d days\n" (if dry "Would purge" "Purged") purged days))))
 
 (require 'org-author)

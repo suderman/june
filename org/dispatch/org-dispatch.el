@@ -1168,10 +1168,6 @@ dispatcher: the last word of the worker, as its finish note."
                                 (org-dispatch--words))))
     (nth 2 (car (last said)))))
 
-(defun org-dispatch--remove-section (title)
-  (let ((section (org-dispatch--section-bounds title)))
-    (when section (delete-region (car section) (cdr section)))))
-
 (defun org-dispatch--trim-log (id)
   "Move LOGBOOK entries of the entry at point past `org-dispatch-log-keep'
 to a run log heading for ID in archive.org beside this file, newest first."
@@ -3173,10 +3169,6 @@ only files whose text contains one of those strings."
         (alist-get 'turn terminal) (alist-get 'status_ms terminal) (alist-get 'pid terminal)
         (org-dispatch--get terminal 'foreground 'pid)))
 
-(defun org-dispatch--id8 (id)
-  (let ((hex (replace-regexp-in-string "[^0-9a-f]" "" (or id ""))))
-    (and (>= (length hex) 8) (substring hex 0 8))))
-
 (defun org-dispatch--reopenable (session)
   "Non-nil when SESSION (AGENT . UUID) can be reopened from its Org link."
   (and (alist-get 'sessionLookup (alist-get 'dispatch (org-dispatch--harness (car session))))
@@ -3377,7 +3369,10 @@ DRY-RUN marks waiting tasks with :waiting instead of recording progress."
   (let* ((now (float-time))
          (file (org-dispatch--pending-file))
          (old (if (file-exists-p file)
-                  (with-temp-buffer (insert-file-contents file) (json-parse-buffer))
+                  ;; Unreadable, as a full disk leaves it: every task settles again.
+                  (condition-case nil
+                      (with-temp-buffer (insert-file-contents file) (json-parse-buffer))
+                    (json-error (make-hash-table :test 'equal)))
                 (make-hash-table :test 'equal)))
          (new (make-hash-table :test 'equal))
          (running (seq-filter (lambda (s) (member (plist-get s :status) '("running" "starting" "stopping" "launch-uncertain")))
@@ -3461,7 +3456,10 @@ DRY-RUN marks waiting tasks with :waiting instead of recording progress."
                 (push chosen eligible)))))))
     (unless dry-run
       (make-directory org-dispatch-state-dir t)
-      (org-dispatch--write-json file new))
+      ;; Whole or not at all: a kill during the write must not leave half a file.
+      (let ((temp (concat file ".tmp")))
+        (org-dispatch--write-json temp new)
+        (rename-file temp file t)))
     (append (nreverse eligible) (nreverse reports))))
 
 (defvar org-dispatch-lock-wait 5
@@ -3660,7 +3658,7 @@ LOOK)."
                    (error "WHEN is missing, such as +1d 06:00")
                  (org-read-date nil t when-text)))
          ;; Batch org-read-date never sets this; without a time, use the date.
-         (org-time-was-given (string-match-p "[0-9]:[0-5][0-9]" when-text))
+         (org-time-was-given (string-match-p "[0-9]:[0-5][0-9]\\|\\b[0-9]\\{1,2\\}[ap]m\\b" when-text))
          (time (if org-time-was-given time (org-read-date nil t (format-time-string "%F" time))))
          (stamp (format-time-string (if org-time-was-given "%F %a %H:%M" "%F %a") time))
          (time (org-dispatch--stamp-time (concat "<" stamp ">")))

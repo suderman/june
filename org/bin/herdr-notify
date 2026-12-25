@@ -85,8 +85,9 @@ watch() {
       last[$terminal]=$state
     done < <(jq -r '.terminals[]? | [.address, (.status.state // "")] | @tsv' <<<"$line")
     while read -r line; do
-      IFS=$'\t' read -r terminal state kind msg < <(jq -r '
-        .params | select(.type == "status") | [.terminal, (.data.status.state // ""), (.data.status.kind // ""), (.data.status.msg // "")] | @tsv' <<<"$line") || continue
+      # Not tabs: read takes two in a row as one, which would put MSG in an empty KIND's place.
+      IFS=$'\x1f' read -r terminal state kind msg < <(jq -r '
+        .params | select(.type == "status") | [.terminal, (.data.status.state // ""), (.data.status.kind // ""), (.data.status.msg // "")] | map(gsub("[\n\r\u001f]"; " ")) | join("\u001f")' <<<"$line") || continue
       [[ -n ${terminal:-} ]] || continue
       key=${last[$terminal]:-}
       last[$terminal]=$state

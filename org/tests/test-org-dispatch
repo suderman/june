@@ -571,7 +571,7 @@ case "$1" in
     echo '{"params":{"type":"status","terminal":"t2","data":{"status":{"state":"working"}}}}'
     echo '{"params":{"type":"status","terminal":"t2","data":{"status":{"state":"blocked","kind":"permission","msg":"approve Bash: rm"}}}}'
     echo '{"params":{"type":"status","terminal":"t2","data":{"status":{"state":"blocked","kind":"permission"}}}}'
-    echo '{"params":{"type":"status","terminal":"t2","data":{"status":{"state":"done"}}}}'
+    echo '{"params":{"type":"status","terminal":"t2","data":{"status":{"state":"done","msg":"Tests\npass"}}}}'
     echo '{"params":{"type":"status","terminal":"t3","data":{"status":{"state":"done"}}}}'
     echo '{"params":{"type":"status","terminal":"cog/t4","data":{"status":{"state":"blocked","kind":"question"}}}}' ;;
   get)
@@ -595,6 +595,7 @@ check "herdr-notify ignores what the snapshot already showed" lacks "$posts" "t1
 check "herdr-notify tells a block once, with its question and session link" bash -c '[[ $(grep -c "Title: Needs you · june / 1" <<<"$1") -eq 1 ]]' _ "$posts"
 check "herdr-notify passes the agent's own words" has "$posts" "Click: herdr:$host/pi:11111111-2222-3333-4444-555555555555@t2 --data-binary approve Bash: rm "
 check "herdr-notify tells an interactive agent's turn ending" has "$posts" "Title: Done · june / 1"
+check "herdr-notify keeps words that come without a kind" has "$posts" "Title: Done · june / 1 .*--data-binary Tests pass "
 check "herdr-notify leaves a dispatched worker's turn to the dispatcher" lacks "$posts" "22222222-"
 check "herdr-notify links a remote machine's agent by its host" has "$posts" "Title: Needs you · helper -H Click: herdr:cog/claude:33333333-2222-3333-4444-555555555555@t4 --data-binary It is waiting for an answer\."
 rm -f "$FAKE_CURL_LOG"
@@ -2039,7 +2040,16 @@ wait "$holder" 2>/dev/null || true
 rm -f "$counter"
 lockrun
 check "a run with the lock free makes its pass" test -e "$pending"
+finish_locked() {
+  local status=0
+  flock "$XDG_RUNTIME_DIR/org-dispatch.lock" "$dispatch" finish some-id LOOK note >"$fixture/finish-locked" 2>&1 || status=$?
+  [[ $status == 75 ]] && grep -q 'busy; nothing was changed' "$fixture/finish-locked"
+}
+check "finish says so when the lock stays taken" finish_locked
 check "a run loads Jon's Emacs config once, however many steps want the agenda files" test "$(wc -l <"$counter")" -eq 1
+: >"$pending"
+lockrun
+check "a run recovers from a truncated pending.json" test -s "$pending"
 # June's boards export the whole agenda whenever the cached list changes, so an unchanged list stays untouched.
 cache="$fixture/lockstate/org-dispatch/agenda-files"
 mkdir -p "$lockroot/projects/two"

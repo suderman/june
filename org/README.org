@@ -81,7 +81,7 @@ Both agents run unattended: pi with =--no-approve=, Claude Code with =--dangerou
 Dispatched agents end each turn with one of:
 
 #+begin_src sh
-org-dispatch finish ID LOOK|HOLD|DONE "note" --report "your line" # HOLD needs a question
+org-dispatch finish ID LOOK|ASK|HOLD|DONE "note" --report "your line" # HOLD needs what it waits for; ASK takes a question
 org-dispatch retry ID WHEN "what it waits for" # only when RETRY > 0
 #+end_src
 
