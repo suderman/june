@@ -2,19 +2,22 @@
 
 * Development
 #+begin_src sh
-nix develop           # node 22 and ripgrep
+nix develop           # Node 22, ripgrep, ImageMagick, Poppler and ICU time zone data
 npm ci
 npm run typecheck
 npm test
 org/tests/test-org-dispatch && org/tests/test-org-edit
-nix flake check       # all of the above in the sandbox; GitHub Actions runs it on every push
+nix build             # typecheck, verify shared adapters and build the package
+nix flake check       # run the Org, Node and offscreen Qt tests in the sandbox
 JUNE_STATE_DIR=/tmp/june-dev JUNE_RUNTIME_DIR=$XDG_RUNTIME_DIR/june-dev bin/june serve
 JUNE_STATE_DIR=/tmp/june-dev JUNE_RUNTIME_DIR=$XDG_RUNTIME_DIR/june-dev bin/june
 #+end_src
 
 The package, Home Manager wrapper and development shell set =ICU_TIMEZONE_FILES_DIR= to pinned official ICU timezone resources. Node's ICU timezone data can lag behind system tzdata; =TZDIR= alone does not update Intl or local Date calculations. Keep the system zone, such as =America/Edmonton=, unchanged. Update the resource version, revision and hashes in =nix/icu-timezone-data.nix= when rules change. Run checkout commands through =nix develop= so they use the same data as the package.
 
-Tests use pi-ai's faux model, never a real provider. Unix socket paths are limited to 108 bytes, so keep =JUNE_RUNTIME_DIR= short. =nix build= typechecks and produces =result/bin/june=. After changing dependencies, update =npmDepsHash= in =nix/package.nix=.
+=npm test= runs every =test/*.test.ts= and =test/*.test.mjs= file, up to eight at a time. The Nix check runs the same command with at most one test file per build core and supplies Qt and Quickshell for the offscreen tests. Tests use pi-ai's faux model. Keep =JUNE_RUNTIME_DIR= short because Unix socket paths are limited to 108 bytes.
+
+GitHub Actions runs =nix build .#default .#checks.x86_64-linux.default --no-link -L= on pull requests and pushes to =main=. A local =nix build= produces =result/bin/june=. After changing dependencies, update =npmDepsHash= in =nix/package.nix=.
 
 To see exactly what June sends a model, make =payloads/= in her state directory (=mkdir -m 700 ~/.local/state/june/payloads=). While it exists, =src/payloads.ts= saves every request body there as JSON, as sent (a photo turn already without its cache key), named by time and model, for comparing a live turn with a replay. The bodies hold her prompt, the conversation, and images but no credentials. Remove the directory to stop, and delete the files when done; they are private.
 
@@ -25,6 +28,7 @@ For a delegated development/review loop, use June's =development-review= skill a
 |-------------------+-----------------------------------------------------------------------------------|
 | =src/=            | The daemon, the terminal client, the Telegram bridge, and June's tools            |
 | =desktop/=        | The desktop client, and the panel layout logic shared with the phone              |
+| =shared/=         | Harnesses, task states, sources and daemon addresses used by multiple clients     |
 | =android/=        | The Android app                                                                   |
 | =org/=            | The Org dispatcher and =org-edit=; see [[file:../org/README.org][org/README.org]] |
 | =art/=            | =june-art=, which finishes generated art and drives ComfyUI                       |
@@ -47,7 +51,9 @@ Put a skill in =skills/= when a June install needs it, and in =.agents/skills/= 
 * Deployment
 The flake exports =packages.<system>.default= and a Home Manager module, =homeModules.default=. Logs go to stdout and stderr as =level event key=value= lines with secrets redacted.
 
-The module sets up =programs.june=: the =june= client, =org-edit=, =herdr-link= and =herdr-notify= wherever it is enabled; with =daemon.enable=, =june serve= as a user service; with =dispatch.enable=, the Org dispatcher every minute; with =host.enable=, =june host= as the =june-host= user service, which serves the resident Org engine and starts the dispatcher's passes in place of its timer. Secrets, persistence, and the agents June drives belong to the host's own configuration. It passes key files through =environmentFiles= and provides pi, herdr-core (=hcPackage=, from =services.herdr= when present), and Emacs (=emacsPackage=, from =programs.emacs= when enabled).
+Enabling =programs.june= installs the client, =org-edit=, =herdr-link= and =herdr-notify=. The host supplies secrets through =environmentFiles=, persistent storage and the agents it runs. Set =hcPackage= if =services.herdr.package= is unavailable. The module uses =programs.emacs.finalPackage= when Emacs is enabled.
+
+Enable =daemon.enable= on one host. Set =host.enable= on each runner, including the daemon host if it runs the resident Org engine. With =dispatch.enable=, the runner starts a dispatcher pass every minute. Hosts without a runner use the =org-dispatch= timer instead.
 
 #+begin_src nix
 {
@@ -56,6 +62,7 @@ The module sets up =programs.june=: the =june= client, =org-edit=, =herdr-link= 
     enable = true;
     daemon.enable = true;   # on the host that runs her
     remote.enable = true;   # WebSocket on 127.0.0.1:7347, for the desktop client and the phone
+    host.enable = true;     # resident Org engine and runner
     dispatch.enable = true; # on each host that runs AUTO tasks
     daemonHost = "bot";
     environmentFiles = ["/run/user/1000/june.env"];
@@ -63,43 +70,36 @@ The module sets up =programs.june=: the =june= client, =org-edit=, =herdr-link= 
 }
 #+end_src
 
-config.json and AGENTS.md are not part of the module; =june init= writes starters in =~/.config/june=, or place your own there.
+Run =june init NAME= to create starter files, including =config.json= and =AGENTS.md= in =~/.config/june=. It keeps existing files.
 
 * Checkout development cycle
-Set =programs.june.source= to an absolute checkout path. Every June wrapper selects its source the same way (=nix/source.nix=): =JUNE_SOURCE= in the environment, then the switch file =~/.config/june/source= (one line, a checkout path, =~/= allowed, or =none=), then =programs.june.source=, then the packaged copy. An empty or unreadable switch file, or a directory in its place, is ignored. A checkout is used only when it has =src/cli.ts=, =node_modules=, =desktop/shell.qml=, =org/edit/org-edit=, =org/dispatch/org-dispatch=, =org/bin/herdr-link= and =org/bin/herdr-notify=; otherwise every wrapper runs its packaged copy, so a host never mixes the two. The wrappers are =june= (and the daemon, Telegram bridge and weekly =org-work-tidy= it runs), =june-desktop= with its service, managed launcher and IPC commands, =org-edit=, =org-dispatch= with its Emacs Lisp and prompts, =herdr-link= and =herdr-notify=. From a checkout, the Org commands run that checkout's scripts with its =org/= Lisp and prompts. =june status --json= reports the daemon's source. Qt, Quickshell, Emacs, hc, fonts and fallback art still come from Nix. The switch file is not part of any deployment; a person writes it by hand.
+Set =programs.june.source= to an absolute checkout path. Each wrapper uses the first setting available in this order.
 
-What a change of source, by a pull or by the switch file, reaches:
+1. The =JUNE_SOURCE= environment variable.
+2. One line in =~/.config/june/source=. A path may start with =~/=. An empty or unreadable file has no effect.
+3. The Home Manager option =programs.june.source=.
+4. The packaged copy.
 
-- The next call of every batch command: =june= on the command line, =org-edit=, =org-dispatch= (the minutely timer, =finish= and =retry=), =herdr-link=, =herdr-notify send= and =org-work-tidy=, including calls from workers already running.
-- Only after a restart: the resident services =june.service= (and the Emacs it keeps for the boards, and the tools it loads), =june-telegram.service=, =june-desktop.service= and =herdr-notify.service= (=watch=). Check =june status --json= is idle before restarting the daemon. Until =june-desktop.service= restarts, its IPC commands select the new source while the running instance has the old one and do not reach it, so restart it with the switch.
-- June's repository skills only after =june harness apply=: in =~/.agents/skills.json=, an entry that lists the packaged copy in =~/.config/june/skills= links to the running june's checkout's =skills/=, or to that packaged copy when june runs from the package. =june harness doctor= checks the links the same way.
+Use =none= to select the package explicitly. The wrappers also fall back to the package if the selected checkout lacks dependencies, required scripts or shared data. See =nix/source.nix= for the checks. Qt, Quickshell, Emacs, hc, fonts and fallback art come from Nix.
 
-A rollback to the package on one host is therefore:
+Batch commands use the selection on their next call. Long-running services load code at startup. A running desktop can also reload QML on a pull. Its IPC commands must target the same source as the running instance.
 
-#+begin_src sh
-echo none > ~/.config/june/source
-june status --json                             # on the daemon host, wait until idle
-systemctl --user restart june.service          # daemon host, once idle
-systemctl --user restart june-telegram.service # daemon host, when the bridge is enabled
-systemctl --user restart june-desktop.service  # desktop hosts
-systemctl --user restart herdr-notify.service  # the one host that runs the watcher
-june harness apply
-#+end_src
+** Deploy a checkout
+Run the checks before publishing. On each affected host, run =git pull --ff-only= in the checkout. Run =nix develop -c npm ci= on a new checkout and after dependency changes.
 
-Remove the file, or write a checkout path, and repeat the restarts and apply to go back. When a link changes, =june harness apply= rebuilds the whole skills tree and fetches each locked Git skill again, so it needs GitHub; until it runs, the old links stay and =june harness doctor= reports them.
+| Service | When to restart | How to verify |
+|---------+-----------------+---------------|
+| =june.service= | On the daemon host when =june status --json= shows =busy= false, =background= 0 and =queued= 0 | Check =source= and =startedAt= in the same output. |
+| =june-host.service= | On each affected runner when =june host status= shows no pass running | Check the last pass and, on remote runners, the connection to the daemon. |
+| =june-telegram.service= | When bridge or shared client code changes | Look for =telegram_attached= in the user journal. The bridge reconnects after a daemon restart. |
+| =june-desktop.service= | On each desktop whose client changed | Check the running checkout, connection and =june-desktop refresh=. |
+| =herdr-notify.service= | On the watcher host when its code changes | Check the user journal for the watcher. |
 
-After the initial Home Manager activation, ordinary daemon and desktop QML/JavaScript updates need no NixOS rebuild. On each affected host:
+Use =systemctl --user restart UNIT= and =systemctl --user is-active UNIT= for each affected service. Restart =june-host.service= after changing the Lisp loaded by its resident Emacs. Over SSH, set =WAYLAND_DISPLAY= to the desktop service's value before checking IPC. Quickshell filters instances by display.
 
-#+begin_src sh
-git pull --ff-only
-# On the daemon host, check busy/background/queued work before restarting.
-june status --json
-systemctl --user restart june.service         # only on the daemon host, once idle
-systemctl --user restart june-desktop.service # on each desktop host
-systemctl --user is-active june-desktop.service
-june-desktop refresh
-#+end_src
+The phone bundles its JavaScript. After Android or shared client changes, run =nix run .#android-install= with the phone attached. Nix wrapper and runtime dependency changes need an updated June input and activation on the consuming system. Ordinary checkout changes need no NixOS rebuild.
 
-Run desktop IPC commands such as =june-desktop refresh= in the graphical session. Over SSH, use the running desktop service's =WAYLAND_DISPLAY=; Quickshell filters instances by display and an SSH shell usually has none.
+** Switch back to the package
+Write =none= to =~/.config/june/source= and restart the enabled services when idle as above. To return to the checkout, remove that setting or replace it with the checkout path and restart those services again.
 
-Run relevant checks before publishing and deploying an increment. Changes to dependencies may require =npm ci= in the daemon checkout. Nix wrapper or Qt/runtime dependency changes require updating the consuming June input and activating the configuration again. Android always uses its APK's bundled JavaScript, so shared behavior changes need a fresh =nix run .#android-install= on an attached phone.
+If the source changes, run =june harness apply= to update the links for skills that ship with June. It needs GitHub access when it rebuilds the skills tree. Verify the links with =june harness doctor=.

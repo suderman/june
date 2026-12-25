@@ -1,8 +1,8 @@
 #+TITLE: June
 
-June is a personal assistant: one persistent daemon on Pi Durable. You talk to her from a terminal client, a desktop client, an Android app, or Telegram. She reads Org for tasks and knowledge and herdr-core for live agent sessions. She does quick checks and small edits herself with a shell and file tools, and hands larger work to coding agents through an Org dispatcher.
+June is a personal assistant with one conversation across the terminal, desktop, Android and Telegram. She reads tasks and notes in Org and follows live agent sessions through herdr-core. She can check files and make small edits herself. For larger jobs she queues an Org task for a coding agent.
 
-Her daemon runs on one always-on host. Every other host that runs agents keeps a runner, =june host=, connected to it, so she sees and steers the agents on each machine from one conversation. On Android she can also read the screen and act on the phone through an accessibility service.
+Her daemon runs on one always-on host. Each other machine that runs agents connects to it through =june host=. On Android, June can also read the screen and act on the phone through an accessibility service.
 
 @@html:<img src="docs/images/june-at-her-desk.webp" alt="Illustration of June in her headset and rose blouse at a lamp-lit desk beside a rainy window." />@@
 
@@ -29,7 +29,7 @@ june ask "What are my agents doing?"
 june status --json   # daemon, model, and conversation state; no model call
 #+end_src
 
-June has one conversation, shared by every client. Detaching or losing the connection never stops her work.
+June keeps working when a client disconnects.
 
 * Documentation
 | Read                                                    | For                                                                  |
@@ -44,11 +44,12 @@ June has one conversation, shared by every client. Detaching or losing the conne
 
 * Development
 #+begin_src sh
-nix develop           # node 22 and ripgrep
+nix develop           # Node 22, ripgrep, ImageMagick, Poppler and ICU time zone data
 npm ci
 npm run typecheck
 npm test
-nix flake check       # all of the above in the sandbox; GitHub Actions runs it on every push
+nix build             # check types and shared data, then build the package
+nix flake check       # run the Org, Node and offscreen Qt tests in the sandbox
 #+end_src
 
-More is in [[file:docs/development.org][docs/development.org]].
+GitHub Actions builds the package and runs the checks on pull requests and pushes to =main=. See [[file:docs/development.org][docs/development.org]] for the local setup.

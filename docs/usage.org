@@ -9,6 +9,7 @@ june ask "What are my agents doing?"
 june ask --json "..."    # {"requestId","status","text","reason"}
 echo "..." | june ask -
 june status [--json] # daemon, model, and conversation state; no model call
+june host status [--json] # this runner, its dispatcher passes and its link to the daemon
 june agenda [--json] # overdue, today and this week, as the clients get them
 june tasks [--json]  # dispatched tasks: what needs you, what is working, what is queued
 june transcript --since 16:20 --detail  # the conversation as text; see below
@@ -18,8 +19,8 @@ june agents [NAME]   # the clankers, status and quota, or one clanker's card
 june start NAME      # launch a clanker on its host
 june accounts        # this host's numbered logins (claude1, codex2, ...) and who each is
 june accounts apply  # make the account folders and wrappers; see Harness accounts below
-june accounts login  # sign in what this host lacks, as ACCOUNTS.org says
-june quota [NAME]    # remaining quota per provider account
+june accounts login [NAME] # sign in missing accounts or one named login
+june quota [NAME] [--refresh] # remaining quota per provider account
 june doctor          # configuration and dependency checks
 june init [NAME]     # copy the starting files into place
 june serve           # the daemon
@@ -36,15 +37,42 @@ The =track= skill puts a session started by hand on the boards: =/track= in Clau
 =skills.json= selects community skills by Git URL, path and ref, which =skills.lock= pins to exact revisions, and local skills another checkout owns, linked from the first of their paths present on the host. Apply materializes them in =~/.agents/skills=, where every harness finds them, rebuilding the tree from the lock when it has drifted. =june harness skill list=, =add NAME GIT [--path P] [--ref R]=, =remove NAME= and =update= change the selection; add and remove keep every other skill at its locked revision.
 
 * Harness accounts
-Several subscriptions per provider become numbered logins on each host: =claude1=, =claude2=, =codex1= to =codex4=, =pi1= to =pi4=, =agy1=. The counts are =accounts= in config.json, such as ={"claude": 2, "codex": 4, "pi": 4, "agy": 1}=. Who each number is lives in the private =ACCOUNTS.org= beside SOUL.org, a table with Number, Label and one column per provider (OpenAI, Anthropic, Google) holding the address each login must be.
+Set the number of logins per harness in =config.json=. For example, ={"accounts": {"claude": 2, "codex": 4, "pi": 4, "agy": 1}}= gives you =claude1=, =claude2=, four Codex logins, four Pi logins and =agy1=. The private =ACCOUNTS.org= beside =SOUL.org= maps each number to an email address per provider. Its table needs a Number column, an optional Label and the provider columns you use, named OpenAI, Anthropic and Google.
 
-Each login has a folder under =~/.local/state/june/accounts= that keeps only its own sign-in files and links the rest, sessions included, to the harness's usual home. A session started on one account therefore resumes on another; OpenCode points =OPENCODE_DB= directly at =~/.local/share/opencode/opencode.db= so SQLite keeps its WAL files beside the shared database. Antigravity would keep every login in one shared keyring item, so each =agyN= runs with =--app_data_dir= naming its folder (relative to =~/.gemini=, as agy requires) and a =cache/antigravity-keyring-unavailable= marker the wrapper dates ten years ahead at each launch; agy then keeps that login in the folder's =antigravity-oauth-token= and never touches the keyring, while the tools it runs keep theirs. agy honours the marker for about an hour by its date and then falls back to the keyring, which is why it is dated ahead and why =june accounts= reports one missing or lapsing. agy also replaces =settings.json=, =cli.log= and =jetbox_summaries_proto.pb= when it writes them, so those are each account's own: =june accounts apply= keeps an account's =settings.json= up to date with the declared settings in =~/.agents/agy/settings.json= and every workspace trusted in the shared one, and a launch's trust step writes there. =june accounts apply= copies a login already in the keyring into =agy1= once; the keyring item is left alone and unused. These are undocumented agy internals; check them after an agy update. =june accounts apply= makes the folders and writes the wrappers into =~/.local/bin=: a numbered one per login, and one per harness name that asks =june accounts pick= for the account with quota to spare. A numbered wrapper runs the launcher the host hands June at =~/.local/libexec/june/<harness>=, or else the first command of that name on PATH. Set =programs.june.accounts.enable= in Home Manager on hosts that use this, so harness modules hand their launchers over instead of holding the names in =~/.local/bin=, and so the links come back after a reboot; persist =~/.local/state/june=.
+** Set up a host
+Enable =programs.june.accounts.enable= in Home Manager and persist =~/.local/state/june=. The host supplies launchers in =~/.local/libexec/june/= and restores links to June's wrappers after a reboot.
 
-Each launch trusts the folder it starts in first, as the harness would record a "yes, trust this folder": the Git checkout's root (and a worktree's main checkout), or the folder itself outside Git, in Claude's per-login =.claude.json=, Codex's =config.toml=, Pi's =trust.json= and Antigravity's =trustedWorkspaces=. These harnesses ask again inside a repository even when a parent folder is trusted, so each launch trusts its own root; =june accounts trust NAME [DIR]= does it by hand.
+#+begin_src sh
+june harness apply
+june accounts apply
+june accounts login
+june accounts
+#+end_src
 
-Claude keeps trust, user-scope MCP servers and its first-run answers in each login's own =.claude.json=, which an account folder does not share. =june accounts apply= writes them there from =~/.agents/claude=: trust ahead of time for =/tmp=, home, =~/src=, =~/org= and every checkout under them, the servers in =mcp.json= (an optional one only where its command is on PATH), and the answers in =state.json=, where the login's own answer wins. It records the servers it wrote in =.june-managed.json= and removes only those, refusing a server Claude changed or one of the same name June does not manage. =june accounts= reports a folder whose state is out of date.
+Sign in to each account in a private browser window. Use =june accounts login NAME= to sign in again. A failed command reports its error even if the folder holds an old login. June also checks the account after the command exits successfully.
 
-On a new host: =june harness apply=, =june accounts apply=, =june accounts login=. Sign in to each account in a private browser window. =june quota= reads each account's usage through one of its logins, renewing a lapsed Claude or ChatGPT token only while no process uses that login. A Codex login answers through its own app-server (=account/rateLimits/read=), which also reports the free full resets the account holds; June shows them and never spends one. Pi and OpenCode logins, and Codex when that fails, ask ChatGPT's usage endpoint. A Claude /login sign-in ends at a fixed time however often it is used, so a Claude account can instead hold the one-year token =claudeN setup-token= prints, as =.oauth-token= in its folder: the host's launcher exports it as =CLAUDE_CODE_OAUTH_TOKEN=, and =june accounts= uses it in place of =.credentials.json=. Such a token may only run models, so Anthropic's usage endpoint refuses it. While a /login sign-in is still in =.credentials.json= beside it, =june quota= reads that endpoint with the sign-in, as Claude Code does, which spends no quota and also lists the account's free limit resets; June shows those and never uses one. Otherwise it sends a one-word Haiku request through the account's wrapper and reads the windows from Claude Code's =rate_limit_event=, at most every fifteen minutes per account, or every minute when asked with =--refresh=. Such a session has no claude.ai connectors, artifacts or Remote Control. Antigravity's comes from the login's own =agyN usage --json=, which renews its token as any agy call does; Google's backend sometimes leaves that hanging, so June gives it eight seconds, three times. When a read fails, the last good one is kept and marked with its age, and accounts are still picked by it for ten minutes (45 for a Claude request) if the failure was only a slow or busy provider.
+=june accounts apply= creates folders under =~/.local/state/june/accounts= and links wrappers into =~/.local/bin=. A plain name asks =june accounts pick= which login has quota to spare. A numbered name runs that login through =~/.local/libexec/june/<harness>= or the matching command on PATH.
+
+** Sessions and trust
+Each folder keeps its own sign-in files. Sessions normally link to the harness's usual home so another login can resume them. OpenCode points =OPENCODE_DB= at =~/.local/share/opencode/opencode.db= so SQLite keeps its WAL files beside the database.
+
+Each launch records trust for the Git root and a worktree's main checkout, or the current directory outside Git. The records live in Claude's per-login =.claude.json=, Codex's =config.toml=, Pi's =trust.json= and Antigravity's =trustedWorkspaces=. Use =june accounts trust NAME [DIR]= to do this by hand.
+
+Claude also keeps user-scope MCP servers and first-run answers in =.claude.json=. Applying accounts reads =~/.agents/claude/=, trusts =/tmp=, home, =~/src=, =~/org= and their checkouts, and adds servers from =mcp.json=. An optional server needs its command on PATH. Existing answers take precedence over =state.json=. June tracks the servers she wrote in =.june-managed.json= and refuses to overwrite a changed or unmanaged server. Run =june accounts= to check for stale settings.
+
+Each =agyN= uses =--app_data_dir= relative to =~/.gemini=. The wrapper dates =cache/antigravity-keyring-unavailable= ten years ahead so agy keeps each login in its own =antigravity-oauth-token=. A missing or expired marker lets agy fall back to the shared keyring after about an hour. =june accounts= flags a missing or lapsing marker. Applying accounts copies an existing keyring login to =agy1= once and leaves the original alone.
+
+Antigravity replaces =settings.json=, =cli.log= and =jetbox_summaries_proto.pb= when writing them. Each account keeps its own copies. Applying accounts updates settings from =~/.agents/agy/settings.json= and includes workspaces trusted in the shared settings. Check these undocumented behaviours after an agy update.
+
+** Check quota
+=june quota= shows each account's remaining quota. Use =june quota NAME --refresh= to request a fresh reading. The daemon host reads providers and shares the results with runners. June renews expired Claude and ChatGPT tokens only while the login is idle.
+
+- Codex uses its app-server's =account/rateLimits/read=. Pi, OpenCode and the Codex fallback use ChatGPT's usage endpoint.
+- Claude uses the sign-in in =.credentials.json= to read usage without spending quota. A one-year token from =claudeN setup-token= lives in =.oauth-token=. The launcher exports it as =CLAUDE_CODE_OAUTH_TOKEN= for model calls. It cannot read usage or use claude.ai connectors, artifacts or Remote Control.
+- Without a working Claude sign-in beside that token, June sends a one-word Haiku request and reads Claude Code's =rate_limit_event=. This costs a little quota. She normally probes at most every 15 minutes per account, or once a minute with =--refresh=.
+- Antigravity runs =agyN usage --json=, which renews its own token. June allows three attempts of eight seconds each.
+
+June shows available free resets for Codex and Claude without using them. When a provider is slow or busy, June shows the age of the last good reading and uses it to pick accounts for up to ten minutes, or 45 minutes for a Claude probe.
 
 * Attach images
 To attach a screenshot in the terminal client, press Ctrl+V or Shift+Insert on a Wayland desktop. June inserts an =[image N]= marker; add a message or send the image alone. Delete the marker to leave it out. Text on the clipboard still pastes as text. Clipboard access uses =wl-paste= from =wl-clipboard=, included in the Nix package. If the terminal handles Shift+Insert itself, configure that key to send Ctrl+V to June.
