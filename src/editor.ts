@@ -20,7 +20,7 @@ export function fileLink(link: string): { path: string; search: string } | undef
 	const m = /^file:((?:~\/|\/)[^\u0000-\u001f]*)$/.exec(String(link ?? ""));
 	if (!m) return undefined;
 	const [path, ...rest] = m[1]!.split("::");
-	if (!path || /[\ud800-\udfff]/.test(m[1]!)) return undefined;
+	if (!path || /[\ud800-\udfff]/u.test(m[1]!)) return undefined;
 	return { path, search: rest.join("::") };
 }
 
@@ -34,7 +34,7 @@ export function notmuchLink(link: string): { query: string; search: boolean } | 
 	const m = /^notmuch(-search)?:(\S[^\u0000-\u001f<>]*)$/.exec(String(link ?? ""));
 	if (!m) return undefined;
 	const query = m[2]!.trim();
-	if (!query || /[\ud800-\udfff]/.test(query)) return undefined;
+	if (!query || /[\ud800-\udfff]/u.test(query)) return undefined;
 	return { query, search: m[1] === "-search" };
 }
 

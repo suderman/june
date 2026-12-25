@@ -8,6 +8,7 @@ test("a file: link gives its path and search, and nothing else is one", () => {
 	assert.deepEqual(fileLink("file:/home/j/org/a.org"), { path: "/home/j/org/a.org", search: "" });
 	assert.deepEqual(fileLink("file:~/a.org::12"), { path: "~/a.org", search: "12" });
 	assert.deepEqual(fileLink("file:~/a.org::*A :: B"), { path: "~/a.org", search: "*A :: B" });
+	assert.deepEqual(fileLink("file:~/🌲.org::*Notes 🎸"), { path: "~/🌲.org", search: "*Notes 🎸" });
 	assert.equal(fileLink("file:org/a.org"), undefined);
 	assert.equal(fileLink('file:~/a.org\n(shell-command "x")'), undefined);
 	assert.equal(fileLink("herdr:kit/pi:x"), undefined);
@@ -30,6 +31,8 @@ test("an id: link opens its heading by Org ID", () => {
 test("a notmuch: or notmuch-search: link opens its message or query in Emacs", () => {
 	assert.deepEqual(notmuchLink("notmuch:id:abc@mail.gmail.com"), { query: "id:abc@mail.gmail.com", search: false });
 	assert.deepEqual(notmuchLink('notmuch-search:subject:"Viking Sale"'), { query: 'subject:"Viking Sale"', search: true });
+	assert.deepEqual(notmuchLink("notmuch-search:subject:📎"), { query: "subject:📎", search: true });
+	assert.equal(notmuchLink("notmuch-search:subject:\udfff"), undefined);
 	assert.equal(notmuchLink("notmuch:"), undefined);
 	assert.equal(notmuchLink("notmuch:   "), undefined);
 	assert.equal(notmuchLink("notmuch:id:a\n(kill-emacs)"), undefined);

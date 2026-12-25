@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { MEDIA_ROOTS, servedFile } from "./media.ts";
-import { type Heading, PAGE_LIMIT, outline, parseHeading, subtree } from "./tools/org.ts";
+import { type Heading, PAGE_LIMIT, headings, outline, parseHeading, subtree } from "./tools/org.ts";
 
 const DOCUMENT_TYPES: Readonly<Record<string, string>> = { ".org": "org", ".md": "md", ".markdown": "md" };
 /** The media folders, and the ones that hold instructions, skills and the dispatcher's briefs. */
@@ -33,8 +33,7 @@ export function fromHome(path: string, home = homedir()): string {
 	return path === home ? "~" : path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
 }
 
-const headings = (lines: readonly string[]): Heading[] =>
-	lines.map((text, i) => (text.startsWith("*") ? parseHeading(text, i + 1) : undefined)).filter((h): h is Heading => h !== undefined);
+const titleKey = (title: string) => title.replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
  * The line of the heading SEARCH names in an Org file, as Org's own file links do: *Title or *Path/Title, #custom-id, a
@@ -42,21 +41,32 @@ const headings = (lines: readonly string[]): Heading[] =>
  */
 export function orgTarget(lines: readonly string[], search: string): number | undefined {
 	const owner = (at: number) => (at < 0 ? undefined : outline(lines, at + 1).at(-1)?.line);
-	const same = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 	const property = (name: string, value: string) => owner(lines.findIndex((l) => {
 		const m = /^\s*:([\w-]+):\s+(.*?)\s*$/.exec(l);
-		return m !== null && m[1]!.toUpperCase() === name && same(m[2]!, value);
+		return m !== null && m[1]!.toUpperCase() === name && titleKey(m[2]!) === titleKey(value);
 	}));
 	if (/^[1-9]\d*$/.test(search)) return owner(Math.min(Number(search), lines.length) - 1);
 	if (search.startsWith("id:")) return property("ID", search.slice(3));
 	if (search.startsWith("#")) return property("CUSTOM_ID", search.slice(1));
 	const all = headings(lines);
-	const title = (words: string) => all.find((h) => same(h.title, words))?.line;
+	const title = (words: string) => {
+		const key = titleKey(words);
+		return all.find((h) => titleKey(h.title) === key)?.line;
+	};
 	if (search.startsWith("*")) {
 		const words = search.slice(1).trim();
 		// The search may carry the keyword, priority or tags the heading line has.
 		const bare = parseHeading(`* ${words}`, 1)?.title ?? words;
-		return title(words) ?? title(bare) ?? all.find((h) => same(outline(lines, h.line).map((o) => o.title).join("/"), words.replace(/\s*\/\s*/g, "/")))?.line;
+		const direct = title(words) ?? (bare !== words ? title(bare) : undefined);
+		if (direct !== undefined || !words.includes("/")) return direct;
+		const wanted = titleKey(words.replace(/\s*\/\s*/g, "/"));
+		const path: Heading[] = [];
+		for (const h of all) {
+			while (path.length && path.at(-1)!.level >= h.level) path.pop();
+			path.push(h);
+			if (titleKey(path.map((o) => o.title).join("/")) === wanted) return h.line;
+		}
+		return undefined;
 	}
 	const low = search.toLowerCase();
 	const at = lines.findIndex((l) => l.toLowerCase().includes(`<<${low}>>`));
@@ -67,22 +77,34 @@ export function orgTarget(lines: readonly string[], search: string): number | un
 export function markdownSection(lines: readonly string[], anchor: string): { start: number; end: number } | undefined {
 	const want = decodeAnchor(anchor).toLowerCase();
 	const seen = new Map<string, number>();
-	const all: { line: number; level: number; slug: string }[] = [];
+	let section: { start: number; level: number } | undefined;
 	let fence = "";
-	lines.forEach((line, i) => {
-		const mark = /^\s*(```|~~~)/.exec(line)?.[1];
-		if (mark) { if (fence === "") fence = mark; else if (fence === mark) fence = ""; return; }
-		const m = fence === "" ? /^(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(line) : null;
-		if (!m) return;
+	for (const [i, line] of lines.entries()) {
+		const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+		if (fence) {
+			if (mark?.[1]?.startsWith(fence) && !mark[2]!.trim()) fence = "";
+			continue;
+		}
+		if (mark) {
+			fence = mark[1]!;
+			continue;
+		}
+		const m = /^ {0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/.exec(line);
+		if (!m) continue;
+		const level = m[1]!.length;
+		if (section) {
+			if (level <= section.level) return { start: section.start, end: i };
+			continue;
+		}
 		const base = m[2]!.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
-		const n = seen.get(base) ?? 0;
-		seen.set(base, n + 1);
-		all.push({ line: i + 1, level: m[1]!.length, slug: n === 0 ? base : `${base}-${n}` });
-	});
-	const at = all.findIndex((h) => h.slug === want);
-	if (at < 0) return undefined;
-	const next = all.slice(at + 1).find((h) => h.level <= all[at]!.level);
-	return { start: all[at]!.line, end: next === undefined ? lines.length : next.line - 1 };
+		let slug = base;
+		let n = seen.get(base) ?? 0;
+		while (seen.has(slug)) slug = `${base}-${++n}`;
+		seen.set(base, n);
+		seen.set(slug, 0);
+		if (slug === want) section = { start: i + 1, level };
+	}
+	return section && { start: section.start, end: lines.length };
 }
 
 function decodeAnchor(anchor: string): string {
@@ -96,12 +118,19 @@ function decodeAnchor(anchor: string): string {
 /** Lines START to END (1-based) of the Org file at PATH as an outline: what comes before the first heading inside, then each heading one level in, as a link. */
 function outlined(lines: readonly string[], start: number, end: number, path: string): string {
 	const own = start > 0 ? parseHeading(lines[start - 1] ?? "", start) : undefined;
-	const inside = headings(lines.slice(0, end)).filter((h) => h.line > start);
+	// A title link searches the whole file, including headings outside this subtree.
+	const all = headings(lines);
+	const counts = new Map<string, number>();
+	for (const h of all) {
+		const key = titleKey(h.title);
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	const inside = all.filter((h) => h.line > start && h.line <= end);
 	const level = inside.reduce((n, h) => Math.min(n, h.level), Number.POSITIVE_INFINITY);
 	const first = inside[0]?.line ?? end + 1;
 	const head = lines.slice(Math.max(0, start - 1), first - 1).join("\n").replace(/\n+$/, "").slice(0, PAGE_LIMIT / 4);
 	const items = inside.filter((h) => h.level === level).map((h) => {
-		const unique = inside.filter((o) => o.title === h.title).length === 1 && !/[[\]]/.test(h.title);
+		const unique = counts.get(titleKey(h.title)) === 1 && !/[[\]]/.test(h.title);
 		const label = h.title.replace(/\[\[[^\]]*\]\[([^\]]*)\]\]/g, "$1").replace(/[[\]]/g, "");
 		return `- ${h.state ? `${h.state} ` : ""}[[file:${path}::${unique ? `*${h.title}` : h.line}][${label}]]`;
 	});

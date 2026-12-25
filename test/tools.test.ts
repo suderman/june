@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { Client } from "../src/protocol.ts";
 import { createHerdrExtension, Herdr, runProcess } from "../src/tools/herdr.ts";
-import { around, Org, outline, parseHeading } from "../src/tools/org.ts";
+import { around, locate, Org, outline, parseHeading } from "../src/tools/org.ts";
 import { ask, openTestDaemon, tempDir, testConfig, until } from "./helpers.ts";
 
 const PROJECT = `#+TITLE: Portal
@@ -49,6 +49,12 @@ test("headings parse with state, title, and tags", () => {
 	assert.equal(parseHeading("* EVAL Read it", 1)?.state, undefined, "EVAL, LOOK's old word, is no state");
 	const lines = PROJECT.split("\n");
 	assert.deepEqual(outline(lines, 9).map((h) => h.title), ["Fix duplicate webhook delivery", "Scope"]);
+});
+
+test("an Org ID matches literally, including punctuation", () => {
+	const lines = ["* One", ":ID: ab", "* Two", ":ID: a.b"];
+	assert.equal(locate(lines, "id:A.B", "file.org"), 3);
+	assert.throws(() => locate(lines, "id:a+b", "file.org"), /No heading/);
 });
 
 test("org search groups matches by heading and skips archives", async (t) => {

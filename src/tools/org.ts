@@ -63,13 +63,17 @@ export function parseHeading(text: string, line: number): Heading | undefined {
 	};
 }
 
-/** Every heading's title in an Org text. */
-function headingTitles(text: string): string[] {
-	return text.split("\n").flatMap((line, i) => {
-		const heading = line.startsWith("*") ? parseHeading(line, i + 1) : undefined;
-		return heading === undefined ? [] : [heading.title];
-	});
+export function headings(lines: readonly string[]): Heading[] {
+	const result: Heading[] = [];
+	for (const [i, text] of lines.entries()) {
+		if (!text.startsWith("*")) continue;
+		const heading = parseHeading(text, i + 1);
+		if (heading) result.push(heading);
+	}
+	return result;
 }
+
+const headingTitles = (text: string) => headings(text.split("\n")).map((h) => h.title);
 
 /** The headings enclosing `line` (1-based), outermost first. */
 export function outline(lines: readonly string[], line: number): Heading[] {
@@ -115,18 +119,19 @@ export function locate(lines: readonly string[], heading: string | number, file:
 	if (typeof heading === "number") return heading;
 	let found: number[];
 	if (heading.startsWith("id:")) {
-		const id = heading.slice(3).trim();
-		const at = lines.findIndex((l) => new RegExp(`^\\s*:ID:\\s+${id.replace(/[^\w-]/g, "")}\\s*$`, "i").test(l));
+		const id = heading.slice(3).trim().toLowerCase();
+		const at = lines.findIndex((l) => /^\s*:ID:\s+(.+?)\s*$/i.exec(l)?.[1]?.toLowerCase() === id);
 		const owner = at < 0 ? undefined : outline(lines, at + 1).at(-1)?.line;
 		found = owner === undefined ? [] : [owner];
 	} else {
-		const headings = lines.map((text, i) => (text.startsWith("*") ? parseHeading(text, i + 1) : undefined)).filter((h): h is Heading => h !== undefined);
+		const all = headings(lines);
 		const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-		found = headings.filter((h) => same(h.title, heading)).map((h) => h.line);
+		found = all.filter((h) => same(h.title, heading)).map((h) => h.line);
 		const parts = heading.split(" / ");
 		if (found.length === 0 && parts.length > 1)
-			found = headings
+			found = all
 				.filter((h) => {
+					if (!same(h.title, parts.at(-1)!)) return false;
 					const path = outline(lines, h.line).map((o) => o.title);
 					return path.length >= parts.length && parts.every((part, i) => same(path[path.length - parts.length + i]!, part));
 				})

@@ -66,6 +66,24 @@ test("a link that names a heading gets that heading alone", async (t) => {
 	assert.equal(at("~/src/r/docs/guide.md", "#not-a-heading")?.missing, "#not-a-heading");
 });
 
+test("a Markdown anchor skips fenced examples and assigns a distinct slug to every heading", () => {
+	const lines = ["# Guide", "````md", "```", "# Example", "```", "````", "## Read", "## Read-1", "## Read"];
+	assert.equal(markdownSection(lines, "#example"), undefined);
+	assert.deepEqual(markdownSection(lines, "#read-1"), { start: 8, end: 8 });
+	assert.deepEqual(markdownSection(lines, "#read-2"), { start: 9, end: 9 });
+});
+
+test("an outline link goes to the intended heading when another section has the same title", async (t) => {
+	const { tmp, h, at } = await home();
+	t.after(tmp.cleanup);
+	const file = "~/org/p/long.org";
+	await writeFile(join(h, "org/p/long.org"), `* Earlier\n** Read me\n* Later\n${"words ".repeat(70_000)}\n** READ   ME\nHere.\n`);
+	const found = at(file, "*Later")!;
+	assert.equal(found.outlined, true);
+	assert.ok(found.text.endsWith(`[[file:${file}::5][READ   ME]]`));
+	assert.equal(at(file, "5")?.text, "** READ   ME\nHere.");
+});
+
 test("an Org file too long for a page comes back as its headings, each a link of its own", async (t) => {
 	const { tmp, h, at } = await home();
 	t.after(tmp.cleanup);
@@ -92,6 +110,12 @@ test("a repository file is read on the task's host, and the Editor opens this ho
 	assert.equal((await documentOn("file:~/src/r/docs/only.md", "kit", scope)).edit, "", "nothing here for the Editor");
 	const here = await documentOn("file:~/org/p/review.org", "kit", scope);
 	assert.deepEqual([here.host, here.edit], ["bot", "file:~/org/p/review.org"], "Org syncs, so this host's copy");
+	await mkdir(join(h, "org/p/archive"));
+	await writeFile(join(h, "org/p/archive/2026-10.org"), "* Earlier work\nOctober.\n");
+	await writeFile(join(h, "org/p/archive/2026-11.org"), "* Earlier work\nNovember.\n");
+	const old = await documentOn("file:~/org/p/review.org::*Earlier work", "kit", scope);
+	assert.equal(old.edit, "file:~/org/p/archive/2026-11.org::1");
+	assert.equal(old.text, "* Earlier work\nNovember.");
 	assert.deepEqual(asked, ["kit", "kit"], "an older runner is never asked");
 	assert.equal((await documentOn("file:~/src/r/docs/guide.md", "", scope)).host, "bot");
 });

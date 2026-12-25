@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { basename, dirname, extname, join, sep } from "node:path";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT as BG, withAbortSignal } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
@@ -1502,7 +1502,8 @@ export async function documentOn(link: string, host: string, scope: Pick<Scope, 
 			const found = documentFile(file.path, file.search);
 			if (found?.missing !== undefined && found.format === "org") {
 				// This month's archive, then each month's before it, newest first.
-				for (const shelf of [join(dirname(file.path), "archive.org"), ...(await monthArchives(dirname(file.path)))]) {
+				const dir = dirname(expandHome(file.path));
+				for (const shelf of [join(dir, "archive.org"), ...(await monthArchives(dir))]) {
 					const archived = documentFile(shelf, file.search);
 					if (archived?.line !== undefined) return here(archived);
 				}
