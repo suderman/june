@@ -322,7 +322,7 @@ ShellRoot {
     sync();
   }
   // Closed before hello twice running: the token is wrong or revoked, so stop hammering and say so.
-  property alias refusals: connection.refusals
+  property alias refusals: connection.unanswered
   property string toast: ""
   property int seq: 0
 
@@ -881,7 +881,6 @@ ShellRoot {
   // Each set read, by its place in the order: the daemon's at -1, then the local ones from 0.
   property var artSources: ({})
   property var poses: []
-  // Live June's art by state, the first set winning.
   // Rooms, window views, and props from every set, the first set winning a shared id.
   property var scenery: ({ rooms: [], plates: [], props: [] })
 
@@ -1268,13 +1267,15 @@ ShellRoot {
     onExited: (code, status) => { if (code !== 0 && root.pasteFallback) root.pasteFallback(); root.pasteFallback = null; }
   }
   function attachPaths(paths) {
-    if (attacher.running || paths.length === 0) return;
+    if (paths.length === 0) return;
+    if (attacher.running) { say("still reading the last files; attach these again in a moment"); return; }
     pasteFallback = null;
     attacher.command = Attach.readCommand(attachScript, paths);
     attacher.running = true;
   }
   function pasteInto(fallback) {
-    if (attacher.running) return;
+    // Still reading files: words can go in as they are.
+    if (attacher.running) { fallback(); return; }
     pasteFallback = fallback;
     attacher.command = Attach.pasteCommand(attachScript);
     attacher.running = true;
@@ -1303,13 +1304,14 @@ ShellRoot {
     property var note: ({ key: "", text: "" })
     function set(key, files) { const m = Object.assign({}, byKey); if (files.length > 0) m[key] = files; else delete m[key]; byKey = m; }
     function read(key, paths) {
-      if (replyReader.running || paths.length === 0) return;
+      if (paths.length === 0) return;
+      if (replyReader.running) { root.say("still reading the last files; attach these again in a moment"); return; }
       replyReader.fallback = null; replyReader.forKey = key; reading = key;
       replyReader.command = Attach.readCommand(root.attachScript, paths);
       replyReader.running = true;
     }
     function paste(key, fallback) {
-      if (replyReader.running) return;
+      if (replyReader.running) { fallback(); return; }
       replyReader.fallback = fallback; replyReader.forKey = key; reading = key;
       replyReader.command = Attach.pasteCommand(root.attachScript);
       replyReader.running = true;
@@ -1604,8 +1606,9 @@ ShellRoot {
       threadAsks = ({});
       threadAgain = ({});
       documentAsks = ({});
-      for (const id in sayAsks) sayAsks[id].done(false, "the link dropped; look at the session before sending again");
+      const unsaid = Object.values(sayAsks);
       sayAsks = ({});
+      for (const ask of unsaid) ask.done(false, "the link dropped; look at the session before sending again");
       activityAsks = ({});
       // A new link: replies to what the last one asked never come, and the token may be new (a re-pairing).
       asked = ({});

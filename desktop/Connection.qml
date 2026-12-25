@@ -9,9 +9,8 @@ QtObject {
   // Read afresh on every hello, including after pairing or a token replacement.
   required property var token
   property bool linked: false
-  property int refusals: 0
-  // Of those, the ones where the socket opened and closed again before hello, as a refused token does; a daemon that
-  // cannot be reached at all never opens, so it is not counted here (the masthead's "pairing needed" reads this).
+  // Times running the socket opened and closed again before hello, as a refused token does; a daemon that cannot be
+  // reached at all never opens, so it is not counted (the masthead's "pairing needed" reads this) and is tried again soon.
   property int unanswered: 0
   property bool opened: false
   property bool helloSeen: false
@@ -47,7 +46,6 @@ QtObject {
       if (reply.type === "hello") {
         link.helloSeen = true;
         link.linked = true;
-        link.refusals = 0;
         link.unanswered = 0;
         link.send({ op: "attach", requestId: link.rid() });
       }
@@ -62,16 +60,13 @@ QtObject {
         ws.sendTextMessage(JSON.stringify({ op: "hello", requestId: link.rid(), token: link.token(), protocol: 1 }));
       } else if (status === WebSocket.Closed || status === WebSocket.Error) {
         if (status === WebSocket.Error) console.warn("june desktop:", ws.errorString);
-        if (link.linked || link.helloSeen) { link.refusals = 0; link.unanswered = 0; }
-        else if (status === WebSocket.Closed) {
-          link.refusals += 1;
-          if (link.opened) link.unanswered += 1;
-        }
+        if (link.linked || link.helloSeen) link.unanswered = 0;
+        else if (status === WebSocket.Closed && link.opened) link.unanswered += 1;
         link.opened = false;
         link.linked = false;
         ws.active = false;
         deadline.stop();
-        reconnect.interval = link.refusals >= 2 ? 60000 : link.retryMs;
+        reconnect.interval = link.unanswered >= 2 ? 60000 : link.retryMs;
         if (link.url !== "") reconnect.restart();
       }
     }

@@ -40,6 +40,12 @@ Sheet {
   // Switched between plans and settings while up: the other page from its top.
   onSettingsModeChanged: { cursor = -1; list.contentY = 0; if (shell && fileOpen) shell.closeIdentity(); }
   onFileOpenChanged: if (!fileOpen) editing = false
+  // Set, not bound: typing or a cancel would break a binding, and the next file opened would show this one's words.
+  readonly property string fileText: file.text ?? ""
+  onFileTextChanged: text.text = fileText
+  // A refused save keeps the words and the edit open.
+  readonly property string fileNotice: file.notice ?? ""
+  onFileNoticeChanged: if (fileNotice === "saved") editing = false
 
   // Folded sections by id, for this run of the client.
   property var folded: ({})
@@ -428,7 +434,7 @@ Sheet {
           color: Theme.muted
           MouseArea {
             anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor
-            onClicked: { if (sheet.editing) text.text = sheet.file.text; sheet.editing = !sheet.editing; }
+            onClicked: { if (sheet.editing) text.text = sheet.fileText; sheet.editing = !sheet.editing; }
           }
         }
         Text {
@@ -438,7 +444,7 @@ Sheet {
           color: Theme.accent
           MouseArea {
             anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor
-            onClicked: { sheet.shell.saveIdentity(text.text); sheet.editing = false; }
+            onClicked: sheet.shell.saveIdentity(text.text)
           }
         }
       }
@@ -457,7 +463,7 @@ Sheet {
         clip: true
         TextArea {
           id: text
-          text: sheet.file.text
+          objectName: "identityText"
           readOnly: !sheet.editing
           wrapMode: TextEdit.Wrap
           selectByMouse: true

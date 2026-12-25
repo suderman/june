@@ -102,7 +102,9 @@ Item {
     if (creating) loadNew();
   }
   onTemplateChanged: if (creating) loadNew()
-  onCardChanged: {
+  // By name: the board makes new card objects every minute, which must not close an edit.
+  readonly property string cardSlug: card?.slug ?? ""
+  onCardSlugChanged: {
     confirmingDelete = false;
     if (!creating) editing = false;
   }

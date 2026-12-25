@@ -108,7 +108,6 @@ FloatingWindow {
   }
   // In a narrow window, which of chat and the two boards shows (the shell keeps it, for `june-desktop tab`).
   readonly property string tab: shell.windowTab
-  property bool settingsOpen: false
   onClosed: shell.windowShown = false
   onTabChanged: {
     if (!win.layout.columns && win.tab !== "chat") enterNormal();
@@ -1039,7 +1038,6 @@ FloatingWindow {
   }
 
   // Something to look at over this window, as the shell opens it (Recall evidence from a link clicked here).
-  function showPreview(item) { preview.show(item); }
   function showMedia(item, column = "chat") { windowTasks.openMedia(item, column); }
   // A picture or file a note brought, over the whole window until closed.
   Preview {

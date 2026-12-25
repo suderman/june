@@ -110,7 +110,6 @@ Item {
   readonly property string mode: !modal ? "" : compose.fieldFocused ? "insert" : typing ? "direct" : "normal"
   // A NORMAL key that is the overlay's to act on (keys.mjs terminalKey's result).
   signal normalKey(var res)
-  function toNormal() { typing = false; if (compose.fieldFocused || screen.activeFocus) screen.forceActiveFocus(); }
   // DIRECT: the program has the keyboard (I or A, Tab from the compose bar, or a click on the grid).
   function toProgram() { if (!modal) return; typing = true; screen.forceActiveFocus(); }
   function keyEv(event) {

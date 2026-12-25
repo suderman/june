@@ -818,7 +818,16 @@ Item {
       reply.text = "";
       if (attach) attach.set(key, []);
       const answering = needsYou;
+      // The answer can come after June is put away and this page is gone; a refused reply then waits as its draft.
+      const kept = page.keeper, held = page.attach, shell = threads;
       threads.sayTo(t, text, Attach.replyPayload(files), (ok, message) => {
+        if (!page) {
+          if (ok) return;
+          if (kept) { const since = kept.get(key); kept.set(key, since.trim() === "" ? text : text + "\n\n" + since); }
+          if (held && files.length > 0) held.set(key, files.concat(held.byKey[key] ?? []));
+          shell.say("reply not sent: " + message);
+          return;
+        }
         page.saying = false;
         page.sayNote = ok ? "" : message;
         if (ok) { page.sentKey = t.key; page.liveNow = Date.now(); page.sentAt = page.liveNow; page.toNewest(); if (answering) page.nextNeed(); return; }
@@ -827,6 +836,9 @@ Item {
       });
       return;
     }
+    // Refused before anything is cleared: offline the boards take no edits, and the words stay where they are.
+    if (threads?.linked === false) { sayNote = "needs a connection"; return; }
+    sayNote = "";
     const key = detail.key ?? "";
     const files = replyFiles;
     page.sent = { key: key, text: text, files: files };
