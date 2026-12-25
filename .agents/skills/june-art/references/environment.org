@@ -1,6 +1,6 @@
 * Discover ComfyUI and verify compatibility
 ** Live environment first
-Working host is kit with RTX 4070 Ti SUPER, 16 GB VRAM. Recorded service is NixOS =docker-comfyui.service=, container =comfyui=, with host =/data/comfyui= bound to container =/data=. Container command runs =comfy-ui --listen 0.0.0.0 --port 8188 --enable-manager=; port 8188 is published only on host loopback. Private proxy is =https://comfyui.kit/=. When that proxy timed out, =http://127.0.0.1:8188/= worked. Check both paths before diagnosing the GPU or restarting anything.
+Working host is kit with RTX 4070 Ti SUPER, 16 GB VRAM. Recorded service is NixOS =docker-comfyui.service=, container =comfyui=, with host =/data/comfyui= bound to container =/data= and host =/mnt/data/scratch/models/comfyui= bound to container =/data/models=. Container command runs =comfy-ui --listen 0.0.0.0 --port 8188 --enable-manager=; port 8188 is published only on host loopback. Private proxy is =https://comfyui.kit/=. When that proxy timed out, =http://127.0.0.1:8188/= worked. Check both paths before diagnosing the GPU or restarting anything.
 
 Read-only discovery:
 
@@ -22,7 +22,8 @@ Observed 2026-11-04: ComfyUI 0.37.0, frontend 1.52.7, Python 3.12.14, PyTorch 2.
 ** Durable paths on kit
 | Host path | Contents |
 |-----------+----------|
-| /data/comfyui/models/ | Existing model weights |
+| /mnt/data/scratch/models/comfyui/ | Existing model weights, outside snapshots and backups |
+| /data/comfyui/models-backup/ | Backed-up copies of weights that cannot simply be downloaded again |
 | /data/comfyui/custom_nodes/ComfyUI-Anima-Ref-Adapter/ | Only custom node required by the character baseline |
 | /data/comfyui/input/ | Workflow reference images, including canonical body/face |
 | /data/comfyui/output/June/ | Native generated PNGs with executed metadata |
@@ -34,7 +35,7 @@ Confirm mount paths with Docker and =--base-directory= from =/system_stats=. Do 
 ** Pinned generation models
 These SHA256 values were verified from installed files. Hashes identify the proven stack; check again after any service/model change.
 
-| Relative to /data/comfyui/models | SHA256 |
+| Relative to /mnt/data/scratch/models/comfyui | SHA256 |
 |--------------------------------+--------|
 | unet/anima-base-v1.0.safetensors | bd43b7cffe1ed1153d9c41e7beb2f18cb1273eafbaa3af3edd6a173dc90a006e |
 | text_encoders/qwen_3_06b_base.safetensors | cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba |
@@ -44,10 +45,10 @@ These SHA256 values were verified from installed files. Hashes identify the prov
 Base/encoder/VAE source: https://huggingface.co/circlestone-labs/Anima . Adapter source: https://huggingface.co/ElectronGirl/anima-ref-adapter , recorded weights revision =b729afd0c3307f27438df42697ccafaecf051d26=. Custom-node repository: https://github.com/ArcAnima/ComfyUI-Anima-Ref-Adapter , installed commit =99c222e1c2da472f4b514583b2dbd1b5afb4bdd9=.
 
 #+begin_src sh
-sha256sum /data/comfyui/models/unet/anima-base-v1.0.safetensors \
-  /data/comfyui/models/text_encoders/qwen_3_06b_base.safetensors \
-  /data/comfyui/models/vae/qwen_image_vae.safetensors \
-  /data/comfyui/models/loras/anima_ref_adapter_v2_r64.safetensors
+sha256sum /mnt/data/scratch/models/comfyui/unet/anima-base-v1.0.safetensors \
+  /mnt/data/scratch/models/comfyui/text_encoders/qwen_3_06b_base.safetensors \
+  /mnt/data/scratch/models/comfyui/vae/qwen_image_vae.safetensors \
+  /mnt/data/scratch/models/comfyui/loras/anima_ref_adapter_v2_r64.safetensors
 git -C /data/comfyui/custom_nodes/ComfyUI-Anima-Ref-Adapter remote -v
 git -C /data/comfyui/custom_nodes/ComfyUI-Anima-Ref-Adapter rev-parse HEAD
 git -C /data/comfyui/custom_nodes/ComfyUI-Anima-Ref-Adapter status --short
