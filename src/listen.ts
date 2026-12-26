@@ -13,7 +13,24 @@ type Command = Extract<Request, { op: "speech" }>;
 const run = promisify(execFile);
 const environment = () => ({ ...process.env, LC_ALL: "C" });
 
-export function output(sinks: Sink[], name: string, device: string): Route | undefined {
+// PipeWire's device.serial can be just the USB vendor and product. Only a fixed
+// controller or a device with its own hardware serial can carry a saved preference.
+function usbHardware(p: Record<string, string>, read: (path: string) => string) {
+	const path = p["sysfs.path"];
+	if (!path?.startsWith("/devices/") || path.includes("..")) return;
+	const parent = path.match(/^(.+\/\d+-[\d.]+)\/\d+-[\d.]+:\d+\.\d+\//)?.[1];
+	if (!parent) return;
+	try {
+		const root = "/sys" + parent;
+		if (read(root + "/removable").trim() === "fixed" && p["device.bus_path"]) return "fixed/" + p["device.bus_path"];
+		const serial = read(root + "/serial").trim();
+		if (serial.length < 4 || /^(.)\1+$|^(?:unknown|generic|none|default|1234567890?)$/i.test(serial)) return;
+		const advertised = p["device.serial"];
+		if (advertised === serial || advertised?.endsWith("_" + serial)) return advertised;
+	} catch { /* Missing, inaccessible or already disconnected. */ }
+}
+
+export function output(sinks: Sink[], name: string, device: string, read = (path: string) => readFileSync(path, "utf8")): Route | undefined {
 	const matches = sinks.filter(s => s.name === name);
 	if (matches.length !== 1) return;
 	const sink = matches[0]!;
@@ -22,9 +39,13 @@ export function output(sinks: Sink[], name: string, device: string): Route | und
 	function identity(s: Sink) {
 		const p = s.properties;
 		const bt = p["api.bluez5.address"] || (p["device.api"] === "bluez5" && (p["device.address"] || p["device.string"]));
-		if (bt && /^([a-f\d]{2}:){5}[a-f\d]{2}$/i.test(bt) && !/^(00|02):00:00:00:00:00$/i.test(bt)) return "bt/" + bt.toLowerCase();
+		if (bt) {
+			if (!/^([a-f\d]{2}:){5}[a-f\d]{2}$/i.test(bt) || /^(?:02:00:00:00:00:00|([a-f\d]{2})(?::\1){5})$/i.test(bt)) return;
+			return "bt/" + bt.toLowerCase();
+		}
 		if (p["device.api"] !== "alsa" || !s.active_port || s.active_port === "n/a") return;
-		const hardware = p["device.serial"] || (p["device.bus"] === "pci" && p["device.bus_path"]);
+		const hardware = p["device.bus"] === "usb" ? usbHardware(p, read)
+			: p["device.bus"] === "pci" ? p["device.serial"] || p["device.bus_path"] : undefined;
 		if (hardware) return JSON.stringify([hardware, p["device.profile.name"], s.active_port]);
 	}
 	const id = identity(sink);

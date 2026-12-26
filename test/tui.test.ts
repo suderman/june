@@ -12,7 +12,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { orgToMarkdown } from "../src/org.ts";
 import { plain } from "../src/plain.ts";
 import { fold } from "../src/transcript.ts";
-import { compactingStatus, daysText, programStatus, localCommand, openTuiLink, previousDay, searchText, Transcript, TranscriptView } from "../src/tui.ts";
+import { focusReports, compactingStatus, daysText, programStatus, localCommand, openTuiLink, previousDay, searchText, Transcript, TranscriptView } from "../src/tui.ts";
 import type { ViewItem } from "../src/transcript.ts";
 
 test("terminal clicks use desktop file routing, session jumps and web opening, links only ever arguments", async () => {
@@ -303,4 +303,19 @@ test("a browsed day stays fixed while today updates underneath, and a moment cut
 	assert.deepEqual(t.shown().map((i) => i.id), ["1", "2"], "a whole day, and the last day's replies gone");
 	t.today();
 	assert.deepEqual(t.shown().map((i) => i.id), ["100", "101"]);
+});
+
+test("terminal focus preserves wire order and cancellation at every read boundary", () => {
+	const reports = "text\x1b[O\x1b[I\x1b[O";
+	for (let i = 0; i <= reports.length; i++) {
+		const changes: boolean[] = [];
+		const read = focusReports(active => changes.push(active));
+		read(Buffer.from(reports.slice(0, i)));
+		read(reports.slice(i));
+		assert.deepEqual(changes, [false, true, false]);
+	}
+	const changes: boolean[] = [];
+	const read = focusReports(active => changes.push(active));
+	for (const byte of "\x1b[AxI\x1b[O\x1b[I") read(byte);
+	assert.deepEqual(changes, [false, true]);
 });

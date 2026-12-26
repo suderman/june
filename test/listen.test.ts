@@ -21,8 +21,28 @@ test("private keys distinguish machine, Bluetooth identity and port, never guess
 	assert.equal(output([first, { ...first, name: "other" }], "a", "one")!.key, "");
 	assert.equal(output([headset("a", "12", "")], "a", "one")!.key, "");
 	const wired = { name: "usb", description: "Desk", active_port: "phones",
-		properties: { "device.api": "alsa", "device.serial": "unique", "object.serial": "123" } };
+		properties: { "device.api": "alsa", "device.bus": "pci", "device.serial": "unique", "object.serial": "123" } };
 	assert.notEqual(output([wired], "usb", "one")!.key, output([{ ...wired, active_port: "speaker" }], "usb", "one")!.key);
+});
+
+test("placeholder addresses and successive unidentifiable USB devices stay Manual", () => {
+	for (const addr of ["00:00:00:00:00:00", "02:00:00:00:00:00", "FF:FF:FF:FF:FF:FF", "ff:ff:ff:ff:ff:ff", "masked"])
+		assert.equal(output([headset("a", "12", addr)], "a", "one")!.key, "");
+	const usb = (port: number, serial = "Generic_USB_Audio") => ({
+		name: "desk", description: "Twin", active_port: "speaker",
+		properties: { "device.bus": "usb", "device.api": "alsa", "device.bus_path": "usb-" + port,
+			"object.serial": String(90 + port), "device.serial": serial, "device.profile.name": "analog",
+			"sysfs.path": "/devices/usb1/1-" + port + "/1-" + port + ":1.0/sound/card0" },
+	});
+	const removable = (path: string) => path.endsWith("/removable") ? "removable" : "";
+	for (const port of [1, 2]) assert.equal(output([usb(port)], "desk", "one", removable)!.key, "");
+	const fixed = (port: number) => output([usb(port)], "desk", "one", () => "fixed")!.key;
+	assert.ok(fixed(1));
+	assert.notEqual(fixed(1), fixed(2));
+	const stable = (port: number) => output([usb(port, "Generic_USB_Audio_S4123")], "desk", "one",
+		path => path.endsWith("/serial") ? "S4123" : "removable")!.key;
+	assert.ok(stable(1));
+	assert.equal(stable(1), stable(2));
 });
 
 test("the shared Linux listener flushes on switch during synthesis or audio, reconnect restores only the selected output", async t => {

@@ -81,8 +81,13 @@ test("door, one-time and split login codes never reach synthesis, even by histor
 	const s = speechHub(async text => { calls.push(text); return "pcm"; }).session(() => {});
 	s.control({ op: "speech", mode: "auto", requestId: "start" });
 	const items = ["The door code is 0429.", "Your one-time code is 123 456.", "Your login code is 12-34-56.",
-		"Use 1 2 3 4 5 6.", "Enter １２–３４–５６", "Entry code =plum=", "code: 04 29", "Use 0 4 2 9", "Use 04-29"].map((text, i) => june(String(i + 1), text));
-	s.observe(put(...items));
+		"Use 1 2 3 4 5 6.", "Enter １２–３４–５６", "Entry code =plum=", "code: 04 29", "Use 0 4 2 9", "Use 04-29",
+		"0429 is the gate code.", "Use 04–29 to open the door.", "The keypad combination is 0429.",
+		"0429 is the combination.", "４２９１\nwas the code.", "Use ٠٤−٢٩", "Enter 0‑429", "Use 042 9", "12·3·4", "Enter 04\u200b29"].map((text, i) => june(String(i + 1), text));
+	for (const item of items) {
+		assert.equal(spoken(item.text), "");
+		s.observe(put(item));
+	}
 	s.observe({ type: "day", requestId: "old", date: "2025-01-01", today: false, items });
 	for (const item of items) s.control({ op: "speech", mode: "manual", requestId: item.id, item: item.id });
 	assert.deepEqual(calls, []);

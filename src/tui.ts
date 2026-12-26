@@ -347,6 +347,17 @@ export class TranscriptView extends Container {
 	}
 }
 
+// stdin reads may split or combine xterm reports. Deliver every transition, including a
+// loss immediately followed by a gain, so the old playback generation always gets cancelled.
+export function focusReports(change: (focused: boolean) => void) {
+	let prefix = "";
+	return (data: Buffer | string) => {
+		const input = prefix + data.toString();
+		for (const report of input.matchAll(/\x1b\[([IO])/g)) change(report[1] === "I");
+		prefix = input.endsWith("\x1b[") ? "\x1b[" : input.endsWith("\x1b") ? "\x1b" : "";
+	};
+}
+
 export async function runTui(socketPath: string, connect = () => Client.open(socketPath)): Promise<void> {
 	const terminal = new ProcessTerminal();
 	const tui = new TuiAltScreen(terminal, false, undefined, {
@@ -427,10 +438,11 @@ export async function runTui(socketPath: string, connect = () => Client.open(soc
 
 	// The alternate screen requests xterm focus reports and consumes them before editor listeners.
 	let focused = true;
-	const focus = (data: Buffer | string) => {
-		if (data.includes("\x1b[O")) { focused = false; voice?.stop(); }
-		if (data.includes("\x1b[I")) { focused = true; voice?.start(); }
-	};
+	const focus = focusReports(active => {
+		focused = active;
+		if (active) voice?.start();
+		else voice?.stop();
+	});
 	const exit = () => {
 		process.stdin.off("data", focus);
 		clearInterval(ticker);

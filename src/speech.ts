@@ -8,7 +8,16 @@ export function spoken(text: string): string {
 	if (text.length > 32000) return "";
 	const visible = text.replace(/\[\[[^\]\n]+\]\[([^\]\n]+)\]\]/g, "$1").replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, "$1");
 	const normalized = visible.normalize("NFKC").replace(/\p{Cf}/gu, "");
-	if (/\b(?:door|one[ -]?time|login|log[ -]?in|entry|security|sign[ -]?in|unlock|confirmation|two[ -]?factor|backup|authenticator)[ _-]*codes?\b|\bcodes?\b[^\n]{0,48}\p{Nd}|(?:\p{Nd}[\s\p{P}\p{S}]*){6}|\b\p{Nd}{1,3}(?:[\s\p{P}]+\p{Nd}){3}|\b\p{Nd}{2}[ -]\p{Nd}{2}\b/iu.test(normalized)) return "";
+	// Check the entire reply before splitting it. Labels may follow the value or be on another line.
+	const words = normalized.replace(/[\p{P}\p{S}\s]+/gu, " ");
+	if (/\b(?:door|gate|keypad|one ?time|log ?in|entry|security|sign ?in|unlock|confirmation|two ?factor|backup|authenticator|access|verification|recovery|auth) ?(?:codes?|combinations?)\b/i.test(words)) return "";
+	if (/\b(?:codes?|combinations?|keypad|pass ?codes?|pin|otp)\b/i.test(words) && /\p{Nd}/u.test(words)) return "";
+	// Suppress six digits, or four or more grouped digits in any partition, including Unicode dashes.
+	const groups = visible.normalize("NFKC").replace(/[\p{P}\p{S}\p{Cf}\s]+/gu, " ");
+	for (const [number] of groups.matchAll(/\p{Nd}+(?: \p{Nd}+)*/gu)) {
+		const digits = [...number.replaceAll(" ", "")].length;
+		if (digits >= 6 || (digits >= 4 && number.includes(" "))) return "";
+	}
 	if (/password|passphrase|secret|credential|bearer|authorization|private.key|api[ _-]?key|token|\b(?:pin|otp|passcode|access key|auth code|verification code|access code|recovery code)\b|\b\d{6,}\b|[a-z0-9_+-]{24,}|(?:sk-|gh[pousr]_|AKIA)[\w-]+/i.test(normalized) || /(?:^|\s)(?=\S*\d)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*[^\w\s.])\S{8,}/.test(normalized)) return "";
 	return orgToMarkdown(visible)
 		.replace(/^[ \t]*```[^\n]*\n[\s\S]*?(?:^[ \t]*```.*$|(?![\s\S]))/gm, " There's code on screen. ")
