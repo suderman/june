@@ -856,6 +856,8 @@ class Link(private val context: Context) {
         searchDone = true
     }
 
+    val speech = Speech(context) { request, id -> send(request, id) }
+
     private fun send(request: JSONObject, id: String = requestId()): Boolean {
         val ws = socket ?: return false
         if (status !is LinkStatus.Linked || ticket?.let(ReadCache::valid) != true || !watch.up(usableNetwork())) return false
@@ -1028,6 +1030,7 @@ class Link(private val context: Context) {
         main.removeCallbacksAndMessages(null)
         ticking = false
         socket?.close(1000, "view ended")
+        speech.reset()
         socket = null
         checking = false
         commands.ended()
@@ -1111,10 +1114,12 @@ class Link(private val context: Context) {
                     if (commands.receive(reply) && type == "error") return@post
                     if (status !is LinkStatus.Linked && type != "hello" && type != "view") return@post
                     when (type) {
+                        "speech" -> speech.receive(reply)
                         "hello" -> {
                             if (id != helloId || hello != null || start != ticket) return@post
                             hello = reply
                             val features = reply.optJSONArray("features") ?: JSONArray()
+                            speech.supported = (0 until features.length()).any { features.optString(it) == "speech" }
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
@@ -1454,6 +1459,7 @@ class Link(private val context: Context) {
                 main.post {
                     if (webSocket !== socket) return@post
                     Log.i(TAG, "link ended: ${code ?: "failure"} $reason")
+                    speech.reset()
                     socket = null
                     taking = emptyMap()
                     commands.ended()

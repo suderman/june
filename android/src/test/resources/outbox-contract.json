@@ -731,6 +731,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -761,6 +762,7 @@
     }
    ],
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",
@@ -820,6 +822,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -850,6 +853,7 @@
     }
    ],
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",
@@ -887,6 +891,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -922,6 +927,7 @@
     }
    ],
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",
@@ -976,6 +982,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -1007,6 +1014,7 @@
    ],
    "ended": "closed 4401",
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",
@@ -1053,6 +1061,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -1079,6 +1088,7 @@
    ],
    "ended": "closed 1006",
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",
@@ -1135,6 +1145,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -1160,6 +1171,7 @@
     }
    ],
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",
@@ -1202,6 +1214,7 @@
      "device": "pixel",
      "protocol": 1,
      "features": [
+      "speech",
       "written",
       "capture",
       "hidden",
@@ -1232,6 +1245,7 @@
     }
    ],
    "features": [
+    "speech",
     "written",
     "capture",
     "hidden",

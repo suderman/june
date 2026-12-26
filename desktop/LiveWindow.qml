@@ -25,6 +25,7 @@ PanelWindow {
   property string attached: ""
   property bool inputShown: false
   // The compose bar's hooks, as the strip's has them.
+  property var voice: null
   property var send: (text, followUp) => true
   // What the user said to June, newest first, for Up in the compose bar.
   property var history: []
@@ -297,6 +298,7 @@ PanelWindow {
       // The strip's compose bar, where the strip has it. Esc enters Normal mode; Tab in Insert unfolds the full strip.
       Composer {
         id: composer
+        voice: win.voice
         visible: win.inputShown
         normalMode: win.normalMode
         x: win.margin

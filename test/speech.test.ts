@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { speechHub, spoken } from "../src/speech.ts";
+import { Client, type Reply } from "../src/protocol.ts";
+import type { ViewItem } from "../src/transcript.ts";
+import { openTestDaemon, tempDir, until } from "./helpers.ts";
+
+test("speech keeps labels and names, summarizes blocks and drops suspected credentials", () => {
+	assert.equal(spoken("* See [[file:/home/alex/notes.org][the plan]] and =buildQueue=."), "See the plan and build Queue.");
+	assert.equal(spoken("Use =~/src/main.ts= now."), "Use the file on screen now.");
+	assert.equal(spoken("#+begin_src sh\nls -lah\n#+end_src\n| one | two |\n| 3 | 4 |"), "There's code on screen. There's a table on screen.");
+	for (const text of ["API key is abc", "Bearer abcd", "password: red", "sk-1234567", "code 123456"]) assert.equal(spoken(text), "");
+});
+
+const june = (id: string, text = "Morning") => ({ kind: "assistant" as const, id, text, answers: "follow", streaming: false });
+const put = (...items: ViewItem[]): Reply => ({ type: "view", changes: items.map(item => ({ op: "put", item, after: null })) });
+type Speech = Extract<Reply, { type: "speech" }>;
+const collect = (list: Speech[]) => (r: Reply) => { if (r.type === "speech") list.push(r); };
+
+test("one listener, ordered playback, no replay on history, mirror, edit, stream, or reset", async () => {
+	const calls: string[] = [];
+	const hub = speechHub(async text => { calls.push(text); return "AAAA"; });
+	const a: Speech[] = [], b: Speech[] = [];
+	const first = hub.session(collect(a), "desk"), second = hub.session(collect(b), "phone");
+	first.observe(put(june("1")));
+	first.control({ op: "speech", mode: "auto", requestId: "a" });
+	first.observe({ type: "day", requestId: "old", date: "2025-01-01", today: false, items: [june("1")] });
+	first.observe(put(june("1"), { ...june("live"), streaming: true }, { ...june("2"), private: true },
+		{ kind: "tool", id: "3", name: "read", summary: "hidden", status: "done" },
+		{ kind: "worker", id: "4", text: "report", title: "", signal: "", harness: "" },
+		{ kind: "patter", id: "5", text: "One moment" }, june("6")));
+	await setImmediate();
+	assert.deepEqual(calls, ["One moment"]);
+	const ticket = a.at(-1)!.ticket;
+	first.control({ op: "speech", mode: "ended", requestId: "done", ticket });
+	await setImmediate();
+	assert.deepEqual(calls, ["One moment", "Morning"]);
+	second.control({ op: "speech", mode: "auto", requestId: "b" });
+	assert.equal(a.at(-1)?.state, "quiet");
+	second.observe(put(june("6")));
+	first.observe(put(june("7")));
+	second.observe({ type: "view", reset: true, items: [june("7")], earlier: false, state: { running: false, queued: 0, background: 0, compacting: false, expression: "", model: "" } });
+	second.observe(put(june("7"), june("8", "New")));
+	await setImmediate();
+	assert.deepEqual(calls, ["One moment", "Morning", "New"]);
+	second.control({ op: "speech", mode: "manual", requestId: "play", item: "7" });
+	await setImmediate();
+	assert.equal(calls.length, 4);
+	second.close();
+});
+
+test("quiet cancels and flushes, a late completion cannot play, failures never catch up", async () => {
+	const replies: Speech[] = [];
+	let resolve!: (s: string) => void; const pending = new Promise<string>(done => { resolve = done; });
+	let signal: AbortSignal | undefined;
+	const hub = speechHub(async (text, abort) => {
+		if (text === "Slow") { signal = abort; return pending; }
+		if (text === "Offline") throw new Error("down");
+		return text;
+	});
+	const client = hub.session(collect(replies));
+	client.control({ op: "speech", mode: "auto", requestId: "one" });
+	client.observe(put(june("1", "Slow"), june("2")));
+	client.control({ op: "speech", mode: "quiet", requestId: "two" });
+	assert.ok(signal?.aborted);
+	resolve("late");
+	client.control({ op: "speech", mode: "auto", requestId: "three" });
+	client.observe(put(june("3", "Offline"), june("4")));
+	await setImmediate();
+	assert.equal(replies.at(-1)?.state, "unavailable");
+	client.observe(put(june("5", "Fresh")));
+	await setImmediate();
+	assert.deepEqual(replies.filter(r => r.state === "audio").map(r => r.pcm), ["Fresh"]);
+	client.close();
+});
+
+test("spoken input changes only the model hint, text settles without a runner, older mirrors receive no speech", async t => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const faux = fauxProvider();
+	let prompt = "";
+	faux.setResponses([ctx => { prompt = JSON.stringify(ctx.messages); return fauxAssistantMessage("Morning."); }]);
+	await openTestDaemon({ ...tmp, faux });
+	const client = await Client.open(tmp.paths.socket), mirror = await Client.open(tmp.paths.socket);
+	t.after(() => { client.close(); mirror.close(); });
+	const replies: Reply[] = [], other: Reply[] = [];
+	client.on(r => replies.push(r));
+	mirror.on(r => other.push(r));
+	for (const c of [client, mirror]) await c.request({ op: "attach", requestId: "a" });
+	await client.request({ op: "speech", mode: "auto", requestId: "listen" });
+	await client.request({ op: "submit", requestId: "say", text: "Hi", source: "tui", wait: true });
+	await until(() => replies.some(r => r.type === "speech" && r.state === "unavailable"));
+	assert.match(prompt, /spoken reply: keep it short and conversational, no lists/);
+	assert.ok(replies.some(r => r.type === "settled" && r.text === "Morning."));
+	assert.ok(!other.some(r => r.type === "speech"));
+});

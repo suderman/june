@@ -728,6 +728,7 @@ FloatingWindow {
     }
 
     Composer {
+      voice: win.shell.voice
       id: composer
       visible: (win.layout.columns || win.tab === "chat") && !masthead.onDays
       normalMode: win.normalMode

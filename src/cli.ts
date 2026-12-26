@@ -24,6 +24,7 @@ const RUNNER_QUOTA_MS = 12 * 60_000;
 
 const USAGE = `usage:
   june                    open the terminal client
+  june listen             open a local terminal with /voice controls (uses desktop pairing away from the daemon)
   june ask [--json] TEXT  send one message and print the answer ("-" or no text reads stdin)
   june status [--json]    daemon, model, and conversation state, without a model call
   june agenda [--json]    overdue, today and this week from the Org agenda, as June's clients see it
@@ -152,6 +153,19 @@ async function main(argv: string[]): Promise<number> {
 		}
 	}
 	switch (command) {
+		case "listen": {
+			if (process.env.SSH_CONNECTION) throw new Error("Run june listen on the listening device");
+			const { runTui } = await import("./tui.ts");
+			const remote = remoteHost(p, "quota");
+			if (!remote) {
+				await runTui(p.socket);
+				return 0;
+			}
+			const url = process.env.JUNE_DAEMON_URL || remote.url || `wss://june.${remote.host}`;
+			const token = readFileSync(process.env.JUNE_DESKTOP_TOKEN_FILE || `${homedir()}/.local/state/june-desktop/token`, "utf8").trim();
+			await runTui(p.socket, () => Client.paired(url.replace(/^https:/, "wss:"), token));
+			return 0;
+		}
 		case "tui": {
 			const { runTui } = await import("./tui.ts");
 			await runTui(p.socket);

@@ -1179,6 +1179,7 @@ ShellRoot {
 
   LiveWindow {
     id: live
+    voice: root.voice
     screen: root.miniScreen
     shown: root.miniShown && (!root.shown || root.miniBridge) && root.liveEnabled
     panelJson: root.newestPanel
@@ -1230,11 +1231,18 @@ ShellRoot {
 
   FileView { id: tokenFile; path: Quickshell.env("JUNE_DESKTOP_TOKEN_FILE") || ""; blockLoading: true }
 
+  property alias voice: speech
+  Speech {
+    id: speech
+    link: connection
+    listening: root.linked && (stripWindow.focused || root.shown || (live.shown && live.inputShown))
+    items: root.past ? root.past.items : root.view.items
+  }
   Connection {
     id: connection
     url: root.url
     token: () => { tokenFile.reload(); return tokenFile.text().trim(); }
-    onReceived: reply => root.receive(reply)
+    onReceived: reply => { speech.receive(reply); if (reply.type !== "speech") root.receive(reply); }
   }
   Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.toastUndo = null; } }
   // What the toast's undo does, when it has one: done & close's, for a sheet already put away.
@@ -2722,6 +2730,7 @@ ShellRoot {
       }
 
       Composer {
+        voice: root.voice
         id: composer
         anchors.left: parent.left
         anchors.right: parent.right

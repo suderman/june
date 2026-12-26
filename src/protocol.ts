@@ -10,6 +10,7 @@ import type { ClankerEdit } from "./clankers.ts";
 import type { JunePage } from "./june-page.ts";
 import type { TaskbarEdit, TaskbarState } from "./taskbar.ts";
 import type { Activity, ThreadItem } from "./thread.ts";
+import { WebSocket } from "ws";
 import { connect, type Socket } from "node:net";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
@@ -43,6 +44,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "ended"; item?: string; ticket?: string }
 	| { op: "status"; requestId: string }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
@@ -77,7 +79,7 @@ export type Request =
 	 * SHA-1 (40 lowercase hex digits) of the original file the client read before shrinking that picture, or null.
 	 * The daemon uses it only for the read-only Immich lookup (src/immich.ts) and never shows it to the model.
 	 */
-	| { op: "submit"; requestId: string; text: string; images?: ImageContent[]; imageSources?: ({ sha1: string } | null)[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; where?: string; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
+	| { op: "submit"; voice?: boolean; requestId: string; text: string; images?: ImageContent[]; imageSources?: ({ sha1: string } | null)[]; files?: FileAttachment[]; source: Source; whenBusy?: "steer" | "followUp"; wait?: boolean; kind?: "chat" | "capture"; where?: string; writtenAt?: number; writtenZone?: string; age?: number; sendingAt?: number }
 	| { op: "command"; requestId: string; name: string; args?: string }
 	/** Display-only art changes, conditional on the revision shown by the client. */
 	| { op: "retake" | "restore" | "advance"; requestId: string; reply: string; revision: string }
@@ -173,7 +175,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
  */
-export const FEATURES = ["written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create"] as const;
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -202,6 +204,7 @@ export type Status = {
 };
 
 export type Reply =
+	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "idle" | "unavailable"; ticket?: string; pcm?: string }
 	| { type: "status"; requestId: string; status: Status }
 	/** The whole view, at attach and whenever the daemon starts it over; `earlier` says older entries are not in it. */
 	| { type: "view"; requestId?: string; reset: true; items: ViewItem[]; state: ViewState; earlier: boolean }
@@ -301,14 +304,14 @@ export class DaemonUnavailable extends Error {
 
 /** Requests with the same ID on this connection share one send and the first non-settled reply. */
 export class Client {
-	readonly #socket: Socket;
+	readonly #socket: Socket | WebSocket;
 	readonly #pending = new Map<string, ((reply?: Reply) => void)[]>();
 	readonly #listeners = new Set<(reply: Reply) => void>();
 	readonly closed: Promise<void>;
 
-	private constructor(socket: Socket) {
+	private constructor(socket: Socket | WebSocket) {
 		this.#socket = socket;
-		readLines(socket, (value) => {
+		const receive = (value: unknown) => {
 			const reply = value as Reply;
 			const id = "requestId" in reply ? reply.requestId : undefined;
 			if (id !== undefined && reply.type !== "settled") {
@@ -317,15 +320,48 @@ export class Client {
 				for (const finish of waiting ?? []) finish(reply);
 			}
 			for (const listener of this.#listeners) listener(reply);
+		};
+		if (socket instanceof WebSocket) socket.on("message", (data) => {
+			try { receive(JSON.parse(data.toString())); } catch { socket.terminate(); }
 		});
+		else readLines(socket, receive);
 		// One close handler for the connection. A callback on closed per request would
 		// retain every completed request until the TUI or Telegram disconnected.
-		this.closed = new Promise((resolve) => socket.once("close", () => {
-			resolve();
-			for (const waiting of this.#pending.values()) for (const finish of waiting) finish();
-			this.#pending.clear();
-			this.#listeners.clear();
-		}));
+		this.closed = new Promise((resolve) => {
+			const closed = () => {
+				resolve();
+				for (const waiting of this.#pending.values()) for (const finish of waiting) finish();
+				this.#pending.clear();
+				this.#listeners.clear();
+			};
+			(socket as import("node:events").EventEmitter).once("close", closed);
+		});
+	}
+
+	static async paired(url: string, token: string): Promise<Client> {
+		if (new URL(url).protocol !== "wss:") throw new Error("Voice requires a secure connection");
+		const socket = new WebSocket(url, { handshakeTimeout: 10000 });
+		const timer = setTimeout(() => socket.terminate(), 15000);
+		try {
+			await new Promise<void>((resolve, reject) => {
+				socket.once("error", reject);
+				socket.once("open", resolve);
+			});
+			const client = new Client(socket);
+			socket.send(JSON.stringify({ op: "hello", requestId: "listen", protocol: 1, token }));
+			await new Promise<void>((resolve, reject) => {
+				socket.once("close", () => reject(new Error("Pairing failed")));
+				const off = client.on(reply => {
+					off();
+					if (reply.type === "hello") resolve();
+					else reject(new Error("Pairing failed"));
+				});
+			});
+			return client;
+		} catch (error) {
+			socket.terminate();
+			throw error;
+		} finally { clearTimeout(timer); }
 	}
 
 	static open(socketPath: string, timeoutMs = 3000): Promise<Client> {
@@ -351,18 +387,20 @@ export class Client {
 	request(request: Request): Promise<Reply> {
 		return new Promise((resolve, reject) => {
 			const finish = (reply?: Reply) => reply ? resolve(reply) : reject(new Error("June closed the connection"));
-			if (!this.#socket.writable) return finish();
+			if (this.#socket instanceof WebSocket ? this.#socket.readyState !== WebSocket.OPEN : !this.#socket.writable) return finish();
 			const waiting = this.#pending.get(request.requestId);
 			if (waiting) {
 				waiting.push(finish);
 				return;
 			}
-			writeLine(this.#socket, request);
+			if (this.#socket instanceof WebSocket) this.#socket.send(JSON.stringify(request));
+			else writeLine(this.#socket, request);
 			this.#pending.set(request.requestId, [finish]);
 		});
 	}
 
 	close(): void {
-		this.#socket.end();
+		if (this.#socket instanceof WebSocket) this.#socket.close();
+		else this.#socket.end();
 	}
 }

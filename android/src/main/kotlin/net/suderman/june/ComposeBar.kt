@@ -104,6 +104,7 @@ fun ComposeBar(
     attach: Boolean = true,
     suggestion: String = "",
     onSendSuggestion: ((String) -> Unit)? = null,
+    speech: Link? = null,
     attachMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -201,6 +202,7 @@ fun ComposeBar(
             },
             contentAlignment = Alignment.Center,
         ) { Icon(RecentImageIcon, "Attach recent image", Modifier.size(20.dp), tint = muted) }
+        if (speech != null && speech.speech.supported && speech.status is LinkStatus.Linked) SpeechMenu(speech, ink)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -250,3 +252,40 @@ private val RecentImageIcon by lazy {
     )
 }
 val StopSquareIcon by lazy { composeIcon("Stop", "M6 6h12v12H6z") }
+
+@Composable
+private fun SpeechMenu(link: Link, ink: Color) {
+    val voice = link.speech
+    var open by remember { mutableStateOf(false) }
+    val busy = voice.state == "audio" || voice.state == "loading"
+    val title = when {
+        busy -> "Stop"
+        voice.state == "unavailable" -> "Retry"
+        voice.mode == "auto" -> "Auto"
+        voice.mode == "manual" -> "Play"
+        else -> "Voice"
+    }
+    Box {
+        BasicText(title, Modifier.size(44.dp, 36.dp).clickable(
+            role = Role.Button, onClickLabel = if (busy) "Stop speech" else "Voice options",
+        ) { if (busy) voice.choose(voice.mode) else open = true }.padding(top = 9.dp),
+            style = TextStyle(color = ink, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            for ((key, name) in listOf("quiet" to "Quiet", "manual" to "On demand", "auto" to "Speak everything")) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { androidx.compose.material3.Text(if (voice.mode == key) "$name (current)" else name) },
+                    onClick = { voice.choose(key); open = key == "manual" },
+                )
+            }
+            if (voice.mode != "quiet") {
+                for (item in link.shownItems.asReversed()) {
+                    if (item.kind !in listOf("assistant", "patter") || item.private || item.streaming || item.error.isNotEmpty() || item.text.isBlank()) continue
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { androidx.compose.material3.Text("Play " + item.text.take(80), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        onClick = { open = false; voice.choose(voice.mode, item.id) },
+                    )
+                }
+            }
+        }
+    }
+}

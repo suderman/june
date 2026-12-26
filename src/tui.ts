@@ -21,6 +21,7 @@ import {
 	VStack,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { speaker } from "./listen.ts";
 import { Client, COMMANDS, parseCommand, type Reply, type Request } from "./protocol.ts";
 import { applyChanges, type ViewItem, type ViewState } from "./transcript.ts";
 import { orgToMarkdown } from "./org.ts";
@@ -39,6 +40,7 @@ export async function openTuiLink(url: string, run: Run = runProcess): Promise<v
 
 /** The terminal's own commands, for browsing June's history; the daemon never sees them. */
 export const LOCAL_COMMANDS = [
+	{ name: "voice", description: "Local speech: quiet, manual, auto, stop, play [ID] (over SSH use june listen locally)" },
 	{ name: "day", description: "Browse a past day: YYYY-MM-DD or yesterday; alone, list the days" },
 	{ name: "today", description: "Back to today's live conversation" },
 	{ name: "search", description: "Find what you and June said; /at ID opens a hit" },
@@ -48,7 +50,7 @@ type LocalCommand = (typeof LOCAL_COMMANDS)[number]["name"];
 
 /** `/name args` when `text` is one of the terminal's own commands; undefined otherwise. */
 export function localCommand(text: string): { name: LocalCommand; args: string } | undefined {
-	const match = /^\/(day|today|search|at)(?:\s+([\s\S]*))?$/.exec(text.trim());
+	const match = /^\/(day|today|search|at|voice)(?:\s+([\s\S]*))?$/.exec(text.trim());
 	return match ? { name: match[1] as LocalCommand, args: (match[2] ?? "").trim() } : undefined;
 }
 
@@ -345,7 +347,7 @@ export class TranscriptView extends Container {
 	}
 }
 
-export async function runTui(socketPath: string): Promise<void> {
+export async function runTui(socketPath: string, connect = () => Client.open(socketPath)): Promise<void> {
 	const terminal = new ProcessTerminal();
 	const tui = new TuiAltScreen(terminal, false, undefined, {
 		openUrl: (url) => {
@@ -376,6 +378,8 @@ export async function runTui(socketPath: string): Promise<void> {
 	);
 
 	let client: Client | undefined;
+	let voice: ReturnType<typeof speaker> | undefined;
+	let speech = "quiet";
 	let connection: "connecting" | "online" | "offline" = "connecting";
 	let flash: string | undefined;
 	let inputBusy = false;
@@ -394,6 +398,7 @@ export async function runTui(socketPath: string): Promise<void> {
 		const state = connection === "online" ? c.ok("●") : c.err("●");
 		header.text = `${state} 🦘 ${c.bold("June")} ${c.muted(transcript.state.model)}`;
 		const parts = [];
+		if (speech !== "quiet") parts.push("voice " + speech);
 		if (connection !== "online") parts.push(c.err(connection === "connecting" ? "connecting…" : "daemon unreachable, retrying"));
 		if (transcript.state.running) parts.push(c.accent("working"));
 		else if (transcript.state.background > 0) parts.push(c.accent("working in the background"));
@@ -420,8 +425,14 @@ export async function runTui(socketPath: string): Promise<void> {
 		terminal.setProgramStatus(report);
 	};
 
+	// The alternate screen requests xterm focus reports and consumes them before editor listeners.
+	const focus = (data: Buffer | string) => {
+		if (voice && voice.mode() !== "quiet" && data.includes("\x1b[O")) void voice.choose("quiet").catch(fail);
+	};
 	const exit = () => {
+		process.stdin.off("data", focus);
 		clearInterval(ticker);
+		voice?.stop();
 		client?.close();
 		tui.stop();
 		done();
@@ -534,7 +545,19 @@ export async function runTui(socketPath: string): Promise<void> {
 			else transcript.browse(reply);
 		};
 		flash = undefined;
-		if (name === "today" || (name === "day" && args === "today")) transcript.today();
+		if (name === "voice") {
+			if (process.env.SSH_CONNECTION) throw new Error("Run june listen locally for speech");
+			if (!voice) return;
+			if (args === "auto" || args === "manual" || args === "quiet") await voice.choose(args);
+			else if (args === "stop") await voice.choose(voice.mode());
+			else if (/^play(?: \d+)?$/.test(args)) {
+				if (voice.mode() === "quiet") throw new Error("Choose /voice manual or /voice auto first");
+				const items = transcript.past?.items ?? transcript.items;
+				const id = args.split(" ")[1] ?? items.findLast(i => i.kind === "patter" || (i.kind === "assistant" && !i.private && !i.streaming && i.text))?.id;
+				if (!id) throw new Error("No reply here");
+				await voice.choose(voice.mode(), id);
+			} else transcript.reply("voice", "/voice quiet · manual · auto · stop · play [ID] (open history with /at ID first)");
+		} else if (name === "today" || (name === "day" && args === "today")) transcript.today();
 		else if (name === "search") {
 			if (args === "") throw new Error("/search needs words");
 			const reply = await ask({ op: "search", requestId: randomUUID(), query: args, limit: 20 });
@@ -587,6 +610,7 @@ export async function runTui(socketPath: string): Promise<void> {
 	editor.setAutocompleteProvider(new CombinedAutocompleteProvider([...COMMANDS, ...LOCAL_COMMANDS], process.cwd()));
 	tui.setFocus(editor);
 	tui.start();
+	process.stdin.on("data", focus);
 	redraw();
 
 	// Attach, and on any disconnect try again with a capped backoff. Each attach starts from a reset of the whole view.
@@ -598,7 +622,8 @@ export async function runTui(socketPath: string): Promise<void> {
 		void finished.then(() => (stopped = true));
 		while (!stopped) {
 			try {
-				const next = await Client.open(socketPath);
+				const next = await connect();
+				voice = speaker(next, state => { speech = state; redraw(); });
 				client = next;
 				next.on((reply: Reply) => {
 					if (reply.type !== "view") return;
@@ -616,6 +641,9 @@ export async function runTui(socketPath: string): Promise<void> {
 				redraw();
 				await next.closed;
 			} catch {}
+			voice?.stop();
+			voice = undefined;
+			speech = "quiet";
 			if (stopped) return;
 			connection = "offline";
 			client = undefined;

@@ -55,6 +55,7 @@ import { holdNights } from "./notify.ts";
 import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
 import { createSubscriptions, markSubscriptionsOff, subscriptionsDoc } from "./subscriptions.ts";
+import { speechHub } from "./speech.ts";
 import { createRunnerHub, type RunnerHub } from "./runners.ts";
 import { MEDIA_TYPES, mediaFile, type MediaRead } from "./media.ts";
 import { parityFile } from "./run-news.ts";
@@ -199,7 +200,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The other dispatch hosts' runners dial in here (src/runners.ts): the owners of their own tasks' commands, their
 		// run logs and their quota snapshots.
 		const remoteRunners = config.dispatch.hosts.filter((h) => h !== config.herdr.host);
-		const runners = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, ...options.runnerTiming }) : undefined;
+		const runners: RunnerHub | undefined = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, speechOffline: () => speech.offline(), ...options.runnerTiming }) : undefined;
 		// The TODOs June created, so she may close them (src/created.ts).
 		const created = new CreatedTasks(paths.database);
 		const watcher: Watcher = options.watcher ?? {};
@@ -491,7 +492,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		};
 		// Synced upper-taskbar items across all clients (desktop, phone, TUI; src/taskbar.ts).
 		const taskbar = new TaskbarStore(`${paths.state}/taskbar.json`);
-		const scope: Scope = { liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const speech = speechHub(async (text, signal) => {
+			const providers = runners?.status().filter(r => r.capabilities.includes("speech"));
+			if (!runners || providers?.length !== 1) throw new Error("Speech offline");
+			return runners.command(providers[0]!.host, "speech", { text }, undefined, signal);
+		});
+		const scope: Scope = { speech, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -573,7 +579,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create">; org: Pick<Org, "page" | "findTasks" | "grep">;
+type Scope = CommandScope & { speech: ReturnType<typeof speechHub>; liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create">; org: Pick<Org, "page" | "findTasks" | "grep">;
 	/** The runner hosts, which read their own documents, and this host's name among them. */
 	runners?: RunnerHub;
 	ownHost?: string;
@@ -664,7 +670,12 @@ function serve(socket: Socket, scope: Scope): void {
 }
 
 /** One client's requests, on the Unix socket or, from `device`, the WebSocket after its hello. */
-function session(send: (reply: Reply) => void, scope: Scope, device?: string): Session {
+function session(write: (reply: Reply) => void, scope: Scope, device?: string): Session {
+	const speech = scope.speech.session(write, device);
+	const send = (reply: Reply) => {
+		write(reply);
+		speech.observe(reply);
+	};
 	const local = device === undefined;
 	const abort = new AbortController();
 	let withdraw: (() => void) | undefined;
@@ -676,6 +687,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 
 	async function handle(request: Request): Promise<void> {
 		switch (request.op) {
+			case "speech": return speech.control(request);
 			case "status":
 				return send({ type: "status", requestId: request.requestId, status: await scope.status() });
 			case "attach": {
@@ -1092,7 +1104,8 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 				// Where a capture was made, as its client says ("the desk, open lens: WORK"): one line, short.
 				const where = kind === "capture" && typeof request.where === "string" ? request.where.replace(/[\s\[\]]+/g, " ").trim().slice(0, 120) : "";
 				const tag = [`${source}${device ? `@${device}` : ""}`, ...(kind === "capture" ? [`TODO capture ${requestId}${where ? ` from ${where}` : ""}`] : []), ...(note ? [note] : [])].join(", ");
-				const inputText = `[${tag}] ${framed}`;
+				const heard = kind === "chat" && (request.voice === true || speech.listening() || (device && (source === "app" || source === "gui") && scope.speech.listening(device)));
+				const inputText = `[${tag}${heard ? ", spoken reply: keep it short and conversational, no lists" : ""}] ${framed}`;
 				const submission = await scope.root.submit(
 					{
 						type: "input",
@@ -1185,6 +1198,7 @@ function session(send: (reply: Reply) => void, scope: Scope, device?: string): S
 			void handle(request).catch((error: Error) => send({ type: "error", requestId: request?.requestId, message: error.message }));
 		},
 		close() {
+			speech.close();
 			abort.abort();
 			withdraw?.();
 			if (viewingApp) scope.appViews.count--;

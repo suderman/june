@@ -12,6 +12,7 @@ import { hostOfDestination } from "../shared/daemon-address.ts";
 import { readRunLog } from "./runlog.ts";
 import { readDocument } from "./document.ts";
 import { readMedia } from "./media.ts";
+import { speechWorker } from "./synthesis.ts";
 import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -82,8 +83,9 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	let inFlight = false;
 	// A page the daemon refused is sent again only after a pause, not on every tick.
 	let pausedUntil = 0;
+	const speech = speechWorker();
 	const capabilities = RUNNER_CAPABILITIES.filter((c) =>
-		READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+		c === "speech" ? speech.enabled : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
 
 	const sendPage = () => {
 		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;
@@ -152,20 +154,22 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 				}
 			}
 			waiting?.resolve(live);
-		} else if (value.type === "command" && typeof value.id === "string") void command(value.id, value.op, value.request);
+		} else if (value.type === "cancel-speech" && typeof value.id === "string") speech.cancel(value.id);
+		else if (value.type === "command" && typeof value.id === "string") void command(value.id, value.op, value.request);
 	};
 
 	const command = async (id: string, op: unknown, request: unknown) => {
+		const origin = ws;
 		const answer = (body: Record<string, unknown>) => {
-			if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
+			if (ws && ws === origin && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
 		};
 		const read = READS[String(op)];
-		const offered = read !== undefined ? options.media === true : options.commands !== undefined;
+		const offered = op === "speech" ? capabilities.includes("speech") : read !== undefined ? options.media === true : options.commands !== undefined;
 		if (!offered || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
 			return answer({ ok: false, error: `not a runner command: ${String(op)}` });
 		log.info("runner_command_received", { op, id });
 		try {
-			const result = read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
+			const result = op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
 			log.info("runner_command_done", { op, id });
 			answer({ ok: true, result });
 		} catch (error) {
@@ -217,6 +221,7 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 		});
 		socket.on("close", (code, reason) => {
 			clearTimeout(hello);
+			speech.cancel();
 			const was = state.connected;
 			state.connected = false;
 			mirror = undefined;
@@ -280,6 +285,7 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 			});
 		},
 		async close() {
+			speech.cancel();
 			closing = true;
 			if (timer) clearTimeout(timer);
 			if (carry) clearInterval(carry);

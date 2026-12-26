@@ -8,7 +8,7 @@
 // - the daemon asks for a media file a task or session names (read-media, src/media.ts): only a media type, only from
 //   the runner's Org, runtime and media folders, checked again on the runner, up to REMOTE_MEDIA_MAX;
 // - the daemon asks for an Org or Markdown file a task links (read-document, src/document.ts), checked the same way.
-//   Nothing else can be asked of it.
+// - a runner with a local speech configuration also renders short spoken replies (src/synthesis.ts).
 // - the runner carries its run log (src/runlog.ts), which the daemon keeps in a mirror under the same log ID and
 //   sequence numbers, for the run-log subscriptions (src/subscriptions.ts);
 // - the daemon pushes quota snapshots, and answers a runner's quota-refresh with a fresh one.
@@ -26,7 +26,7 @@ export const RUNNER_PROTOCOL = 1;
 export const OWNER_OPS = ["stop-task", "reassign-task", "reschedule-task", "remove-dependencies"] as const;
 export type OwnerOp = (typeof OWNER_OPS)[number];
 /** The commands a runner may be sent, by the name each takes on the wire. */
-export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document"] as const;
+export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document", "speech"] as const;
 export type RunnerOp = (typeof RUNNER_OPS)[number];
 /** What a runner may say it can do: the commands, and carrying its run log and taking quota snapshots. */
 export const RUNNER_CAPABILITIES: readonly string[] = [...RUNNER_OPS, "run-log", "quota"];
@@ -76,6 +76,7 @@ export type RunnerHubOptions = {
 	log: Logger;
 	/** Every account's quota, as GET /quota answers it; REFRESH asks for a new read. */
 	quota?: (refresh: boolean) => Promise<unknown[]>;
+	speechOffline?: () => void;
 	/** How often a snapshot is pushed to each runner; tests shorten it. */
 	quotaEveryMs?: number;
 	pingMs?: number;
@@ -89,12 +90,12 @@ export type RunnerHub = {
 	connected(host: string): RunnerStatus | undefined;
 	status(): RunnerStatus[];
 	/** Send OP to HOST's runner and return its answer; see the error classes for what a failure means. */
-	command(host: string, op: RunnerOp, request: Record<string, unknown>, timeoutMs?: number): Promise<unknown>;
+	command(host: string, op: RunnerOp, request: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>;
 	close(): void;
 };
 
 /** How long each command may take on the owner: a stop waits for the worker to settle. */
-const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000 };
+const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000, speech: 48_000 };
 
 export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 	const { log } = options;
@@ -127,6 +128,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 		if (links.get(link.host) === link) links.delete(link.host);
 		for (const [, waiting] of link.pending) waiting.reject(new RunnerLost(why));
 		link.pending.clear();
+		if (link.capabilities.has("speech")) options.speechOffline?.();
 	};
 
 	const onRunLog = (link: Link, value: Record<string, unknown>) => {
@@ -193,7 +195,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 		status() {
 			return [...links.keys()].map((host) => this.connected(host)!);
 		},
-		async command(host, op, request, timeoutMs = COMMAND_MS[op]) {
+		async command(host, op, request, timeoutMs = COMMAND_MS[op], signal) {
 			const link = links.get(host);
 			if (link === undefined)
 				throw new RunnerUnavailable(`${host}'s runner is not connected: ${host} may be asleep or offline, or run a June without the runner channel. Nothing was sent or changed.`);
@@ -207,7 +209,12 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 				}
 				throw new RunnerUnavailable(`${host} did not answer within ${(options.pingMs ?? 5_000) / 1000} s; it may be asleep. Nothing was sent or changed.`);
 			}
+			signal?.throwIfAborted();
 			const id = randomUUID();
+			const cancel = () => {
+				if (op === "speech" && !link.closed) link.socket.send({ type: "cancel-speech", id });
+			};
+			signal?.addEventListener("abort", cancel);
 			const answer = await new Promise<unknown>((resolve, reject) => {
 				const timer = setTimeout(() => {
 					link.pending.delete(id);
@@ -225,7 +232,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 				});
 				log.info("runner_command", { host, op, id });
 				link.socket.send({ type: "command", id, op, request });
-			});
+			}).finally(() => signal?.removeEventListener("abort", cancel));
 			const result = answer as { ok?: unknown; host?: unknown; result?: unknown; error?: unknown };
 			if (result.host !== host) throw new RunnerLost(`the answer to ${op} did not come from ${host}; the command may or may not have been applied there`);
 			if (result.ok !== true) throw new RunnerRefused(`${host}: ${typeof result.error === "string" ? result.error.slice(0, 2000) : "the command failed without saying why"}`);

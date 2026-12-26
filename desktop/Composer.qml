@@ -13,6 +13,7 @@ import "keys.mjs" as KeyNav
 Rectangle {
   id: composer
 
+  property var voice: null
   property var send: (text, followUp) => true
   property var stop: () => {}
   property alias text: input.text
@@ -254,10 +255,66 @@ Rectangle {
     MouseArea { id: recentArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.attachRecent() }
   }
 
+  Button {
+    id: voiceButton
+    objectName: "composerVoice"
+    visible: composer.voice?.supported === true
+    enabled: composer.voice?.listening === true
+    anchors.right: parent.right
+    anchors.rightMargin: 5
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: (composer.words - height) / 2
+    width: 56; height: 36
+    text: composer.voice?.busy ? "Stop" : composer.voice?.state === "unavailable" ? "Retry"
+        : composer.voice?.mode === "auto" ? "Auto" : composer.voice?.mode === "manual" ? "Play" : "Voice"
+    Accessible.name: composer.voice?.busy ? "Stop speech" : "Voice options, " + text
+    background: Rectangle {
+      radius: Theme.consoleStyle ? 4 : 18
+      color: voiceButton.hovered || voiceButton.activeFocus ? Theme.rule : "transparent"
+      border.width: voiceButton.activeFocus ? 1 : 0
+      border.color: Theme.accent
+    }
+    contentItem: Text {
+      text: voiceButton.text; font.family: Theme.lettering; font.pixelSize: 13
+      color: Theme.balloonInk; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+    }
+    onClicked: composer.voice.busy ? composer.voice.choose(composer.voice.mode) : speechMenu.open()
+    Menu {
+      id: speechMenu
+      font.family: Theme.lettering
+      font.pixelSize: 14
+      palette.windowText: Theme.balloonInk
+      palette.text: Theme.balloonInk
+      palette.buttonText: Theme.balloonInk
+      palette.highlight: Theme.rule
+      palette.highlightedText: Theme.balloonInk
+      background: Rectangle {
+        color: Theme.surface; border.color: Theme.rule; radius: Theme.consoleStyle ? 4 : 12
+      }
+      width: Math.min(300, composer.width)
+      height: Math.min(360, implicitHeight)
+      x: voiceButton.width - width
+      y: -height
+      MenuItem { text: "Quiet"; checkable: true; autoExclusive: true; checked: composer.voice?.mode === "quiet"; onTriggered: composer.voice.choose("quiet") }
+      MenuItem { text: "On demand"; checkable: true; autoExclusive: true; checked: composer.voice?.mode === "manual"; onTriggered: composer.voice.choose("manual") }
+      MenuItem { text: "Speak everything"; checkable: true; autoExclusive: true; checked: composer.voice?.mode === "auto"; onTriggered: composer.voice.choose("auto") }
+      Instantiator {
+        model: speechMenu.visible && composer.voice?.mode !== "quiet" ? composer.voice?.choices ?? [] : []
+        delegate: MenuItem {
+          required property var modelData
+          text: "Play " + modelData.text.replace(/\s+/g, " ").slice(0, 65)
+          onTriggered: composer.voice.choose(composer.voice.mode, modelData.id)
+        }
+        onObjectAdded: (index, object) => speechMenu.insertItem(index + 3, object)
+        onObjectRemoved: (index, object) => speechMenu.removeItem(object)
+      }
+    }
+  }
+
   ScrollView {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
-    anchors.rightMargin: 18
+    anchors.rightMargin: voiceButton.visible ? 66 : 18
     anchors.topMargin: composer.tray + composer.suggestTray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {

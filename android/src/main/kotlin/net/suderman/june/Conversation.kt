@@ -866,6 +866,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 palette = palette,
                 canSend = canSend,
                 onSend = send,
+                speech = link,
                 onRecentImage = addRecent,
                 modifier = mod,
                 fieldModifier = Modifier.focusRequester(words),
