@@ -133,13 +133,16 @@ On =kit=, prepare a private =~/.local/state/june/speech.json= outside the source
   "libraries": "/path/to/private/libs:/run/opengl-driver/lib",
   "model": "/path/to/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf",
   "reference": "/path/to/approved-excerpt.wav",
-  "transcript": "/path/to/excerpt.txt"
+  "transcript": "/path/to/excerpt.txt",
+  "cleanup": "/path/to/speech-cleanup/bin/june-speech-cleanup"
 }
 #+end_src
 
+=cleanup= is optional. It takes noise out of each finished chunk with a high pass, RNNoise and a soft expander before the audio leaves =kit=. Without it, June sends the voice as synthesized. Build it with =nix build .#speech-cleanup -o ~/.local/state/june/speech-cleanup=, which also keeps it from garbage collection. If it fails, the reply stays text-only. The voice copies whatever noise its reference holds, so clean the excerpt once beforehand, keep the original, and point =reference= at the cleaned copy.
+
 Keep the CUDA audio.cpp CLI, its GGML backends, model specifications and runtime libraries, NVIDIA driver, Qwen3-TTS 1.7B Base GGUF, a short approved 24 kHz mono WAV and its exact plain-text transcript available independently of any model manager. =libraries= is an optional LD_LIBRARY_PATH for the child. A local Qwen ASR pass can prepare the transcript once. No running Mirli instance, registry, container or ASR model is needed for playback. Move any shared model file to a private location and update its path before deleting the original.
 
-The daemon accepts speech capability only from the authenticated =kit= device paired as the =kit= runner. The existing authenticated runner connection carries short text requests and PCM results. The runner starts the CLI per chunk, uses an owner-only directory in =/dev/shm= and removes it after exit. It rejects concurrent work and kills a cancelled or over-42-second process. No model stays loaded between requests. Audio returns only to the requesting connection, which acknowledges each chunk after playback. Speech never enters conversation history.
+The daemon accepts speech capability only from the authenticated =kit= device paired as the =kit= runner. The existing authenticated runner connection carries short text requests and PCM results. The runner starts the CLI per chunk, uses an owner-only directory in =/dev/shm= and removes it after exit. It rejects concurrent work and kills a cancelled process, a synthesis over 42 seconds or a cleanup over 4. No model stays loaded between requests. Audio returns only to the requesting connection, which acknowledges each chunk after playback. Speech never enters conversation history.
 
 * Telegram
 =june telegram= is the Telegram bridge: a separate client of the daemon's socket, run as the =june-telegram= user service when =programs.june.telegram.enable= is set (the default when =programs.june.telegram.allowedUsers= is not empty). It needs =TELEGRAM_BOT_TOKEN= in one of =programs.june.environmentFiles=, and allowed user ids from =telegram.allowedUsers= or =TELEGRAM_ALLOWED_USERS=. It takes text, photos, and other files up to 20 MB with their captions: an image sent as a file goes to June inline like a photo, and any other file lands in her inbox. Voice notes, audio, video, and stickers get a short refusal. It answers with rich Markdown, shows June's reply as a draft while she writes it, keeps patter in one edited message per wait, and offers =/stop=, =/new=, =/status=, =/compact=, and =/help=. June's own notices reach it when the user last spoke there. Its state is =$XDG_STATE_HOME/june/telegram.json=; see "Telegram bridge" in [[file:architecture.org][architecture]].

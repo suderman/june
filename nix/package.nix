@@ -77,6 +77,7 @@ in
         export ICU_TIMEZONE_FILES_DIR=${timezoneData}
         export JUNE_TEST_QML=${qt6.qtdeclarative}/bin/qml
         export JUNE_TEST_QS=${quickshell}/bin/qs
+        export JUNE_TEST_SPEECH_CLEANUP=${callPackage ./speech-cleanup.nix {}}/bin/june-speech-cleanup
         export QML2_IMPORT_PATH=${qt6.qtdeclarative}/lib/qt-6/qml:${qt6.qtwebsockets}/lib/qt-6/qml
         # SVG art, such as the clankers', as Quickshell loads it.
         export QT_PLUGIN_PATH=${qt6.qtsvg}/lib/qt-6/plugins

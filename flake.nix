@@ -17,6 +17,8 @@
         desktop = pkgs.callPackage ./nix/desktop.nix {};
         # june-art: finishes generated art into an avatar set outside the repository.
         art = pkgs.callPackage ./nix/art.nix {};
+        # june-speech-cleanup: takes the noise out of kit's synthesized replies.
+        speech-cleanup = pkgs.callPackage ./nix/speech-cleanup.nix {};
       }
       # The Android assistant. The SDK's build tools are x86_64 binaries, and its licence is accepted only for this build.
       // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
