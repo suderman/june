@@ -24,9 +24,28 @@ internal fun outputKey(type: Int, address: String): String? {
         .joinToString("") { "%02x".format(it) }
 }
 
+internal enum class SpeechMode(val wire: String, val label: String, val short: String) {
+    Manual("manual", "Manual", "Manual"),
+    Filtered("auto", "Automatic · filtered", "Filtered"),
+    Everything("all", "Automatic · read everything", "Read all");
+
+    fun request(item: String? = null, restore: Boolean = false) =
+        JSONObject().put("op", "speech").put("mode", wire).put("restore", restore).put("item", if (restore) null else item)
+
+    companion object {
+        fun saved(value: Any?) = when (value) {
+            true, "auto" -> Filtered // Earlier versions stored a Boolean.
+            "all" -> Everything
+            else -> Manual
+        }
+    }
+}
+
 class Speech(private val context: Context, private val send: (JSONObject, String) -> Boolean) {
     var supported by mutableStateOf(false)
-    var mode by mutableStateOf("manual")
+    internal var mode by mutableStateOf(SpeechMode.Manual)
+        private set
+    var outputVersion by mutableStateOf(0)
         private set
     var state by mutableStateOf("idle")
         private set
@@ -106,10 +125,12 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         val next = current()
         if (next == route) return
         cancel()
+        outputVersion++
         route = next
         output = next?.label ?: "No output"
         canSave = next?.key != null
-        if (next?.key != null && prefs.getBoolean(next.key, false)) choose("auto", restore = true)
+        val saved = SpeechMode.saved(next?.key?.let { prefs.all[it] })
+        if (saved != SpeechMode.Manual) choose(saved, restore = true)
     }
 
     private fun stop() {
@@ -129,26 +150,28 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         stop()
         playing = ""
         state = "idle"
-        mode = "manual"
+        mode = SpeechMode.Manual
         if (notify) send(JSONObject().put("op", "speech").put("mode", "quiet"), UUID.randomUUID().toString())
     }
 
-    fun toggle() {
+    internal fun select(next: SpeechMode, version: Int) {
+        if (!active || version != outputVersion) return
         val key = route?.key ?: return
         if (current() != route) return refresh()
-        val enable = mode != "auto"
-        prefs.edit().putBoolean(key, enable).apply()
-        choose(if (enable) "auto" else "manual")
+        prefs.edit().putString(key, next.wire).apply()
+        choose(next)
     }
 
-    fun choose(next: String, item: String? = null, restore: Boolean = false) {
+    fun replay(item: String?) = choose(mode, item)
+
+    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false) {
         if (!active || route == null || current() != route) { refresh(); return }
         stop()
         playing = item ?: ""
         state = if (item == null) "idle" else "loading"
         mode = next
         generation = UUID.randomUUID().toString()
-        if (!send(JSONObject().put("op", "speech").put("mode", next).put("restore", restore).put("item", item), generation)) cancel()
+        if (!send(next.request(item, restore), generation)) cancel()
     }
 
     fun receive(reply: JSONObject) {

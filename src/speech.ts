@@ -3,22 +3,26 @@ import { orgToMarkdown } from "./org.ts";
 import type { Reply, Request } from "./protocol.ts";
 import type { ViewItem } from "./transcript.ts";
 
-export function spoken(text: string): string {
-	// Decline the whole message if it looks sensitive, before stripping any delimiters.
-	if (text.length > 32000) return "";
-	const visible = text.replace(/\[\[[^\]\n]+\]\[([^\]\n]+)\]\]/g, "$1").replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, "$1");
+function sensitive(visible: string): boolean {
 	const normalized = visible.normalize("NFKC").replace(/\p{Cf}/gu, "");
 	// Check the entire reply before splitting it. Labels may follow the value or be on another line.
 	const words = normalized.replace(/[\p{P}\p{S}\s]+/gu, " ");
-	if (/\b(?:door|gate|keypad|one ?time|log ?in|entry|security|sign ?in|unlock|confirmation|two ?factor|backup|authenticator|access|verification|recovery|auth) ?(?:codes?|combinations?)\b/i.test(words)) return "";
-	if (/\b(?:codes?|combinations?|keypad|pass ?codes?|pin|otp)\b/i.test(words) && /\p{Nd}/u.test(words)) return "";
+	if (/\b(?:door|gate|keypad|one ?time|log ?in|entry|security|sign ?in|unlock|confirmation|two ?factor|backup|authenticator|access|verification|recovery|auth) ?(?:codes?|combinations?)\b/i.test(words)) return true;
+	if (/\b(?:codes?|combinations?|keypad|pass ?codes?|pin|otp)\b/i.test(words) && /\p{Nd}/u.test(words)) return true;
 	// Suppress six digits, or four or more grouped digits in any partition, including Unicode dashes.
 	const groups = visible.normalize("NFKC").replace(/[\p{P}\p{S}\p{Cf}\s]+/gu, " ");
 	for (const [number] of groups.matchAll(/\p{Nd}+(?: \p{Nd}+)*/gu)) {
 		const digits = [...number.replaceAll(" ", "")].length;
-		if (digits >= 6 || (digits >= 4 && number.includes(" "))) return "";
+		if (digits >= 6 || (digits >= 4 && number.includes(" "))) return true;
 	}
-	if (/password|passphrase|secret|credential|bearer|authorization|private.key|api[ _-]?key|token|\b(?:pin|otp|passcode|access key|auth code|verification code|access code|recovery code)\b|\b\d{6,}\b|[a-z0-9_+-]{24,}|(?:sk-|gh[pousr]_|AKIA)[\w-]+/i.test(normalized) || /(?:^|\s)(?=\S*\d)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*[^\w\s.])\S{8,}/.test(normalized)) return "";
+	if (/password|passphrase|secret|credential|bearer|authorization|private.key|api[ _-]?key|token|\b(?:pin|otp|passcode|access key|auth code|verification code|access code|recovery code)\b|\b\d{6,}\b|[a-z0-9_+-]{24,}|(?:sk-|gh[pousr]_|AKIA)[\w-]+/i.test(normalized) || /(?:^|\s)(?=\S*\d)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*[^\w\s.])\S{8,}/.test(normalized)) return true;
+	return false;
+}
+
+export function spoken(text: string, filtered = true): string {
+	if (text.length > 32000) return "";
+	const visible = text.replace(/\[\[[^\]\n]+\]\[([^\]\n]+)\]\]/g, "$1").replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, "$1");
+	if (filtered && sensitive(visible)) return "";
 	return orgToMarkdown(visible)
 		.replace(/^[ \t]*```[^\n]*\n[\s\S]*?(?:^[ \t]*```.*$|(?![\s\S]))/gm, " There's code on screen. ")
 		.replace(/(?:^[ \t]*\|.*(?:\n|$))+/gm, " There's a table on screen. ")
@@ -49,6 +53,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			const queue: { item: string; text: string; until: number }[] = [];
 			let high = 0;
 			let generation = "";
+			let filtered = true;
 			let ticket = "";
 			let abort: AbortController | undefined;
 			let timer: NodeJS.Timeout | undefined;
@@ -107,8 +112,8 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					else if (ticket === id) failed();
 				}
 			}
-			function enqueue(item: string, text: string) {
-				let words = spoken(text);
+			function enqueue(item: string, text: string, filter: boolean) {
+				let words = spoken(text, filter);
 				if (!words) return false;
 				const until = Date.now() + 90000;
 				// Reserve a place for fresh replies even behind a truncated long answer.
@@ -132,7 +137,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (items.size > 3000) items.delete(items.keys().next().value!);
 				if (fresh && listener.auto) {
 					last = n;
-					enqueue(item.id, item.text);
+					enqueue(item.id, item.text, filtered);
 				}
 			}
 			return {
@@ -168,19 +173,23 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						flush();
 						if (owner === listener) owner = undefined;
 						generation = requestId;
-						if (mode === "auto" && req.restore && owner) {
+						const automatic = mode === "auto" || mode === "all";
+						if (automatic && req.restore && owner) {
 							release();
 							send({ type: "speech", requestId, generation: requestId, state: "ack" });
 							return;
 						}
-						listener.auto = mode === "auto";
+						listener.auto = automatic;
+						filtered = mode !== "all";
 						if (listener.auto || (mode === "manual" && req.item)) {
 							owner?.release();
 							owner = listener;
 						}
 					}
 					send({ type: "speech", requestId, generation, state: "ack" });
-					if ((mode === "manual" || mode === "auto") && req.item && !enqueue(req.item, items.get(req.item) ?? "")) failed();
+					// Explicit Play authorizes just this eligible item. Never replay an item on restore or completion.
+					if (!req.restore && (mode === "manual" || mode === "auto" || mode === "all") && req.item &&
+						!enqueue(req.item, items.get(req.item) ?? "", false)) failed();
 				},
 				close() { generation = ""; release(); },
 			};

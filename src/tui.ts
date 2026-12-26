@@ -40,7 +40,7 @@ export async function openTuiLink(url: string, run: Run = runProcess): Promise<v
 
 /** The terminal's own commands, for browsing June's history; the daemon never sees them. */
 export const LOCAL_COMMANDS = [
-	{ name: "voice", description: "Local speech: manual, auto, stop, play [ID] (over SSH use june listen locally)" },
+	{ name: "voice", description: "Local speech: manual, auto (filtered), all (read everything), stop, play [ID] (over SSH use june listen locally)" },
 	{ name: "day", description: "Browse a past day: YYYY-MM-DD or yesterday; alone, list the days" },
 	{ name: "today", description: "Back to today's live conversation" },
 	{ name: "search", description: "Find what you and June said; /at ID opens a hit" },
@@ -562,14 +562,14 @@ export async function runTui(socketPath: string, connect = () => Client.open(soc
 		if (name === "voice") {
 			if (process.env.SSH_CONNECTION) throw new Error("Run june listen locally for speech");
 			if (!voice) return;
-			if (args === "auto" || args === "manual" || args === "quiet") await voice.action(args === "quiet" ? "manual" : args);
+			if (args === "auto" || args === "all" || args === "manual" || args === "quiet") await voice.action(args === "quiet" ? "manual" : args);
 			else if (args === "stop") await voice.action("stop");
 			else if (/^play(?: \d+)?$/.test(args)) {
 				const items = transcript.past?.items ?? transcript.items;
 				const id = args.split(" ")[1] ?? items.findLast(i => i.kind === "patter" || (i.kind === "assistant" && !i.private && !i.streaming && i.text))?.id;
 				if (!id) throw new Error("No reply here");
 				await voice.action("play", id);
-			} else transcript.reply("voice", "/voice manual · auto · stop · play [ID] (open history with /at ID first)");
+			} else transcript.reply("voice", "/voice manual · auto (filtered) · all (read everything) · stop · play [ID] (open history with /at ID first)");
 		} else if (name === "today" || (name === "day" && args === "today")) transcript.today();
 		else if (name === "search") {
 			if (args === "") throw new Error("/search needs words");
@@ -640,7 +640,7 @@ export async function runTui(socketPath: string, connect = () => Client.open(soc
 					const local = voice = listener("terminal", req => {
 						void next.request(req).then(r => { if (r.type === "error") local.stop(); }).catch(local.stop);
 					}, s => {
-						speech = [s.mode, s.output, s.state === "idle" ? "" : s.state].filter(Boolean).join(" · ");
+						speech = [s.mode === "all" ? "read everything" : s.mode === "auto" ? "filtered" : "manual", s.output, s.state === "idle" ? "" : s.state].filter(Boolean).join(" · ");
 						redraw();
 					});
 					next.on(reply => { void local.receive(reply); });

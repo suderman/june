@@ -1773,7 +1773,7 @@ private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette)
             Text("$action " + entry.getString("label"), fontSize = 14.sp, color = palette.pageInk,
                 modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
                     onClickLabel = "$action on " + voice.output) {
-                    voice.choose(voice.mode, if (stop) null else id)
+                    voice.replay(if (stop) null else id)
                 }.padding(horizontal = 12.dp, vertical = 14.dp))
         }
     }

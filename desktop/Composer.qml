@@ -265,9 +265,9 @@ Rectangle {
     anchors.bottom: parent.bottom
     anchors.bottomMargin: (composer.words - height) / 2
     width: 104; height: 38
-    text: composer.voice?.automatic ? "Automatic" : "Manual"
+    text: composer.voice?.status.mode === "all" ? "Read all" : composer.voice?.automatic ? "Filtered" : "Manual"
     Accessible.name: text + ", " + (composer.voice?.output ?? "")
-    ToolTip.text: (composer.voice?.output ?? "") + (enabled ? " · Toggle automatic speech" : " · Manual only")
+    ToolTip.text: (composer.voice?.output ?? "") + (enabled ? " · Choose speech mode" : " · Manual only")
     ToolTip.visible: hovered || activeFocus
     background: Rectangle {
       radius: Theme.consoleStyle ? 4 : 16
@@ -286,7 +286,37 @@ Rectangle {
         color: Theme.balloonInk; horizontalAlignment: Text.AlignHCenter
       }
     }
-    onClicked: composer.voice.act(composer.voice.automatic ? "manual" : "auto")
+    onClicked: {
+      speechMenu.version = composer.voice.status.version;
+      speechMenu.open();
+    }
+    Menu {
+      id: speechMenu
+      property string version: ""
+      width: Math.min(290, composer.width)
+      x: voiceButton.width - width
+      y: -implicitHeight
+      font.family: Theme.lettering
+      font.pixelSize: 14
+      Label {
+        width: speechMenu.width - 4
+        padding: 8
+        text: composer.voice?.output ?? ""
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        font.bold: true
+      }
+      MenuSeparator {}
+      MenuItem { text: "Manual"; checkable: true; autoExclusive: true; checked: composer.voice?.status.mode === "manual"; onTriggered: composer.voice.act("manual", undefined, speechMenu.version) }
+      MenuItem { text: "Automatic · filtered"; checkable: true; autoExclusive: true; checked: composer.voice?.status.mode === "auto"; onTriggered: composer.voice.act("auto", undefined, speechMenu.version) }
+      MenuItem { text: "Automatic · read everything"; checkable: true; autoExclusive: true; checked: composer.voice?.status.mode === "all"; onTriggered: composer.voice.act("all", undefined, speechMenu.version) }
+      Connections {
+        target: composer.voice
+        function onStatusChanged() {
+          if (speechMenu.visible && composer.voice.status.version !== speechMenu.version) speechMenu.close();
+        }
+      }
+    }
   }
 
   ScrollView {

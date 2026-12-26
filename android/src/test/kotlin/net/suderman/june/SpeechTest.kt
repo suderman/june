@@ -5,6 +5,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechTest {
+    @Test fun onlyExplicitEverythingEnablesUnfilteredAutomatic() {
+        for (old in listOf(null, false, "manual", "true", "unknown", 1))
+            assertEquals(SpeechMode.Manual, SpeechMode.saved(old))
+        assertEquals(SpeechMode.Filtered, SpeechMode.saved(true))
+        for (choice in SpeechMode.entries) assertEquals(choice, SpeechMode.saved(choice.wire))
+        assertEquals("all", SpeechMode.Everything.wire)
+    }
+
+    @Test fun playSelectsJustOneIdAndRestoreNeverSelectsHistory() {
+        val fixture = org.json.JSONObject().put("id", "42").put("text", "The door code is 0429.")
+        for ((choice, wire) in listOf(SpeechMode.Manual to "manual", SpeechMode.Filtered to "auto", SpeechMode.Everything to "all")) {
+            val play = choice.request(fixture.getString("id"))
+            assertEquals(wire, play.getString("mode"))
+            assertEquals("42", play.getString("item"))
+            assertFalse(play.has("text"))
+            assertFalse(choice.request().has("item"))
+            assertFalse(choice.request("42", restore = true).has("item"))
+        }
+    }
+
     @Test fun pairedOutputsStaySeparateAndRedactedAddressesStayManual() {
         val type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         val first = outputKey(type, "AA:11:22:33:44:55")!!

@@ -1,6 +1,6 @@
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -66,7 +66,7 @@ async function inspect(device: string) {
 // Both local clients use the same route guard. Only the private preference filename contains a digest.
 // Revoke the generation before changing output, including when no player has started yet.
 export function listener(kind: "desktop" | "terminal", send: (req: Command) => void, changed: (state: {
-	mode: string; state: string; playing: string; output: string; canSave: boolean; ready: boolean;
+	version: string; mode: string; state: string; playing: string; output: string; canSave: boolean; ready: boolean;
 }) => void, machine?: string) {
 	const dir = join(homedir(), ".local/state/june/automatic");
 	let device = "";
@@ -74,13 +74,14 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	if (device) device += "/" + kind;
 	let route: Route | undefined;
 	let generation = "", playing = "", state = "idle";
-	let mode: "auto" | "manual" = "manual";
+	let mode: "auto" | "all" | "manual" = "manual";
+	let version = "";
 	let player: ChildProcess | undefined;
 	let watch: ChildProcess | undefined;
 	let checking = 0;
 	let settle: NodeJS.Timeout | undefined;
 	function report() {
-		changed({ mode, state, playing, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route });
+		changed({ version, mode, state, playing, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route });
 	}
 	function halt() {
 		player?.kill("SIGKILL");
@@ -90,7 +91,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	}
 	function choose(next: typeof mode | "quiet", item?: string, restore = false) {
 		halt();
-		mode = next === "auto" ? "auto" : "manual";
+		mode = next === "quiet" ? "manual" : next;
 		const requestId = randomUUID();
 		const notify = generation || next !== "quiet";
 		generation = next === "quiet" ? "" : requestId;
@@ -101,8 +102,13 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	function update(next?: Route) {
 		if (next?.serial === route?.serial && next?.key === route?.key && next?.label === route?.label) return;
 		route = next;
+		version = randomUUID();
 		choose("quiet");
-		if (next?.key && existsSync(join(dir, next.key))) choose("auto", undefined, true);
+		if (!next?.key) return;
+		let saved: string;
+		try { saved = readFileSync(join(dir, next.key), "utf8"); } catch { return; }
+		// Legacy Automatic was an empty marker. Only an explicit "all" disables filtering.
+		if (saved === "" || saved === "auto" || saved === "all") choose(saved || "auto", undefined, true);
 	}
 	async function refresh() {
 		const seq = ++checking;
@@ -133,14 +139,20 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		});
 		void refresh();
 	}
-	async function action(action: "manual" | "auto" | "play" | "stop", item?: string) {
+	async function action(action: "manual" | "auto" | "all" | "play" | "stop", item?: string, expected = version) {
 		const target = route;
-		if (!target) return;
+		if (!target || expected !== version) return;
 		if (action === "stop") return choose(mode);
 		if (action === "manual") {
 			choose("manual");
 			if (target.key) rmSync(join(dir, target.key), { force: true });
 			return;
+		}
+		if (action !== "play") {
+			if (!target.key || (action !== "auto" && action !== "all")) return;
+			// Revoke immediately, even if the output check stalls or focus is lost mid-change.
+			choose("manual");
+			rmSync(join(dir, target.key), { force: true });
 		}
 		const before = generation;
 		const now = await inspect(device);
@@ -150,8 +162,8 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		if (action === "play") return choose(mode, item);
 		if (!target.key) return;
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
-		writeFileSync(join(dir, target.key), "", { mode: 0o600 });
-		choose("auto");
+		writeFileSync(join(dir, target.key), action, { mode: 0o600 });
+		choose(action);
 	}
 	async function receive(reply: Reply) {
 		if (reply.type !== "speech" || !generation || reply.generation !== generation || reply.state === "ack") return;
@@ -192,9 +204,9 @@ if (process.argv[2] === "--desktop-speech" && process.argv[1]?.endsWith("/listen
 	const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 	const voice = listener("desktop", req => write({ req }), state => write({ state }));
 	createInterface({ input: process.stdin }).on("line", line => {
-		const { reply, action, item } = JSON.parse(line);
+		const { reply, action, item, version } = JSON.parse(line);
 		if (reply) void voice.receive(reply);
-		else void voice.action(action, item).catch(voice.stop);
+		else void voice.action(action, item, version).catch(voice.stop);
 	}).on("close", voice.stop);
 	process.on("SIGTERM", () => { voice.stop(); process.exit(); });
 	voice.start();

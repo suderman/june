@@ -256,12 +256,23 @@ val StopSquareIcon by lazy { composeIcon("Stop", "M6 6h12v12H6z") }
 @Composable
 private fun SpeechMenu(link: Link, ink: Color) {
     val voice = link.speech
-    val automatic = voice.mode == "auto"
-    val title = if (automatic) "Automatic" else "Manual"
+    val version = voice.outputVersion
+    var open by remember(version, voice.canSave) { mutableStateOf(false) }
     val label = if (voice.state == "unavailable") "Unavailable" else voice.output
-    BasicText("$title\n$label", Modifier.width(78.dp).clickable(
-        enabled = voice.canSave, role = Role.Switch,
-        onClickLabel = if (automatic) "Turn off automatic speech" else "Read new replies automatically",
-    ) { voice.toggle() }.padding(vertical = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-        style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+    Box {
+        BasicText("${voice.mode.short}\n$label", Modifier.width(78.dp).clickable(
+            enabled = voice.canSave, role = Role.Button, onClickLabel = "Choose speech for ${voice.output}",
+        ) { open = true }.padding(vertical = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        // Keep the conversation focused while choosing a policy.
+        DropdownMenu(open, onDismissRequest = { open = false },
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+            androidx.compose.material3.DropdownMenuItem(enabled = false, onClick = {},
+                text = { androidx.compose.material3.Text(voice.output) })
+            for (choice in SpeechMode.entries) androidx.compose.material3.DropdownMenuItem(
+                text = { androidx.compose.material3.Text(choice.label + if (choice == voice.mode) " ✓" else "") },
+                onClick = { open = false; voice.select(choice, version) },
+            )
+        }
+    }
 }

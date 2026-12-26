@@ -9,11 +9,11 @@ Item {
   required property var items
   property bool supported: false
   property var status: ({})
-  readonly property bool automatic: status.mode === "auto"
+  readonly property bool automatic: status.mode === "auto" || status.mode === "all"
   readonly property bool active: supported && listening
   readonly property string output: status.output ?? "No output"
-  function act(action, item) {
-    if (active && helper.running) helper.write(JSON.stringify({ action, item }) + "\n");
+  function act(action, item, version = status.version) {
+    if (active && helper.running) helper.write(JSON.stringify({ action, item, version }) + "\n");
   }
   function receive(reply) {
     if (reply.type === "hello") supported = (reply.features ?? []).includes("speech");

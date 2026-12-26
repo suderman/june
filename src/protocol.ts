@@ -44,7 +44,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "ended"; item?: string; restore?: boolean; ticket?: string }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string }
 	| { op: "status"; requestId: string }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */

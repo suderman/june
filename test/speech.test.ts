@@ -76,7 +76,7 @@ test("quiet cancels and flushes, a late completion cannot play, failures never c
 	client.close();
 });
 
-test("door, one-time and split login codes never reach synthesis, even by history replay", () => {
+test("filtered Automatic skips sensitive replies while explicit Play and read everything authorize them", () => {
 	const calls: string[] = [];
 	const s = speechHub(async text => { calls.push(text); return "pcm"; }).session(() => {});
 	s.control({ op: "speech", mode: "auto", requestId: "start" });
@@ -88,9 +88,53 @@ test("door, one-time and split login codes never reach synthesis, even by histor
 		assert.equal(spoken(item.text), "");
 		s.observe(put(item));
 	}
-	s.observe({ type: "day", requestId: "old", date: "2025-01-01", today: false, items });
-	for (const item of items) s.control({ op: "speech", mode: "manual", requestId: item.id, item: item.id });
 	assert.deepEqual(calls, []);
+	const history = items.map(item => ({ ...item, id: String(1000 + Number(item.id)) }));
+	s.observe({ type: "day", requestId: "old", date: "2025-01-01", today: false, items: history });
+	for (const item of history) s.control({ op: "speech", mode: "manual", requestId: item.id, item: item.id });
+	const expected = items.map(item => spoken(item.text, false));
+	assert.ok(expected.every(Boolean));
+	assert.equal(expected[0], "The door code is 0429.");
+	assert.deepEqual(calls.splice(0), expected);
+	for (const item of items) {
+		s.control({ op: "speech", mode: "auto", requestId: "replay" + item.id, item: item.id });
+		s.observe(put(june(String(100 + Number(item.id)), item.text)));
+	}
+	assert.deepEqual(calls.splice(0), expected);
+	for (const item of items) {
+		s.control({ op: "speech", mode: "all", requestId: "all" + item.id });
+		s.observe(put(june(String(200 + Number(item.id)), item.text)));
+	}
+	assert.deepEqual(calls, expected);
+	s.close();
+});
+
+test("Play is one selection, switching policy cancels unfiltered work and never bypasses eligibility", async () => {
+	const text = "The door code is 0429.";
+	const calls: string[] = [], out: Speech[] = [];
+	const signals: AbortSignal[] = [];
+	const s = speechHub(async (words, signal) => {
+		calls.push(words); signals.push(signal); return words;
+	}).session(collect(out));
+	s.observe(put(june("1", text), { ...june("2", text), private: true }, { ...june("3", text), streaming: true },
+		{ ...june("4", text), error: "failed" }, june("5", "QUIET")));
+	for (const item of ["2", "3", "4", "5", "missing"])
+		s.control({ op: "speech", mode: "all", item, requestId: item });
+	assert.deepEqual(calls, []);
+	s.control({ op: "speech", mode: "auto", item: "1", requestId: "play" });
+	await setImmediate();
+	assert.equal(out.at(-1)?.pcm, text);
+	s.control({ op: "speech", mode: "ended", ticket: out.at(-1)?.ticket, requestId: "end" });
+	s.observe(put(june("6", text)));
+	assert.deepEqual(calls, [text]);
+	s.control({ op: "speech", mode: "all", requestId: "all" });
+	s.observe(put(june("7", text), june("8", text)));
+	s.control({ op: "speech", mode: "auto", requestId: "filtered" });
+	assert.equal(signals.at(-1)?.aborted, true);
+	s.observe(put(june("9", text), june("10", "Fresh")));
+	await setImmediate();
+	assert.deepEqual(calls, [text, text, "Fresh"]);
+	assert.deepEqual(out.filter(r => r.state === "audio").map(r => r.pcm), [text, "Fresh"]);
 	s.close();
 });
 
@@ -128,7 +172,7 @@ test("automatic restore cannot steal an active listener", async () => {
 	const a: Speech[] = [], b: Speech[] = [];
 	const first = hub.session(collect(a)), second = hub.session(collect(b));
 	first.control({ op: "speech", mode: "auto", requestId: "a" });
-	second.control({ op: "speech", mode: "auto", requestId: "b", restore: true });
+	second.control({ op: "speech", mode: "all", requestId: "b", restore: true });
 	second.observe(put(june("1")));
 	first.observe(put(june("1")));
 	await setImmediate();
