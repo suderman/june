@@ -319,3 +319,29 @@ test("terminal focus preserves wire order and cancellation at every read boundar
 	for (const byte of "\x1b[AxI\x1b[O\x1b[I") read(byte);
 	assert.deepEqual(changes, [false, true]);
 });
+
+test("split focus tails stay out of the editor and focus-like paste stays literal", () => {
+	const events: string[] = [];
+	const read = focusReports(active => events.push(active ? "gain" : "loss"), key => events.push(key));
+	for (const key of ["\x1b[", "O", "\x1b[I\x1b[O", "\x1b", "[", "I", ..."/voice manual"]) read(key);
+	assert.deepEqual(events, ["loss", "\x1b[O", "gain", "\x1b[I", "loss", "\x1b[O", "gain", "\x1b[I", ..."/voice manual"]);
+	events.length = 0;
+	const keys = ["O", "I", "\x1b[A", "\x1b[200~\x1b[O\x1b[201~"];
+	for (const key of keys) read(key);
+	assert.deepEqual(events, keys);
+});
+
+test("terminal Play selects only eligible replies in the current slice", () => {
+	const t = new Transcript();
+	const reply = (id: number) => ({ kind: "assistant" as const, id: String(id), text: "Gate code 0425", streaming: false, answers: "gui" });
+	t.items = [reply(7), { ...reply(8), private: true }, { ...reply(9), streaming: true },
+		{ ...reply(10), error: "failed" }, { ...reply(11), text: "QUIET" }, { ...reply(12), text: " " }];
+	t.browse({ type: "day", requestId: "r", date: "2026-11-17", today: false, at: "1", items: [1, 2, 3, 4, 5, 6].map(reply) });
+	assert.equal(t.playable("1"), "1");
+	assert.equal(t.playable(), "4");
+	assert.equal(t.playable("6"), undefined);
+	assert.equal(t.playable("7"), undefined);
+	t.today();
+	assert.equal(t.playable(), "7");
+	for (const id of ["4", "8", "9", "10", "11", "12"]) assert.equal(t.playable(id), undefined);
+});

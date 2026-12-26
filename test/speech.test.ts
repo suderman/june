@@ -83,7 +83,8 @@ test("filtered Automatic skips sensitive replies while explicit Play and read ev
 	const items = ["The door code is 0429.", "Your one-time code is 123 456.", "Your login code is 12-34-56.",
 		"Use 1 2 3 4 5 6.", "Enter １２–３４–５６", "Entry code =plum=", "code: 04 29", "Use 0 4 2 9", "Use 04-29",
 		"0429 is the gate code.", "Use 04–29 to open the door.", "The keypad combination is 0429.",
-		"0429 is the combination.", "４２９１\nwas the code.", "Use ٠٤−٢٩", "Enter 0‑429", "Use 042 9", "12·3·4", "Enter 04\u200b29"].map((text, i) => june(String(i + 1), text));
+		"Use 0429 to open the door.", "Enter 0429 to unlock the door.", "The door combo is 0429.",
+		"٠٤٢٩ opens the gate.", "For entry use ０４２９.", "0429 is the combination.", "４２９１\nwas the code.", "Use ٠٤−٢٩", "Enter 0‑429", "Use 042 9", "12·3·4", "Enter 04\u200b29"].map((text, i) => june(String(i + 1), text));
 	for (const item of items) {
 		assert.equal(spoken(item.text), "");
 		s.observe(put(item));

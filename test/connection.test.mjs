@@ -11,6 +11,82 @@ import { WebSocketServer } from "ws";
 
 const qml = process.env.JUNE_TEST_QML;
 
+test("Qt binds Play and Stop to the pressed reply and output", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-gestures-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui"));
+	for (const file of ["SpeechButtons.qml", "strip.mjs", "clankers.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	await mkdir(join(dir, "ui", "shared"));
+	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_gestures.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  width: 300; height: 100
+  QtObject {
+    id: speech
+    property bool supported: true
+    property var items: [{id: "42", text: "The door combo is 0429."}]
+    property string output: "Twin"
+    property var status: ({})
+    property var calls: []
+    function act(action, item, version = status.version) { calls.push([action, item, version]); }
+  }
+  SpeechButtons {
+    id: controls
+    voice: speech
+    dataPanel: ({ elements: [{kind:"june", replyId:"42"}] })
+  }
+  TestCase {
+    name: "SpeechGestures"
+    when: windowShown
+    function status(playing, version) { speech.status = {ready:true, playing:playing, version:version}; }
+    function init() { speech.calls = []; status("42", "first"); }
+    function test_completion() {
+      mousePress(controls, 20, 14);
+      status("", "first");
+      mouseRelease(controls, 20, 14);
+      compare(speech.calls, []);
+    }
+    function test_stop_on_new_output() {
+      mousePress(controls, 20, 14);
+      status("42", "second");
+      mouseRelease(controls, 20, 14);
+      compare(speech.calls, []);
+    }
+    function test_output_change() {
+      mousePress(controls, 20, 14);
+      status("", "second");
+      mouseRelease(controls, 20, 14);
+      compare(speech.calls, []);
+      mousePress(controls, 20, 14);
+      status("", "third");
+      mouseRelease(controls, 20, 14);
+      compare(speech.calls, []);
+    }
+    function test_ordinary_clicks() {
+      mouseClick(controls, 20, 14);
+      status("", "first");
+      mouseClick(controls, 20, 14);
+      compare(speech.calls, [["stop","42","first"],["play","42","first"]]);
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Qt renders artifact beats in both looks, bounds previews and copies full literal text", { skip: !qml, timeout: 30000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-artifacts-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));

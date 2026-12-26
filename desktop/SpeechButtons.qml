@@ -28,7 +28,20 @@ Row {
         text: play.text; font.family: Theme.lettering; font.pixelSize: 13
         color: Theme.pageInk; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
       }
-      onClicked: buttons.voice.act(stop ? "stop" : "play", modelData.id)
+      // A held Stop must never become Play when playback ends or the route changes.
+      readonly property string version: buttons.voice?.status.version ?? ""
+      property var gesture: null
+      onPressed: gesture = { item: modelData.id, stop: stop, version: version }
+      onCanceled: gesture = null
+      onStopChanged: gesture = null
+      onVersionChanged: gesture = null
+      onClicked: {
+        const press = gesture;
+        gesture = null;
+        if (press && press.item === modelData.id && press.stop === stop && press.version === version)
+          buttons.voice.act(press.stop ? "stop" : "play", press.item, press.version);
+      }
+      Accessible.onPressAction: if (enabled) buttons.voice.act(stop ? "stop" : "play", modelData.id, version)
     }
   }
 }

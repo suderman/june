@@ -1768,13 +1768,16 @@ private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette)
             val id = entry.getString("id")
             val item = link.shownItems.firstOrNull { it.id == id } ?: continue
             if (item.private || item.streaming || item.error.isNotEmpty() || item.text.isBlank()) continue
-            val stop = voice.playing == id
-            val action = if (stop) "Stop" else "Play"
-            Text("$action " + entry.getString("label"), fontSize = 14.sp, color = palette.pageInk,
-                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
-                    onClickLabel = "$action on " + voice.output) {
-                    voice.replay(if (stop) null else id)
-                }.padding(horizontal = 12.dp, vertical = 14.dp))
+            val gesture = SpeechGesture(id, voice.playing == id, voice.outputVersion)
+            // Replace the clickable when its meaning changes, cancelling any press still in progress.
+            androidx.compose.runtime.key(gesture) {
+                val action = if (gesture.stop) "Stop" else "Play"
+                Text("$action " + entry.getString("label"), fontSize = 14.sp, color = palette.pageInk,
+                    modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = "$action on " + voice.output) {
+                        voice.replay(gesture)
+                    }.padding(horizontal = 12.dp, vertical = 14.dp))
+            }
         }
     }
 }

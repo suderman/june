@@ -8,7 +8,9 @@ function sensitive(visible: string): boolean {
 	// Check the entire reply before splitting it. Labels may follow the value or be on another line.
 	const words = normalized.replace(/[\p{P}\p{S}\s]+/gu, " ");
 	if (/\b(?:door|gate|keypad|one ?time|log ?in|entry|security|sign ?in|unlock|confirmation|two ?factor|backup|authenticator|access|verification|recovery|auth) ?(?:codes?|combinations?)\b/i.test(words)) return true;
-	if (/\b(?:codes?|combinations?|keypad|pass ?codes?|pin|otp)\b/i.test(words) && /\p{Nd}/u.test(words)) return true;
+	if (/\b(?:codes?|combinations?|combos?|keypad|pass ?codes?|pin|otp)\b/i.test(words) && /\p{Nd}/u.test(words)) return true;
+	// Access instructions often omit the label entirely ("0429 opens the gate").
+	if (/\b(?:doors?|gates?|locks?|unlock|entry|access|safe|garage|intercom)\b/i.test(words) && /\p{Nd}{3,}/u.test(words)) return true;
 	// Suppress six digits, or four or more grouped digits in any partition, including Unicode dashes.
 	const groups = visible.normalize("NFKC").replace(/[\p{P}\p{S}\p{Cf}\s]+/gu, " ");
 	for (const [number] of groups.matchAll(/\p{Nd}+(?: \p{Nd}+)*/gu)) {
@@ -36,7 +38,7 @@ export function spoken(text: string, filtered = true): string {
 		.replace(/\s+/g, " ").replace(/ +([.,!?])/g, "$1").trim();
 }
 
-function eligible(item: ViewItem): item is Extract<ViewItem, { kind: "assistant" | "patter" }> {
+export function speechEligible(item: ViewItem): item is Extract<ViewItem, { kind: "assistant" | "patter" }> {
 	return item.kind === "patter" || (item.kind === "assistant" && !item.streaming && !item.private && !item.error && !/^\s*QUIET\.?\s*$/i.test(item.text));
 }
 
@@ -132,7 +134,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (!Number.isSafeInteger(n)) return;
 				const fresh = live && n > high && n > last;
 				high = Math.max(high, n);
-				if (!eligible(item)) { items.delete(item.id); return; }
+				if (!speechEligible(item)) { items.delete(item.id); return; }
 				items.set(item.id, item.text);
 				if (items.size > 3000) items.delete(items.keys().next().value!);
 				if (fresh && listener.auto) {

@@ -21,6 +21,7 @@ import {
 	VStack,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { speechEligible } from "./speech.ts";
 import { listener } from "./listen.ts";
 import { Client, COMMANDS, parseCommand, type Reply, type Request } from "./protocol.ts";
 import { applyChanges, type ViewItem, type ViewState } from "./transcript.ts";
@@ -301,6 +302,11 @@ export class Transcript {
 		this.#replies.push({ after: anchor?.id ?? null, reply: { kind: "reply", id: `reply:${this.#replies.length}`, command, text } });
 	}
 
+	playable(id?: string): string | undefined {
+		return (this.past?.items ?? this.items).findLast(item =>
+			(id === undefined || item.id === id) && speechEligible(item) && item.text.trim())?.id;
+	}
+
 	/** Items and replies in display order; a reply whose item is gone stays at the end. */
 	shown(): Item[] {
 		if (this.past) return [...this.past.items, ...this.#pastReplies];
@@ -347,19 +353,50 @@ export class TranscriptView extends Container {
 	}
 }
 
-// stdin reads may split or combine xterm reports. Deliver every transition, including a
-// loss immediately followed by a gain, so the old playback generation always gets cancelled.
-export function focusReports(change: (focused: boolean) => void) {
+// Pi may time out mid-report and deliver ESC [ and O as separate keys. Reassemble
+// before the alternate screen consumes focus events, so the editor never gets the tail.
+export function focusReports(change: (focused: boolean) => void, forward: (key: string) => void = () => {}) {
 	let prefix = "";
-	return (data: Buffer | string) => {
-		const input = prefix + data.toString();
-		for (const report of input.matchAll(/\x1b\[([IO])/g)) change(report[1] === "I");
+	let escape: NodeJS.Timeout | undefined;
+	let sentEscape = false;
+	const read = (data: Buffer | string) => {
+		clearTimeout(escape);
+		const key = data.toString();
+		if (prefix && !(prefix === "\x1b" ? key.startsWith("[") : /^[IO]/.test(key))) {
+			if (!sentEscape) forward(prefix);
+			prefix = "";
+		}
+		sentEscape = false;
+		if (key.startsWith("\x1b[200~")) return forward(key);
+		const input = prefix + key;
 		prefix = input.endsWith("\x1b[") ? "\x1b[" : input.endsWith("\x1b") ? "\x1b" : "";
+		// A standalone Escape is also a shortcut. Only wait for a possible '['.
+		if (prefix === "\x1b") escape = setTimeout(() => { sentEscape = true; forward("\x1b"); }, 150);
+		const complete = input.slice(0, input.length - prefix.length);
+		let start = 0;
+		for (const report of complete.matchAll(/\x1b\[([IO])/g)) {
+			if (report.index > start) forward(complete.slice(start, report.index));
+			change(report[1] === "I");
+			forward(report[0]);
+			start = report.index + report[0].length;
+		}
+		if (start < complete.length) forward(complete.slice(start));
 	};
+	return Object.assign(read, { cancel: () => clearTimeout(escape) });
 }
 
 export async function runTui(socketPath: string, connect = () => Client.open(socketPath)): Promise<void> {
-	const terminal = new ProcessTerminal();
+	const terminal = new class extends ProcessTerminal {
+		private input?: ReturnType<typeof focusReports>;
+		override start(onInput: (data: string) => void, onResize: () => void) {
+			this.input = focusReports(focus, onInput);
+			super.start(this.input, onResize);
+		}
+		override stop() {
+			this.input?.cancel();
+			super.stop();
+		}
+	}();
 	const tui = new TuiAltScreen(terminal, false, undefined, {
 		openUrl: (url) => {
 			const moment = momentOf(url);
@@ -438,13 +475,12 @@ export async function runTui(socketPath: string, connect = () => Client.open(soc
 
 	// The alternate screen requests xterm focus reports and consumes them before editor listeners.
 	let focused = true;
-	const focus = focusReports(active => {
+	const focus = (active: boolean) => {
 		focused = active;
 		if (active) voice?.start();
 		else voice?.stop();
-	});
+	};
 	const exit = () => {
-		process.stdin.off("data", focus);
 		clearInterval(ticker);
 		voice?.stop();
 		client?.close();
@@ -565,8 +601,7 @@ export async function runTui(socketPath: string, connect = () => Client.open(soc
 			if (args === "auto" || args === "all" || args === "manual" || args === "quiet") await voice.action(args === "quiet" ? "manual" : args);
 			else if (args === "stop") await voice.action("stop");
 			else if (/^play(?: \d+)?$/.test(args)) {
-				const items = transcript.past?.items ?? transcript.items;
-				const id = args.split(" ")[1] ?? items.findLast(i => i.kind === "patter" || (i.kind === "assistant" && !i.private && !i.streaming && i.text))?.id;
+				const id = transcript.playable(args.split(" ")[1]);
 				if (!id) throw new Error("No reply here");
 				await voice.action("play", id);
 			} else transcript.reply("voice", "/voice manual · auto (filtered) · all (read everything) · stop · play [ID] (open history with /at ID first)");
@@ -623,7 +658,6 @@ export async function runTui(socketPath: string, connect = () => Client.open(soc
 	editor.setAutocompleteProvider(new CombinedAutocompleteProvider([...COMMANDS, ...LOCAL_COMMANDS], process.cwd()));
 	tui.setFocus(editor);
 	tui.start();
-	process.stdin.on("data", focus);
 	redraw();
 
 	// Attach, and on any disconnect try again with a capped backoff. Each attach starts from a reset of the whole view.

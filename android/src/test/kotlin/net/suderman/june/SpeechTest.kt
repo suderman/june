@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SpeechTest {
+    @Test fun heldGestureCannotChangeActionOrOutput() {
+        val stop = SpeechGesture("42", true, 1)
+        assertTrue(stop.current("42", 1))
+        assertFalse(stop.current("", 1))
+        assertFalse(stop.current("43", 1))
+        assertFalse(stop.current("42", 2))
+        val play = SpeechGesture("42", false, 1)
+        assertTrue(play.current("", 1))
+        assertFalse(play.current("42", 1))
+        assertFalse(play.current("", 2))
+    }
+
     @Test fun onlyExplicitEverythingEnablesUnfilteredAutomatic() {
         for (old in listOf(null, false, "manual", "true", "unknown", 1))
             assertEquals(SpeechMode.Manual, SpeechMode.saved(old))

@@ -41,6 +41,10 @@ internal enum class SpeechMode(val wire: String, val label: String, val short: S
     }
 }
 
+internal data class SpeechGesture(val item: String, val stop: Boolean, val version: Int) {
+    fun current(playing: String, outputVersion: Int) = version == outputVersion && stop == (playing == item)
+}
+
 class Speech(private val context: Context, private val send: (JSONObject, String) -> Boolean) {
     var supported by mutableStateOf(false)
     internal var mode by mutableStateOf(SpeechMode.Manual)
@@ -162,7 +166,9 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         choose(next)
     }
 
-    fun replay(item: String?) = choose(mode, item)
+    internal fun replay(gesture: SpeechGesture) {
+        if (gesture.current(playing, outputVersion)) choose(mode, if (gesture.stop) null else gesture.item)
+    }
 
     private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false) {
         if (!active || route == null || current() != route) { refresh(); return }
