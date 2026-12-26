@@ -7,6 +7,7 @@ import "keys.mjs" as KeyNav
 
 ListView {
   id: list
+  property var voice: null
 
   property string activity: ""
   property var poses: []
@@ -487,6 +488,7 @@ ListView {
     Component {
       id: comicCell
       Panel {
+        voice: list.voice
         json: cell.json
         width: list.width
         newest: cell.index === 0
@@ -507,6 +509,7 @@ ListView {
     Component {
       id: consoleCell
       ConsolePanel {
+        voice: list.voice
         json: cell.json
         width: list.width
         newest: cell.index === 0

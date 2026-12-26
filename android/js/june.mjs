@@ -49,6 +49,7 @@ export function panels(items, state, holding) {
 	// Tool calls carry their caption line, as the desktop client's chips and cards show them.
 	for (const panel of composed) {
 		panel.takeMenu = compose.takeMenu(panel);
+		panel.speech = strip.speechItems(panel);
 		for (const e of panel.elements) {
 			if (e.kind === "tools") e.items = e.items.map((item) => Object.assign({}, item, { caption: strip.caption(item) }));
 			if (e.artifact) e.artifact.excerpt = excerpt(e.artifact);
@@ -144,6 +145,6 @@ export function momentPanel(items, at) {
 }
 
 export function consoleStrip(items, state, holding) {
-	return panels(items, state, holding).map((panel) => ({ id: panel.id, live: panel.live === true, lines: looks.lines(panel, "app"), takeMenu: compose.takeMenu(panel) }));
+	return panels(items, state, holding).map((panel) => ({ id: panel.id, live: panel.live === true, lines: looks.lines(panel, "app"), speech: panel.speech, takeMenu: compose.takeMenu(panel) }));
 }
 

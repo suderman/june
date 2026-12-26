@@ -21,7 +21,14 @@ Item {
   readonly property var p: JSON.parse(json)
   readonly property var out: Console.lines(p)
 
-  height: column.implicitHeight + 6
+  property var voice: null
+  height: column.implicitHeight + 6 + playback.height
+  SpeechButtons {
+    id: playback
+    voice: row.voice
+    dataPanel: row.p
+    y: column.implicitHeight + 4
+  }
 
   function collectHints(targetItem, attachedBase) {
     const out = [];

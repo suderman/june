@@ -125,6 +125,12 @@ fun pagePalette(): Style.Palette {
 
 @Composable
 fun Conversation(link: Link, locked: Boolean, screen: Screen?, dismiss: () -> Unit, unlock: () -> Unit) {
+    val listen = !locked && link.status is LinkStatus.Linked && link.speech.supported &&
+        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    androidx.compose.runtime.DisposableEffect(link, listen) {
+        link.speech.listen(listen)
+        onDispose { link.speech.listen(false) }
+    }
     val context = LocalContext.current
     val sensor = remember { fingerprintSensor(context) }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }

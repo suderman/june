@@ -639,6 +639,7 @@ FloatingWindow {
     }
 
     StripList {
+      voice: win.shell.voice
       id: strip
       visible: win.layout.columns || win.tab === "chat"
       anchors.top: toggles.bottom

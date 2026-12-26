@@ -485,3 +485,26 @@ test("the runner dials the daemon by host name when the daemon host is an SSH de
 	assert.equal(runnerUrl("jon@kit", undefined, {}), "wss://june.kit/runner", "a user in the destination is not part of the listener's name");
 	assert.equal(runnerUrl("jon@kit", "wss://june.example.net/", {}), "wss://june.example.net/runner", "topology.daemonUrl still wins");
 });
+
+test("only authenticated kit may offer speech, even with two advertisers or kit offline", async t => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const hub = createRunnerHub({ host: "bot", hosts: ["kit", "cog"], state: tmp.paths.state, log: logger() });
+	const sent: string[] = [];
+	function connect(device: string, host = device) {
+		return hub.accept({ runnerProtocol: 1, runner: { host, capabilities: ["speech"] } }, device, {
+			end() {}, async ping() { return true; },
+			send(frame) { if ((frame as { type: string }).type === "command") sent.push(device); },
+		});
+	}
+	assert.equal(connect("cog", "kit"), undefined);
+	const cog = connect("cog")!, kit = connect("kit")!;
+	assert.deepEqual(hub.connected("kit")?.capabilities, ["speech"]);
+	await assert.rejects(hub.command("cog", "speech", {}), RunnerUnavailable);
+	kit.close();
+	await assert.rejects(hub.command("kit", "speech", {}), RunnerUnavailable);
+	await assert.rejects(hub.command("cog", "speech", {}), RunnerUnavailable);
+	assert.deepEqual(sent, []);
+	cog.close();
+	hub.close();
+});

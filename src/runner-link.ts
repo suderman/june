@@ -85,7 +85,7 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	let pausedUntil = 0;
 	const speech = speechWorker();
 	const capabilities = RUNNER_CAPABILITIES.filter((c) =>
-		c === "speech" ? speech.enabled : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+		c === "speech" ? host === "kit" && speech.enabled : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
 
 	const sendPage = () => {
 		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;

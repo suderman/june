@@ -158,6 +158,8 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 				return undefined;
 			}
 			const capabilities = new Set(Array.isArray(runner!.capabilities) ? runner!.capabilities.filter((c): c is string => typeof c === "string" && RUNNER_CAPABILITIES.includes(c)) : []);
+			// Authentication above binds this host to its paired device, even for older runners.
+			if (host !== "kit") capabilities.delete("speech");
 			const old = links.get(host);
 			const link: Link = { id: randomUUID(), host, since: new Date().toISOString(), capabilities, ...(typeof runner!.version === "string" ? { version: runner!.version.slice(0, 80) } : {}), socket, pending: new Map(), closed: false };
 			if (old) {

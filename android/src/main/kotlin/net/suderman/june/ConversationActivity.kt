@@ -183,7 +183,7 @@ class ConversationActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        if (link.speech.mode != "quiet") link.speech.choose("quiet")
+        link.speech.listen(false)
         Outbox.flush()
         super.onPause()
     }

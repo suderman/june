@@ -17,6 +17,8 @@
   qt6,
   systemd,
   nodejs_22,
+  pulseaudio,
+  pipewire,
   google-fonts,
   source ? null,
 }: let
@@ -29,6 +31,7 @@
     fileset = lib.fileset.unions [
       (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh" || file.hasExt "qsb") ../desktop)
       # Quickshell loads imports inside desktop/ through this relative symlink.
+      ../src/listen.ts
       ../desktop/shared
       ../shared/daemon-address.ts
       ../shared/harnesses.mjs
@@ -56,7 +59,7 @@ in
   writeShellApplication {
     name = "june-desktop";
     # busctl reads the desktop's do-not-disturb and colour scheme.
-    runtimeInputs = [quickshell systemd];
+    runtimeInputs = [quickshell systemd nodejs_22 pulseaudio pipewire];
     text = ''
       # Only this Qt's modules and plugins: the desktop's Qt settings may name plugins built against another Qt.
       export QML2_IMPORT_PATH=${lib.concatMapStringsSep ":" (p: "${p}/lib/qt-6/qml") ([qt6.qtwebsockets qt6.qtmultimedia] ++ terminal)}

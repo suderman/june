@@ -597,3 +597,13 @@ export function panelOf(list, id) {
 	}
 	return "";
 }
+
+// Multiple balloons can carry one reply. Offer a single replay in each panel containing it.
+export function speechItems(panel) {
+	const result = [];
+	for (const e of panel.elements) {
+		const id = e.kind === "june" ? e.replyId : e.kind === "thought" ? e.id : null;
+		if (id && !result.some(r => r.id === id)) result.push({ id, label: e.kind === "thought" ? "aside" : "reply" });
+	}
+	return result;
+}

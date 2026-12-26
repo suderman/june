@@ -271,6 +271,7 @@ PanelWindow {
       Component {
         id: comicCell
         Panel {
+          voice: win.voice
           json: win.panelJson
           width: panel.width
           newest: true
@@ -286,6 +287,7 @@ PanelWindow {
       Component {
         id: consoleCell
         ConsolePanel {
+          voice: win.voice
           json: win.panelJson
           width: panel.width
           newest: true

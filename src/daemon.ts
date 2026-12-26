@@ -493,9 +493,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// Synced upper-taskbar items across all clients (desktop, phone, TUI; src/taskbar.ts).
 		const taskbar = new TaskbarStore(`${paths.state}/taskbar.json`);
 		const speech = speechHub(async (text, signal) => {
-			const providers = runners?.status().filter(r => r.capabilities.includes("speech"));
-			if (!runners || providers?.length !== 1) throw new Error("Speech offline");
-			return runners.command(providers[0]!.host, "speech", { text }, undefined, signal);
+			if (!runners) throw new Error("Speech offline");
+			return runners.command("kit", "speech", { text }, undefined, signal);
 		});
 		const scope: Scope = { speech, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();

@@ -76,6 +76,63 @@ test("quiet cancels and flushes, a late completion cannot play, failures never c
 	client.close();
 });
 
+test("door, one-time and split login codes never reach synthesis, even by history replay", () => {
+	const calls: string[] = [];
+	const s = speechHub(async text => { calls.push(text); return "pcm"; }).session(() => {});
+	s.control({ op: "speech", mode: "auto", requestId: "start" });
+	const items = ["The door code is 0429.", "Your one-time code is 123 456.", "Your login code is 12-34-56.",
+		"Use 1 2 3 4 5 6.", "Enter １２–３４–５６", "Entry code =plum=", "code: 04 29", "Use 0 4 2 9", "Use 04-29"].map((text, i) => june(String(i + 1), text));
+	s.observe(put(...items));
+	s.observe({ type: "day", requestId: "old", date: "2025-01-01", today: false, items });
+	for (const item of items) s.control({ op: "speech", mode: "manual", requestId: item.id, item: item.id });
+	assert.deepEqual(calls, []);
+	s.close();
+});
+
+test("expiry aborts only stale synthesis and drains fresh replies, even after a late result", async t => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+	const replies: Speech[] = [];
+	let late!: (v: string) => void;
+	let signal!: AbortSignal;
+	let calls = 0;
+	const s = speechHub(async (text, abort) => {
+		if (++calls !== 5) return text;
+		signal = abort;
+		return new Promise<string>(resolve => { late = resolve; });
+	}).session(collect(replies));
+	s.control({ op: "speech", mode: "auto", requestId: "a" });
+	s.observe(put(june("1", "Old words. ".repeat(240))));
+	for (let i = 0; i < 4; i++) {
+		await setImmediate();
+		t.mock.timers.tick(20000);
+		s.control({ op: "speech", mode: "ended", requestId: "done", ticket: replies.at(-1)!.ticket });
+	}
+	t.mock.timers.tick(9000);
+	s.observe(put(june("2", "Fresh")));
+	t.mock.timers.tick(2000);
+	assert.equal(signal.aborted, true);
+	late("stale");
+	await setImmediate();
+	assert.equal(replies.at(-1)?.pcm, "Fresh");
+	assert.equal(replies.filter(r => r.state === "audio").length, 5);
+	s.close();
+});
+
+test("automatic restore cannot steal an active listener", async () => {
+	const hub = speechHub(async text => text);
+	const a: Speech[] = [], b: Speech[] = [];
+	const first = hub.session(collect(a)), second = hub.session(collect(b));
+	first.control({ op: "speech", mode: "auto", requestId: "a" });
+	second.control({ op: "speech", mode: "auto", requestId: "b", restore: true });
+	second.observe(put(june("1")));
+	first.observe(put(june("1")));
+	await setImmediate();
+	assert.equal(a.at(-1)?.pcm, "Morning");
+	assert.ok(b.some(r => r.state === "quiet"));
+	first.close();
+	second.close();
+});
+
 test("spoken input changes only the model hint, text settles without a runner, older mirrors receive no speech", async t => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

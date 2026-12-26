@@ -47,7 +47,14 @@ Item {
 
   // The strip's newest panels ease to a new height, its frame and backdrop with it, over words and art laid out for the
   // new height at once (easing, below). A first measuring, a resize and reduced motion snap.
-  implicitHeight: shownHeight
+  property var voice: null
+  implicitHeight: shownHeight + (playback.height ? playback.height + 10 : 0)
+  SpeechButtons {
+    id: playback
+    voice: panel.voice
+    dataPanel: panel.p
+    x: 8; y: panel.shownHeight + 4; z: 5
+  }
   property real shownHeight: layout.height
   Behavior on shownHeight { enabled: panel.easing; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
   clip: true

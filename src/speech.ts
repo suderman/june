@@ -7,7 +7,9 @@ export function spoken(text: string): string {
 	// Decline the whole message if it looks sensitive, before stripping any delimiters.
 	if (text.length > 32000) return "";
 	const visible = text.replace(/\[\[[^\]\n]+\]\[([^\]\n]+)\]\]/g, "$1").replace(/\[([^\]\n]+)\]\([^)\n]+\)/g, "$1");
-	if (/password|passphrase|secret|credential|bearer|authorization|private.key|api[ _-]?key|token|\b(?:pin|otp|passcode|access key|auth code|verification code|access code|recovery code)\b|\b\d{6,}\b|[a-z0-9_+-]{24,}|(?:sk-|gh[pousr]_|AKIA)[\w-]+/i.test(visible) || /(?:^|\s)(?=\S*\d)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*[^\w\s.])\S{8,}/.test(visible)) return "";
+	const normalized = visible.normalize("NFKC").replace(/\p{Cf}/gu, "");
+	if (/\b(?:door|one[ -]?time|login|log[ -]?in|entry|security|sign[ -]?in|unlock|confirmation|two[ -]?factor|backup|authenticator)[ _-]*codes?\b|\bcodes?\b[^\n]{0,48}\p{Nd}|(?:\p{Nd}[\s\p{P}\p{S}]*){6}|\b\p{Nd}{1,3}(?:[\s\p{P}]+\p{Nd}){3}|\b\p{Nd}{2}[ -]\p{Nd}{2}\b/iu.test(normalized)) return "";
+	if (/password|passphrase|secret|credential|bearer|authorization|private.key|api[ _-]?key|token|\b(?:pin|otp|passcode|access key|auth code|verification code|access code|recovery code)\b|\b\d{6,}\b|[a-z0-9_+-]{24,}|(?:sk-|gh[pousr]_|AKIA)[\w-]+/i.test(normalized) || /(?:^|\s)(?=\S*\d)(?=\S*[A-Z])(?=\S*[a-z])(?=\S*[^\w\s.])\S{8,}/.test(normalized)) return "";
 	return orgToMarkdown(visible)
 		.replace(/^[ \t]*```[^\n]*\n[\s\S]*?(?:^[ \t]*```.*$|(?![\s\S]))/gm, " There's code on screen. ")
 		.replace(/(?:^[ \t]*\|.*(?:\n|$))+/gm, " There's a table on screen. ")
@@ -35,7 +37,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 		listening: (device: string) => owner?.auto && owner.device === device,
 		session(send: (reply: Reply) => void, device?: string) {
 			const items = new Map<string, string>();
-			const queue: { text: string; until: number }[] = [];
+			const queue: { item: string; text: string; until: number }[] = [];
 			let high = 0;
 			let generation = "";
 			let ticket = "";
@@ -57,39 +59,55 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				listener.auto = false;
 			}
 			function failed() {
+				if (!listener.auto && owner === listener) owner = undefined;
 				flush();
 				send({ type: "speech", generation, state: "unavailable" });
 			}
 			async function next() {
 				if (ticket) return;
-				while (queue.length && queue[0]!.until < Date.now()) queue.shift();
+				while (queue.length && queue[0]!.until <= Date.now()) queue.shift();
 				const job = queue.shift();
 				if (!job) {
+					if (!listener.auto && owner === listener) owner = undefined;
 					send({ type: "speech", generation, state: "idle" });
 					return;
 				}
 				const id = ticket = randomUUID();
-				send({ type: "speech", generation, state: "loading" });
+				send({ type: "speech", generation, state: "loading", item: job.item });
+				abort = new AbortController();
+				const expire = () => {
+					if (ticket !== id) return;
+					clearTimeout(timer);
+					abort?.abort();
+					abort = undefined;
+					ticket = "";
+					void next();
+				};
+				timer = setTimeout(expire, Math.max(0, job.until - Date.now()));
 				try {
-					abort = new AbortController();
 					const pcm = await render(job.text, abort.signal);
 					if (ticket !== id) return;
+					clearTimeout(timer);
 					abort = undefined;
-					if (typeof pcm !== "string" || !pcm || pcm.length > 1920000 || Date.now() > job.until) return failed();
+					if (Date.now() >= job.until) return expire();
+					if (typeof pcm !== "string" || !pcm || pcm.length > 1920000) return failed();
 					timer = setTimeout(failed, 36000);
 					send({ type: "speech", generation, state: "audio", ticket, pcm });
 				} catch {
-					if (ticket === id) failed();
+					if (Date.now() >= job.until) expire();
+					else if (ticket === id) failed();
 				}
 			}
-			function enqueue(text: string) {
+			function enqueue(item: string, text: string) {
 				let words = spoken(text);
 				if (!words) return false;
 				const until = Date.now() + 90000;
+				// Reserve a place for fresh replies even behind a truncated long answer.
+				if (queue.length === 12) queue.pop();
 				while (words && queue.length < 12) {
 					const end = words.length <= 240 ? words.length : words.lastIndexOf(" ", 240);
 					if (end <= 0) { words = words.slice(240); continue; }
-					queue.push({ text: words.slice(0, end), until });
+					queue.push({ item, text: words.slice(0, end), until });
 					words = words.slice(end).trimStart();
 				}
 				void next();
@@ -105,7 +123,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (items.size > 3000) items.delete(items.keys().next().value!);
 				if (fresh && listener.auto) {
 					last = n;
-					enqueue(item.text);
+					enqueue(item.id, item.text);
 				}
 			}
 			return {
@@ -141,6 +159,11 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						flush();
 						if (owner === listener) owner = undefined;
 						generation = requestId;
+						if (mode === "auto" && req.restore && owner) {
+							release();
+							send({ type: "speech", requestId, generation: requestId, state: "ack" });
+							return;
+						}
 						listener.auto = mode === "auto";
 						if (listener.auto || (mode === "manual" && req.item)) {
 							owner?.release();
@@ -148,7 +171,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						}
 					}
 					send({ type: "speech", requestId, generation, state: "ack" });
-					if ((mode === "manual" || mode === "auto") && req.item && !enqueue(items.get(req.item) ?? "")) failed();
+					if ((mode === "manual" || mode === "auto") && req.item && !enqueue(req.item, items.get(req.item) ?? "")) failed();
 				},
 				close() { generation = ""; release(); },
 			};

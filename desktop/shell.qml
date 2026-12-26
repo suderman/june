@@ -2599,6 +2599,7 @@ ShellRoot {
           }
 
           StripList {
+            voice: root.voice
             id: list
             visible: boardsPaper.fits || root.overlayTab === "chat"
             anchors.top: overlayRail.visible ? overlayRail.bottom : overlayDays.visible ? overlayDays.bottom : masthead.bottom

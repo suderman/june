@@ -348,8 +348,9 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
             LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(count, key = { shown.getJSONObject(count - 1 - it).getString("id") }) { i ->
                     val panel = shown.getJSONObject(count - 1 - i)
-                    Box(if (panel.getString("id") == marked) Modifier.border(4.dp, palette.accent) else Modifier) {
+                    Column(if (panel.getString("id") == marked) Modifier.border(4.dp, palette.accent) else Modifier) {
                         PanelView(panel, newest = i == 0, width.value, m, decisions, avatar, art, now, sky, link, palette)
+                        SpeechButtons(panel, link, palette)
                     }
                 }
             }
@@ -1543,6 +1544,7 @@ fun ConsoleStrip(link: Link, decisions: Decisions, palette: Style.Palette, modif
                     PanelActions(panel, link, Modifier.fillMaxWidth().then(if (panel.getString("id") == marked) Modifier.border(2.dp, palette.accent).padding(6.dp) else Modifier)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (j in 0 until lines.length()) ConsoleLine(lines.getJSONObject(j), palette)
+                            SpeechButtons(panel, link, palette)
                             if (panel.optBoolean("live") && link.shownState.activity.isNotEmpty()) Text("… " + link.shownState.activity, color = palette.busy, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                         }
                     }
@@ -1753,4 +1755,26 @@ private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
         art++
     }
     return art
+}
+
+@Composable
+private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette) {
+    val voice = link.speech
+    if (!voice.supported || link.status !is LinkStatus.Linked) return
+    val entries = panel.optJSONArray("speech") ?: return
+    Row {
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            val id = entry.getString("id")
+            val item = link.shownItems.firstOrNull { it.id == id } ?: continue
+            if (item.private || item.streaming || item.error.isNotEmpty() || item.text.isBlank()) continue
+            val stop = voice.playing == id
+            val action = if (stop) "Stop" else "Play"
+            Text("$action " + entry.getString("label"), fontSize = 14.sp, color = palette.pageInk,
+                modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
+                    onClickLabel = "$action on " + voice.output) {
+                    voice.choose(voice.mode, if (stop) null else id)
+                }.padding(horizontal = 12.dp, vertical = 14.dp))
+        }
+    }
 }
