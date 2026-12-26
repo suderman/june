@@ -345,3 +345,25 @@ test("terminal Play selects only eligible replies in the current slice", () => {
 	assert.equal(t.playable(), "7");
 	for (const id of ["4", "8", "9", "10", "11", "12"]) assert.equal(t.playable(id), undefined);
 });
+
+test("a dispatched Escape cannot consume later bracketed text or change focus", t => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const changes: boolean[] = [], keys: string[] = [];
+	const read = focusReports(active => changes.push(active), key => keys.push(key));
+	for (const text of ["[INFO] hello", "[ ] milk", "[Open] question"]) {
+		read("\x1b");
+		t.mock.timers.tick(1000);
+		assert.deepEqual(keys, ["\x1b"]);
+		for (const key of text) read(key);
+		assert.deepEqual(keys.splice(0), ["\x1b", ...text]);
+		assert.deepEqual(changes, []);
+	}
+	read("\x1b");
+	t.mock.timers.tick(80);
+	read("[");
+	t.mock.timers.tick(350);
+	read("O");
+	t.mock.timers.tick(1000);
+	assert.deepEqual(changes, [false]);
+	assert.deepEqual(keys, ["\x1b[O"]);
+});

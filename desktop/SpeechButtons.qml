@@ -31,6 +31,13 @@ Row {
       // A held Stop must never become Play when playback ends or the route changes.
       readonly property string version: buttons.voice?.status.version ?? ""
       property var gesture: null
+      // Some keyboards repeat presses, others send release/press pairs during a hold.
+      Keys.onPressed: event => {
+        event.accepted = event.key === Qt.Key_Space && (event.isAutoRepeat || play.pressed);
+      }
+      Keys.onReleased: event => {
+        event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat;
+      }
       onPressed: gesture = { item: modelData.id, stop: stop, version: version }
       onCanceled: gesture = null
       onStopChanged: gesture = null

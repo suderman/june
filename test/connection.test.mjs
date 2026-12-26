@@ -68,6 +68,18 @@ Item {
       mouseRelease(controls, 20, 14);
       compare(speech.calls, []);
     }
+    function test_held_space() {
+      controls.children[0].forceActiveFocus();
+      keyPress(Qt.Key_Space);
+      status("", "first");
+      keyPress(Qt.Key_Space);
+      keyRelease(Qt.Key_Space);
+      compare(speech.calls, []);
+      keyClick(Qt.Key_Space);
+      status("42", "first");
+      keyClick(Qt.Key_Space);
+      compare(speech.calls, [["play","42","first"],["stop","42","first"]]);
+    }
     function test_ordinary_clicks() {
       mouseClick(controls, 20, 14);
       status("", "first");

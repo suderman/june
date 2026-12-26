@@ -358,20 +358,18 @@ export class TranscriptView extends Container {
 export function focusReports(change: (focused: boolean) => void, forward: (key: string) => void = () => {}) {
 	let prefix = "";
 	let escape: NodeJS.Timeout | undefined;
-	let sentEscape = false;
 	const read = (data: Buffer | string) => {
 		clearTimeout(escape);
 		const key = data.toString();
 		if (prefix && !(prefix === "\x1b" ? key.startsWith("[") : /^[IO]/.test(key))) {
-			if (!sentEscape) forward(prefix);
+			forward(prefix);
 			prefix = "";
 		}
-		sentEscape = false;
 		if (key.startsWith("\x1b[200~")) return forward(key);
 		const input = prefix + key;
 		prefix = input.endsWith("\x1b[") ? "\x1b[" : input.endsWith("\x1b") ? "\x1b" : "";
 		// A standalone Escape is also a shortcut. Only wait for a possible '['.
-		if (prefix === "\x1b") escape = setTimeout(() => { sentEscape = true; forward("\x1b"); }, 150);
+		if (prefix === "\x1b") escape = setTimeout(() => { prefix = ""; forward("\x1b"); }, 150);
 		const complete = input.slice(0, input.length - prefix.length);
 		let start = 0;
 		for (const report of complete.matchAll(/\x1b\[([IO])/g)) {
