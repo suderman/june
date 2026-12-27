@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,17 +26,17 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.service.voice.VoiceInteractionService
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONObject
-import java.io.IOException
 import kotlin.concurrent.thread
 
 private val main = Handler(Looper.getMainLooper())
 
-private val later = Later { millis, run ->
+internal val later = Later { millis, run ->
     val task = Runnable { run() }
     main.postDelayed(task, millis)
     return@Later { main.removeCallbacks(task) }
@@ -60,8 +61,9 @@ internal object HandsFree {
     private var link: Buds? = null
     private var talking: Talking? = null
     private val said = ArrayDeque<String>()
-    /** How loud he was last in this exchange. */
-    private var loudest = 0.0
+    /** The headphones the hold came from. Others may be connected, or connect meanwhile. */
+    private var held: String? = null
+    private var room = Room()
 
     private fun prefs(context: Context) = context.getSharedPreferences("handsfree", Context.MODE_PRIVATE)
 
@@ -96,10 +98,11 @@ internal object HandsFree {
         val app = context ?: return
         if (link != null) return
         val manager = app.getSystemService(AudioManager::class.java)
-        val phone = Pocketed(app)
+        val headset = Headset(manager) { held }
+        val phone = Pocketed(app, headset)
         lateinit var exchange: Talking
-        val replies = Answering(app, { exchange }) { item -> said += item; if (said.size > SAID) said.removeFirst() }
-        exchange = Talking(phone, replies, later) { id, wait -> message(app, id, wait, exchange) }
+        val replies = Answering(app, headset, { exchange }) { item -> said += item; if (said.size > SAID) said.removeFirst() }
+        exchange = Talking(phone, replies, later, { wait, told -> turn(app, headset, wait, told) }) { id -> message(app, id) }
         phone.exchange = exchange
         talking = exchange
         val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:hold").apply { setReferenceCounted(false) }
@@ -108,7 +111,11 @@ internal object HandsFree {
             held = {
                 // The phone may doze off again before the main thread gets to it.
                 awake.acquire(10_000)
-                main.post { Log.i(TAG, "hands-free: hold, ${exchange.stage}"); if (exchange.stage == Talking.Stage.Idle) loudest = 0.0; exchange.held() }
+                main.post {
+                    Log.i(TAG, "hands-free: hold, ${exchange.stage}")
+                    if (exchange.stage == Talking.Stage.Idle) { room = Room(); held = link?.address }
+                    exchange.held()
+                }
             },
             changed = { buds = it; Log.i(TAG, "hands-free: buds $it") })
         manager.registerAudioDeviceCallback(devices, main)
@@ -131,7 +138,7 @@ internal object HandsFree {
             val gone = removed.filter(Headset::plays)
             if (gone.isEmpty()) return
             if (gone.any { it.address == link?.address }) link?.off()
-            talking?.interrupted("Recording stopped: the headphones went.")
+            if (gone.any { it.address == held }) talking?.interrupted("Recording stopped: the headphones went.")
         }
     }
 
@@ -145,16 +152,12 @@ internal object HandsFree {
         }
     }
 
-    /** A message to be spoken into the headphones and sent under ID. */
-    private fun message(app: Context, id: String, wait: Long?, exchange: Talking): Dictating {
+    /** A message he speaks in a turn, sent under ID. The microphone is the turn's. */
+    private fun message(app: Context, id: String): Dictating {
         lateinit var made: Dictating
         val microphone = object : Microphone {
-            private val headset = PhoneMicrophone(app, Headset(app.getSystemService(AudioManager::class.java)))
-            override fun open(into: Recording, started: () -> Unit, stopped: (String) -> Unit) {
-                watch(app, into, id, wait, exchange) { made }
-                headset.open(into, started, stopped)
-            }
-            override fun close() = headset.close()
+            override fun open(into: Recording, started: () -> Unit, stopped: (String) -> Unit) = started()
+            override fun close() {}
         }
         val alert = object : Alert {
             private val phone = PhoneAlert(app)
@@ -163,7 +166,8 @@ internal object HandsFree {
                 // That nothing was heard, the tone has said.
                 if (made.stage != Dictating.Stage.Kept) return
                 Dictation.keep(made)
-                phone.unsent(why)
+                // Noise nobody spoke in waits in June's bar without a notification.
+                if (made.recording?.voiced == true) phone.unsent(why) else Log.i(TAG, "hands-free: kept a sound without words")
             }
             override fun seen() = phone.seen()
         }
@@ -172,81 +176,99 @@ internal object HandsFree {
         return made
     }
 
-    /** Listens along for his first word and his last in message ID, by its sound: a slow phone only takes longer to know. */
-    private fun watch(app: Context, sound: Recording, id: String, wait: Long?, exchange: Talking, message: () -> Dictating) {
-        fun tell(what: () -> Unit) { main.post { if (message().recording === sound) what() } }
-        val before = loudest
-        thread(name = "pauses") {
+    /** The headphones' microphone, open until it is closed, and what listens along in it for when he speaks and stops. */
+    private fun turn(app: Context, headset: Headset, wait: Long, told: Told): Turn {
+        val sound = Recording()
+        val microphone = PhoneMicrophone(app, headset)
+        val posted = object : Told {
+            override fun opened() { main.post { told.opened() } }
+            override fun spoke() { main.post { told.spoke() } }
+            override fun paused(next: Recording) { main.post { told.paused(next) } }
+            override fun silent() { main.post { told.silent() } }
+            override fun full() { main.post { told.full() } }
+            override fun stopped(why: String) { main.post { told.stopped(why) } }
+            override fun over() { main.post { told.over() } }
+        }
+        // The model is read on the thread that uses it. Its file is small.
+        var voice: Silero? = null
+        val pauses = Pauses(room.loudest) { step -> (voice ?: Silero(app.resources.openRawResource(R.raw.silero).use { it.readBytes() }).also { voice = it }).voice(step) }
+        val dealer = Dealer(sound, pauses, wait, room, posted)
+        microphone.open(sound, posted::opened) { why -> if (sound.full) told.full() else told.stopped(why) }
+        thread(name = "turn") {
             try {
-                Silero(app.resources.openRawResource(R.raw.silero).use { it.readBytes() }).use { voice ->
-                    val pauses = Pauses(before, voice::voice)
-                    var from = 0
-                    var told = false
-                    while (true) {
-                        val piece = sound.read(from) ?: break
-                        from += piece.size
-                        pauses.add(piece)
-                        if (!told && pauses.spoke) { told = true; tell { exchange.spoke(id) } }
-                        // What came in meanwhile may show that he went on.
-                        if (sound.beyond(from)) continue
-                        if (pauses.paused) { tell { loudest = pauses.loudest; exchange.paused(id) }; break }
-                        if (wait != null && pauses.silent(wait)) { tell { exchange.silent(id) }; break }
-                    }
-                }
-            } catch (_: IOException) {
-                // Thrown away.
+                dealer.run()
             } catch (e: Throwable) {
                 Log.w(TAG, "hands-free: pauses failed with ${e.javaClass.name}")
-                tell { message().stop("Recording stopped: pauses could not be told.") }
+                posted.stopped("Recording stopped: pauses could not be told.")
+            } finally {
+                voice?.close()
+                posted.over()
             }
+        }
+        return object : Turn {
+            override val first = dealer.first
+            override fun close() = microphone.close()
         }
     }
 }
 
 /** The phone during an exchange, in Jon's pocket. */
-private class Pocketed(private val context: Context) : Phone {
+private class Pocketed(private val context: Context, private val headset: Headset) : Phone {
     lateinit var exchange: Talking
     private val manager = context.getSystemService(AudioManager::class.java)
-    private val headset = Headset(manager)
     private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:hands-free").apply { setReferenceCounted(false) }
-    // Held through it all, so music does not come back in every pause between him and June.
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(Route.SOUND).setOnAudioFocusChangeListener({}, main).build()
     private val calls = AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) exchange.interrupted("Recording stopped: a call came.") }
+    // While she speaks the sound is Speech's, which tells itself when another app takes it.
+    private val taken = AudioManager.OnAudioFocusChangeListener { change ->
+        if (change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && exchange.stage != Talking.Stage.Speaking) exchange.interrupted("Recording stopped: another app took the sound.")
+    }
+
+    private var up = false
+
+    /** Once what he said just before is recognised. */
+    private fun sleep() {
+        if (up) return
+        if (Dictation.listening) later.after(500, ::sleep) else awake.release()
+    }
+
+    private fun sound(gain: Int) = AudioFocusRequest.Builder(gain).setAudioAttributes(Route.SOUND).setOnAudioFocusChangeListener(taken, main).build()
+
+    private val borrowed = Borrowed(object : Lender {
+        override fun awake(on: Boolean) { up = on; if (on) awake.acquire(LONGEST) else sleep() }
+        override fun calls(on: Boolean) = if (on) manager.addOnModeChangedListener(context.mainExecutor, calls) else manager.removeOnModeChangedListener(calls)
+        override fun serve(ready: (Boolean) -> Unit) = Listening.begin(context, exchange, ready)
+        override fun unserve() = Listening.end()
+        // Held through it all, so music does not come back in every pause between him and June.
+        override fun focus(alone: Boolean) = manager.requestAudioFocus(sound(if (alone) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        override fun unfocus() { manager.abandonAudioFocusRequest(sound(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)) }
+        override fun take() = headset.take()
+        override fun give() = headset.give()
+    })
 
     override fun refuses(): String? = when {
+        !HandsFree.wanted(context) -> "it is turned off"
+        !VoiceInteractionService.isActiveService(context, ComponentName(context, JuneInteractionService::class.java)) -> "June is not the assistant"
         !Ear.installed(context) -> "speech cannot be recognised on this phone yet"
         HandsFree.PERMISSIONS.take(2).any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED } -> "a permission is missing"
         manager.mode != AudioManager.MODE_NORMAL -> "a call"
-        headset.output() == null && !headset.calling -> "no headphones"
-        Dictation.recording -> "a recording on the screen"
+        headset.output() == null && !borrowed.calling && !headset.calling -> "no headphones"
+        Dictation.onScreen -> "a recording on the screen"
         else -> null
     }?.also { Log.i(TAG, "hands-free: not now: $it") }
 
-    override fun begin(ready: (Boolean) -> Unit) {
-        awake.acquire(LONGEST)
-        manager.addOnModeChangedListener(context.mainExecutor, calls)
-        Listening.begin(context, exchange) { up ->
-            // Android gives the sound only to a service it already shows.
-            if (up) manager.requestAudioFocus(focus)
-            ready(up)
-        }
-    }
+    override fun begin(ready: (Boolean) -> Unit) = borrowed.begin(ready)
+    override fun call() = borrowed.call()
+    override fun music() = borrowed.music()
+    override fun end() = borrowed.end()
 
-    override fun shows(stage: Talking.Stage) {
-        Log.i(TAG, "hands-free: $stage")
+    override fun shows(stage: Talking.Stage, open: Boolean) {
+        Log.i(TAG, "hands-free: $stage${if (open) ", microphone open" else ""}")
         if (stage != Talking.Stage.Idle) awake.acquire(LONGEST)
-        Listening.shows(stage)
+        Listening.shows(stage, open)
     }
 
     override fun waits() = PhoneAlert(context).waits()
-
-    override fun end() {
-        manager.removeOnModeChangedListener(calls)
-        manager.abandonAudioFocusRequest(focus)
-        Listening.end()
-        // What he sent just before is still being recognised.
-        if (Dictation.listening) awake.acquire(60_000) else awake.release()
-    }
+    override fun full() = PhoneAlert(context).full()
 
     override fun play(tone: Tone, done: () -> Unit) {
         Log.i(TAG, "hands-free: tone $tone")
@@ -254,11 +276,11 @@ private class Pocketed(private val context: Context) : Phone {
     }
 
     private fun play(tone: Tone, asked: Long, done: () -> Unit) {
-        // With the microphone open they are in a call. Afterwards they take a moment to come back.
-        val calling = Dictation.recording
-        val device = if (calling) manager.communicationDevice else headset.output()?.takeIf { !headset.calling }
+        // They take a moment to turn to a call, and to come back.
+        val calling = borrowed.calling
+        val device = if (calling) manager.communicationDevice?.takeIf(headset::mine) else headset.output()?.takeIf { !headset.calling }
         if (device == null) {
-            if (calling || SystemClock.elapsedRealtime() - asked > PATIENCE) { Log.i(TAG, "hands-free: no headphones for the tone $tone"); return done() }
+            if (SystemClock.elapsedRealtime() - asked > PATIENCE) { Log.i(TAG, "hands-free: no headphones for the tone $tone"); return done() }
             main.postDelayed({ play(tone, asked, done) }, 100)
             return
         }
@@ -278,34 +300,34 @@ private class Pocketed(private val context: Context) : Phone {
     private companion object {
         /** A recording may take five minutes, and an answer three. */
         const val LONGEST = 10 * 60_000L
-        const val PATIENCE = 10_000L
+        const val PATIENCE = 3_000L
         /** 80 ms of 24 kHz s16. */
         const val LEAD = 3840
     }
 }
 
 /** June's end of an exchange. SAID is told the number of each answer read out. */
-private class Answering(private val context: Context, private val exchange: () -> Talking, private val said: (String) -> Unit) : Replies {
+private class Answering(private val context: Context, private val headset: Headset, private val exchange: () -> Talking, private val said: (String) -> Unit) : Replies {
     private companion object {
         const val PATIENCE = 10_000L
     }
 
-    private val headset = Headset(context.getSystemService(AudioManager::class.java))
     private val wire = Wire(context, ::hear, ::lost) {}
     private var open = false
     private var id = ""
-    private var answer: Answer? = null
+    private var answer = Answer()
     private var speech: Speech? = null
-    private var saying: (() -> Unit)? = null
+    private var saying: ((Ending) -> Unit)? = null
 
     override fun open() {
         open = true
+        answer = Answer()
         wire.open()
     }
 
     override fun expect(id: String) {
         this.id = id
-        answer = Answer(id)
+        answer.about(id)
         Delivery.taken = { if (it == id) exchange().taken(id) }
         // Her voice loads while she thinks.
         voice()
@@ -320,18 +342,18 @@ private class Answering(private val context: Context, private val exchange: () -
     private fun hear(reply: JSONObject) {
         when (reply.optString("type")) {
             "view" -> {
-                val now = answer ?: return
-                val items = now.read(reply)
+                val now = answer
+                val said = now.read(reply)
                 if (now.taken) exchange().taken(id)
-                items.forEach { exchange().answered(it) }
+                said.forEach { exchange().answered(it) }
                 // Last: with nothing left to say, the microphone opens.
-                if (answer === now) exchange().rests(now.rests)
+                if (open && answer === now) exchange().she(now.her)
             }
             "speech" -> speech?.receive(reply)
         }
     }
 
-    override fun say(item: String, done: () -> Unit) {
+    override fun say(item: String, done: (Ending) -> Unit) {
         saying = done
         said(item)
         say(item, SystemClock.elapsedRealtime())
@@ -340,20 +362,23 @@ private class Answering(private val context: Context, private val exchange: () -
     private fun say(item: String, asked: Long) {
         val now = saying ?: return
         val speech = voice()
-        // As the tones, she waits for the headphones to come back from the call.
-        if ((headset.output() == null || headset.calling) && SystemClock.elapsedRealtime() - asked < PATIENCE) { main.postDelayed({ if (saying === now) say(item, asked) }, 100); return }
+        // As the tones, she waits for the headphones to come back from the call, and speaks in no others.
+        if (headset.output() == null || headset.calling) {
+            if (SystemClock.elapsedRealtime() - asked < PATIENCE) main.postDelayed({ if (saying === now) say(item, asked) }, 100) else rest(Ending.Failed)
+            return
+        }
         speech.refresh()
-        speech.onRest = { main.post { if (saying === now) rest() } }
+        speech.onRest = { how -> main.post { if (saying === now) rest(how) } }
         speech.arrive(item, Speech.answering(context))
-        if (!speech.busy) rest()
+        if (!speech.busy) rest(Ending.Failed)
     }
 
-    private fun rest() { saying?.also { saying = null }?.invoke() }
+    private fun rest(how: Ending) { saying?.also { saying = null; Log.i(TAG, "hands-free: she ended: $how") }?.invoke(how) }
 
-    /** The connection went, perhaps in the middle of a word. What June has shown by the next one is read from its view. */
+    /** The connection went. In the middle of a word that is the end; otherwise what June has shown by the next one is read from its view. */
     private fun lost() {
         quiet()
-        rest()
+        rest(Ending.Failed)
         main.postDelayed({ if (open) wire.open() }, 2000)
     }
 
@@ -371,7 +396,6 @@ private class Answering(private val context: Context, private val exchange: () -
     override fun close() {
         open = false
         hush()
-        answer = null
         Delivery.taken = null
         wire.close()
     }
@@ -385,6 +409,7 @@ class Listening : Service() {
         private const val STOP = "net.suderman.june.STOP_LISTENING"
         private var alive: Listening? = null
         private var stage = Talking.Stage.Idle
+        private var hears = false
         private var exchange: Talking? = null
         private var ready: ((Boolean) -> Unit)? = null
 
@@ -396,8 +421,9 @@ class Listening : Service() {
                 .onFailure { Log.w(TAG, "hands-free: not allowed in the background: ${it.javaClass.simpleName}"); this.ready = null; main.post { ready(false) } }
         }
 
-        internal fun shows(stage: Talking.Stage) {
+        internal fun shows(stage: Talking.Stage, open: Boolean) {
             this.stage = stage
+            hears = open
             if (stage != Talking.Stage.Idle) alive?.show()
         }
 
@@ -462,7 +488,8 @@ class Listening : Service() {
         val open = PendingIntent.getActivity(this, NOTICE, Intent(this, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
             .setData(Uri.parse("june://chat")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(when (stage) {
+            .setContentTitle(when (if (hears) null else stage) {
+                null -> if (stage == Talking.Stage.Listening) "June is listening" else "Sending, and still listening"
                 Talking.Stage.Sending -> "Sending your message to June"
                 Talking.Stage.Waiting -> "June is thinking"
                 Talking.Stage.Speaking -> "June is speaking"

@@ -50,6 +50,15 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
     val spoke get() = last >= 0
     /** He has, and stopped: true until he goes on. */
     val paused get() = spoke && millis(at - last) >= PAUSE
+    /** How long ago he last spoke, in milliseconds of sound; 0 before he has. */
+    val still get() = if (spoke) millis(at - last) else 0
+
+    /** Another message begins: what he said until now is not in it, and what he began just now is. */
+    fun next() {
+        last = -1
+        known = false
+    }
+
     /** He has said nothing in the first MILLIS, and is not beginning to. */
     fun silent(millis: Long) = !spoke && millis(at) >= millis && lately.none { it }
 

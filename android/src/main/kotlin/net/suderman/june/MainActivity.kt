@@ -187,16 +187,22 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
     }
     Setting("Microphone button", if (hears) "remove" else "not set up", p, if (hears) ({ asking = "hearing" }) else null)
     if (hears || HandsFree.on) {
+        var lacks by remember(resumed) { mutableStateOf(if (HandsFree.on) HandsFree.PERMISSIONS.filter { context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED } else emptyList()) }
         val asked = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { given ->
-            // Without notifications it works too, only unseen.
-            if (HandsFree.PERMISSIONS.take(2).all { given[it] == true }) HandsFree.switch(context, true)
+            lacks = HandsFree.PERMISSIONS.filter { given[it] != true }
+            if (HandsFree.PERMISSIONS.take(2).none { it in lacks }) HandsFree.switch(context, true)
         }
         Setting("Hands-free", when {
             !HandsFree.on -> "off"
             JuneInteractionService.current == null -> "on · June is not the assistant"
             else -> when (HandsFree.buds) { Buds.State.Off -> "on · no earbuds"; Buds.State.Connecting -> "on · connecting"; Buds.State.Ready -> "on · ready"; Buds.State.Lost -> "on · earbuds not reached" }
         }, p) { if (HandsFree.on) HandsFree.switch(context, false) else asked.launch(HandsFree.PERMISSIONS) }
-        Text("Touch and hold an earbud to talk to June with the phone locked. For Pixel Buds.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted)
+        Text(
+            "Touch and hold an earbud to talk to June with the phone locked. After each answer the microphone opens again by itself for six seconds. For Pixel Buds." + when {
+                lacks.isEmpty() -> ""
+                HandsFree.PERMISSIONS.take(2).any { it in lacks } -> " It needs the microphone and nearby devices, which Android's settings for June can allow."
+                else -> " Without notifications you do not see that June listens, cannot stop her there, and are not told when a message was not sent."
+            }, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted)
     }
     val unfinished = remember(resumed, removed) { VoiceFiles.unfinished(context) }
     if (unfinished.isNotEmpty()) Setting("Files of an unfinished setup", "remove", p) { unfinished.forEach { it.deleteRecursively() }; removed++ }

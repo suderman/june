@@ -145,6 +145,9 @@ internal data class Route(val id: Int, val key: String?, val label: String, val 
     }
 }
 
+/** How it ended when June was speaking: to the last word, cut short or not at all, or because another app has the sound now. */
+internal enum class Ending { Said, Failed, Taken }
+
 /** Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). */
 class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean) {
     companion object {
@@ -213,8 +216,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
     /** She is speaking, or about to, until everything asked for or queued is said. */
     var busy = false
         private set
-    /** Told once she is no longer busy. */
-    var onRest: (() -> Unit)? = null
+    /** Told once she is no longer busy, and how that came about. */
+    internal var onRest: ((Ending) -> Unit)? = null
+    /** The last piece she was given has been heard to its end. */
+    private var whole = false
     private val main = Handler(Looper.getMainLooper())
     private val watch = Handler(Looper.getMainLooper())
     // Not the screen's own: she may outlast the screen, and Android drops a destroyed screen's receivers.
@@ -326,10 +331,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
         choose(next)
     }
 
-    private fun rest() {
+    private fun rest(how: Ending = Ending.Failed) {
         if (!busy) return
         busy = false
-        onRest?.invoke()
+        onRest?.invoke(how)
     }
 
     /** Say reply ITEM, which arrived while June was closed. */
@@ -354,20 +359,21 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (gesture.current(playing, outputVersion)) choose(mode, if (gesture.stop) null else gesture.item)
     }
 
-    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false) {
+    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false, how: Ending = Ending.Failed) {
         if (!active || route == null || current() != route) { refresh(); return }
         stop()
         playing = item ?: ""
         state = if (item == null) "idle" else "loading"
         mode = next
         generation = UUID.randomUUID().toString()
+        whole = false
         if (item != null) busy = true
         if (!send(next.request(item, restore, local, arrived), generation)) cancel()
-        else if (item == null) rest()
+        else if (item == null) rest(how)
     }
 
     /** Another app has the sound: drop what was being said, and go on listening for new replies. */
-    internal fun hush() = choose(mode, restore = true)
+    internal fun hush() = choose(mode, restore = true, how = Ending.Taken)
 
     /** This phone's voice failed, not the output: drop what was queued and keep the mode. Never try kit's instead. */
     private fun broken() {
@@ -386,8 +392,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (sound || next == "loading") busy = true
         if (!sound) playing = reply.optString("item")
         if (next == "quiet") { generation = ""; cancel() }
-        if (next == "idle" || next == "unavailable") rest()
+        // The daemon also rests when it had to drop what was left.
+        if (next == "idle" || next == "unavailable") rest(if (next == "idle" && whole) Ending.Said else Ending.Failed)
         if (!sound) return
+        whole = false
         if ((next == "text") != local) return broken()
         // Never into Jon's own recording: the words are on the screen, and he can play them.
         if (barred) return hush()
@@ -488,6 +496,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 stop()
                 state = "idle"
                 playing = ""
+                whole = true
                 send(JSONObject().put("op", "speech").put("mode", "ended").put("ticket", ticket), UUID.randomUUID().toString())
             }
         }, main)

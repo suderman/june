@@ -20,6 +20,7 @@ class PausesTest {
         val pauses = pauses()
         pauses.hear(1000, 20, 0f)
         assertFalse(pauses.spoke)
+        assertEquals("nothing to be still after", 0L, pauses.still)
         val known = pauses.hear(1500, 3000, .9f) { pauses.spoke }
         assertTrue("within a third of a second: $known", known!! <= 320)
         assertNull(pauses.hear(2200, 20, 0f) { pauses.paused })

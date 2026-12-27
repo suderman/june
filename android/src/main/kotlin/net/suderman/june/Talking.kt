@@ -8,15 +8,23 @@ internal enum class Tone { Listening, Sent, Closed }
 
 /** The phone, to an exchange. */
 internal interface Phone {
-    /** Why now is no time for it, or null: no headphones, a call, a recording on June's screen. */
+    /** Why now is no time for it, or null: no headphones, a call, a recording on June's screen, or no longer allowed. */
     fun refuses(): String?
-    /** Stay awake and hold the notification until [end]. READY tells, in a moment, whether Android allows it. */
+    /** Stay awake and hold the notification until [end]. READY tells, in a moment and unless it has ended, whether Android allows it. */
     fun begin(ready: (Boolean) -> Unit)
-    fun shows(stage: Talking.Stage)
+    /** OPEN while the microphone is. */
+    fun shows(stage: Talking.Stage, open: Boolean)
+    /** Turn the headphones to their microphone. False when they will not. */
+    fun call(): Boolean
+    /** And back to music, in which June speaks. */
+    fun music()
     /** Into the headphones and nowhere else. DONE comes even when it could not be played. */
     fun play(tone: Tone, done: () -> Unit)
     /** What he may see later, without his words: his message waits for June. */
     fun waits()
+    /** And that the microphone had been open for as long as it may. */
+    fun full()
+    /** Give everything back. */
     fun end()
 }
 
@@ -25,22 +33,40 @@ internal interface Replies {
     fun open()
     /** His message is in the outbox under ID: tell when June has it, and what she answers. */
     fun expect(id: String)
-    /** Say reply ITEM in the headphones. DONE when it was said, or could not be. */
-    fun say(item: String, done: () -> Unit)
+    /** Say reply ITEM in the headphones. DONE tells how that ended. */
+    fun say(item: String, done: (Ending) -> Unit)
     fun hush()
     fun close()
 }
 
+/** Where June is with his last message. */
+internal enum class Her {
+    /** At it, or at something before it. */
+    Working,
+    /** She has it, and has not begun. */
+    Still,
+    /** She was at it, and rests. */
+    Done,
+    /** Somebody wrote to her since, so what she says from there on answers that. */
+    Elsewhere,
+}
+
+/** Something to read out. Only an ANSWER ends her turn; the rest she says on the way. */
+internal class Reply(val item: String, val answer: Boolean)
+
 /**
  * A conversation with June that needs neither hand nor screen, from a hold on an earbud until one of the two has nothing
  * more to say. He speaks, a pause ends it, June answers, and the microphone opens again for a moment. It only ever does
- * after an answer to him, in a conversation he began. MAKE gives a message to record, to be sent under an id, and tells
- * [spoke], [paused] and, once so many milliseconds of its sound held no word, [silent]. Everything is on the main thread.
+ * once she has said an answer to his last message to its end, in a conversation he began. OPEN opens the microphone,
+ * giving him so many milliseconds for his first word, and MAKE makes a message to be sent under an id. Everything is on
+ * the main thread.
  *
- * A pause may have been a thought. So the microphone goes on after it, into another message, until he has heard that the
- * first one is sent. If he goes on, that is his next message. No word falls between.
+ * A pause may have been a thought. So the microphone stays open after it until he has heard that the message is sent. If
+ * he goes on, that is his next message (Turn.kt). What he said is only ever thrown away when it is no louder than the
+ * room, or when he stops it himself: what the voice detector missed goes to the recogniser as well.
  */
-internal class Talking(private val phone: Phone, private val replies: Replies, private val later: Later, private val make: (String, Long?) -> Dictating) {
+internal class Talking(private val phone: Phone, private val replies: Replies, private val later: Later,
+    private val open: (Long, Told) -> Turn, private val make: (String) -> Dictating) {
     enum class Stage { Idle, Listening, Sending, Waiting, Speaking }
 
     companion object {
@@ -55,32 +81,84 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         const val ANSWER = 180_000L
         /** She has the message and does nothing: there will be no answer. */
         const val NOTHING = 8_000L
+        /** She was at it and rests without an answer: it failed, or she has nothing to say. */
+        const val DONE = 2_000L
     }
 
-    /** One message. HE HAS SPOKEN in it, or PAUSED after that. */
-    private class Turn(val id: String, val message: Dictating) { var spoke = false; var paused = false; var was = Dictating.Stage.Idle }
+    private class Message(val id: String, val text: Dictating)
+
+    /** The microphone, from when it is asked for until everything it heard is dealt with, whatever the exchange does meanwhile. */
+    private inner class Ear(wait: Long) : Told {
+        lateinit var message: Message
+        /** It closed for a reason that is not his. */
+        var why: String? = null
+        var full = false
+        /** He stopped it. */
+        var dropped = false
+        private val turn = open(wait, this)
+        init { message = message(turn.first) }
+
+        fun close() = turn.close()
+
+        override fun opened() {
+            if (ear !== this || stage != Stage.Listening) return
+            phone.play(Tone.Listening) {}
+            after(TWICE) { settled = true }
+        }
+
+        override fun spoke() { if (ear === this) goesOn() }
+
+        override fun paused(next: Recording) {
+            val ended = message
+            message = message(next)
+            if (ear === this) send(ended) else settle(ended)
+        }
+
+        override fun silent() { if (ear === this) close() }
+        override fun full() { full = true }
+        override fun stopped(why: String) { if (this.why == null) this.why = why }
+
+        override fun over() { if (ear === this) heard(this) else settle(message) }
+
+        /** What becomes of it without the exchange. True if there is something in it. */
+        fun settle(message: Message): Boolean {
+            val holds = message.holds
+            when {
+                dropped || !holds -> message.text.cancel()
+                why != null -> message.text.stop(why!!)
+                else -> finish(message)
+            }
+            return holds
+        }
+    }
+
+    /** There is more in it than the room. */
+    private val Message.holds get() = text.recording?.let { it.voiced || !it.silent } == true
 
     var stage = Stage.Idle
-        private set(value) { field = value; phone.shows(value) }
-    private var now: Turn? = null
-    /** What he may be saying after the pause that ended [now]. */
-    private var tail: Turn? = null
+        private set(value) { field = value; phone.shows(value, ear != null) }
+    private var ear: Ear? = null
+        set(value) { if ((field == null) != (value == null)) phone.shows(stage, value != null); field = value }
     /** The microphone has been open long enough for another hold to mean something. */
     private var settled = false
     private var timers = ArrayList<() -> Unit>()
-    /** His message is in the outbox. */
+    /** Spoken, and not in the outbox yet. */
+    private val working = ArrayList<Message>()
+    /** His last message, until June has it. */
+    private var sending: Message? = null
+    /** It is in the outbox. */
     private var kept = false
-    /** June has it. */
-    private var taken = false
-    private val answers = ArrayDeque<String>()
+    /** The message June has, whose answer he waits for. */
+    private var awaited: Message? = null
+    private val answers = ArrayDeque<Reply>()
+    /** She has said an answer to it, to the end. */
     private var answered = false
-    private var resting = false
+    private var her = Her.Working
+    private var speaking: Reply? = null
     /** The tone for Sent is sounding: her words wait for it. */
     private var sounding = false
-    /** Over, with the microphone open until the last tone has sounded: the headphones lose sound as they turn from a call. */
-    private var closing = emptyList<Turn>()
     /** Which exchange this is, so that nothing late from one reaches the next. */
-    private var turn = 0
+    private var round = 0
 
     private fun after(millis: Long, run: () -> Unit) { timers += later.after(millis, run) }
     private fun calm() { timers.forEach { it() }; timers = ArrayList() }
@@ -89,232 +167,257 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     fun held() {
         when (stage) {
             Stage.Idle -> {
-                close()
                 if (phone.refuses() != null) return
-                val mine = ++turn
+                round++
                 settled = false
                 stage = Stage.Listening
-                phone.begin { up -> if (turn == mine) if (up) { replies.open(); listen(FIRST) } else end(null) }
+                phone.begin { up -> if (up) { replies.open(); listen(FIRST) } else end(null) }
             }
-            Stage.Listening -> if (settled) if (now?.spoke == true) finish() else end(Tone.Closed)
-            // His words are on their way, and in a moment June has them.
-            Stage.Sending -> {}
-            Stage.Waiting, Stage.Speaking -> { replies.hush(); listen(FIRST) }
+            // It goes, or closes, once all of it is in.
+            Stage.Listening -> if (settled) { calm(); settled = false; ear?.close() }
+            else -> { replies.hush(); listen(FIRST) }
         }
     }
 
     /** A tap while June speaks: enough. */
-    fun tapped() { if (stage == Stage.Speaking) { replies.hush(); end(null) } }
+    fun tapped() { if (stage == Stage.Speaking) end(null) }
 
-    /** Stop, on the notification. What he was saying is thrown away. */
+    /** Stop, on the notification. What he was saying is thrown away. What he had finished is kept, unless it is in the outbox. */
     fun stop() {
         if (stage == Stage.Idle) return
-        drop(now)
-        replies.hush()
+        ear?.let { it.dropped = true; it.message.text.cancel() }
+        val finished = working.toList()
         end(null)
+        finished.forEach { it.text.hold("Stopped before it was sent.") }
     }
 
-    /** The headphones went, or a call came. What he has said so far is kept for June's screen, and a notification says so. */
+    /** The headphones or the sound went, or a call came. What he has said so far is kept for June's screen, and a notification says so. */
     fun interrupted(why: String) {
         if (stage == Stage.Idle) return
-        val saying = if (stage == Stage.Listening) now else tail?.takeIf { it.spoke }?.also { tail = null }
-        if (saying === now) now = null
-        replies.hush()
+        ear?.let { if (it.why == null) it.why = why }
         end(null)
-        saying?.message?.stop(why)
     }
 
-    private fun close() { closing.forEach(::drop); closing = emptyList() }
-
-    private fun drop(turn: Turn?) { turn?.message?.also { it.changed = null }?.cancel() }
-
-    private fun begin(wait: Long?): Turn {
+    private fun message(sound: Recording): Message {
         val id = SendQueue.newId()
-        val made = Turn(id, make(id, wait))
-        made.message.changed = { next -> val was = made.was; made.was = next; moved(made, was, next) }
+        val made = Message(id, make(id))
+        var was = Dictating.Stage.Idle
+        made.text.changed = { next -> val before = was; was = next; moved(made, before, next) }
+        made.text.start(sound)
         return made
     }
 
+    /** What he said before goes its own way. */
     private fun listen(wait: Long) {
         calm()
-        drop(tail)
-        tail = null
-        phone.refuses()?.let { return end(null) }
+        leave()
+        forget()
+        if (phone.refuses() != null) return end(null)
+        stage = Stage.Listening
         settled = false
-        fresh(begin(wait)).message.start()
+        if (!phone.call()) return end(Tone.Closed)
+        ear = Ear(wait)
     }
 
-    /** NEXT is his message now, and nothing has come of it yet. */
-    private fun fresh(next: Turn): Turn {
-        now = next
+    private fun leave() { ear?.also { ear = null }?.close() }
+
+    private fun forget() {
+        sending = null
         kept = false
-        taken = false
+        awaited = null
         sounding = false
         answers.clear()
         answered = false
-        resting = false
-        stage = Stage.Listening
-        return next
+        her = Her.Working
     }
 
-    private fun moved(which: Turn, was: Dictating.Stage, next: Dictating.Stage) {
-        val over = next == Dictating.Stage.Idle || next == Dictating.Stage.Kept
-        if (which === tail && over) tail = null
-        if (which !== now) return
-        if (next == Dictating.Stage.Recording) {
-            phone.play(Tone.Listening) {}
-            after(TWICE) { settled = true }
+    /** He speaks. After a pause, that is his message now, and the one before goes its own way. */
+    private fun goesOn() {
+        if (stage == Stage.Listening) return
+        calm()
+        forget()
+        settled = true
+        stage = Stage.Listening
+    }
+
+    private fun finish(message: Message) {
+        // Kept already, for a reason of its own.
+        if (message.text.stage != Dictating.Stage.Recording) return
+        working += message
+        message.text.finish()
+    }
+
+    private fun send(message: Message) {
+        calm()
+        sending = message
+        kept = false
+        stage = Stage.Sending
+        finish(message)
+    }
+
+    /** The microphone is closed, and LAST has all it heard. */
+    private fun heard(last: Ear) {
+        ear = null
+        val message = last.message
+        when {
+            last.why == null && !last.full && message.holds -> send(message)
+            last.settle(message) -> { if (last.full) phone.full(); end(Tone.Closed) }
+            stage == Stage.Listening -> end(Tone.Closed)
+            stage == Stage.Waiting -> rested()
         }
-        if (!over) return
+    }
+
+    private fun moved(message: Message, was: Dictating.Stage, next: Dictating.Stage) {
+        if (next != Dictating.Stage.Idle && next != Dictating.Stage.Kept) return
+        working -= message
+        if (message !== sending) return
         if (next == Dictating.Stage.Idle && was == Dictating.Stage.Sending) {
+            calm()
+            val id = message.id
+            forget()
+            sending = message
             kept = true
             // Asked for before the network is, so an answer cannot come first.
             after(TAKEN) { phone.waits(); end(Tone.Closed) }
-            replies.expect(which.id)
-            goesOn()
-        } else if (!goesOn(anyway = true)) end(Tone.Closed)
-    }
-
-    /** He spoke on after the pause, and what he said before it is out of the way: this is his message now. */
-    private fun goesOn(anyway: Boolean = false): Boolean {
-        val next = tail?.takeIf { it.spoke } ?: return false
-        if (!kept && !anyway) return false
-        calm()
-        tail = null
-        settled = true
-        fresh(next)
-        if (next.paused) finish(on = true)
-        return true
-    }
-
-    /** His first word in message ID. */
-    fun spoke(id: String) {
-        tail?.takeIf { it.id == id }?.let { it.spoke = true; goesOn(); return }
-        now?.takeIf { it.id == id }?.spoke = true
-    }
-
-    /** He stopped speaking in message ID for long enough. */
-    fun paused(id: String) {
-        tail?.takeIf { it.id == id }?.let { it.paused = true; return }
-        if (stage == Stage.Listening && now?.id == id && now?.spoke == true) finish(on = true)
-    }
-
-    /** He said nothing in message ID. */
-    fun silent(id: String) {
-        if (stage != Stage.Listening || now?.id != id || now?.spoke == true) return
-        end(Tone.Closed)
-    }
-
-    /** Send it. ON goes on listening. */
-    private fun finish(on: Boolean = false) {
-        val message = now?.message?.takeIf { it.stage == Dictating.Stage.Recording } ?: return
-        calm()
-        stage = Stage.Sending
-        // First, so the two recordings meet.
-        if (on) begin(null).also { tail = it }.message.start()
-        message.finish()
+            replies.expect(id)
+        } else {
+            sending = null
+            // Nothing came of what he added, so it is still the one before that June answers.
+            if (awaited == null) end(Tone.Closed) else { stage = Stage.Waiting; rested() }
+        }
     }
 
     /** June has message ID. */
     fun taken(id: String) {
-        if (stage != Stage.Sending || !kept || now?.id != id) return
+        val message = sending
+        if (stage != Stage.Sending || !kept || message?.id != id) return
         calm()
-        taken = true
-        stage = Stage.Waiting
+        sending = null
+        kept = false
+        awaited = message
         sounding = true
+        stage = Stage.Waiting
         phone.play(Tone.Sent) {
-            if (sounding && now?.id == id) {
-                sounding = false
-                drop(tail)
-                tail = null
-                next()
-            }
+            if (!sounding || awaited !== message) return@play
+            sounding = false
+            // Until all it heard is in, and shows whether he went on.
+            ear?.close() ?: rested()
         }
     }
 
-    /** June answered with ITEM, one of perhaps several. */
-    fun answered(item: String) {
-        if (!taken || stage != Stage.Waiting && stage != Stage.Speaking) return
-        answers += item
+    /** She may speak now. */
+    private fun rested() {
+        phone.music()
         next()
     }
 
-    /** She has nothing more to do about it for now, or, with ON false, is at it. */
-    fun rests(on: Boolean) {
-        if (resting == on) return
-        resting = on
+    /** June said REPLY. */
+    fun answered(reply: Reply) {
+        if (awaited == null && !kept) return
+        answers += reply
+        next()
+    }
+
+    fun she(now: Her) {
+        if (her == now) return
+        her = now
         next()
     }
 
     private fun next() {
-        if (stage != Stage.Waiting || sounding) return
-        val item = answers.removeFirstOrNull()
+        if (stage != Stage.Waiting || sounding || ear != null) return
         calm()
+        val reply = answers.removeFirstOrNull()
         when {
-            item != null -> {
-                answered = true
+            reply != null -> {
                 stage = Stage.Speaking
-                val mine = now
-                replies.say(item) { if (stage == Stage.Speaking && now === mine) { stage = Stage.Waiting; next() } }
+                speaking = reply
+                replies.say(reply.item) { how -> said(reply, how) }
             }
-            resting && answered -> listen(AGAIN)
-            else -> after(if (resting) NOTHING else ANSWER) { end(Tone.Closed) }
+            her == Her.Elsewhere -> end(Tone.Closed)
+            her == Her.Done && answered -> listen(AGAIN)
+            else -> after(when (her) { Her.Done -> DONE; Her.Still -> NOTHING; else -> ANSWER }) { end(Tone.Closed) }
+        }
+    }
+
+    private fun said(reply: Reply, how: Ending) {
+        if (stage != Stage.Speaking || speaking !== reply) return
+        when (how) {
+            Ending.Said -> { answered = answered || reply.answer; stage = Stage.Waiting; next() }
+            Ending.Failed -> end(Tone.Closed)
+            Ending.Taken -> end(null)
         }
     }
 
     /** Over. What he sent goes on by itself. */
     private fun end(tone: Tone?) {
         calm()
-        close()
-        closing = listOfNotNull(now, tail).filter { it.message.open }
-        closing.forEach { it.message.changed = null }
-        now = null
-        tail = null
-        kept = false
-        taken = false
-        sounding = false
+        leave()
+        forget()
         stage = Stage.Idle
         replies.close()
-        val mine = ++turn
-        if (tone == null) {
-            close()
-            phone.end()
-        } else phone.play(tone) { if (turn == mine) { close(); phone.end() } }
+        val mine = ++round
+        // Until it has sounded the headphones stay as they are: they lose sound as they turn from a call.
+        if (tone == null) phone.end() else phone.play(tone) { if (round == mine) phone.end() }
     }
 }
 
 /**
- * Reads June's view for what follows message REF: whether she has it, the numbers of what she answers, once each and in
- * order, and whether she rests. Only what answers the phone app counts, so nothing June begins of herself is among it.
+ * Reads June's view for what follows a message of his: whether she has it, what she says about it, once each and in
+ * order, and where she is with it. It reads along from the moment the connection opens, since the daemon tells her state
+ * only when that changes. Only what answers the phone app counts, so nothing June begins of herself is among it.
  */
-internal class Answer(private val ref: String) {
+internal class Answer {
+    private var ref = ""
+    /** The number of his message, and of the next one from anybody. */
     private var from = 0L
+    private var until = Long.MAX_VALUE
     private val seen = HashSet<String>()
-    private var running = false
-    private var queued = 0
+    private var busy = false
+    private var worked = false
     val taken get() = from > 0
-    val rests get() = taken && !running && queued == 0
+    val her get() = when {
+        !taken -> Her.Working
+        until < Long.MAX_VALUE -> Her.Elsewhere
+        busy -> Her.Working
+        worked -> Her.Done
+        else -> Her.Still
+    }
 
-    /** The new answers in FRAME, a view or its changes. */
-    fun read(frame: JSONObject): List<String> {
+    /** It is about message REF now. */
+    fun about(ref: String) {
+        this.ref = ref
+        from = 0
+        until = Long.MAX_VALUE
+        worked = false
+    }
+
+    /** What is new in FRAME, a view or its changes. */
+    fun read(frame: JSONObject): List<Reply> {
         frame.optJSONObject("state")?.let {
             // Her own check of something is not about him.
-            running = it.optBoolean("running") && !it.optBoolean("looking")
-            queued = it.optInt("queued")
+            busy = it.optBoolean("running") && !it.optBoolean("looking") || it.optInt("queued") > 0
         }
         val items = frame.optJSONArray("items")?.let(::objects)
             ?: objects(frame.optJSONArray("changes") ?: JSONArray()).filter { it.optString("op") == "put" }.mapNotNull { it.optJSONObject("item") }
-        val out = ArrayList<String>()
+        if (ref.isEmpty()) return emptyList()
+        for (item in items) if (item.optString("kind") == "user" && !item.optBoolean("private")) {
+            val number = item.optString("id").toLongOrNull() ?: continue
+            if (item.optString("ref") == ref) from = number else if (taken && number in from + 1 until until) until = number
+        }
+        if (taken && busy) worked = true
+        val out = ArrayList<Reply>()
         for (item in items) {
             val number = item.optString("id").toLongOrNull() ?: continue
-            if (from == 0L) { if (item.optString("ref") == ref) from = number; continue }
-            if (number <= from || item.optBoolean("private") || item.has("error")) continue
-            val his = when (item.optString("kind")) {
-                "assistant" -> !item.optBoolean("streaming") && item.optString("answers") == "app" && !QUIET.matches(item.optString("text"))
-                "patter" -> true
-                else -> false
+            if (!taken || number !in from + 1 until until || item.optBoolean("private") || item.has("error") || item.optString("text").isBlank()) continue
+            val reply = when (item.optString("kind")) {
+                "assistant" -> if (item.optBoolean("streaming") || item.optString("answers") != "app" || QUIET.matches(item.optString("text"))) null
+                    // The daemon marks the one that ends her turn.
+                    else Reply(item.getString("id"), answer = item.optString("alert") == "app")
+                "patter" -> Reply(item.getString("id"), answer = false)
+                else -> null
             }
-            if (his && item.optString("text").isNotBlank() && seen.add(item.getString("id"))) out += item.getString("id")
+            if (reply != null && seen.add(reply.item)) out += reply
         }
         return out
     }

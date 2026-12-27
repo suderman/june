@@ -123,6 +123,7 @@ class DictationTest {
         hearing.says("Call Dad.")
         assertEquals(Dictating.Stage.Sending, dictating.stage)
         dictating.cancel()
+        dictating.hold("Stopped.")
         assertEquals("no longer his to cancel", Dictating.Stage.Sending, dictating.stage)
         slow!!(null)
         assertEquals(1, dictating.sent)

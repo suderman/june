@@ -169,6 +169,15 @@ internal object Loud {
 
     fun speech(loud: FloatArray, over: Float = 0f) = loud.count { it > maxOf(LEAST, over) } >= WORD
 
+    /** The loudness that sound has to pass to be more than the room, by the room's own in a pause, PCM: well above what most of it stays below. */
+    fun room(pcm: List<ByteArray>): Float {
+        val all = pcm.sumOf { it.size }.let(::ByteArray)
+        var at = 0
+        pcm.forEach { it.copyInto(all, at); at += it.size }
+        val loud = of(ShortArray(all.size / 2) { ((all[2 * it + 1].toInt() shl 8) or (all[2 * it].toInt() and 255)).toShort() }).sorted()
+        return if (loud.isEmpty()) 0f else 1.5f * loud[loud.size * 3 / 4]
+    }
+
     fun nothing(loud: FloatArray, over: Float) = loud.count { it > maxOf(LEAST, over) } < SOUND
 }
 

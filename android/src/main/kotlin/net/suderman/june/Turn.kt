@@ -1,0 +1,166 @@
+package net.suderman.june
+
+/** What one opening of the microphone tells, in this order and on the main thread. */
+internal interface Told {
+    /** The first sound is in. */
+    fun opened()
+    /** His first word in the message he is at. */
+    fun spoke()
+    /** He stopped speaking for long enough. NEXT gets what he says from there on. */
+    fun paused(next: Recording)
+    /** He has said nothing in the time he had. */
+    fun silent()
+    /** The microphone has been open as long as it may, and closed. */
+    fun full()
+    /** It closed by itself, for WHY. */
+    fun stopped(why: String)
+    /** It is closed, and all it heard is in the messages. Always comes, and last. */
+    fun over()
+}
+
+/** One opening of the microphone, for as many messages as he speaks in it. */
+internal interface Turn {
+    val first: Recording
+    /** Stop, a moment later: [Told.over] follows once everything said until now is in. */
+    fun close()
+}
+
+/** What is known of him and of the room from one message to the next: how loud each is. */
+internal class Room {
+    @Volatile var loudest = 0.0
+    @Volatile var noise = 0f
+}
+
+/**
+ * Deals SOUND, everything from the moment the microphone opened until it closed, out to the messages in it, without
+ * losing or repeating any of it. A message ends a little after its last word, and the next one begins right there, with
+ * the pause in front: a word he began before the pause was long enough is in it from its start. WAIT is the time he has
+ * for a first word.
+ */
+internal class Dealer(private val sound: Recording, private val pauses: Pauses, private val wait: Long, private val room: Room, private val told: Told) {
+    companion object {
+        /** What follows the last word at once still belongs to it. */
+        const val AFTER = 600L
+        /** Sound that never becomes speech keeps the microphone open no longer than this. */
+        const val MOST = 12_000L
+        private const val PIECE = Pauses.STEP * 2
+    }
+
+    val first = Recording().also { it.noise = room.noise }
+    private var message = first
+    /** The pause so far: his thought, or the beginning of the next message. */
+    private var held = ArrayList<ByteArray>()
+    private var spoke = false
+    private var silent = false
+
+    /** Until SOUND ends. Whatever fails, what was heard is dealt out. */
+    fun run() {
+        var from = 0
+        try {
+            while (true) {
+                val piece = sound.read(from) ?: break
+                for (at in piece.indices step PIECE) {
+                    val part = piece.copyOfRange(at, minOf(at + PIECE, piece.size))
+                    from += part.size
+                    hear(part, from)
+                }
+            }
+        } finally {
+            keep()
+            while (true) { val rest = runCatching { sound.read(from) }.getOrNull() ?: break; message.add(rest); from += rest.size }
+            // Nobody need look for words in what will be thrown away.
+            if (message.voiced || !message.silent) message.end() else message.drop()
+        }
+    }
+
+    private fun keep() { held.forEach { message.add(it) }; held = ArrayList() }
+
+    private fun hear(part: ByteArray, at: Int) {
+        held += part
+        pauses.add(part)
+        room.loudest = pauses.loudest
+        if (pauses.still < AFTER) keep()
+        if (!spoke && pauses.spoke) { spoke = true; silent = true; message.voiced = true; told.spoke() }
+        // What came in meanwhile may show that he went on.
+        if (sound.beyond(at)) return
+        if (pauses.paused) next()
+        else if (!silent && (pauses.silent(wait) || at / 32 >= maxOf(wait, MOST))) { silent = true; told.silent() }
+    }
+
+    private fun next() {
+        room.noise = Loud.room(held)
+        message.end()
+        message = Recording().also { it.noise = room.noise }
+        keep()
+        spoke = false
+        pauses.next()
+        told.paused(message)
+    }
+}
+
+/** What an exchange borrows from Android. Each throws, or stays behind, when taken twice or never given back. */
+internal interface Lender {
+    fun awake(on: Boolean)
+    /** Tell of calls. */
+    fun calls(on: Boolean)
+    /** The notification that lets the microphone work in the background. READY tells whether it shows. */
+    fun serve(ready: (Boolean) -> Unit)
+    fun unserve()
+    /** The sound: with ALONE not even a notification sounds. False when another app keeps it. */
+    fun focus(alone: Boolean): Boolean
+    fun unfocus()
+    /** The headphones' microphone, and with it their way of carrying a call. */
+    fun take(): Boolean
+    fun give()
+}
+
+/** Takes each of them once and gives each back once, in whatever order things happen. */
+internal class Borrowed(private val android: Lender) {
+    private var up = false
+    private var focused = false
+    /** The headphones carry a call. */
+    var calling = false
+        private set
+    private var round = 0
+
+    /** Again while it lasts, it only tells READY anew. */
+    fun begin(ready: (Boolean) -> Unit) {
+        android.awake(true)
+        if (!up) { up = true; android.calls(true) }
+        val mine = ++round
+        android.serve { shown ->
+            // Android gives the sound only to a service it already shows.
+            if (up && round == mine) ready(shown && focus(calling))
+        }
+    }
+
+    private fun focus(alone: Boolean): Boolean {
+        if (!android.focus(alone)) return false
+        focused = true
+        return true
+    }
+
+    fun call(): Boolean {
+        if (!up || !focus(true)) return false
+        if (!calling) calling = android.take()
+        return calling
+    }
+
+    fun music() {
+        if (!calling) return
+        calling = false
+        android.give()
+        focus(false)
+    }
+
+    fun end() {
+        if (!up) return
+        up = false
+        round++
+        if (calling) { calling = false; android.give() }
+        if (focused) { focused = false; android.unfocus() }
+        android.calls(false)
+        android.unserve()
+        android.awake(false)
+    }
+}
