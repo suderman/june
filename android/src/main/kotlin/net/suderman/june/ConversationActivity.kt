@@ -121,6 +121,7 @@ class ConversationActivity : ComponentActivity() {
                 override fun onDismissSucceeded() {
                     Log.i(TAG, "unlocked into the conversation")
                     locked = false
+                    Speaking.back(link)
                     link.open()
                 }
 
@@ -175,22 +176,22 @@ class ConversationActivity : ComponentActivity() {
         locked = getSystemService(KeyguardManager::class.java).isDeviceLocked
         if (locked) {
             asked = false
-            link.close()
+            if (!Speaking.holds(link)) link.close()
         } else {
+            Speaking.back(link)
             link.open()
             Hands.resume(this)
         }
     }
 
     override fun onPause() {
-        link.speech.listen(false)
         Outbox.flush()
         super.onPause()
     }
 
     override fun onStop() {
         Outbox.flush()
-        link.close()
+        Speaking.leave(this, link)
         super.onStop()
     }
 }

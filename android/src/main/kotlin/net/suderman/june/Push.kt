@@ -40,7 +40,7 @@ object Push {
 
     /** Tell the daemon where to push. Blocks. */
     fun sendEndpoint(context: Context, endpoint: String): Boolean =
-        DaemonCall.request(context, JSONObject().put("op", "push").put("endpoint", endpoint).put("floor", true))?.optString("type") == "push"
+        DaemonCall.request(context, JSONObject().put("op", "push").put("endpoint", endpoint).put("floor", true).put("replies", true))?.optString("type") == "push"
 
     fun ack(context: Context, id: String) {
         context.sendBroadcast(Intent("org.unifiedpush.android.distributor.MESSAGE_ACK").setPackage(DISTRIBUTOR).putExtra("token", token(context)).putExtra("id", id))
@@ -64,7 +64,8 @@ class PushReceiver : BroadcastReceiver() {
                     }
                 }.start()
             }
-            // The agenda changed: fetch it at once. The floor moved: read it for its notification (FloorNotice).
+            // The agenda changed: fetch it at once. The floor moved: read it for its notification (FloorNotice). A reply was
+            // notified: say it, where Jon wants that (Speaking).
             "org.unifiedpush.android.connector.MESSAGE" -> {
                 val body = intent.getByteArrayExtra("bytesMessage")?.toString(Charsets.UTF_8) ?: intent.getStringExtra("message").orEmpty()
                 if (body.trim() == "floor") {
@@ -76,7 +77,8 @@ class PushReceiver : BroadcastReceiver() {
                             pending.finish()
                         }
                     }.start()
-                } else AgendaJob.now(context)
+                } else if (body.startsWith("reply ")) Arrival.of(body, System.currentTimeMillis())?.let { Speaking.arrived(context, it) }
+                else AgendaJob.now(context)
                 intent.getStringExtra("id")?.let { Push.ack(context, it) }
             }
             "org.unifiedpush.android.connector.UNREGISTERED" -> Push.saveEndpoint(context, null)

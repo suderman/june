@@ -45,7 +45,7 @@ export function speechEligible(item: ViewItem): item is Extract<ViewItem, { kind
 // One explicit listener across all mirrors. A new choice revokes the previous one.
 // Only a committed put above the snapshot watermark can trigger automatic playback.
 export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>) {
-	let owner: { release(): void; offline(): void; device?: string; auto: boolean } | undefined;
+	let owner: { release(): void; offline(): void; away(on: boolean): void; device?: string; app: boolean; auto: boolean } | undefined;
 	let last = 0;
 	return {
 		offline: () => owner?.offline(),
@@ -57,10 +57,11 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			let generation = "";
 			let filtered = true;
 			let local = false;
+			let resume = false;
 			let ticket = "";
 			let abort: AbortController | undefined;
 			let timer: NodeJS.Timeout | undefined;
-			const listener = { device, auto: false, release, offline() { if (ticket && !local) failed(); } };
+			const listener = { device, app: false, auto: false, release, away, offline() { if (ticket && !local) failed(); } };
 			function flush() {
 				abort?.abort();
 				abort = undefined;
@@ -74,6 +75,20 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (generation) send({ type: "speech", generation, state: "quiet" });
 				generation = "";
 				listener.auto = false;
+			}
+			/** The listener's screen closed: what is queued is finished, and others may listen meanwhile. Back again, it listens as before. */
+			function away(on: boolean) {
+				if (on) {
+					if (owner !== listener) return;
+					owner = undefined;
+					resume = listener.auto;
+					listener.auto = false;
+				} else if (resume) {
+					resume = false;
+					if (owner) return release();
+					owner = listener;
+					listener.auto = true;
+				}
 			}
 			function failed() {
 				if (!listener.auto && owner === listener) owner = undefined;
@@ -170,8 +185,10 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						else items.delete(change.id);
 					}
 				},
-				control(req: Extract<Request, { op: "speech" }>) {
+				/** APP: from a screen of the phone's app. Its newest screen listens, and the one before finishes what it says. */
+				control(req: Extract<Request, { op: "speech" }>, app = false) {
 					const { requestId, mode } = req;
+					listener.app = app;
 					if (mode === "ended") {
 						if (ticket && req.ticket === ticket) {
 							clearTimeout(timer);
@@ -180,9 +197,11 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						}
 					} else {
 						flush();
+						resume = false;
 						if (owner === listener) owner = undefined;
 						generation = requestId;
-						const automatic = mode === "auto" || mode === "all";
+						const automatic = !req.arrived && (mode === "auto" || mode === "all");
+						if (automatic && req.restore && app && owner?.app && owner.device === device) owner.away(true);
 						if (automatic && req.restore && owner) {
 							release();
 							send({ type: "speech", requestId, generation: requestId, state: "ack" });
@@ -191,7 +210,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						listener.auto = automatic;
 						filtered = mode !== "all";
 						local = req.local === true;
-						if (listener.auto || (mode === "manual" && req.item)) {
+						if (listener.auto || (mode === "manual" && req.item && !req.arrived)) {
 							owner?.release();
 							owner = listener;
 						}
@@ -199,8 +218,13 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					send({ type: "speech", requestId, generation, state: "ack" });
 					// Explicit Play authorizes just this eligible item. Never replay an item on restore or completion.
 					if (!req.restore && (mode === "manual" || mode === "auto" || mode === "all") && req.item &&
-						!enqueue(req.item, items.get(req.item) ?? "", false)) failed();
+						!enqueue(req.item, items.get(req.item) ?? "", req.arrived === true && filtered)) {
+						// Nothing in an arrived reply that may be read aloud is no failure.
+						if (req.arrived) send({ type: "speech", generation, state: "idle" });
+						else failed();
+					}
 				},
+				away,
 				close() { generation = ""; release(); },
 			};
 		},

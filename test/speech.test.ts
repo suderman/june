@@ -183,6 +183,71 @@ test("automatic restore cannot steal an active listener", async () => {
 	second.close();
 });
 
+test("a reply that arrived with the app closed is said once, as its mode filters it, beside whoever listens", async () => {
+	const desk: Speech[] = [], phone: Speech[] = [];
+	const hub = speechHub(async () => "AAAA");
+	const a = hub.session(collect(desk), "desk"), b = hub.session(collect(phone), "phone");
+	const items = [june("1", "Morning"), june("2", "The door code is 0429"), june("3", "Later")];
+	for (const s of [a, b]) s.observe({ type: "view", reset: true, items, earlier: false, state: {} as never });
+	a.control({ op: "speech", mode: "auto", requestId: "desk" });
+	b.control({ op: "speech", mode: "auto", requestId: "one", item: "1", local: true, arrived: true });
+	assert.equal(phone.at(-1)?.text, "Morning");
+	assert.ok(hub.listening("desk") && !hub.listening("phone") && desk.every((r) => r.state !== "quiet"), "the desk goes on listening");
+	b.observe(put(june("4", "New")));
+	b.control({ op: "speech", mode: "ended", requestId: "e", ticket: phone.at(-1)!.ticket });
+	assert.equal(phone.filter((r) => r.state === "text").length, 1, "and nothing more is said unasked");
+	b.control({ op: "speech", mode: "auto", requestId: "two", item: "2", local: true, arrived: true });
+	assert.deepEqual([phone.at(-1)?.state, phone.at(-1)?.generation], ["idle", "two"], "a filtered reply is passed over, not failed");
+	b.control({ op: "speech", mode: "all", requestId: "three", item: "2", local: true, arrived: true });
+	assert.equal(phone.at(-1)?.text, "The door code is 0429");
+	a.close(); b.close();
+});
+
+test("a listener whose screen closed finishes speaking, takes nothing new, and listens again once back", async () => {
+	const heard: Speech[] = [], other: Speech[] = [];
+	const hub = speechHub(async () => "AAAA");
+	const phone = hub.session(collect(heard), "phone"), sheet = hub.session(collect(other), "phone");
+	const said = () => heard.filter((r) => r.state === "text").map((r) => r.text);
+	const end = () => phone.control({ op: "speech", mode: "ended", requestId: "e", ticket: heard.findLast((r) => r.state === "text")!.ticket });
+	phone.control({ op: "speech", mode: "auto", requestId: "p", local: true });
+	phone.observe(put(june("1", "One"), june("2", "Two")));
+	phone.away(true);
+	assert.ok(!hub.listening("phone"));
+	end();
+	phone.observe(put(june("3", "Three")));
+	end();
+	assert.deepEqual(said(), ["One", "Two"], "what was queued is finished, and what came since is not");
+	assert.equal(heard.at(-2)?.state, "idle");
+	phone.away(false);
+	phone.observe(put(june("4", "Four")));
+	assert.equal(said().at(-1), "Four");
+	phone.away(true);
+	sheet.control({ op: "speech", mode: "auto", requestId: "s", restore: true, local: true });
+	assert.ok(hub.listening("phone"), "another screen may listen meanwhile");
+	phone.away(false);
+	assert.equal(heard.at(-1)?.state, "quiet", "and the one that left gives way to it");
+	phone.close(); sheet.close();
+});
+
+test("the phone's newest screen listens while the one before finishes, and no other device gives way", async () => {
+	const one: Speech[] = [], two: Speech[] = [];
+	const hub = speechHub(async () => "AAAA");
+	const first = hub.session(collect(one), "phone"), second = hub.session(collect(two), "phone"), desk = hub.session(() => {}, "desk");
+	const restore = { op: "speech", mode: "auto", restore: true, local: true } as const;
+	first.control({ ...restore, requestId: "1" }, true);
+	first.observe(put(june("1", "One")));
+	second.control({ ...restore, requestId: "2" }, true);
+	assert.ok(one.every((r) => r.state !== "quiet"), "the first is not cut off");
+	first.away(true);
+	first.close();
+	second.observe(put(june("2", "Two")));
+	assert.equal(two.at(-1)?.text, "Two");
+	desk.control({ ...restore, requestId: "3" });
+	desk.control({ ...restore, requestId: "4" }, true);
+	assert.ok(hub.listening("phone") && !hub.listening("desk"));
+	second.close(); desk.close();
+});
+
 test("spoken input changes only the model hint, text settles without a runner, older mirrors receive no speech", async t => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

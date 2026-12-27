@@ -100,7 +100,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         }.getOrNull()
         // Whether the phone wants the user's credentials, not merely whether the lock screen shows.
         locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
-        if (locked) watchUnlock() else link.open()
+        if (locked) watchUnlock() else { Speaking.back(link); link.open() }
         record("time: ${java.time.LocalDateTime.now().withNano(0)}")
         record("locked: $locked")
         record("showFlags: ${describeFlags(showFlags)}")
@@ -152,6 +152,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
                 Log.i(TAG, "unlocked under the session")
                 stopWatchingUnlock()
                 locked = false
+                Speaking.back(link)
                 link.open()
             }
         }
@@ -169,7 +170,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         dismissal?.let { runCatching { context.unregisterReceiver(it) } }
         dismissal = null
         stopWatchingUnlock()
-        link.close()
+        Speaking.leave(context, link)
         // A voice-interaction session, not an activity: no pause or stop of its own saves the draft, so hiding does.
         Outbox.flush()
         // Stopped, not just paused: Compose pauses its frame clock only on stop, and the hidden sheet's badge animation
@@ -180,7 +181,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
 
     override fun onDestroy() {
         stopWatchingUnlock()
-        link.close()
+        if (!Speaking.holds(link)) link.close()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
     }

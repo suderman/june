@@ -118,3 +118,29 @@ test("a floor's signature counts work and needs, and names the permissions and q
 	const at = floorSignature({ workers: [{ status: "working" }, { status: "idle" }] as never, needs: [{ level: 2, kind: "review", task: "a" }, { level: 2, kind: "asks", task: "b" }, { level: 1, kind: "blocked", worker: { host: "kit", terminal: "t2" } }] });
 	assert.deepEqual(JSON.parse(at), [1, 3, ["kit/t2", "task:b"]]);
 });
+
+test("a reply's number goes to phones that speak replies, and to no other, after a restart too", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const sent: [string, string][] = [];
+	const fake = fakeBoards();
+	const file = join(tmp.dir, "push.json");
+	const make = () => new Pushes({ file, origin: "https://ntfy.example", boards: fake.boards, log: createLogger({ sink: () => {} }), post: async (url, init) => { sent.push([url, String(init.body)]); return { ok: true, status: 200 }; }, debounceMs: 30 });
+	const pushes = make();
+	pushes.register("old", "https://ntfy.example/old", true);
+	pushes.register("gem", "https://ntfy.example/gem", true);
+	pushes.reply("41");
+	assert.deepEqual(sent, [], "an older app would take it for the agenda's");
+	pushes.register("gem", "https://ntfy.example/gem", true, true);
+	pushes.stop();
+	const again = make();
+	t.after(() => again.stop());
+	again.reply("42");
+	assert.equal(sent.length, 1);
+	assert.equal(sent[0]![0], "https://ntfy.example/gem");
+	const [, id, at] = /^reply (\d+) (\d+)$/.exec(sent[0]![1])!;
+	assert.ok(id === "42" && Math.abs(Date.now() - Number(at)) < 5000);
+	again.register("gem", "https://ntfy.example/gem", true);
+	again.reply("43");
+	assert.equal(sent.length, 1, "and it can stop taking them");
+});

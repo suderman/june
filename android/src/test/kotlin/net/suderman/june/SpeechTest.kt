@@ -37,6 +37,32 @@ class SpeechTest {
         }
     }
 
+    @Test fun anArrivedReplyIsAskedForByNumberWhileItIsNews() {
+        val asked = SpeechMode.Filtered.request("42", local = true, arrived = true)
+        assertEquals("auto 42 true", "${asked.getString("mode")} ${asked.getString("item")} ${asked.getBoolean("arrived")}")
+        assertFalse(SpeechMode.Filtered.request("42").has("arrived"))
+        assertEquals("42", Arrival.of("reply 42 1000000", 1_005_000))
+        assertNull("late", Arrival.of("reply 42 1000000", 1_120_000))
+        for (push in listOf("agenda", "floor", "reply 42", "reply x 1000000", "reply 42 1000000 more")) assertNull(push, Arrival.of(push, 1_005_000))
+    }
+
+    @Test fun aClosedJuneNeverInterruptsACallOrQuiet() {
+        val normal = android.media.AudioManager.RINGER_MODE_NORMAL
+        val silent = android.media.AudioManager.RINGER_MODE_SILENT
+        val vibrate = android.media.AudioManager.RINGER_MODE_VIBRATE
+        val idle = android.media.AudioManager.MODE_NORMAL
+        val call = android.media.AudioManager.MODE_IN_COMMUNICATION
+        assertTrue(Speech.mayInterrupt(speaker = true, normal, idle, undisturbed = true))
+        for (ringer in listOf(silent, vibrate)) {
+            assertFalse(Speech.mayInterrupt(speaker = true, ringer, idle, undisturbed = true))
+            assertTrue("headphones", Speech.mayInterrupt(speaker = false, ringer, idle, undisturbed = true))
+        }
+        for (speaker in listOf(true, false)) {
+            assertFalse(Speech.mayInterrupt(speaker, normal, call, undisturbed = true))
+            assertFalse(Speech.mayInterrupt(speaker, normal, idle, undisturbed = false))
+        }
+    }
+
     @Test fun pairedOutputsStaySeparateAndRedactedAddressesStayManual() {
         val type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         val first = outputKey(type, "AA:11:22:33:44:55")!!

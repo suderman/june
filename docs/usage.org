@@ -112,6 +112,8 @@ Open the speech menu beside the composer for the output shown there. Changing th
 
 Playing a reply or enabling automatic speech takes over from another listener. A saved preference cannot displace an active listener. Reconnecting, regaining focus and switching outputs never replay missed messages.
 
+The phone goes on speaking when you leave June's app or the screen goes off, until she has finished. A quiet notification shows meanwhile, and its *Stop* silences her. Swiping June away from the recent apps does too. To hear replies that arrive while June is closed, choose Automatic for the output, then *Also when June is closed* in the same menu. She then says each reply that brings up a notification, filtered or not as that output's Automatic says. She stays quiet in a call and in Do Not Disturb, and on the phone's own speaker unless the phone is set to ring. *With the speaker chosen, anyone nearby can hear it, also while the phone is locked.*
+
 Each client remembers Automatic locally per device and output. New outputs start in Manual. The menu stays disabled without a stable, unambiguous identity. A missing or ambiguous playback route disables Play too. Check the output before playing private replies.
 
 - Desktop and local terminal use Node, PipeWire’s =pw-play= and =pactl= with the PipeWire Pulse server. Each keeps separate owner-only preference files named by a digest under =~/.local/state/june/automatic/=. Playback targets the current node serial with fallback, movement and reconnection disabled. The saved key uses the machine, client and Bluetooth address or hardware identity, profile and port. A physical jack identifies the port. For USB, June checks Linux sysfs for a fixed controller or a matching hardware serial. Removable devices with only a generic model label stay Manual.
@@ -189,7 +191,7 @@ June's settings on the phone also name the recording in use. A voice chosen on t
 
 Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice *Unavailable*. A failed voice never switches to the other one.
 
-The voice runs in a process of its own and takes about 550 MB while loaded. It loads when June comes to the front, falls silent when she leaves it, and lets the memory go two minutes later, or sooner if Android needs it. Words and audio are never written or logged. =adb logcat -s June:I= shows only timings: how long loading took, how long the first sound took, and whether playback kept up.
+The voice runs in a process of its own and takes about 550 MB while loaded. It loads when June comes to the front or has a reply to say, and lets the memory go two minutes after she is closed and quiet, or sooner if Android needs it. Words and audio are never written or logged. =adb logcat -s June:I= shows only timings: how long loading took, how long the first sound took, and whether playback kept up.
 
 *** June as Android's text-to-speech engine
 With the voice on the phone, June can read for other apps, such as a book reader. In June's settings, tap *Reads for other apps*, and pick June as the preferred engine on the Android page that opens. Android warns that an engine can collect the text it is given. June makes the sound on the phone, and never sends, logs or keeps those words. They do not reach her conversation or the daemon.

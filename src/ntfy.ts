@@ -7,6 +7,7 @@ import { writeAtomic } from "./harness/files.ts";
 import { orgToMarkdown } from "./org.ts";
 import type { Reply } from "./protocol.ts";
 import type { Logger } from "./runtime.ts";
+import { speechEligible } from "./speech.ts";
 import { applyChanges, type ViewItem } from "./transcript.ts";
 
 /** What a tap on the notification opens: June's app, on the conversation (its ConversationActivity takes june://). */
@@ -36,6 +37,8 @@ export function createNtfy(options: {
 	state: string;
 	/** Whether the June app has the conversation open on a phone, where the reply already shows. */
 	viewing: () => boolean;
+	/** Told the number of each reply posted, so a phone may speak it (push.ts). */
+	posted?: (item: string) => void;
 	log: Logger;
 	post?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 }): { onView(reply: Reply): void } {
@@ -67,7 +70,9 @@ export function createNtfy(options: {
 				// A streaming reply is not past yet: it is looked at again when it finishes.
 				if (item.kind === "assistant" && item.streaming) break;
 				seen = entry;
-				if (pushable(item) && !options.viewing()) void send(item);
+				if (!pushable(item) || options.viewing()) continue;
+				void send(item);
+				if (speechEligible(item)) options.posted?.(item.id);
 			}
 			save();
 		},

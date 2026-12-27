@@ -224,11 +224,11 @@ private fun Prompt(text: String, onClick: () -> Unit, modifier: Modifier = Modif
 fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fromSheet: Boolean = false, header: Modifier? = null, summoned: Int = 0) {
     // Here rather than in Conversation, so June full screen (ConversationActivity) listens as the assistant sheet does.
     // Neither draws this while locked.
-    val listen = link.status is LinkStatus.Linked && link.speech.supported &&
-        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    androidx.compose.runtime.DisposableEffect(link, listen) {
+    val listen = link.status is LinkStatus.Linked && link.speech.supported
+    androidx.compose.runtime.DisposableEffect(link, listen, link.links) {
         link.speech.listen(listen)
-        onDispose { link.speech.listen(false) }
+        // She finishes what she is saying after the screen closes.
+        onDispose { if (!Speaking.holds(link)) link.speech.listen(false) }
     }
     val list = rememberLazyListState()
     val shown = link.shownItems.filter { !it.private }

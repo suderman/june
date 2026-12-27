@@ -280,6 +280,11 @@ private fun SpeechMenu(link: Link, ink: Color) {
                 text = { androidx.compose.material3.Text(choice.label + if (choice == voice.mode) " ✓" else "") },
                 onClick = { open = false; voice.select(choice, version) },
             )
+            if (voice.canSave) androidx.compose.material3.DropdownMenuItem(
+                enabled = voice.mode != SpeechMode.Manual,
+                text = { androidx.compose.material3.Text("Also when June is closed" + if (voice.whenClosed) " ✓" else "") },
+                onClick = { open = false; voice.speakWhenClosed(!voice.whenClosed, version) },
+            )
             if (voice.masked) {
                 val allowed = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 androidx.compose.material3.DropdownMenuItem(

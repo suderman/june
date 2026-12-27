@@ -517,7 +517,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		}
 		log.info("june_started", { pid: process.pid, socket: paths.socket, conversation: root.id, ...(remote ? { remote: remote.port } : {}) });
 		// Replies meant for the phone, pushed through ntfy while its app is closed.
-		const ntfy = config.ntfy ? createNtfy({ url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, log }) : undefined;
+		const ntfy = config.ntfy ? createNtfy({ url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, posted: (item) => pushes.reply(item), log }) : undefined;
 		const ntfyView = ntfy ? await attachView(root, BG, (reply) => ntfy.onView(reply), "ntfy", { hidden }) : undefined;
 
 		let closing: Promise<void> | undefined;
@@ -683,23 +683,30 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 	let withdraw: (() => void) | undefined;
 	const context = withAbortSignal(abort.signal, BG);
 	let view: View | undefined;
+	let appHere = false;
 	let viewingApp = false;
+	const seeing = (app: boolean) => {
+		if (app !== viewingApp) scope.appViews.count += app ? 1 : -1;
+		viewingApp = app;
+	};
 	let unsubscribe: (() => void) | undefined;
 	const boards = () => (unsubscribe ??= scope.boards.subscribe(), scope.boards);
 
 	async function handle(request: Request): Promise<void> {
 		switch (request.op) {
-			case "speech": return speech.control(request);
+			case "speech": return speech.control(request, appHere);
 			case "voice": return voice.handle(request);
+			case "away":
+				seeing(appHere && request.away !== true);
+				return speech.away(request.away === true);
 			case "status":
 				return send({ type: "status", requestId: request.requestId, status: await scope.status() });
 			case "attach": {
 				// A second attach on one connection starts the view over.
 				await view?.stop();
 				// The phone app's view, while open, already shows what June says there: nothing is pushed then (ntfy.ts).
-				const app = !local && sourceName(String(request.client ?? "")) === "app";
-				if (app !== viewingApp) scope.appViews.count += app ? 1 : -1;
-				viewingApp = app;
+				appHere = !local && sourceName(String(request.client ?? "")) === "app";
+				seeing(appHere);
 				view = await attachView(scope.root, context, send, request.requestId, { detail: request.detail === true, wake: scope.wake, hidden: scope.hidden, ...(scope.sky ? { sky: scope.sky } : {}), ...(scope.follows ? { follows: scope.follows } : {}), boards: scope.boards, ...(scope.taskbar ? { taskbar: scope.taskbar } : {}) });
 				// The connection closed while the view was starting.
 				if (abort.signal.aborted) void view.stop();
@@ -796,7 +803,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 			case "push": {
 				if (local || device === undefined) throw new Error("Push addresses come from a paired phone");
 				if (typeof request.endpoint !== "string") throw new Error("push needs an endpoint");
-				scope.pushes.register(device, request.endpoint, request.floor === true);
+				scope.pushes.register(device, request.endpoint, request.floor === true, request.replies === true);
 				return send({ type: "push", requestId: request.requestId });
 			}
 			case "task": {
@@ -1205,8 +1212,8 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 			voice.close();
 			abort.abort();
 			withdraw?.();
-			if (viewingApp) scope.appViews.count--;
-			viewingApp = false;
+			appHere = false;
+			seeing(false);
 			unsubscribe?.();
 			void view?.stop();
 		},

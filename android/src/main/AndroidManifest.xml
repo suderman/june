@@ -20,6 +20,11 @@
          for in the speech menu. June connects to nothing herself. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Speaking.kt: finishing a reply after Jon leaves June, and speaking one that arrives while she is closed. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- June opens apps by name through her hands: the launcher's apps must be visible to her. -->
     <queries>
         <!-- Termux, which opens herdr links, and Emacs, which opens file links (Links.kt); the Herdr app and Emacs are
@@ -133,6 +138,9 @@
         <activity android:name=".AttachActivity" android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- June speaking while none of her screens is open (Speaking.kt). -->
+        <service android:name=".Speaking" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
         <!-- The phone's own voice, in a process of its own (PocketService.kt), and the way in for its files, which refuses
              every caller but the adb shell (VoiceFiles.kt). -->

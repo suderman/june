@@ -44,7 +44,9 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean }
+	/** The phone app's screen closed (or came back) while she speaks there: she finishes, and new replies are notified again. */
+	| { op: "away"; requestId: string; away: boolean }
 	/**
 	 * June's voice (src/voice.ts). `get` answers with the chosen one, and with every later change on this connection; a
 	 * device that speaks for itself says which it holds in `have` ("" for one set up by hand). `recording` fetches it.
@@ -106,7 +108,8 @@ export type Request =
 	| { op: "settle"; requestId: string; host: string; terminal: string }
 	/** A paired phone's UnifiedPush address on the ntfy server, pushed to when the agenda changes (src/push.ts). */
 	/** FLOOR: the phone also takes floor pushes (its notification, android FloorNotice.kt); older apps leave it out. */
-	| { op: "push"; requestId: string; endpoint: string; floor?: boolean }
+	/** REPLIES: it is also told the number of a reply it is notified of, to speak it with the app closed. */
+	| { op: "push"; requestId: string; endpoint: string; floor?: boolean; replies?: boolean }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
 	/** The user's direct creation of a task heading in an agenda file (see board-edit.ts); answered with its key and refreshed agenda. */
@@ -182,7 +185,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
  * (that request: the recording June speaks with).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 

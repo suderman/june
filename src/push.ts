@@ -9,6 +9,10 @@
 // things need the user, or which permissions and questions wait changes, it posts "floor", and the phone reads the
 // agents board itself to keep its quiet ongoing notification current (android FloorNotice.kt). A push carries only
 // that word, so no task's words pass through ntfy.
+//
+// A reply notified through ntfy.ts pushes "reply ID TIME" to a phone that speaks replies while its app is closed: it
+// connects and asks for that reply's words itself (android Speaking.kt). TIME, in milliseconds, keeps it from
+// speaking one that reached it late.
 import { readFileSync } from "node:fs";
 import type { Agents, Boards } from "./board.ts";
 import { writeAtomic } from "./harness/files.ts";
@@ -17,8 +21,8 @@ import type { Logger } from "./runtime.ts";
 type Post = (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 
 export type PushesOptions = {
-	/** Where each device's address is kept: { device: endpoint }, or { device: { endpoint, floor: true } } for a phone
-	 * that takes floor pushes too. */
+	/** Where each device's address is kept: { device: endpoint }, or { device: { endpoint, floor, replies } } for a phone
+	 * that takes those pushes too. */
 	file: string;
 	/** The ntfy server's origin, from ntfy.url; without one, pushes are off. */
 	origin: string | undefined;
@@ -47,6 +51,7 @@ export class Pushes {
 	#endpoints: Record<string, string> = {};
 	/** Devices that asked for floor pushes; an older app reads any push as the agenda's, so it is sent only those. */
 	#floorDevices = new Set<string>();
+	#replyDevices = new Set<string>();
 	#pushed: string | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#floor: string | undefined;
@@ -63,6 +68,7 @@ export class Pushes {
 				if (typeof endpoint !== "string" || !this.#allowed(endpoint)) continue;
 				this.#endpoints[device] = endpoint;
 				if ((kept as { floor?: unknown })?.floor === true) this.#floorDevices.add(device);
+				if ((kept as { replies?: unknown })?.replies === true) this.#replyDevices.add(device);
 			}
 		} catch {}
 		this.#pushed = options.boards.revisions().agenda;
@@ -71,17 +77,27 @@ export class Pushes {
 	}
 
 	/** DEVICE's push address, from its distributor; refused unless it is on the ntfy server. */
-	register(device: string, endpoint: string, floor = false): void {
+	register(device: string, endpoint: string, floor = false, replies = false): void {
 		if (!this.#o.origin) throw new Error("Pushes need ntfy.url in June's config");
 		if (!this.#allowed(endpoint)) throw new Error(`A push address must be on ${this.#o.origin}`);
-		if (this.#endpoints[device] === endpoint && this.#floorDevices.has(device) === floor) return;
+		if (this.#endpoints[device] === endpoint && this.#floorDevices.has(device) === floor && this.#replyDevices.has(device) === replies) return;
 		this.#endpoints[device] = endpoint;
 		if (floor) this.#floorDevices.add(device);
 		else this.#floorDevices.delete(device);
-		const kept = Object.fromEntries(Object.entries(this.#endpoints).map(([d, e]) => [d, this.#floorDevices.has(d) ? { endpoint: e, floor: true } : e]));
+		if (replies) this.#replyDevices.add(device);
+		else this.#replyDevices.delete(device);
+		const kept = Object.fromEntries(Object.entries(this.#endpoints).map(([d, e]) => {
+			const takes = { ...(this.#floorDevices.has(d) ? { floor: true } : {}), ...(this.#replyDevices.has(d) ? { replies: true } : {}) };
+			return [d, Object.keys(takes).length > 0 ? { endpoint: e, ...takes } : e];
+		}));
 		writeAtomic(this.#o.file, `${JSON.stringify(kept)}\n`);
 		this.#o.log.info("push_registered", { device });
 		this.#watch();
+	}
+
+	/** Reply ITEM was just notified: a phone that speaks replies hears its number. */
+	reply(item: string): void {
+		this.#send(`reply ${item} ${Date.now()}`, this.#replyDevices);
 	}
 
 	stop(): void {
@@ -106,9 +122,10 @@ export class Pushes {
 		if (!this.#unwatch && Object.keys(this.#endpoints).length > 0) this.#unwatch = this.#o.boards.subscribe();
 	}
 
-	#send(body: string): void {
+	/** Post BODY to every phone, or only to those in TAKERS. */
+	#send(body: string, takers?: Set<string>): void {
 		for (const [device, endpoint] of Object.entries(this.#endpoints)) {
-			if (body === "floor" && !this.#floorDevices.has(device)) continue;
+			if (takers && !takers.has(device)) continue;
 			void this.#o.post(endpoint, { method: "POST", body }).then(
 				(r) => (r.ok ? this.#o.log.info("push_sent", { device, body }) : this.#o.log.warn("push_refused", { device, status: r.status })),
 				(error: Error) => this.#o.log.warn("push_failed", { device, error: error.message }),
@@ -126,7 +143,7 @@ export class Pushes {
 				if (this.#floor === undefined) { this.#floor = now; return; }
 				if (now === this.#floor) return;
 				this.#floor = now;
-				this.#send("floor");
+				this.#send("floor", this.#floorDevices);
 			}, () => {});
 		}, this.#o.debounceMs);
 	}

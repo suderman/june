@@ -98,7 +98,7 @@ test("a paired device attaches, sends, and a repeated submit is one message", as
 	t.after(() => c.ws.terminate());
 	c.send({ op: "hello", requestId: "h1", token, protocol: 1 });
 	const hello = (await c.reply("h1")) as Extract<Reply, { type: "hello" }>;
-	assert.deepEqual({ ...hello, avatar: undefined, attached: undefined, media: undefined, evidence: undefined }, { type: "hello", requestId: "h1", device: "cog", protocol: 1, avatar: undefined, attached: undefined, media: undefined, evidence: undefined, features: ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice"] });
+	assert.deepEqual({ ...hello, avatar: undefined, attached: undefined, media: undefined, evidence: undefined }, { type: "hello", requestId: "h1", device: "cog", protocol: 1, avatar: undefined, attached: undefined, media: undefined, evidence: undefined, features: ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away"] });
 	assert.match(hello.attached ?? "", /^\/attached\/[\w-]{24}\/$/, "a path to the pictures messages brought, with the same key");
 	assert.match(hello.media ?? "", /^\/media\/[\w-]{24}\/$/, "a path to the media tasks name");
 	assert.match(hello.evidence ?? "", /^\/evidence\/[\w-]{24}\/$/, "a path to the Recall evidence June cites");
@@ -484,7 +484,7 @@ test("attach with client app or legacy apk suppresses ntfy pushes while the phon
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const faux = fauxProvider();
-	faux.setResponses([fauxAssistantMessage("First."), fauxAssistantMessage("Second."), fauxAssistantMessage("Third.")]);
+	faux.setResponses([fauxAssistantMessage("First."), fauxAssistantMessage("Second."), fauxAssistantMessage("Third."), fauxAssistantMessage("Fourth."), fauxAssistantMessage("Fifth.")]);
 	const daemon = await openTestDaemon({ ...tmp, faux, config: { remote: { port: 0 }, ntfy: { url: `http://127.0.0.1:${ntfyPort}/june` } } });
 	t.after(() => daemon.close());
 	const port = (await daemon.status()).remote!.port;
@@ -520,4 +520,33 @@ test("attach with client app or legacy apk suppresses ntfy pushes while the phon
 	await ask(tmp.paths.socket, "closed now", "m3", "app");
 	await until(() => pushed.length === 1);
 	assert.deepEqual(pushed, ["Third."]);
+
+	// A phone that speaks replies hears the next one's number. Its screen is closed though its link is still up (away),
+	// and what fetches the reply does not count as the app on screen.
+	const away = await connect(port);
+	t.after(() => away.ws.terminate());
+	away.send({ op: "hello", requestId: "h3", token, protocol: 1 });
+	await away.reply("h3", "hello");
+	away.send({ op: "push", requestId: "p3", endpoint: `http://127.0.0.1:${ntfyPort}/gem`, replies: true });
+	await away.reply("p3", "push");
+	away.send({ op: "attach", requestId: "a3", client: "app" });
+	await away.reply("a3", "view");
+	away.send({ op: "away", requestId: "w3", away: true });
+	await ask(tmp.paths.socket, "left the app", "m4", "app");
+	await until(() => pushed.length === 3);
+	assert.equal(pushed[1], "Fourth.");
+	const number = /^reply (\d+) \d+$/.exec(pushed.at(-1)!)?.[1];
+	assert.ok(number);
+	const speaker = await connect(port);
+	t.after(() => speaker.ws.terminate());
+	speaker.send({ op: "hello", requestId: "h4", token, protocol: 1 });
+	await speaker.reply("h4", "hello");
+	speaker.send({ op: "attach", requestId: "a4", client: "speaker" });
+	await speaker.reply("a4", "view");
+	speaker.send({ op: "speech", requestId: "s4", mode: "auto", item: number, local: true, arrived: true });
+	await until(() => speaker.replies.some((r) => r.type === "speech" && r.state === "text" && r.text === "Fourth."));
+	away.send({ op: "away", requestId: "w4", away: false });
+	await ask(tmp.paths.socket, "back again", "m5", "app");
+	await new Promise((r) => setTimeout(r, 250));
+	assert.equal(pushed.length, 3, "back on screen, nothing is pushed");
 });

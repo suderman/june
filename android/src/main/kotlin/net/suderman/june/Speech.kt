@@ -35,9 +35,9 @@ internal enum class SpeechMode(val wire: String, val label: String, val short: S
     Everything("all", "Automatic · read everything", "Read all");
 
     /** `local` asks for the words, to speak on this phone, instead of kit's audio. */
-    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false) =
+    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false) =
         JSONObject().put("op", "speech").put("mode", wire).put("restore", restore).put("item", if (restore) null else item)
-            .put("local", if (local) true else null)
+            .put("local", if (local) true else null).put("arrived", if (arrived) true else null)
 
     companion object {
         fun saved(value: Any?) = when (value) {
@@ -71,7 +71,52 @@ internal class Sound(first: ByteArray, var ended: Boolean) {
     }
 }
 
-class Speech(private val context: Context, private val send: (JSONObject, String) -> Boolean) {
+/** Where June would be heard: KEY names the output from one connection to the next, and is null when nothing can. */
+internal data class Route(val id: Int, val key: String?, val label: String, val masked: Boolean, val speaker: Boolean) {
+    companion object {
+        val SOUND: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+
+        fun now(manager: AudioManager) = runCatching {
+            val device = manager.getAudioDevicesForAttributes(SOUND).singleOrNull() ?: return@runCatching null
+            val key = outputKey(device.type, device.address)?.takeIf { key ->
+                manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).count { outputKey(it.type, it.address) == key } == 1
+            }
+            val label = when (device.type) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired"
+                else -> device.productName.toString().ifBlank { "External" }
+            }
+            Route(device.id, key, label, device.type in BLUETOOTH && outputKey(device.type, device.address) == null,
+                device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        }.getOrNull()
+    }
+}
+
+/** Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). */
+class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean) {
+    companion object {
+        private fun prefs(context: Context) = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
+
+        /** How to speak a reply that arrives while June is closed: null where that is off, or now is no time for it. */
+        internal fun whileClosed(context: Context): SpeechMode? {
+            val manager = context.getSystemService(AudioManager::class.java)
+            val route = Route.now(manager) ?: return null
+            val key = route.key ?: return null
+            val saved = prefs(context)
+            if (!saved.getBoolean("closed:$key", false)) return null
+            val undisturbed = context.getSystemService(android.app.NotificationManager::class.java)
+                .currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+            if (!mayInterrupt(route.speaker, manager.ringerMode, manager.mode, undisturbed)) return null
+            return SpeechMode.saved(saved.all[key]).takeIf { it != SpeechMode.Manual }
+        }
+
+        /** Never in a call or Do Not Disturb, nor aloud from a phone that is not to ring. */
+        internal fun mayInterrupt(speaker: Boolean, ringer: Int, audio: Int, undisturbed: Boolean) =
+            undisturbed && audio == AudioManager.MODE_NORMAL && (!speaker || ringer == AudioManager.RINGER_MODE_NORMAL)
+    }
+
     var supported by mutableStateOf(false)
     internal var mode by mutableStateOf(SpeechMode.Manual)
         private set
@@ -94,33 +139,28 @@ class Speech(private val context: Context, private val send: (JSONObject, String
     /** The voice menu shows once this phone has a voice, or while it is chosen. */
     var localReady by mutableStateOf(false)
         private set
+    /** Replies are spoken on this output while June is closed too, as its Automatic setting says. */
+    var whenClosed by mutableStateOf(false)
+        private set
+    /** She is speaking, or about to, until everything asked for or queued is said. */
+    var busy = false
+        private set
+    /** Told once she is no longer busy. */
+    var onRest: (() -> Unit)? = null
     private val main = Handler(Looper.getMainLooper())
     private val watch = Handler(Looper.getMainLooper())
-    private val prefs = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
+    // Not the screen's own: she may outlast the screen, and Android drops a destroyed screen's receivers.
+    private val context = context.applicationContext
+    private val prefs = prefs(context)
     private val manager = context.getSystemService(AudioManager::class.java)
-    private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-        .setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_NONE)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val pocket = Pocket(context)
     private var generation = ""
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
     private var active = false
-    private data class Route(val id: Int, val key: String?, val label: String, val masked: Boolean)
     private var route: Route? = null
 
-    private fun current() = runCatching {
-        val device = manager.getAudioDevicesForAttributes(attributes).singleOrNull() ?: return@runCatching null
-        val key = outputKey(device.type, device.address)?.takeIf { key ->
-            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).count { outputKey(it.type, it.address) == key } == 1
-        }
-        val label = when (device.type) {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
-            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired"
-            else -> device.productName.toString().ifBlank { "External" }
-        }
-        Route(device.id, key, label, device.type in BLUETOOTH && outputKey(device.type, device.address) == null)
-    }.getOrNull()
+    private fun current() = Route.now(manager)
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -161,6 +201,7 @@ class Speech(private val context: Context, private val send: (JSONObject, String
             route = null
             canSave = false
             masked = false
+            whenClosed = false
             output = "No output"
         }
     }
@@ -175,6 +216,8 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         output = next?.label ?: "No output"
         canSave = next?.key != null
         masked = next?.masked == true
+        whenClosed = next?.key?.let { prefs.getBoolean("closed:$it", false) } == true
+        if (background) return
         val saved = SpeechMode.saved(next?.key?.let { prefs.all[it] })
         if (saved != SpeechMode.Manual) choose(saved, restore = true)
     }
@@ -198,6 +241,7 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         playing = ""
         state = "idle"
         mode = SpeechMode.Manual
+        rest()
         if (notify) send(JSONObject().put("op", "speech").put("mode", "quiet"), UUID.randomUUID().toString())
     }
 
@@ -207,6 +251,22 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         if (current() != route) return refresh()
         prefs.edit().putString(key, next.wire).apply()
         choose(next)
+    }
+
+    private fun rest() {
+        if (!busy) return
+        busy = false
+        onRest?.invoke()
+    }
+
+    /** Say reply ITEM, which arrived while June was closed. */
+    internal fun arrive(item: String, by: SpeechMode) = choose(by, item, arrived = true)
+
+    internal fun speakWhenClosed(on: Boolean, version: Int) {
+        if (!active || version != outputVersion) return
+        val key = route?.key ?: return
+        prefs.edit().putBoolean("closed:$key", on).apply()
+        whenClosed = on
     }
 
     internal fun speakHere(here: Boolean, version: Int) {
@@ -221,15 +281,20 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         if (gesture.current(playing, outputVersion)) choose(mode, if (gesture.stop) null else gesture.item)
     }
 
-    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false) {
+    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false) {
         if (!active || route == null || current() != route) { refresh(); return }
         stop()
         playing = item ?: ""
         state = if (item == null) "idle" else "loading"
         mode = next
         generation = UUID.randomUUID().toString()
-        if (!send(next.request(item, restore, local), generation)) cancel()
+        if (item != null) busy = true
+        if (!send(next.request(item, restore, local, arrived), generation)) cancel()
+        else if (item == null) rest()
     }
+
+    /** Another app has the sound: drop what was being said, and go on listening for new replies. */
+    private fun hush() = choose(mode, restore = true)
 
     /** This phone's voice failed, not the output: drop what was queued and keep the mode. Never try kit's instead. */
     private fun broken() {
@@ -245,8 +310,10 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         stop()
         state = next
         val sound = next == "audio" || next == "text"
+        if (sound || next == "loading") busy = true
         if (!sound) playing = reply.optString("item")
         if (next == "quiet") { generation = ""; cancel() }
+        if (next == "idle" || next == "unavailable") rest()
         if (!sound) return
         if ((next == "text") != local) return broken()
         val ticket = reply.optString("ticket")
@@ -283,12 +350,19 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         val device = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).single { it.id == id }
         lateinit var requestFocus: AudioFocusRequest
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            .setAudioAttributes(attributes).setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener({ change -> if (change < 0 && focus === requestFocus) cancel() }, main).build()
+            .setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener({ change ->
+                // A notification's sound, her own replies' included, only lowers her for its moment.
+                if (focus === requestFocus) when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> track?.setVolume(0.3f)
+                    AudioManager.AUDIOFOCUS_GAIN -> track?.setVolume(1f)
+                    else -> if (change < 0) hush()
+                }
+            }, main).build()
         requestFocus = request
         check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         focus = request
-        val player = AudioTrack.Builder().setAudioAttributes(attributes)
+        val player = AudioTrack.Builder().setAudioAttributes(Route.SOUND)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setTransferMode(AudioTrack.MODE_STREAM).build()

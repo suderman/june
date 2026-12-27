@@ -857,6 +857,10 @@ class Link(private val context: Context) {
     }
 
     val speech = Speech(context) { request, id -> send(request, id) }
+    /** Counts the times the link came up, so whoever listens starts again on each. */
+    var links by mutableStateOf(0)
+        private set
+    private var awaySupported = false
     private val voice = VoiceSync(context) { request, id -> send(request, id) }
 
     private fun send(request: JSONObject, id: String = requestId()): Boolean {
@@ -1026,6 +1030,12 @@ class Link(private val context: Context) {
         status = LinkStatus.Unpaired
     }
 
+    /** The screen closed: true when she is speaking, and the link stays up until she is done (Speaking.kt). */
+    fun leave(): Boolean = speech.busy && awaySupported && send(JSONObject().put("op", "away").put("away", true))
+
+    /** The screen is back while she still speaks. */
+    fun back() { send(JSONObject().put("op", "away").put("away", false)) }
+
     private fun disconnect() {
         taking = emptyMap()
         main.removeCallbacksAndMessages(null)
@@ -1122,6 +1132,7 @@ class Link(private val context: Context) {
                             hello = reply
                             val features = reply.optJSONArray("features") ?: JSONArray()
                             speech.supported = (0 until features.length()).any { features.optString(it) == "speech" }
+                            awaySupported = (0 until features.length()).any { features.optString(it) == "away" }
                             voice.supported = (0 until features.length()).any { features.optString(it) == "voice" }
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
@@ -1194,6 +1205,7 @@ class Link(private val context: Context) {
                             if (first) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
+                                links++
                                 voice.linked()
                                 terminalOnLink?.let { (target, asked) -> terminalOnLink = null; openTerminal(target, asked) }
                                 if (editorOnLink) {

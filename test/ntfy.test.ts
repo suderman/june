@@ -15,11 +15,13 @@ test("a finished reply meant for the phone is pushed once, never while the app s
 	t.after(tmp.cleanup);
 	const posts: { url: string; body: string; headers: Record<string, string> }[] = [];
 	let viewing = false;
+	const told: string[] = [];
 	const make = () =>
 		createNtfy({
 			url: "https://ntfy.example/june",
 			state: join(tmp.dir, "state", "ntfy.json"),
 			viewing: () => viewing,
+			posted: (item) => told.push(item),
 			log: createLogger({ sink: () => {} }),
 			post: async (url, init) => (posts.push({ url, body: String(init.body), headers: init.headers as Record<string, string> }), { ok: true, status: 200 }),
 		});
@@ -39,6 +41,9 @@ test("a finished reply meant for the phone is pushed once, never while the app s
 	ntfy = make();
 	ntfy.onView({ type: "view", reset: true, items: [reply(2, "Your build is green.", "app"), reply(5, "Already on screen.", "app"), reply(6, "New since.", "app")], state, earlier: false });
 	assert.deepEqual(posts.map((p) => p.body), ["Your build is green, see the run.", "New since."], "after a restart only what is new");
+	assert.deepEqual(told, ["2", "6"], "a phone may speak just what it was notified of");
+	ntfy.onView({ type: "view", changes: [{ op: "put", item: { ...(reply(7, "", "app") as object), error: "overloaded" } as never, after: "6" }] });
+	assert.deepEqual([posts.length, told.length], [3, 2], "an error is notified, never spoken");
 });
 
 test("a notification says the reply as plain words, cut short, or its error", () => {
