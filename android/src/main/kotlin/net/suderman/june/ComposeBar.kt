@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -57,6 +58,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -104,6 +108,9 @@ object RecentGallery {
  * box to edit with the keyboard up, ✕ puts it away for this turn, and typing ignores it. The box is never filled.
  *
  * With DICTATING (Dictation.kt) and nothing to send, a microphone stands in for the arrow. A recording takes the whole bar.
+ *
+ * Words that fit on one line stand between the buttons. Longer ones get the bar's whole width, and the buttons a row
+ * below them (Jon, 2026-12-27: "kinda cramped").
  */
 @Composable
 internal fun ComposeBar(
@@ -142,17 +149,8 @@ internal fun ComposeBar(
     } else null
     val ink = palette.pageInk
     val muted = palette.muted
-    val pillBg = when {
-        palette.neon -> Color(0xFF282242)
-        palette.console && palette.dark -> Color(0xFF262A33)
-        palette.console -> Color(0xFFE5E9EF)
-        else -> Color(0xFFE7DFD0)
-    }
-    val action = when {
-        palette.neon -> palette.line
-        palette.console -> palette.user
-        else -> palette.noteLine
-    }
+    val pillBg = palette.pill
+    val action = palette.action
     val actionInk = if (palette.dark) palette.page else Color.White
     val fieldStyle = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 20.sp)
 
@@ -165,7 +163,7 @@ internal fun ComposeBar(
                     .border(1.dp, palette.rule, RoundedCornerShape(26.dp))
                 else Modifier,
             )
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 4.dp, vertical = 3.dp),
     ) {
     if (offered) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -183,13 +181,13 @@ internal fun ComposeBar(
         Box(Modifier.width(6.dp))
         Box(
             Modifier
-                .size(36.dp)
+                .size(SLOT)
                 .background(action, CircleShape)
                 .clickable(onClickLabel = "Send the suggestion", role = Role.Button) { putAway = suggestion; onSendSuggestion?.invoke(suggestion) },
             contentAlignment = Alignment.Center,
         ) { Icon(UpArrowIcon, "Send the suggestion", Modifier.size(20.dp), tint = actionInk) }
         Box(
-            Modifier.size(36.dp).clickable(onClickLabel = "Put the suggestion away", role = Role.Button) { putAway = suggestion },
+            Modifier.size(SLOT).clickable(onClickLabel = "Put the suggestion away", role = Role.Button) { putAway = suggestion },
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", style = TextStyle(color = muted, fontSize = 14.sp)) }
     }
@@ -200,14 +198,12 @@ internal fun ComposeBar(
         }
     } else null
     if (dictating != null && dictating.stage != Dictating.Stage.Idle) DictationRow(dictating, palette, action, actionInk)
-    else Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom,
-    ) {
+    else BarLayout(value.text) {
+        Row(Modifier.layoutId("before")) {
         // ATTACH false: words only, without the attach and recent-image buttons.
         if (attach) Box {
             Box(
-                Modifier.size(36.dp).clickable { menuOpen = true },
+                Modifier.size(SLOT).clickable { menuOpen = true },
                 contentAlignment = Alignment.Center,
             ) { Icon(PlusIcon, "Attach", Modifier.size(22.dp), tint = ink) }
             DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -215,7 +211,7 @@ internal fun ComposeBar(
             }
         }
         if (attach) Box(
-            Modifier.size(36.dp).clickable {
+            Modifier.size(SLOT).clickable {
                 if (RecentGallery.hasPermission(context) || RecentGallery.nextImage(context, emptySet()) != null) {
                     onRecentImage()
                 } else if (askPermission != null) {
@@ -227,14 +223,15 @@ internal fun ComposeBar(
             },
             contentAlignment = Alignment.Center,
         ) { Icon(RecentImageIcon, "Attach recent image", Modifier.size(20.dp), tint = muted) }
-        if (speech != null && speech.speech.supported && speech.status is LinkStatus.Linked) SpeechMenu(speech, ink)
+        if (speech != null && speech.speech.supported && speech.status is LinkStatus.Linked) SpeechMenu(speech, muted, action)
+        }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = fieldModifier
+                .layoutId("words")
                 .focusRequester(focus)
-                .weight(1f)
-                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp)
                 .let { m -> if (onFocusChange != null) m.onFocusChanged { onFocusChange(it.isFocused) } else m },
             textStyle = fieldStyle,
             cursorBrush = SolidColor(ink),
@@ -252,7 +249,8 @@ internal fun ComposeBar(
         )
         if (dictating != null && !canSend && value.text.isEmpty()) Box(
             Modifier
-                .size(36.dp)
+                .layoutId("after")
+                .size(SLOT)
                 .background(action, CircleShape)
                 .clickable(onClickLabel = "Record a message", role = Role.Button) {
                     when {
@@ -265,7 +263,8 @@ internal fun ComposeBar(
         ) { Icon(MicrophoneIcon, "Record a message", Modifier.size(20.dp), tint = actionInk) }
         else Box(
             Modifier
-                .size(36.dp)
+                .layoutId("after")
+                .size(SLOT)
                 .background(if (canSend) action else pillBg, CircleShape)
                 .clickable(enabled = canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() },
             contentAlignment = Alignment.Center,
@@ -273,6 +272,50 @@ internal fun ComposeBar(
             Icon(UpArrowIcon, "Send", Modifier.size(20.dp), tint = if (canSend) actionInk else muted)
         }
     }
+    }
+}
+
+/** What a quiet button or the chosen pill is filled with. */
+internal val Style.Palette.pill get() = when {
+    neon -> Color(0xFF282242)
+    console && dark -> Color(0xFF262A33)
+    console -> Color(0xFFE5E9EF)
+    else -> Color(0xFFE7DFD0)
+}
+/** The colour of what a tap does. */
+internal val Style.Palette.action get() = when {
+    neon -> line
+    console -> user
+    else -> noteLine
+}
+
+/** One button's place in the bar, which stands 46 dp high with one line, as every page's bar does. */
+internal val SLOT = 40.dp
+
+/**
+ * Places "before", "words" and "after" in one row while TEXT fits there on one line, and otherwise "words" across the
+ * whole width above the other two. Only the width beside the buttons decides, so the bar cannot flip back and forth.
+ */
+@Composable
+private fun BarLayout(text: String, content: @Composable () -> Unit) {
+    Layout(content, Modifier.fillMaxWidth()) { parts, limits ->
+        val loose = Constraints(maxWidth = limits.maxWidth)
+        fun part(id: String) = parts.first { it.layoutId == id }
+        val before = part("before").measure(loose)
+        val after = part("after").measure(loose)
+        val beside = (limits.maxWidth - before.width - after.width).coerceAtLeast(0)
+        // No bar is wide enough for 200 characters, and measuring a pasted page on every keystroke would be slow.
+        val long = text.length > 200 || '\n' in text ||
+            text.isNotEmpty() && part("words").maxIntrinsicWidth(Constraints.Infinity) > beside
+        val width = if (long) limits.maxWidth else beside
+        val words = part("words").measure(Constraints(minWidth = width, maxWidth = width))
+        val row = maxOf(before.height, after.height)
+        val height = if (long) words.height + row else maxOf(row, words.height)
+        layout(limits.maxWidth, height) {
+            before.placeRelative(0, height - before.height)
+            words.placeRelative(if (long) 0 else before.width, if (long) 0 else (height - words.height) / 2)
+            after.placeRelative(limits.maxWidth - after.width, height - after.height)
+        }
     }
 }
 
@@ -304,9 +347,9 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
     }
     val style = TextStyle(color = palette.pageInk, fontSize = 15.sp, lineHeight = 20.sp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (stage == Dictating.Stage.Sending) Box(Modifier.size(36.dp))
+        if (stage == Dictating.Stage.Sending) Box(Modifier.size(SLOT))
         else Box(
-            Modifier.size(36.dp).clickable(onClickLabel = "Throw the recording away", role = Role.Button) { dictating.cancel() }
+            Modifier.size(SLOT).clickable(onClickLabel = "Throw the recording away", role = Role.Button) { dictating.cancel() }
                 .semantics { contentDescription = "Throw the recording away" },
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", Modifier.clearAndSetSemantics {}, style = style.copy(color = palette.muted)) }
@@ -331,7 +374,7 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
         if (recording || kept) {
             val label = if (recording) "Stop and send" else "${dictating.again} the recording"
             Row(
-                Modifier.height(36.dp).widthIn(min = 36.dp).background(action, CircleShape)
+                Modifier.height(SLOT).widthIn(min = SLOT).background(action, CircleShape)
                     .clickable(onClickLabel = label, role = Role.Button) { dictating.finish() }
                     .padding(horizontal = if (recording) 8.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
@@ -363,8 +406,30 @@ private val RecentImageIcon by lazy {
 }
 val StopSquareIcon by lazy { composeIcon("Stop", "M6 6h12v12H6z") }
 
+/** Where June is heard, a speaker or headphones, with a wave for replies read by themselves and a second for all of them. */
+private fun speechIcon(aloud: Boolean, mode: SpeechMode): ImageVector {
+    val waves = when (mode) { SpeechMode.Manual -> 0; SpeechMode.Filtered -> 1; SpeechMode.Everything -> 2 }
+    fun nodes(path: String) = PathParser().parsePathString(path).toNodes()
+    val white = SolidColor(Color.White)
+    return ImageVector.Builder("Speech", 24.dp, 24.dp, 24f, 24f).apply {
+        // Alone it stands in the middle, and with waves to the left of them.
+        if (aloud) group(translationX = if (waves == 0) 4f else 0f) { addPath(nodes("M3 9v6h4l5 5V4L7 9H3z"), fill = white) }
+        else group(scaleX = if (waves == 0) .9f else .7f, scaleY = if (waves == 0) .9f else .7f, pivotX = if (waves == 0) 12f else 1f, pivotY = 12f) {
+            addPath(nodes("M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z"), fill = white)
+        }
+        group(translationX = if (aloud) 0f else 2.3f) {
+            if (waves > 0) addPath(nodes("M16.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"), fill = white)
+            if (waves > 1) addPath(nodes("M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"), fill = white)
+        }
+    }.build()
+}
+private val SpeechOffIcon by lazy {
+    composeIcon("SpeechOff", "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z")
+}
+
+/** An icon for the setting of the output in use; its menu names that output and shows each choice with its icon. */
 @Composable
-private fun SpeechMenu(link: Link, ink: Color) {
+private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
     val voice = link.speech
     val version = voice.outputVersion
     val opens = voice.canSave || voice.localReady || voice.masked
@@ -374,12 +439,17 @@ private fun SpeechMenu(link: Link, ink: Color) {
     val allow = if (LocalActivityResultRegistryOwner.current == null) null
         else rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { voice.refresh() }
     var open by remember(version, opens) { mutableStateOf(false) }
-    val label = if (voice.state == "unavailable") "Unavailable" else voice.output
+    val off = voice.state == "unavailable"
+    val room: @Composable () -> Unit = { Box(Modifier.size(22.dp)) } // Lines the words up with those beside an icon.
+    val icons = remember(voice.aloud) { SpeechMode.entries.associateWith { speechIcon(voice.aloud, it) } }
     Box {
-        BasicText("${voice.mode.short}\n$label", Modifier.width(78.dp).clickable(
+        Box(Modifier.size(SLOT).clickable(
             enabled = opens, role = Role.Button, onClickLabel = "Choose speech for ${voice.output}",
-        ) { open = true }.padding(vertical = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        ) { open = true }, contentAlignment = Alignment.Center) {
+            Icon(if (off) SpeechOffIcon else icons.getValue(voice.mode),
+                "Speech ${voice.mode.label}, ${voice.output}" + if (off) ", unavailable" else "",
+                Modifier.size(22.dp), tint = if (off || voice.mode == SpeechMode.Manual) quiet else automatic)
+        }
         // Keep the conversation focused while choosing a policy.
         DropdownMenu(open, onDismissRequest = { open = false },
             properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
@@ -387,18 +457,19 @@ private fun SpeechMenu(link: Link, ink: Color) {
                 text = { androidx.compose.material3.Text(voice.output) })
             for (choice in SpeechMode.entries) androidx.compose.material3.DropdownMenuItem(
                 enabled = voice.canSave,
+                leadingIcon = { Icon(icons.getValue(choice), null, Modifier.size(22.dp)) },
                 text = { androidx.compose.material3.Text(choice.label + if (choice == voice.mode) " ✓" else "") },
                 onClick = { open = false; voice.select(choice, version) },
             )
             if (voice.canSave) androidx.compose.material3.DropdownMenuItem(
-                enabled = voice.mode != SpeechMode.Manual,
+                enabled = voice.mode != SpeechMode.Manual, leadingIcon = room,
                 text = { androidx.compose.material3.Text("Also when June is closed" + if (voice.whenClosed) " ✓" else "") },
                 onClick = { open = false; voice.speakWhenClosed(!voice.whenClosed, version) },
             )
             if (voice.masked) {
                 val allowed = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 androidx.compose.material3.DropdownMenuItem(
-                    enabled = !allowed && allow != null,
+                    enabled = !allowed && allow != null, leadingIcon = room,
                     text = { androidx.compose.material3.Text(when {
                         allowed -> "Reconnect these headphones to use Automatic"
                         allow == null -> "Open June full screen to allow Automatic on Bluetooth"
@@ -410,7 +481,7 @@ private fun SpeechMenu(link: Link, ink: Color) {
             if (voice.localReady) {
                 androidx.compose.material3.HorizontalDivider()
                 for ((label, here) in listOf("Voice · kit" to false, "Voice · this phone" to true)) androidx.compose.material3.DropdownMenuItem(
-                    text = { androidx.compose.material3.Text(label + if (here == voice.local) " ✓" else "") },
+                    leadingIcon = room, text = { androidx.compose.material3.Text(label + if (here == voice.local) " ✓" else "") },
                     onClick = { open = false; voice.speakHere(here, version) },
                 )
             }

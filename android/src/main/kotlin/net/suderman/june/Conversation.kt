@@ -1174,7 +1174,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                         val s = 0.7f + 0.3f * chatWeight
                                         scaleX = s; scaleY = s
                                     }
-                                    .padding(bottom = 5.dp).size(36.dp)
+                                    .padding(bottom = 3.dp).size(SLOT)
                                     .background(palette.accent, androidx.compose.foundation.shape.CircleShape)
                                     .clickable(enabled = chatWeight > 0.5f, onClick = link::stop),
                                 contentAlignment = Alignment.Center,
@@ -1190,7 +1190,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 juneBar(Modifier.weight(1f), true)
                 if (link.state.running || link.state.compacting) Box(
-                    Modifier.padding(bottom = 5.dp).size(36.dp).background(palette.accent, androidx.compose.foundation.shape.CircleShape).clickable(onClick = link::stop),
+                    Modifier.padding(bottom = 3.dp).size(SLOT).background(palette.accent, androidx.compose.foundation.shape.CircleShape).clickable(onClick = link::stop),
                     contentAlignment = Alignment.Center,
                 ) { androidx.compose.material3.Icon(StopSquareIcon, "Stop", Modifier.size(18.dp), tint = if (palette.dark) palette.page else Color.White) }
             }

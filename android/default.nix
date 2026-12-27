@@ -105,6 +105,14 @@
     installPhase = ''
       runHook preInstall
       install -Dm644 build/outputs/apk/release/june-release-unsigned.apk $out/june.apk
+      # R8 mixes up registers in a function that uses more than 255, and Android then refuses the whole class: the app
+      # dies on opening (2026-12-27, TerminalPage). Move pieces of such a composable out into functions of their own.
+      ${tools}/dexdump $out/june.apk | LC_ALL=C awk '
+        /^ *Class descriptor/ { class = $4 }
+        /^ *name +:/ { name = $3 }
+        /^ *registers +:/ { seen = 1; if ($3 > 255) { big = 1; print "Too large for R8 to compile safely: " class " " name ", " $3 " registers" } }
+        END { if (!seen) print "dexdump listed no functions"; exit big || !seen }
+      ' >&2
       runHook postInstall
     '';
   });

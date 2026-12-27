@@ -30,10 +30,10 @@ internal fun outputKey(type: Int, address: String): String? {
         .joinToString("") { "%02x".format(it) }
 }
 
-internal enum class SpeechMode(val wire: String, val label: String, val short: String) {
-    Manual("manual", "Manual", "Manual"),
-    Filtered("auto", "Automatic · filtered", "Filtered"),
-    Everything("all", "Automatic · read everything", "Read all");
+internal enum class SpeechMode(val wire: String, val label: String) {
+    Manual("manual", "Manual"),
+    Filtered("auto", "Automatic · filtered"),
+    Everything("all", "Automatic · read everything");
 
     /** `local` asks for the words, to speak on this phone, instead of kit's audio. */
     fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false) =
@@ -184,6 +184,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
         private set
     var output by mutableStateOf("No output")
         private set
+    /** That output is this phone's own speaker, which others can hear. */
+    var aloud by mutableStateOf(true)
+        private set
     var canSave by mutableStateOf(false)
         private set
     /** Bluetooth headphones Android will not name to June, so Automatic cannot be remembered for them. */
@@ -262,6 +265,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
             masked = false
             whenClosed = false
             output = "No output"
+            aloud = true
         }
     }
 
@@ -273,6 +277,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         outputVersion++
         route = next
         output = next?.label ?: "No output"
+        aloud = next?.speaker != false
         canSave = next?.key != null
         masked = next?.masked == true
         whenClosed = next?.key?.let { prefs.getBoolean("closed:$it", false) } == true

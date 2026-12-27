@@ -393,17 +393,8 @@ internal fun TerminalPage(
     val showSaid = !editor && media != null && saidKey.isNotEmpty() && putAwayMedia[target.key] != saidKey
     var saidPx by remember { mutableIntStateOf(0) }
     val saidDp = with(androidx.compose.ui.platform.LocalDensity.current) { (if (showSaid) saidPx else 0).toDp() }
-    val pillBg = when {
-        palette.neon -> Color(0xFF282242)
-        palette.console && palette.dark -> Color(0xFF262A33)
-        palette.console -> Color(0xFFE5E9EF)
-        else -> Color(0xFFE7DFD0)
-    }
-    val action = when {
-        palette.neon -> palette.line
-        palette.console -> palette.user
-        else -> palette.noteLine
-    }
+    val pillBg = palette.pill
+    val action = palette.action
     val termBg = Color(termColors.background)
     val termFg = Color(termColors.foreground)
     var confirmClose by remember(target) { mutableStateOf(false) }
@@ -592,41 +583,11 @@ internal fun TerminalPage(
             val at = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == shown }
             if (at == null || at.offset < 0 || at.offset + at.size > strip.layoutInfo.viewportEndOffset) strip.animateScrollToItem(maxOf(0, shown - 1))
         }
-        if (!editor && heads.isNotEmpty() && colours != null) androidx.compose.foundation.lazy.LazyRow(
-            Modifier.fillMaxWidth().background(barBg).padding(vertical = 4.dp), state = strip,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(heads.size, key = { i -> headTarget(heads[i]).key }) { i ->
-                val h = heads[i]
-                val chosen = headIs(h, target)
-                val pill = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(17.dp)
-                Row(
-                    Modifier.heightIn(min = 36.dp).clip(pill).background(if (chosen) pillBg else Color.Transparent)
-                        .border(1.dp, if (chosen) rule else Color.Transparent, pill)
-                        .clickable { if (!chosen) link.openTerminal(headTarget(h)) }.padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    val mark = h.optString("mark")
-                    Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"))
-                    Text(h.optString("name"), color = if (chosen) ink else muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1)
-                }
-            }
-        }
+        if (!editor && heads.isNotEmpty() && colours != null) TerminalHeads(link, target, heads, colours, palette, strip)
         val shownHead = heads.firstOrNull { headIs(it, target) }
         val shownTask = shownHead?.optString("task").orEmpty()
-        if (!editor && onTask != null && shownHead != null && shownTask.isNotEmpty() && link.task(shownTask) != null) Row(
-            Modifier.fillMaxWidth().background(barBg).padding(horizontal = 10.dp).padding(bottom = 4.dp).clip(RoundedCornerShape(if (palette.console) 0.dp else 6.dp))
-                .background(pillBg.copy(alpha = 0.6f)).clickable { view.hideKeyboard(); onTask(shownTask) }.heightIn(min = 36.dp).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StateKey(shownHead.optString("state"), 18.dp, working = shownHead.optString("status") == "working")
-            val project = shownHead.optString("project")
-            // A long project name is cut, so it never takes the title's room or squeezes "task ›" to a letter a line.
-            if (project.isNotEmpty()) Text(project, Modifier.widthIn(max = 120.dp), color = muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(shownHead.optString("taskTitle"), Modifier.weight(1f), color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("task ›", color = palette.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
-        }
+        if (!editor && onTask != null && shownHead != null && shownTask.isNotEmpty() && link.task(shownTask) != null)
+            TerminalTask(shownHead, palette) { view.hideKeyboard(); onTask(shownTask) }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
         // Files another app shared, waiting for Jon to send them here or switch first; and how sending is going.
         val shared = Drops.shared
@@ -736,30 +697,7 @@ internal fun TerminalPage(
                     )
                 }
                 val s = state
-                if (s !is TerminalStream.State.Attached) Column(
-                    Modifier.align(Alignment.Center).padding(24.dp)
-                        .background(barBg.copy(alpha = 0.94f), RoundedCornerShape(10.dp))
-                        .border(1.dp, rule, RoundedCornerShape(10.dp))
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        when (s) {
-                            is TerminalStream.State.Connecting -> if (s.reopening) "Reopening the session…" else "Attaching…"
-                            is TerminalStream.State.Dropped -> "Reconnecting: ${s.reason}"
-                            is TerminalStream.State.Closed -> s.reason
-                            else -> ""
-                        },
-                        color = ink, fontSize = 14.sp,
-                    )
-                    // A session that has ended starts again here. Termux is left for when June cannot.
-                    if (s is TerminalStream.State.Closed) Text(
-                        if (target.link.isNotEmpty()) "reopen" else "try again", Modifier.clickable { stream.start(asked = true) }.padding(6.dp), color = action, fontSize = 14.sp,
-                    )
-                    if (s is TerminalStream.State.Closed && target.link.isNotEmpty()) Text(
-                        "open in Termux", Modifier.clickable { Links.termux(context, target.link) }.padding(6.dp), color = action, fontSize = 14.sp,
-                    )
-                }
+                if (s !is TerminalStream.State.Attached) TerminalStopped(s, target, palette, Modifier.align(Alignment.Center)) { stream.start(asked = true) }
             }
             TerminalFoot(bar != null, rule, said = {
                 if (showSaid) androidx.compose.runtime.CompositionLocalProvider(LocalTaskMedia provides media) {
@@ -838,6 +776,79 @@ internal fun TerminalPage(
             resetZoom = { view.setFontSize(TerminalView.DEFAULT_SP); copying = null },
         )
     }
+    }
+}
+
+/** The sessions as clanker heads, latest first, the TARGET's lit. Pieces of TerminalPage, apart as TerminalFoot is. */
+@Composable
+private fun TerminalHeads(link: Link, target: TerminalTarget, heads: List<JSONObject>, colours: Colours, palette: Style.Palette, strip: androidx.compose.foundation.lazy.LazyListState) {
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth().background(palette.page).padding(vertical = 4.dp), state = strip,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(heads.size, key = { i -> headTarget(heads[i]).key }) { i ->
+            val h = heads[i]
+            val chosen = headIs(h, target)
+            val pill = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(17.dp)
+            Row(
+                Modifier.heightIn(min = 36.dp).clip(pill).background(if (chosen) palette.pill else Color.Transparent)
+                    .border(1.dp, if (chosen) palette.rule else Color.Transparent, pill)
+                    .clickable { if (!chosen) link.openTerminal(headTarget(h)) }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                val mark = h.optString("mark")
+                Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"))
+                Text(h.optString("name"), color = if (chosen) palette.pageInk else palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** The shown session's task: a tap raises it in a sheet over the terminal. */
+@Composable
+private fun TerminalTask(head: JSONObject, palette: Style.Palette, open: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(palette.page).padding(horizontal = 10.dp).padding(bottom = 4.dp).clip(RoundedCornerShape(if (palette.console) 0.dp else 6.dp))
+            .background(palette.pill.copy(alpha = 0.6f)).clickable(onClick = open).heightIn(min = 36.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StateKey(head.optString("state"), 18.dp, working = head.optString("status") == "working")
+        val project = head.optString("project")
+        // A long project name is cut, so it never takes the title's room or squeezes "task ›" to a letter a line.
+        if (project.isNotEmpty()) Text(project, Modifier.widthIn(max = 120.dp), color = palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(head.optString("taskTitle"), Modifier.weight(1f), color = palette.pageInk, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("task ›", color = palette.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Why there is no live terminal, and how to have it again. */
+@Composable
+private fun TerminalStopped(s: TerminalStream.State, target: TerminalTarget, palette: Style.Palette, modifier: Modifier, again: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        modifier.padding(24.dp)
+            .background(palette.page.copy(alpha = 0.94f), RoundedCornerShape(10.dp))
+            .border(1.dp, palette.rule, RoundedCornerShape(10.dp))
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            when (s) {
+                is TerminalStream.State.Connecting -> if (s.reopening) "Reopening the session…" else "Attaching…"
+                is TerminalStream.State.Dropped -> "Reconnecting: ${s.reason}"
+                is TerminalStream.State.Closed -> s.reason
+                else -> ""
+            },
+            color = palette.pageInk, fontSize = 14.sp,
+        )
+        // A session that has ended starts again here. Termux is left for when June cannot.
+        if (s is TerminalStream.State.Closed) Text(
+            if (target.link.isNotEmpty()) "reopen" else "try again", Modifier.clickable(onClick = again).padding(6.dp), color = palette.action, fontSize = 14.sp,
+        )
+        if (s is TerminalStream.State.Closed && target.link.isNotEmpty()) Text(
+            "open in Termux", Modifier.clickable { Links.termux(context, target.link) }.padding(6.dp), color = palette.action, fontSize = 14.sp,
+        )
     }
 }
 

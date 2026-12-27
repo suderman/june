@@ -104,11 +104,11 @@ There is one conversation, so =/new= and =/compact= from any surface affect all 
 * Spoken replies
 *Manual* is the default. Use *Play reply* or *Play aside* below a message, including one in history. *Play reads the selected message even if it contains sensitive information*, regardless of the automatic setting. That permission ends with the selection. *Stop* interrupts playback and clears pending speech. The desktop window, overlay and mini composer share a listener. Android has the same controls in the conversation and assistant sheet.
 
-Open the speech menu beside the composer for the output shown there. Changing the setting interrupts playback and discards pending speech.
+Open the speech menu beside the composer for the output shown there. On the phone it is an icon: a speaker, or headphones for any other output, with no wave for Manual, one for filtered and two for everything, and the menu names the output and shows each choice with its icon. Changing the setting interrupts playback and discards pending speech.
 
 - *Manual* waits for Play.
 - *Automatic · filtered* reads new replies, patter and follow-ups in order, skipping messages with suspected credentials or codes. This is the setting for previously enabled Automatic outputs.
-- *Automatic · read everything* includes sensitive messages. Choose it explicitly for each output where you want it. The composer shows *Read all*.
+- *Automatic · read everything* includes sensitive messages. Choose it explicitly for each output where you want it. The desktop composer shows *Read all*.
 
 On the phone a short, soft tone comes just before each reply June speaks, so that her first word is not the first thing you hear. It plays once, however long the reply is, and not when she reads for other apps.
 
@@ -191,7 +191,7 @@ The files are the model folder and reference described above, about 165 MB. They
 
 June's settings on the phone also name the recording in use. A voice chosen on the desktop replaces the one copied here, and is fetched when June connects.
 
-Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice *Unavailable*. A failed voice never switches to the other one.
+Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice unavailable, shown on the phone as a crossed-out speaker. A failed voice never switches to the other one.
 
 The voice runs in a process of its own and takes about 550 MB while loaded. It loads when June comes to the front or has a reply to say, and lets the memory go two minutes after she is closed and quiet, or sooner if Android needs it. Words and audio are never written or logged. =adb logcat -s June:I= shows only timings: how long loading took, how long the first sound took, and whether playback kept up.
 
@@ -259,7 +259,7 @@ On the desktop, Send keeps the message in =$XDG_STATE_HOME/june-desktop/outbox/=
 ** Phone embedded terminal
 In June's Android settings, *Agent terminals* defaults to *In June* (embedded =libghostty-vt= terminal page left of the floor), with *Terminal app and Termux* kept as a fallback. The Terminal tab, agent rows, task sheets, clanker cards, =herdr:= links and the agenda widget open live agent terminals inside June over the daemon's =/terminal= WebSocket; leaving the app or staying away from the Terminal tab detaches without stopping the agent.
 
-- *Input:* tap the terminal to type directly (swipe typing, voice, HeliBoard keys, optional *Terminal key row* in settings), or write in the rounded compose bar at the bottom (matching June's chat bar: =+= attach and one-tap recent-image buttons on the left, newline-Return text field in the middle, circular =↑= send button on the right) to send as one paste + Enter.
+- *Input:* tap the terminal to type directly (swipe typing, voice, HeliBoard keys, optional *Terminal key row* in settings), or write in the rounded compose bar at the bottom (matching June's chat bar: =+= attach and one-tap recent-image buttons on the left, newline-Return text field in the middle, circular =↑= send button on the right, and for a message longer than one line the text across the whole bar with the buttons beneath) to send as one paste + Enter.
 - *Files and screenshots:* tap =+= (photos or files), tap the recent-image button beside =+= to attach the newest gallery image in one tap (tap again to step through 2nd, 3rd newest), paste an image from the keyboard, use *paste file* in the long-press copy sheet, or share from Android's share sheet to *Agent* (for an agent terminal) or *June* (for June's chat). Terminal files up to 8 MB upload through =terminal.put= beside the agent's terminal on its host and paste their quoted path without going through June's LLM.
 - *Copy, scroll and zoom:* vertical drag and fling scroll history (or send wheel/arrows when the program tracks the mouse or uses the alternate screen). Pinch to zoom font size (persisted across sessions; *reset zoom* in the copy sheet). Long-press opens a full-screen copy sheet matching the terminal's grid.
 - *Find in output:* long-press the terminal and tap the magnifier, then type; the up and down arrows step to older and newer matches.
