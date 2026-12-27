@@ -44,6 +44,7 @@ import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
 import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
+import { meant } from "./glossary.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
@@ -1085,7 +1086,9 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				}
 				// Saved before the submission, which names their paths; a retry finds what the first attempt saved.
 				const saved = await saveFiles(scope.inbox, requestId, files);
-				const said = [request.text, describeFiles(saved)].filter(Boolean).join("\n\n");
+				// Speech recognition does not know the user's names, so what they spoke is corrected before anyone reads it.
+				const words = request.voice === true ? meant(request.text, scope.dataDir) : request.text;
+				const said = [words, describeFiles(saved)].filter(Boolean).join("\n\n");
 				// An attached image is outside content: a screenshot's words must not read as the user's instructions. The
 				// reminder about people sits beside the image because the prompt's photo paragraph is far back in a long
 				// context, where a replay of a real family photo found it named the child once in five first replies, and
@@ -1127,7 +1130,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 							data: {
 								source,
 								...(device ? { device } : {}),
-								text: request.text,
+								text: words,
 								ref: request.requestId,
 								...(kind === "capture" ? { capture: true } : {}),
 								...(where ? { where } : {}),
