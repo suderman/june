@@ -33,6 +33,8 @@ internal class Pauses(private val voice: (FloatArray) -> Float) {
         private const val WORD = 8
         /** The detector is late: this many steps before those it calls speech are the word's beginning. */
         private const val BEFORE = 8
+        /** What is this near to a word of his belongs to it, however quiet: people drop their voice within a sentence. */
+        private const val NEAR = (Dealer.AFTER * Recording.RATE / 1000 / STEP).toInt()
     }
 
     /** A word this loud is his. 0 in the first message, which is all his. */
@@ -54,6 +56,8 @@ internal class Pauses(private val voice: (FloatArray) -> Float) {
     /** How loud each step of this message is, and which of them are speech. */
     private var all = ArrayList<Double>()
     private var speech = ArrayList<Boolean>()
+    /** And which are as loud as he is, where [limit] tells that. */
+    private var loud = ArrayList<Boolean>()
 
     /** He has said something. */
     val spoke get() = last >= 0
@@ -75,6 +79,19 @@ internal class Pauses(private val voice: (FloatArray) -> Float) {
         val steps = (millis * Recording.RATE / 1000 / STEP).toInt()
         all = ArrayList(all.takeLast(steps))
         speech = ArrayList(speech.takeLast(steps))
+        loud = ArrayList(loud.takeLast(steps))
+    }
+
+    /**
+     * In the first MILLIS of this message, which he spoke in, somebody also said something much more quietly, apart from
+     * his words. Alone it would not go, so it must not go along with them either.
+     */
+    fun beside(millis: Long): Boolean {
+        if (limit <= 0 || !spoke) return false
+        val apart = (0 until minOf(all.size, (millis * Recording.RATE / 1000 / STEP).toInt())).map { i ->
+            speech[i] && (maxOf(0, i - NEAR)..minOf(i + NEAR, loud.size - 1)).none { loud[it] }
+        }
+        return apart.windowed(OF, partialWindows = true).any { it.count { quiet -> quiet } >= LEAST }
     }
 
     /** He has said nothing in the first MILLIS, is not beginning to, and nobody is in the middle of something. */
@@ -95,18 +112,23 @@ internal class Pauses(private val voice: (FloatArray) -> Float) {
     /** Step I is part of a word. */
     private fun word(i: Int) = (i..minOf(i + BEFORE, speech.size - 1)).any { speech[it] }
 
-    private fun without(level: Double): Double {
+    private fun without(level: Double, noise: Double = room()) = sqrt(maxOf(level * level - noise * noise, 0.0))
+
+    private fun room(): Double {
         val room = all.filterIndexed { i, _ -> !word(i) }.sorted()
-        val noise = if (room.size < OF || room.size == all.size) 0.0 else room[room.size * 3 / 4]
-        return sqrt(maxOf(level * level - noise * noise, 0.0))
+        return if (room.size < OF || room.size == all.size) 0.0 else room[room.size * 3 / 4]
     }
 
     /** What was just said was as loud as he is, for as long as a short word. */
     private fun his(): Boolean {
-        val lately = (maxOf(0, all.size - OF - BEFORE) until all.size).map { if (word(it)) all[it] else 0.0 }
-        val stretch = lately.windowed(WORD) { it.sorted()[WORD / 2 - 1] }.maxOrNull() ?: 0.0
+        val from = maxOf(0, all.size - OF - BEFORE)
+        val stretches = (from until all.size).map { if (word(it)) all[it] else 0.0 }.windowed(WORD) { it.sorted()[WORD / 2 - 1] }
         // The room only takes from it.
-        return stretch >= limit && without(stretch) >= limit
+        if (stretches.none { it >= limit }) return false
+        val noise = room()
+        val his = stretches.indices.filter { stretches[it] >= limit && without(stretches[it], noise) >= limit }
+        for (i in his) for (step in from + i until from + i + WORD) loud[step] = true
+        return his.isNotEmpty()
     }
 
     private fun median(of: List<Double>) = of.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
@@ -130,6 +152,7 @@ internal class Pauses(private val voice: (FloatArray) -> Float) {
         val heard = any.count { it } >= LEAST
         if (heard) lastAny = at
         speech += speaking
+        loud += false
         all += sqrt(held.sumOf { it.toDouble() * it } / STEP)
         if (limit > 0) { if (heard && his()) last = at; return }
         val levels = all.takeLast(LEVELS)

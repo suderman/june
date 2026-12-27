@@ -144,6 +144,42 @@ class TurnTest {
         assertTrue("claps are no word of his", deal(500 to 20, *claps, 1000 to 20, room = room, wait = 60_000).third[0].softer)
     }
 
+    @Test fun aQuietVoiceDoesNotGoAlongWithHis() {
+        val him = { Room().apply { his = 9000 / 32768.0 } }
+        fun first(vararg sound: Pair<Int, Int>) = deal(500 to 20, *sound, 3000 to 20, room = him(), wait = 60_000).third[0]
+        // Alone it does not go, and beside his words it is marked: before them, between them, and as short as a word.
+        assertTrue(first(3000 to 1500).softer)
+        for (gap in 0..2300 step 100) {
+            val before = first(3000 to 1500, gap to 20, 1700 to 9000)
+            assertTrue("$gap ms before", before.beside)
+            assertFalse("he spoke in it", before.softer)
+            assertTrue(before.spoke)
+        }
+        assertTrue(first(1000 to 9000, 700 to 20, 700 to 1500, 700 to 20, 1000 to 9000).beside)
+        assertTrue(first(320 to 1500, 1000 to 20, 1000 to 9000).beside)
+        // Near a word of his it is his: people drop their voice, at the beginning of a sentence too.
+        assertFalse(first(320 to 1500, 200 to 20, 1000 to 9000).beside)
+        assertFalse(first(1000 to 9000, 400 to 1500, 1000 to 9000).beside)
+        // His own softer words are no other voice, nor is what is no speech.
+        assertFalse(first(1000 to 3500, 1000 to 20, 1000 to 9000).beside)
+        assertFalse(first(3000 to 900, 1000 to 20, 1000 to 9000).beside)
+        assertFalse(first(1700 to 9000).beside)
+        // Somebody who talks on after his answer is in the next message, or is marked when a hold cuts that short.
+        val (_, _, two) = deal(500 to 20, 1000 to 9000, 300 to 20, 4000 to 1500, 3000 to 20, room = him(), wait = 60_000)
+        assertFalse(two[0].beside)
+        assertTrue(two[1].softer)
+        assertTrue(deal(500 to 20, 1000 to 9000, 300 to 20, 2200 to 1500, room = him(), wait = 60_000).third[0].beside)
+        assertTrue("without a breath between", deal(500 to 20, 1000 to 9000, 4000 to 1500, 3000 to 20, room = him(), wait = 60_000).third[0].beside)
+        // The message he holds for is his, whatever is in it, and what follows it is judged by it.
+        val held = deal(3000 to 1500, 1000 to 20, 1000 to 9000, 3000 to 20, 1500 to 1500, 1000 to 20, 1000 to 9000, 3000 to 20, held = true).third
+        assertEquals(listOf(false, true), held.take(2).map { it.beside })
+        // The next message is not blamed for it.
+        val after = deal(500 to 20, 1000 to 1500, 1000 to 20, 1000 to 9000, 3000 to 20, 1000 to 9000, 3000 to 20, room = him(), wait = 60_000).third
+        assertEquals(listOf(true, false), after.take(2).map { it.beside })
+        // Nor does his voice in the one before make the beginning of it his.
+        assertTrue(deal(100 to 20, 2500 to 9000, 1000 to 20, 700 to 1500, 1300 to 20, 1000 to 9000, 3000 to 20, room = him(), wait = 60_000).third[1].beside)
+    }
+
     @Test fun whoseVoiceItIsShowsBesideHisFirstMessage() {
         fun softer(second: Int, room: Room = Room()) = deal(1000 to 9000, 3000 to 20, 1000 to second, 3000 to 20, room = room).third[1]
         assertFalse("half as loud, he is still himself", softer(4500).softer)

@@ -68,6 +68,8 @@ internal class Recording(private val limit: Int = LIMIT) {
     /** The voice detector heard somebody in it, and how loud it was says that this was not him (Turn.kt). */
     @Volatile var voiced = false
     @Volatile var softer = false
+    /** He spoke in it, and apart from his words there is a voice much quieter than his. */
+    @Volatile var beside = false
     /** He spoke in it, loudly enough to be sure of. */
     @Volatile var spoke = false
     private fun loud() = Loud.of(synchronized(more) { ShortArray(size / 2) { sample(kept, it).toShort() } })
@@ -223,7 +225,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
         val now = recording ?: return
         if (stage != Stage.Recording && stage != Stage.Kept) return
         // On June's screen it is he who sends it.
-        if (stage == Stage.Recording) microphone.close() else doubt = null
+        if (stage == Stage.Recording) microphone.close()
         notice = ""
         away = outside
         stage = Stage.Working
@@ -237,7 +239,8 @@ internal class Dictating(private val microphone: Microphone, private val hearing
             now.millis < Recording.SHORTEST || got != null && blank && now.quiet -> nothing()
             got == null -> keep("The words could not be made out.", "Retry")
             blank -> { failed = true; keep("No words could be made out.", "Retry") }
-            doubt != null -> keep(doubt!!, "Send")
+            // He is told once, also when its words were only found on another try.
+            doubt != null -> { val why = doubt!!; doubt = null; keep(why, "Send") }
             got.missed && !told -> { told = true; keep("Part of it was not made out. Send the rest?", "Send") }
             else -> {
                 stage = Stage.Sending

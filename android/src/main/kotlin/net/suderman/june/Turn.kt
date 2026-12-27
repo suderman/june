@@ -120,7 +120,7 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
 
     /** The first message says how loud he is, and every other whether it is his. */
     private fun judge() {
-        if (pauses.limit > 0) message.softer = !pauses.spoke
+        if (pauses.limit > 0) { message.softer = !pauses.spoke; message.beside = pauses.beside(message.millis) }
         else if (message.voiced || !message.silent) room.his = pauses.own()
     }
 

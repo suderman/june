@@ -190,18 +190,21 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
         var lacks by remember(resumed) { mutableStateOf(if (HandsFree.on) HandsFree.PERMISSIONS.filter { context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED } else emptyList()) }
         val asked = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { given ->
             lacks = HandsFree.PERMISSIONS.filter { given[it] != true }
-            if (HandsFree.PERMISSIONS.take(2).none { it in lacks }) HandsFree.switch(context, true)
+            if (lacks.isEmpty()) HandsFree.switch(context, true)
         }
+        val shows = remember(resumed, lacks) { Listening.allowed(context, locked = true) }
         Setting("Hands-free", when {
             !HandsFree.on -> "off"
+            lacks.isNotEmpty() -> "on · not allowed"
+            !shows -> "on · its notification is hidden"
             JuneInteractionService.current == null -> "on · June is not the assistant"
             else -> when (HandsFree.buds) { Buds.State.Off -> "on · no earbuds"; Buds.State.Connecting -> "on · connecting"; Buds.State.Ready -> "on · ready"; Buds.State.Lost -> "on · earbuds not reached" }
         }, p) { if (HandsFree.on) HandsFree.switch(context, false) else asked.launch(HandsFree.PERMISSIONS) }
         Text(
             "Touch and hold an earbud to talk to June with the phone locked. After each answer the microphone opens again by itself for six seconds. For Pixel Buds." + when {
-                lacks.isEmpty() -> ""
-                HandsFree.PERMISSIONS.take(2).any { it in lacks } -> " It needs the microphone and nearby devices, which Android's settings for June can allow."
-                else -> " Without notifications you do not see that June listens, cannot stop her there, and are not told when a message was not sent."
+                lacks.isNotEmpty() -> " It needs the microphone, nearby devices and notifications, which Android's settings for June can allow. The notification shows that June listens, and stops her."
+                HandsFree.on && !shows -> " Its notification shows that June listens, and stops her, and Android's settings hide it. June does not listen where it does not show. Turn on June's notifications and the one named Hands-free, not as silent, and notifications on the lock screen."
+                else -> ""
             }, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted)
     }
     val unfinished = remember(resumed, removed) { VoiceFiles.unfinished(context) }

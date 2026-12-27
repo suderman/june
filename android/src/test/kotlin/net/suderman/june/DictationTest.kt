@@ -262,6 +262,13 @@ class DictationTest {
         assertFalse("there are words in it", message.noise)
         message.finish()
         assertEquals(listOf("Yeah."), outbox)
+        // Nor does it go when its words are only found on another try: he has not been told.
+        hears("")
+        message.finish(); hearing.says("Yeah.")
+        assertEquals("Not his voice.", message.notice)
+        assertEquals(1, outbox.size)
+        message.finish()
+        assertEquals(listOf("Yeah.", "Yeah."), outbox)
         // The next one is not.
         message.start(); microphone.into!!.add(pcm(1000, 3000)); microphone.started!!(); message.finish(); hearing.says("Yes.")
         assertEquals("Yes.", outbox.last())

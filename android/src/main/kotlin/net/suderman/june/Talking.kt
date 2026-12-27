@@ -11,7 +11,7 @@ internal enum class Tone { Listening, Sent, Closed }
 internal interface Phone {
     /** Why now is no time for it, or null: no headphones, a call, a recording on June's screen, or no longer allowed. */
     fun refuses(): String?
-    /** Stay awake and hold the notification until [end]. READY tells, in a moment and unless it has ended, whether Android allows it. */
+    /** Stay awake and hold the notification until [end]. READY tells, in a moment and unless it has ended, whether Android allows it and shows it. Again, it shows it anew. */
     fun begin(ready: (Boolean) -> Unit)
     /** OPEN while the microphone is. */
     fun shows(stage: Talking.Stage, open: Boolean)
@@ -66,7 +66,8 @@ internal class Reply(val item: String, val answer: Boolean, val to: String)
  * he goes on, that is his next message (Turn.kt), and June's words about the one before wait until it is sent. What he
  * said is only ever thrown away when it is no louder than the room, or when he stops it himself. What nobody's voice was
  * heard in, or a voice much quieter than his, is kept and not sent: a recogniser finds words in noise, June would answer
- * them, and that would open the microphone again, with nobody there.
+ * them, and that would open the microphone again, with nobody there. A message with such a voice beside his own is kept
+ * whole. It may be somebody else's, and it may be his own soft "don't", without which the rest would say the opposite.
  */
 internal class Talking(private val phone: Phone, private val replies: Replies, private val later: Later,
     private val open: (Long, Told) -> Turn, private val make: (String) -> Dictating) {
@@ -124,7 +125,11 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         override fun paused(next: Recording) {
             val done = message
             message = message(next)
-            if (ear === this) send(done) else settle(done)
+            when {
+                ear !== this -> settle(done)
+                goes(done) -> send(done)
+                else -> { withhold(this, done); if (sounding == null) resume() }
+            }
         }
 
         override fun silent() { if (ear === this) { shut = true; close() } }
@@ -135,7 +140,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 
         /** It may go without his seeing it: his voice is in it, or he began it with a hold and ended it with another. */
         fun goes(message: Message) = message.holds && message.text.recording!!.let {
-            it.voiced && !it.softer && !(it.spoke && shut && !ended && message === this.message) || ended && wait == FIRST && message === first
+            it.voiced && !it.softer && !it.beside && !(it.spoke && shut && !ended && message === this.message) || ended && wait == FIRST && message === first
         }
 
         /** What becomes of it without the exchange. True if there is something in it. */
@@ -145,7 +150,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
                 dropped || !holds -> message.text.cancel()
                 why != null -> message.text.stop(why!!)
                 else -> {
-                    if (!goes(message)) message.text.doubt = message.text.recording!!.let { if (!it.voiced) "No voice was heard in it, so it was not sent." else if (it.softer) "It was much quieter than you, so it was not sent." else "It was cut off, so it was not sent." }
+                    if (!goes(message)) message.text.doubt = message.text.recording!!.let { if (!it.voiced) "No voice was heard in it, so it was not sent." else if (it.softer) "It was much quieter than you, so it was not sent." else if (it.beside) "Part of it was much quieter than the rest, so it was not sent." else "It was cut off, so it was not sent." }
                     finish(message)
                 }
             }
@@ -196,9 +201,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
             stage == Stage.Idle -> {
                 if (phone.refuses() != null) return end(Tone.Closed)
                 round++
-                settled = false
-                stage = Stage.Listening
-                phone.begin { up -> if (up) { replies.open(); listen(FIRST) } else end(Tone.Closed) }
+                listen(FIRST) { replies.open() }
             }
             // It goes, or closes, once all of it is in.
             stage == Stage.Listening -> if (settled) { calm(); settled = false; ear?.let { it.ended = true; it.close() } }
@@ -224,11 +227,14 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         finished.forEach { it.text.hold("Stopped before it was sent.") }
     }
 
-    /** The headphones or the sound went, or a call came. What he has said so far is kept for June's screen, and a notification says so. */
-    fun interrupted(why: String) {
+    /**
+     * The headphones or the sound went, or a call came. What he has said so far is kept for June's screen, and a
+     * notification says so. TONE is for when he can still hear one.
+     */
+    fun interrupted(why: String, tone: Tone? = null) {
         if (stage == Stage.Idle) return
         ear?.let { if (it.why == null) it.why = why }
-        end(null)
+        end(tone)
     }
 
     private fun message(sound: Recording): Message {
@@ -240,14 +246,19 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         return made
     }
 
-    private fun listen(wait: Long) {
+    /** Open the microphone, by a hold or by itself, but only once he can see that and stop it. BEGUN when it may. */
+    private fun listen(wait: Long, begun: () -> Unit = {}) {
         calm()
         sounding = null
         if (phone.refuses() != null) return end(Tone.Closed)
-        stage = Stage.Listening
         settled = false
-        if (!phone.call()) return end(Tone.Closed)
-        ear = Ear(wait)
+        stage = Stage.Listening
+        phone.begin { up ->
+            // It may have rung meanwhile.
+            if (!up || phone.refuses() != null) return@begin end(Tone.Closed)
+            begun()
+            if (phone.call()) ear = Ear(wait) else end(Tone.Closed)
+        }
     }
 
     /** He speaks. After a pause, that is his message now, and what June says about the one before waits. */
@@ -298,16 +309,23 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         missed = true
     }
 
+    /** MESSAGE is kept, and he is told. */
+    private fun withhold(from: Ear, message: Message) { misses(message); from.settle(message) }
+
     /** The microphone is closed, and LAST has all it heard. */
     private fun heard(last: Ear) {
         ear = null
         val cut = last.why != null || last.full
         when {
             !cut && last.goes(last.message) -> send(last.message)
-            cut && last.message.holds -> { last.settle(last.message); if (last.full) phone.full(); end(Tone.Closed) }
-            else -> {
-                misses(last.message)
+            cut && last.message.holds -> {
+                // That notice says it goes.
+                if (last.full && last.goes(last.message)) phone.full()
                 last.settle(last.message)
+                end(Tone.Closed)
+            }
+            else -> {
+                withhold(last, last.message)
                 // The tone goes on, or he has been told.
                 if (sounding == null) resume()
             }
