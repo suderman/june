@@ -231,6 +231,38 @@
    }
   },
   {
+   "about": "a message spoken to the phone says so, whatever the daemon lists",
+   "entry": {
+    "id": "out-1a1a1a1a-1111-4111-8111-111111111111",
+    "kind": "chat",
+    "text": "Remind me to water the ferns.",
+    "writtenAt": 1795950000000,
+    "writtenZone": "America/Edmonton",
+    "boot": 12,
+    "elapsed": 5000000,
+    "whenBusy": "steer",
+    "state": "sending",
+    "attempts": 1,
+    "voice": true
+   },
+   "features": [],
+   "clock": {
+    "now": 1795950003000,
+    "boot": 12,
+    "elapsed": 5003000
+   },
+   "frame": {
+    "op": "submit",
+    "requestId": "out-1a1a1a1a-1111-4111-8111-111111111111",
+    "source": "app",
+    "text": "Remind me to water the ferns.",
+    "whenBusy": "steer",
+    "voice": true
+   },
+   "received": 1795950003500,
+   "written": null
+  },
+  {
    "about": "sent 2 h 35 min late in the same boot after the wall clock jumped back: the monotonic age wins, and a late message queues behind a busy June",
    "entry": {
     "id": "out-22222222-2222-4222-8222-222222222222",

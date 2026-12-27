@@ -19,6 +19,8 @@
     <!-- Speech.kt: telling one pair of Bluetooth headphones from another, so Automatic is remembered for the right ones. Asked
          for in the speech menu. June connects to nothing herself. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Dictation.kt: the microphone button beside the words. Asked for on its first tap; the sound stays on the phone. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Speaking.kt: finishing a reply after Jon leaves June, and speaking one that arrives while she is closed. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -145,6 +147,8 @@
         <!-- The phone's own voice, in a process of its own (PocketService.kt), and the way in for its files, which refuses
              every caller but the adb shell (VoiceFiles.kt). -->
         <service android:name=".PocketService" android:exported="false" android:process=":voice" />
+        <!-- Speech to words for the microphone button, beside the voice (HearingService.kt). -->
+        <service android:name=".HearingService" android:exported="false" android:process=":voice" />
         <!-- June as the phone's text-to-speech engine, in the same process (JuneTts.kt). Android's settings offer her. -->
         <service android:name=".JuneTts" android:exported="true" android:process=":voice" android:label="June">
             <intent-filter>

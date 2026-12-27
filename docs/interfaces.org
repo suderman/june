@@ -638,6 +638,8 @@ June's reply text deltas -> speakable rendering -> sentence chunks -> TTS -> aud
 4. Spoken patter during long waits, and avatar mouth sync.
 
 ** Speech recognition
+On the phone this is built, and it recognises speech itself instead of sending audio to the daemon (Jon, 2026-12-27); see [[file:usage.org::*Talk to June on the phone][Talk to June on the phone]]. The rest of this section is the October 2026 plan.
+
 - Local: NVIDIA Parakeet TDT 0.6B v2 (English, strong accuracy, batch) and Nemotron Speech Streaming 0.6B (cache-aware streaming, made for live agents) both fit easily in 16 GB beside a TTS model. sherpa-onnx runs Parakeet and Silero VAD from C++ with Node bindings, which might keep everything inside the daemon process without a Python service; NeMo is the fallback.
 - Cloud: Deepgram (Nova-3, and Flux with built-in end-of-turn detection, about $0.0065 per minute), ElevenLabs Scribe v2 Realtime (about $0.39 per hour), and OpenAI's transcription models.
 - Unknowns to measure: accuracy on the user's own technical vocabulary and family names, keyword boosting, latency to final transcript, and how much a local model costs in GPU memory and power while idle.

@@ -294,7 +294,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     }
 
     /** Another app has the sound: drop what was being said, and go on listening for new replies. */
-    private fun hush() = choose(mode, restore = true)
+    internal fun hush() = choose(mode, restore = true)
 
     /** This phone's voice failed, not the output: drop what was queued and keep the mode. Never try kit's instead. */
     private fun broken() {
@@ -322,6 +322,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     }
 
     private fun start(ticket: String, sound: () -> Sound) {
+        // Never into Jon's own recording: the words are on the screen, and he can play them.
+        if (Dictation.recording) return hush()
         runCatching { play(sound(), ticket) }.onFailure { cancel(); state = "unavailable" }
     }
 

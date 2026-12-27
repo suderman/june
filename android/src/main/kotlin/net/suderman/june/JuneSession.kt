@@ -170,6 +170,8 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         dismissal?.let { runCatching { context.unregisterReceiver(it) } }
         dismissal = null
         stopWatchingUnlock()
+        // Over June's own full screen the sheet never showed, and what is being said there goes on.
+        if (!overJune) Dictation.left()
         Speaking.leave(context, link)
         // A voice-interaction session, not an activity: no pause or stop of its own saves the draft, so hiding does.
         Outbox.flush()

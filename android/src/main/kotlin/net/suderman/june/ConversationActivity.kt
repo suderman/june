@@ -191,6 +191,8 @@ class ConversationActivity : ComponentActivity() {
 
     override fun onStop() {
         Outbox.flush()
+        // Turning the phone makes the screen again and leaves nothing.
+        if (!isChangingConfigurations) Dictation.left()
         Speaking.leave(this, link)
         super.onStop()
     }

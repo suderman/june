@@ -171,9 +171,11 @@ private fun Setting(name: String, value: String, p: Style.Palette, onTap: (() ->
 private fun VoiceSettings(resumed: Int, p: Style.Palette) {
     val context = LocalContext.current
     var removed by remember { mutableStateOf(0) }
-    var asking by remember { mutableStateOf(false) }
+    /** The set of files Jon is asked about removing. */
+    var asking by remember { mutableStateOf("") }
     val installed = remember(resumed, removed) { Pocket.files(context).isDirectory }
-    Setting("Pocket TTS", if (installed) "remove" else "not set up", p, if (installed) ({ asking = true }) else null)
+    val hears = remember(resumed, removed) { Ear.installed(context) }
+    Setting("Pocket TTS", if (installed) "remove" else "not set up", p, if (installed) ({ asking = "voice" }) else null)
     if (installed) {
         val chosen = remember(resumed, removed) { VoiceSync.name(context) }
         Setting("Recording", chosen ?: "as set up", p)
@@ -183,16 +185,19 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
             runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
+    Setting("Microphone button", if (hears) "remove" else "not set up", p, if (hears) ({ asking = "hearing" }) else null)
     Text(
-        (if (installed) "" else "Set up from a computer with nix run .#android-voice. ") +
-            "Pocket TTS by Kyutai, CC BY 4.0. ONNX export by KevinAHM. Runs on ONNX Runtime, © Microsoft Corporation, MIT License.",
+        (if (installed) "" else "Set up the voice from a computer with nix run .#android-voice. ") +
+            (if (hears) "" else "Set up the microphone button with nix run .#android-hearing. ") +
+            "Pocket TTS by Kyutai, CC BY 4.0. ONNX export by KevinAHM. Speech is recognised on this phone by Parakeet TDT 0.6B v2 by NVIDIA, CC BY 4.0. " +
+            "ONNX export by the sherpa-onnx project. Both run on ONNX Runtime, © Microsoft Corporation, MIT License.",
         Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted,
     )
-    if (asking) AlertDialog(
-        onDismissRequest = { asking = false },
-        confirmButton = { TextButton(onClick = { VoiceFiles.remove(context); removed++; asking = false }) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
-        title = { Text("Remove the voice from this phone?") },
+    if (asking.isNotEmpty()) AlertDialog(
+        onDismissRequest = { asking = "" },
+        confirmButton = { TextButton(onClick = { if (asking == "voice") VoiceFiles.remove(context) else VoiceFiles.removeHearing(context); removed++; asking = "" }) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { asking = "" }) { Text("Cancel") } },
+        title = { Text(if (asking == "voice") "Remove the voice from this phone?" else "Remove the microphone button's files from this phone?") },
         text = { Text("Setting it up again needs a computer.") },
     )
 }

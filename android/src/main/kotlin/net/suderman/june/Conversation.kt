@@ -71,6 +71,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
@@ -748,7 +751,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         var keeping by remember { mutableStateOf(false) }
         // Why Send did nothing (a command offline, /new, a message that could not be kept), until the words change.
         var sendNotice by remember { mutableStateOf("") }
-        LaunchedEffect(Outbox.draft) { sendNotice = "" }
+        // A spoken message (Dictation.kt): its button shows once this phone can recognise speech.
+        val dictation = remember { Dictation.of(context) }
+        var hears by remember { mutableStateOf(Ear.installed(context)) }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { hears = Ear.installed(context); onPauseOrDispose {} }
+        LaunchedEffect(chat && !onDays) { if (!chat || onDays) dictation.left() }
+        // A kept recording says why in its own bar.
+        val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""
+        val sentBefore = remember { dictation.sent }
+        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) link.backToToday() }
+        LaunchedEffect(Outbox.draft) { sendNotice = ""; if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
         // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
         LaunchedEffect(Unit) { Delivery.refresh(context) }
         val canSend = anything && !keeping
@@ -862,6 +874,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         Text("✕", fontSize = 15.sp, color = palette.muted)
                     }
                 }
+                if (spokenNotice.isNotEmpty()) Text(
+                    spokenNotice, color = palette.accent, fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
                 if (sendNotice.isNotEmpty()) Text(sendNotice, color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (Outbox.notice.isNotEmpty()) Text("not attached: ${Outbox.notice}", color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
@@ -875,6 +891,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 canSend = canSend,
                 onSend = send,
                 speech = link,
+                dictating = dictation.takeIf { (hears && !anything) || it.stage != Dictating.Stage.Idle },
                 onRecentImage = addRecent,
                 modifier = mod,
                 fieldModifier = Modifier.focusRequester(words),
@@ -1048,7 +1065,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             },
                     ) {
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
-                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty())) {
+                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
                             Box(
                                 Modifier.fillMaxWidth()
                                     .clipToBounds()

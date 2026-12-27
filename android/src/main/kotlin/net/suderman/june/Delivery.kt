@@ -50,9 +50,9 @@ object Delivery {
      * Keeps a message in the outbox, then calls DONE on the main thread with null, or with why it could not be kept (the
      * caller then keeps the draft), and sends it. Attachments are their descriptions and bytes. REPLACE, an edited
      * capture's entry, leaves the outbox once the new one is kept, before any pass could send it; if it was already on
-     * its way or delivered, both go.
+     * its way or delivered, both go. VOICE is a message he spoke.
      */
-    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, where: String = "", done: (Throwable?) -> Unit) {
+    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, where: String = "", voice: Boolean = false, done: (Throwable?) -> Unit) {
         val app = context.applicationContext
         val written = written(app)
         io.execute {
@@ -61,7 +61,7 @@ object Delivery {
             // process at any moment. Neither failing keeps DONE from running or the pass from starting (OutboxSteps).
             OutboxSteps.run(
                 change = {
-                    q.add(SendQueue.newId(), kind, text, attachments, written, where = where)
+                    q.add(SendQueue.newId(), kind, text, attachments, written, where = where, voice = voice)
                     if (replace != null) runCatching { q.take(replace) }
                     true
                 },

@@ -50,7 +50,8 @@ class JuneTts : TextToSpeechService() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
         // As PocketService.kt: the process holds half a gigabyte, and Android would keep it cached.
-        if (!PocketService.alive) Process.killProcess(Process.myPid())
+        if (PocketService.alive) return
+        if (HearingService.alive) thread { VoiceRoom.close() } else Process.killProcess(Process.myPid())
     }
 
     /** Let the voice's memory go after a while without words. */

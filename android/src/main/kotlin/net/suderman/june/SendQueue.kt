@@ -20,7 +20,8 @@ data class QueuedFile(val key: String, val name: String, val mimeType: String, v
  * or Add; [boot] and [elapsed] are the phone's boot count and monotonic clock then, so a later attempt in the same boot
  * can say how long ago that was without trusting the wall clock. [state] is queued, sending, accepted (delivered, words
  * kept until the conversation shows them), failed (refused, with [error]) or done (a tombstone without words). A
- * capture from the desk carries [where], what the desk showed ("the desk, open lens: WORK"), for June to place it.
+ * capture from the desk carries [where], what the desk showed ("the desk, open lens: WORK"), for June to place it. [voice] is
+ * a message Jon spoke (Dictation.kt), which June may answer in words made to be heard.
  */
 data class QueuedEntry(
     val id: String,
@@ -39,6 +40,7 @@ data class QueuedEntry(
     val submissionId: Long = 0,
     val doneAt: Long = 0,
     val where: String = "",
+    val voice: Boolean = false,
 ) {
     val waiting get() = state == QUEUED || state == SENDING
 
@@ -96,7 +98,7 @@ class SendQueue(private val dir: File) {
      * Keeps a new message before anything else happens to it: its attachments' bytes into its own folder, then the list.
      * Throws when it could not be kept, leaving nothing behind, so the caller keeps the draft.
      */
-    fun add(id: String, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, written: WrittenClock, whenBusy: String = if (kind == "capture") "followUp" else "steer", where: String = ""): QueuedEntry {
+    fun add(id: String, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, written: WrittenClock, whenBusy: String = if (kind == "capture") "followUp" else "steer", where: String = "", voice: Boolean = false): QueuedEntry {
         require(valid(id)) { "bad id" }
         require(kind == "chat" || kind == "capture") { "bad kind" }
         require(kind == "chat" || attachments.isEmpty()) { "a capture is text only" }
@@ -111,7 +113,7 @@ class SendQueue(private val dir: File) {
                     write(File(folder, file.key), bytes)
                 }
             }
-            val entry = QueuedEntry(id, kind, text, attachments.map { it.first }, written.at, written.zone, written.boot, written.elapsed, whenBusy, where = if (kind == "capture") where.take(WHERE_MAX) else "")
+            val entry = QueuedEntry(id, kind, text, attachments.map { it.first }, written.at, written.zone, written.boot, written.elapsed, whenBusy, where = if (kind == "capture") where.take(WHERE_MAX) else "", voice = voice)
             change { entries -> if (entries.any { it.id == id }) error("id already queued") else entries + entry }
             return entry
         } catch (e: Throwable) {
@@ -327,6 +329,7 @@ class SendQueue(private val dir: File) {
             .put("whenBusy", e.whenBusy).put("state", e.state).put("attempts", e.attempts).put("error", e.error)
             .put("deliveredAt", e.deliveredAt).put("submissionId", e.submissionId).put("doneAt", e.doneAt)
             .apply { if (e.kind == "capture" && e.where.isNotEmpty()) put("where", e.where) }
+            .apply { if (e.voice) put("voice", true) }
 
         fun entryOf(o: JSONObject): QueuedEntry? {
             val id = o.optString("id")
@@ -347,6 +350,7 @@ class SendQueue(private val dir: File) {
                 o.optString("whenBusy", "steer").takeIf { it == "steer" || it == "followUp" } ?: "followUp",
                 state, o.optInt("attempts"), o.optString("error"), o.optLong("deliveredAt"), o.optLong("submissionId"), o.optLong("doneAt"),
                 if (kind == "capture") o.optString("where").take(WHERE_MAX) else "",
+                o.optBoolean("voice"),
             )
         }
 
@@ -376,6 +380,7 @@ class SendQueue(private val dir: File) {
                 .put("op", "submit").put("requestId", entry.id).put("source", "app")
                 .put("text", if (capture && !clean) "Add a TODO for me: ${entry.text}" else entry.text)
                 .put("whenBusy", if (capture || late) "followUp" else entry.whenBusy)
+            if (entry.voice) request.put("voice", true)
             if (clean) {
                 request.put("kind", "capture")
                 if (entry.where.isNotEmpty()) request.put("where", entry.where)

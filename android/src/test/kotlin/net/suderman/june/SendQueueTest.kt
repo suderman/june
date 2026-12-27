@@ -80,6 +80,16 @@ class SendQueueTest {
     }
 
     @Test
+    fun `a spoken message is still one after the phone restarts`() {
+        val dir = java.nio.file.Files.createTempDirectory("outbox").toFile()
+        val written = WrittenClock(1, "UTC", 1, 1)
+        SendQueue(dir).add(SendQueue.newId(), "chat", "spoken", emptyList(), written, voice = true)
+        SendQueue(dir).add(SendQueue.newId(), "chat", "typed", emptyList(), written)
+        assertEquals(listOf(true, false), SendQueue(dir).entries().map { it.voice })
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun `an attempt ends as its frames say, and only the unauthorized frame is a refusal`() {
         val id = "out-77777777-7777-4777-8777-777777777777"
         for (case in contract.getJSONArray("exchanges").objects()) {

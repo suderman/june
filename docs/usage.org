@@ -200,6 +200,31 @@ She reads English only, in her one voice, with or without a connection. Android'
 
 Any app on the phone can then have June's voice say its words, and can save the sound. Pick another engine to end that.
 
+** Talk to June on the phone
+With the recognition files on the phone, a microphone stands where Send does while the message field is empty and nothing is attached. Typing or attaching something brings Send back. The phone turns the speech into words itself. The sound never leaves it, and June gets only the words.
+
+- Tap the microphone and speak. The bar shows the time and how loud you are. June stops speaking, and other sound pauses. A reply that arrives meanwhile is not read aloud, but can be played afterwards.
+- Tap the arrow to stop and send. The words go as they were heard, without a chance to edit them. They go through the same outbox as a typed message, so this works offline too, and June may answer in words made to be heard.
+- Tap ✕ at any time to throw the recording away.
+- If nothing was heard, June says so and sends nothing. If recognition fails, *Retry* tries the same recording again.
+- Leaving June, moving to another page, a call, or five minutes of speech ends the recording. It is kept, and *Send* or ✕ decides what becomes of it. It is only in memory, so it is lost if Android ends June.
+
+Android asks for the microphone at the first tap. The assistant sheet closes for that question and comes back after it.
+
+To set it up, install the app, attach the phone, and copy the files from a computer. June never downloads them.
+
+#+begin_src sh
+name=sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$name.tar.bz2
+echo "32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775  $name.tar.bz2" | sha256sum -c && tar -xjf $name.tar.bz2
+nix run .#android-hearing -- $name             # add -s SERIAL to choose a phone
+nix run .#android-hearing -- --remove
+#+end_src
+
+The files take about 660 MB. They go over ADB into June's private storage in the same way as the voice, and each one is checked. June's settings on the phone show whether they are there and can remove them. The model is [[https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2][Parakeet TDT 0.6B v2]] by NVIDIA under [[https://creativecommons.org/licenses/by/4.0/][CC BY 4.0]], exported to ONNX by the [[https://github.com/k2-fsa/sherpa-onnx][sherpa-onnx]] project. It hears English only.
+
+It loads at the first tap, in the same process as the voice, and lets go two minutes after the last recording. It takes about 150 MB, plus the model file, which Android keeps in memory only while there is room. Neither the sound nor the words are logged. =adb logcat -s June:I= shows only timings.
+
 * Telegram
 =june telegram= is the Telegram bridge: a separate client of the daemon's socket, run as the =june-telegram= user service when =programs.june.telegram.enable= is set (the default when =programs.june.telegram.allowedUsers= is not empty). It needs =TELEGRAM_BOT_TOKEN= in one of =programs.june.environmentFiles=, and allowed user ids from =telegram.allowedUsers= or =TELEGRAM_ALLOWED_USERS=. It takes text, photos, and other files up to 20 MB with their captions: an image sent as a file goes to June inline like a photo, and any other file lands in her inbox. Voice notes, audio, video, and stickers get a short refusal. It answers with rich Markdown, shows June's reply as a draft while she writes it, keeps patter in one edited message per wait, and offers =/stop=, =/new=, =/status=, =/compact=, and =/help=. June's own notices reach it when the user last spoke there. Its state is =$XDG_STATE_HOME/june/telegram.json=; see "Telegram bridge" in [[file:architecture.org][architecture]].
 

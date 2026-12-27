@@ -60,7 +60,11 @@ test("the daemon admits every submit the phone would send, once, and a resend is
 		const again = await client.request(frame as never);
 		assert.deepEqual(again.type === "accepted" && again.submissionId, submissions.get(frame.requestId), about);
 	}
-	await until(() => faux.state.callCount >= contract.frames.length);
+	// Not a call for each: she may answer two that steer her in one reply.
+	await until(async () => {
+		const kinds = (await daemon.root.context(BG)).entries.map((e) => e.kind).filter((k) => k === "june.input" || k === "pi.assistant");
+		return kinds.filter((k) => k === "june.input").length >= contract.frames.length && kinds.at(-1) === "pi.assistant";
+	});
 	const inputs = (await daemon.root.context(BG)).entries.filter((e) => e.kind === "june.input").map((e) => e.data as Record<string, unknown>);
 	assert.equal(inputs.length, contract.frames.length, "one input each, resends admitted nothing");
 	for (const { about, entry, features, frame } of contract.frames) {
@@ -190,9 +194,9 @@ test("on the desktop's live link an attempt ends as the contract's exchanges say
 });
 
 // The phone's entries as the desktop sends them: no age, source gui, written and sending times only for a daemon that
-// lists `written`, and a late message (by the wall clock, the desktop's only one) behind a busy June.
+// lists `written`, and a late message (by the wall clock, the desktop's only one) behind a busy June. It has no microphone.
 const deskFrames = contract.frames
-	.filter(({ entry }) => entry.kind === "chat")
+	.filter(({ entry }) => entry.kind === "chat" && !("voice" in entry))
 	.map((c) => {
 		const e = c.entry as unknown as { id: string; text: string; writtenAt: number; writtenZone: string; whenBusy: string; files?: { key: string; name: string; mimeType: string; picture: boolean }[] };
 		const data = (c as unknown as { data?: Record<string, string> }).data ?? {};

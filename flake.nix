@@ -45,6 +45,11 @@
       program = "${self.packages.x86_64-linux.android.voice}/bin/june-android-voice";
     };
 
+    apps.x86_64-linux.android-hearing = {
+      type = "app";
+      program = "${self.packages.x86_64-linux.android.hearing}/bin/june-android-hearing";
+    };
+
     # programs.june for Home Manager: the client, the daemon service, and the Org dispatcher.
     homeModules.default = import ./nix/home self;
 

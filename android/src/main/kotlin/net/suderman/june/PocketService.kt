@@ -60,11 +60,16 @@ class PocketService : Service() {
     override fun onBind(intent: Intent): IBinder = inbox.binder
 
     // The process holds half a gigabyte, and Android would keep it cached. While June is the phone's text-to-speech engine
-    // it is shared, and only the voice in it goes, once that rests too (JuneTts.kt).
+    // it is shared, and only the voice in it goes, once that rests too (JuneTts.kt). So it is while it hears (HearingService.kt).
     override fun onDestroy() {
         alive = false
         synchronized(changed) { over = true; wanted = null; changed.notifyAll() }
-        JuneTts.alive?.rest() ?: Process.killProcess(Process.myPid())
+        val shared = JuneTts.alive
+        when {
+            shared != null -> shared.rest()
+            HearingService.alive -> thread { VoiceRoom.close() }
+            else -> Process.killProcess(Process.myPid())
+        }
     }
 
     private fun tell(request: Request, what: Int, pcm: ByteArray? = null) {

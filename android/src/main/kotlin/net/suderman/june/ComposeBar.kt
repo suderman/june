@@ -9,14 +9,18 @@ import android.provider.MediaStore
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +31,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,13 +42,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
@@ -52,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** One recent gallery image: its MediaStore row ID (so repeated taps skip already-attached ones) and content URI. */
 data class GalleryImage(val id: Long, val uri: Uri)
@@ -87,9 +102,11 @@ object RecentGallery {
  * SUGGESTION is what the agent will likely hear next (src/suggest.ts), offered on a line above the words while the box is
  * empty and ON_SEND_SUGGESTION is given (Jon, 2026-12-21): its arrow sends it as it is, a tap on its words puts it in the
  * box to edit with the keyboard up, ✕ puts it away for this turn, and typing ignores it. The box is never filled.
+ *
+ * With DICTATING (Dictation.kt) and nothing to send, a microphone stands in for the arrow. A recording takes the whole bar.
  */
 @Composable
-fun ComposeBar(
+internal fun ComposeBar(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
     placeholder: String,
@@ -105,6 +122,7 @@ fun ComposeBar(
     suggestion: String = "",
     onSendSuggestion: ((String) -> Unit)? = null,
     speech: Link? = null,
+    dictating: Dictating? = null,
     attachMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -175,7 +193,18 @@ fun ComposeBar(
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", style = TextStyle(color = muted, fontSize = 14.sp)) }
     }
-    Row(
+    val start: () -> Unit = {
+        // Before the microphone opens, so she is not heard in it.
+        speech?.speech?.let { if (it.busy) it.hush() }
+        dictating?.start()
+    }
+    val askMicrophone = if (dictating != null && LocalActivityResultRegistryOwner.current != null) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) start() else dictating.notice = MICROPHONE_REFUSED
+        }
+    } else null
+    if (dictating != null && dictating.stage != Dictating.Stage.Idle) DictationRow(dictating, palette, action, actionInk)
+    else Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -225,7 +254,20 @@ fun ComposeBar(
                 }
             },
         )
-        Box(
+        if (dictating != null && !canSend && value.text.isEmpty()) Box(
+            Modifier
+                .size(36.dp)
+                .background(action, CircleShape)
+                .clickable(onClickLabel = "Record a message", role = Role.Button) {
+                    when {
+                        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> start()
+                        askMicrophone != null -> askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                        else -> { AttachActivity.open(context, "microphone", fromSheet = true); leave() }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) { Icon(MicrophoneIcon, "Record a message", Modifier.size(20.dp), tint = actionInk) }
+        else Box(
             Modifier
                 .size(36.dp)
                 .background(if (canSend) action else pillBg, CircleShape)
@@ -238,6 +280,69 @@ fun ComposeBar(
     }
 }
 
+internal const val MICROPHONE_REFUSED = "June may not use the microphone. Allow it for her in Android's settings."
+
+/** The bar while a spoken message is recorded, recognised, or kept: throw it away on the left, stop or send on the right. */
+@Composable
+private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: Color, actionInk: Color) {
+    val stage = dictating.stage
+    val recording = stage == Dictating.Stage.Recording
+    val working = stage == Dictating.Stage.Working
+    // The last few seconds' loudness, a bar for each tenth, and the time.
+    var levels by remember { mutableStateOf(emptyList<Float>()) }
+    var seconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(recording) {
+        while (true) {
+            val now = dictating.recording ?: break
+            seconds = now.millis / 1000
+            if (!recording) break
+            levels = (levels + now.level).takeLast(BARS)
+            delay(100)
+        }
+    }
+    // A long message has no touches in it to keep the screen on, and the screen going off would end it.
+    val view = LocalView.current
+    DisposableEffect(recording) {
+        view.keepScreenOn = recording
+        onDispose { view.keepScreenOn = false }
+    }
+    val style = TextStyle(color = palette.pageInk, fontSize = 15.sp, lineHeight = 20.sp)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(36.dp).clickable(onClickLabel = "Throw the recording away", role = Role.Button) { dictating.cancel() }
+                .semantics { contentDescription = "Throw the recording away" },
+            contentAlignment = Alignment.Center,
+        ) { BasicText("✕", Modifier.clearAndSetSemantics {}, style = style.copy(color = palette.muted)) }
+        BasicText("%d:%02d".format(seconds / 60, seconds % 60), Modifier.padding(horizontal = 6.dp), style = style.copy(fontFeatureSettings = "tnum"))
+        if (recording) Canvas(Modifier.weight(1f).height(24.dp).padding(horizontal = 6.dp)) {
+            val step = size.width / BARS
+            for ((i, level) in levels.withIndex()) {
+                val tall = maxOf(step / 2, size.height * level)
+                val x = size.width - (levels.size - i - 0.5f) * step
+                drawLine(action, Offset(x, (size.height - tall) / 2), Offset(x, (size.height + tall) / 2), step / 2, StrokeCap.Round)
+            }
+        } else BasicText(
+            if (working) "Working out the words…" else dictating.notice,
+            Modifier.weight(1f).padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = style.copy(color = if (working) palette.muted else palette.pageInk, fontSize = 14.sp),
+        )
+        if (!working) {
+            val label = if (recording) "Stop and send" else "${dictating.again} the recording"
+            Row(
+                Modifier.height(36.dp).widthIn(min = 36.dp).background(action, CircleShape)
+                    .clickable(onClickLabel = label, role = Role.Button) { dictating.finish() }
+                    .padding(horizontal = if (recording) 8.dp else 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+            ) {
+                if (recording) Icon(UpArrowIcon, label, Modifier.size(20.dp), tint = actionInk)
+                else BasicText(dictating.again, Modifier.semantics { contentDescription = label }, style = style.copy(color = actionInk, fontSize = 14.sp))
+            }
+        }
+    }
+}
+
+private const val BARS = 32
+
 private fun composeIcon(name: String, path: String): ImageVector =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         .addPath(PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.White))
@@ -245,6 +350,9 @@ private fun composeIcon(name: String, path: String): ImageVector =
 
 private val PlusIcon by lazy { composeIcon("Plus", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
 private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z") }
+private val MicrophoneIcon by lazy {
+    composeIcon("Microphone", "M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z")
+}
 private val RecentImageIcon by lazy {
     composeIcon(
         "RecentImage",
