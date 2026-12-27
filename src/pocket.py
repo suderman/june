@@ -19,7 +19,8 @@ import onnxruntime as ort
 import sentencepiece
 
 # The approved recipe: five flow steps, temperature 0.7, 5 ms fades on sentence edges and 150 ms between sentences.
-STEPS, TEMPERATURE, SEED = 5, 0.7, 42
+# Nothing fixes the randomness: the same words come out a little differently each time, as a person's would.
+STEPS, TEMPERATURE = 5, 0.7
 RATE, SAMPLES, FPS = 24000, 1920, 12.5
 FADE = 0.5 * (1 - np.cos(np.linspace(0, np.pi, 120, dtype=np.float32)))
 PAUSE = b"\0" * int(RATE * 0.15) * 2
@@ -65,8 +66,8 @@ class Voice:
         out = self.main.run(None, {"sequence": sequence, "text_embeddings": text, **state})
         return out[0], out[1], dict(zip(state, out[2:]))
 
-    def sentence(self, text, seed):
-        rng, size = np.random.default_rng(seed), self.bundle["latent_dim"]
+    def sentence(self, text):
+        rng, size = np.random.default_rng(), self.bundle["latent_dim"]
         ids = np.array([self.tokens.encode(text)], np.int64)
         words = self.text.run(["embeddings"], {"token_ids": ids})[0]
         state = self.step(self.nothing, words, self.state)[2]
@@ -128,7 +129,7 @@ def main():
             began, made = None, 0.0
             sentences = [s for s in re.split(r"(?<=[.!?])\s+", request["text"].strip()) if s]
             for n, text in enumerate(sentences):
-                for i, pcm in enumerate(voice.sentence(text, SEED + n)):
+                for i, pcm in enumerate(voice.sentence(text)):
                     if n and not i:
                         pcm = PAUSE + pcm
                     began = began or time.monotonic()

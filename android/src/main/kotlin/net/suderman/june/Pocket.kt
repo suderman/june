@@ -233,7 +233,7 @@ internal class PocketVoice(dir: File) {
      * Speak TEXT as 80 ms pieces of 24 kHz mono s16, handed to HEAR as each is made, until it answers false. NOISE fills an
      * array with normal values at the recipe's temperature. Return whether the whole text was made.
      */
-    fun speak(text: String, noise: (Int) -> (FloatArray) -> Unit = ::seeded, hear: (ByteArray) -> Boolean): Boolean {
+    fun speak(text: String, noise: (Int) -> (FloatArray) -> Unit = { varied() }, hear: (ByteArray) -> Boolean): Boolean {
         var made = 0
         for ((n, sentence) in sentences(text).withIndex()) {
             var first = n > 0
@@ -249,7 +249,8 @@ internal class PocketVoice(dir: File) {
         return true
     }
 
-    private fun seeded(sentence: Int): (FloatArray) -> Unit = Random(42L + sentence).let { random -> { x -> for (i in x.indices) x[i] = (random.nextGaussian() * SPREAD).toFloat() } }
+    /** Nothing fixes the randomness: the same words come out a little differently each time, as a person's would. */
+    private fun varied(): (FloatArray) -> Unit = Random().let { random -> { x -> for (i in x.indices) x[i] = (random.nextGaussian() * SPREAD).toFloat() } }
 
     private fun sentence(words: String, noise: (FloatArray) -> Unit, hear: (ByteArray) -> Boolean): Boolean {
         val ids = pieces.encode(words)
