@@ -16,10 +16,12 @@ class JuneInteractionService : VoiceInteractionService() {
         super.onReady()
         current = this
         Log.i(TAG, "interaction service ready")
+        HandsFree.ready(this)
     }
 
     override fun onShutdown() {
         if (current === this) current = null
+        HandsFree.gone()
         super.onShutdown()
     }
 

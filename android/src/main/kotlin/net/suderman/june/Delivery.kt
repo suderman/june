@@ -32,6 +32,9 @@ object Delivery {
     var paused by mutableStateOf(false)
         private set
 
+    /** Told on the main thread the id of each message June has just taken (HandsFree.kt). */
+    var taken: ((String) -> Unit)? = null
+
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val flight = ReentrantLock()
@@ -52,7 +55,7 @@ object Delivery {
      * capture's entry, leaves the outbox once the new one is kept, before any pass could send it; if it was already on
      * its way or delivered, both go. VOICE is a message he spoke.
      */
-    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, where: String = "", voice: Boolean = false, done: (Throwable?) -> Unit) {
+    fun send(context: Context, kind: String, text: String, attachments: List<Pair<QueuedFile, ByteArray>>, replace: String? = null, where: String = "", voice: Boolean = false, id: String = SendQueue.newId(), done: (Throwable?) -> Unit) {
         val app = context.applicationContext
         val written = written(app)
         io.execute {
@@ -61,7 +64,7 @@ object Delivery {
             // process at any moment. Neither failing keeps DONE from running or the pass from starting (OutboxSteps).
             OutboxSteps.run(
                 change = {
-                    q.add(SendQueue.newId(), kind, text, attachments, written, where = where, voice = voice)
+                    q.add(id, kind, text, attachments, written, where = where, voice = voice)
                     if (replace != null) runCatching { q.take(replace) }
                     true
                 },
@@ -219,6 +222,7 @@ object Delivery {
                 val result = DaemonCall.call(context, entry.id, timeout) { features ->
                     SendQueue.frame(entry, features, sending(context)) { f -> q.bytes(entry, f) }
                 }
+                if (result.outcome is Outcome.Accepted) main.post { taken?.invoke(entry.id) }
                 Log.i(TAG, "outbox: ${entry.kind} attempt ${entry.attempts}: ${result.outcome::class.simpleName}")
                 result.outcome
             }

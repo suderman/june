@@ -17,7 +17,7 @@
     <!-- ComposeBar.kt: one-tap recent screenshot/image attaching from the device gallery. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- Speech.kt: telling one pair of Bluetooth headphones from another, so Automatic is remembered for the right ones. Asked
-         for in the speech menu. June connects to nothing herself. -->
+         for in the speech menu, and for hands-free, which also opens the headphones' assistant channel (Buds.kt). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Dictation.kt: the microphone button beside the words. Asked for on its first tap; the sound stays on the phone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -28,6 +28,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- HandsFree.kt: talking to June through headphones with the phone locked, over their call channel. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- June opens apps by name through her hands: the launcher's apps must be visible to her. -->
     <queries>
@@ -145,6 +148,8 @@
 
         <!-- June speaking while none of her screens is open (Speaking.kt). -->
         <service android:name=".Speaking" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- An exchange through the headphones (HandsFree.kt). -->
+        <service android:name=".Listening" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
 
         <!-- The phone's own voice, in a process of its own (PocketService.kt), and the way in for its files, which refuses
              every caller but the adb shell (VoiceFiles.kt). -->

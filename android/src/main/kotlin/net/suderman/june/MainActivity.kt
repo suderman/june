@@ -186,13 +186,25 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
         }
     }
     Setting("Microphone button", if (hears) "remove" else "not set up", p, if (hears) ({ asking = "hearing" }) else null)
+    if (hears || HandsFree.on) {
+        val asked = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { given ->
+            // Without notifications it works too, only unseen.
+            if (HandsFree.PERMISSIONS.take(2).all { given[it] == true }) HandsFree.switch(context, true)
+        }
+        Setting("Hands-free", when {
+            !HandsFree.on -> "off"
+            JuneInteractionService.current == null -> "on · June is not the assistant"
+            else -> when (HandsFree.buds) { Buds.State.Off -> "on · no earbuds"; Buds.State.Connecting -> "on · connecting"; Buds.State.Ready -> "on · ready"; Buds.State.Lost -> "on · earbuds not reached" }
+        }, p) { if (HandsFree.on) HandsFree.switch(context, false) else asked.launch(HandsFree.PERMISSIONS) }
+        Text("Touch and hold an earbud to talk to June with the phone locked. For Pixel Buds.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted)
+    }
     val unfinished = remember(resumed, removed) { VoiceFiles.unfinished(context) }
     if (unfinished.isNotEmpty()) Setting("Files of an unfinished setup", "remove", p) { unfinished.forEach { it.deleteRecursively() }; removed++ }
     Text(
         (if (installed) "" else "Set up the voice from a computer with nix run .#android-voice. ") +
             (if (hears) "" else "Set up the microphone button with nix run .#android-hearing. ") +
             "Pocket TTS by Kyutai, CC BY 4.0. ONNX export by KevinAHM. Speech is recognised on this phone by Parakeet TDT 0.6B v2 by NVIDIA, CC BY 4.0. " +
-            "ONNX export by the sherpa-onnx project. Both run on ONNX Runtime, © Microsoft Corporation, MIT License.",
+            "ONNX export by the sherpa-onnx project. Pauses are found by Silero VAD, © Silero Team, MIT License. All run on ONNX Runtime, © Microsoft Corporation, MIT License.",
         Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted,
     )
     if (asking.isNotEmpty()) AlertDialog(

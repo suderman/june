@@ -13,14 +13,18 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
+import android.media.AudioRouting
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.util.Log
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,6 +59,8 @@ internal class Recording(private val limit: Int = LIMIT) {
     @Volatile var level = 0f
         private set
     val millis get() = synchronized(more) { size } * 1000L / 2 / RATE
+    /** There is sound after FROM already. */
+    fun beyond(from: Int) = synchronized(more) { size > from }
     /** Nothing in it was loud enough, for long enough, to have been speech. */
     val quiet get() = synchronized(more) { ShortArray(size / 2) { sample(kept, it).toShort() } }.let { !Loud.speech(Loud.of(it)) }
 
@@ -124,12 +130,17 @@ internal interface Alert {
  * A spoken message from the first tap to the outbox, on the main thread. Its recording is dropped only once its words
  * are kept, there was nothing in it to hear, or Jon throws it away.
  */
-internal class Dictating(private val microphone: Microphone, private val hearing: Hearing, private val alert: Alert, private val send: (String, (Throwable?) -> Unit) -> Unit) {
+internal class Dictating(private val microphone: Microphone, private val hearing: Hearing, private val alert: Alert,
+    /** Made without a screen (HandsFree.kt), so whatever goes wrong is told outside, until a screen shows it ([back]). */
+    private var outside: Boolean = false, private val send: (String, (Throwable?) -> Unit) -> Unit) {
     /** Sending is a moment too: the words are the outbox's, and can no longer be taken back here. */
     enum class Stage { Idle, Opening, Recording, Working, Sending, Kept }
 
-    var stage by mutableStateOf(Stage.Idle)
-        private set
+    private var now by mutableStateOf(Stage.Idle)
+    var stage get() = now
+        private set(value) { now = value; changed?.invoke(value) }
+    /** Told each new stage. */
+    var changed: ((Stage) -> Unit)? = null
     /** Why the recording is kept, or why nothing was sent. */
     var notice by mutableStateOf("")
     /** What its button does with a kept recording. */
@@ -159,18 +170,16 @@ internal class Dictating(private val microphone: Microphone, private val hearing
         recording = now
         notice = ""
         told = false
-        away = false
+        away = outside
         stage = Stage.Opening
         hear(now)
-        microphone.open(now, { if (recording === now && stage == Stage.Opening) stage = Stage.Recording }) { why -> if (recording === now && open) stopped(now, why) }
+        microphone.open(now, { if (recording === now && stage == Stage.Opening) stage = Stage.Recording }) { why -> if (recording === now) stop(why) }
     }
 
-    private fun stopped(now: Recording, why: String) {
-        if (now.millis == 0L) {
-            cancel()
-            notice = why
-            return
-        }
+    /** It ends for a reason of its own, not his: kept, unless there is nothing in it. */
+    fun stop(why: String) {
+        val now = recording?.takeIf { open } ?: return
+        if (now.millis == 0L || outside && now.quiet) return cancel(why)
         microphone.close()
         keep(why, "Send")
         alert.stopped()
@@ -195,7 +204,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
         if (stage != Stage.Recording && stage != Stage.Kept) return
         if (stage == Stage.Recording) microphone.close()
         notice = ""
-        away = false
+        away = outside
         stage = Stage.Working
         if (failed) hear(now) else if (heard != null) settle(now)
     }
@@ -218,8 +227,8 @@ internal class Dictating(private val microphone: Microphone, private val hearing
     }
 
     private fun nothing() {
-        clear()
         notice = "Nothing was heard, so nothing was sent."
+        clear()
         if (away) alert.unsent("Nothing was heard.")
     }
 
@@ -243,17 +252,20 @@ internal class Dictating(private val microphone: Microphone, private val hearing
 
     /** A screen that shows it is in front again. */
     fun back() {
+        outside = false
         away = false
         alert.seen()
     }
 
     /** Throw it away, until its words are handed over. */
-    fun cancel() {
+    fun cancel() = cancel("")
+
+    private fun cancel(why: String) {
         if (stage == Stage.Idle || stage == Stage.Sending) return
         if (open) microphone.close()
         hearing.cancel()
+        notice = why
         clear()
-        notice = ""
     }
 
     private fun clear() {
@@ -301,8 +313,16 @@ internal class Capture(private val into: Recording, private val read: (ByteArray
     }
 }
 
-/** The phone's own microphone. Other sound, June's included, stops while it is open. */
-internal class PhoneMicrophone(context: Context) : Microphone {
+/**
+ * The phone's own microphone, or with HEADSET that of the headphones, over the call channel all of them have. Other
+ * sound, June's included, stops while it is open.
+ */
+internal class PhoneMicrophone(context: Context, private val headset: Headset? = null) : Microphone {
+    private companion object {
+        /** The headphones take about a second to turn from music to a call. */
+        const val TURN = 4_000L
+    }
+
     private val manager = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private var end: (() -> Unit)? = null
@@ -326,10 +346,12 @@ internal class PhoneMicrophone(context: Context) : Microphone {
             }
         }
         var recorder: AudioRecord? = null
+        // What came in before the headphones took over, from the phone's own microphone.
+        var skipped = 0L
         val stamp = AudioTimestamp()
         val capture = Capture(into, { piece, count -> recorder!!.read(piece, 0, count) }) { at ->
             if (recorder!!.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) != AudioRecord.SUCCESS) null
-            else stamp.framePosition + (at - stamp.nanoTime) * Recording.RATE / 1_000_000_000
+            else stamp.framePosition + (at - stamp.nanoTime) * Recording.RATE / 1_000_000_000 - skipped
         }
         mine = {
             capture.end()
@@ -343,18 +365,34 @@ internal class PhoneMicrophone(context: Context) : Microphone {
         manager.registerAudioRecordingCallback(silenced, main)
         thread(name = "microphone") {
             try {
-                val room = AudioRecord.getMinBufferSize(Recording.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(Recording.RATE)
-                val made = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, Recording.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, room)
+                val source = if (headset == null) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_COMMUNICATION
+                if (headset != null && !headset.take()) return@thread stop("The headphones' microphone did not open.")
+                // Four seconds, for a phone too busy to fetch the sound at once.
+                val room = AudioRecord.getMinBufferSize(Recording.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(Recording.RATE * 8)
+                val made = AudioRecord(source, Recording.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, room)
                 recorder = made
                 if (made.state != AudioRecord.STATE_INITIALIZED) return@thread stop("The microphone did not open.")
                 silenced.session = made.audioSessionId
                 made.startRecording()
+                if (headset != null) {
+                    val began = SystemClock.elapsedRealtime()
+                    val piece = ByteArray(Recording.RATE / 50 * 2)
+                    while (!headset.speaks(made)) {
+                        if (end !== mine) return@thread
+                        if (SystemClock.elapsedRealtime() - began > TURN) return@thread stop("The headphones' microphone did not open.")
+                        skipped += made.read(piece, 0, piece.size).coerceAtLeast(0) / 2
+                    }
+                    Log.i(TAG, "hands-free: headphones' microphone after ${SystemClock.elapsedRealtime() - began} ms")
+                    // They went, or were tapped to hang up: never on with the phone's own microphone.
+                    made.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener { if (!headset.speaks(made)) stop("Recording stopped: the headphones' microphone closed.") }, main)
+                }
                 capture.run { main.post(started) }?.let(::stop)
             } catch (_: RuntimeException) {
                 stop(if (into.millis == 0L) "The microphone did not open." else "The microphone stopped.")
             } finally {
                 into.end()
                 recorder?.release()
+                if (headset != null) main.post { headset.give() }
             }
         }
     }
@@ -365,7 +403,7 @@ internal class PhoneMicrophone(context: Context) : Microphone {
 }
 
 /** A buzz, and a notice without his words. */
-private class PhoneAlert(private val context: Context) : Alert {
+internal class PhoneAlert(private val context: Context) : Alert {
     private companion object {
         const val CHANNEL = "unsent"
         const val NOTICE = 0x4a554e55
@@ -379,31 +417,55 @@ private class PhoneAlert(private val context: Context) : Alert {
             VibrationAttributes.createForUsage(VibrationAttributes.USAGE_HARDWARE_FEEDBACK))
     }
 
-    override fun unsent(why: String) {
+    override fun unsent(why: String) = say("Message not sent", why)
+
+    /** It is in the outbox, and June could not be reached. */
+    fun waits() = say("Message not sent yet", "June could not be reached. It goes by itself once she can be.")
+
+    private fun say(title: String, why: String) {
         if (notices.getNotificationChannel(CHANNEL) == null) notices.createNotificationChannel(
             NotificationChannel(CHANNEL, "Spoken messages", NotificationManager.IMPORTANCE_HIGH).apply { description = "When a message you spoke was not sent after all" })
         val open = PendingIntent.getActivity(context, NOTICE, Intent(context, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
             .setData(Uri.parse("june://chat")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         notices.notify(NOTICE, Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("Message not sent").setContentText(why).setContentIntent(open).setAutoCancel(true).build())
+            .setContentTitle(title).setContentText(why).setContentIntent(open).setAutoCancel(true).build())
     }
 
     override fun seen() = notices.cancel(NOTICE)
 }
 
-/** The phone's one dictation, shared by June's screens as the draft is (Outbox.kt). */
+/** The phone's dictations: the one June's screens share as they do the draft (Outbox.kt), and hands-free ones (HandsFree.kt). */
 internal object Dictation {
     private var made: Dictating? = null
+    /** Spoken without a screen and not sent: they wait here for Jon to see them. */
+    private val kept = mutableStateListOf<Dictating>()
+    /** Those being spoken without a screen: one, and what follows it. */
+    private val free = ArrayList<Dictating>()
+
+    /** MESSAGE is spoken without a screen. */
+    fun begins(message: Dictating) {
+        free.removeAll { it.stage == Dictating.Stage.Idle || it.stage == Dictating.Stage.Kept }
+        free += message
+    }
 
     fun of(context: Context): Dictating = made ?: context.applicationContext.let { app ->
         Dictating(PhoneMicrophone(app), Ear(app), PhoneAlert(app)) { words, done -> Delivery.send(app, "chat", words, emptyList(), voice = true, done = done) }
     }.also { made = it }
 
-    /** June keeps quiet while Jon speaks (Speech.kt). */
-    val recording get() = made?.open == true
-    /** She waits with making more speech while his is recognised, in the same process. */
-    val listening get() = made?.listening == true
+    /** What the bar shows: a message that waits for him, once the screen's own is done with. */
+    fun shown(context: Context): Dictating = of(context).let { own -> if (own.stage == Dictating.Stage.Idle) kept.firstOrNull() ?: own else own }
 
-    fun left() { made?.left() }
-    fun back() { made?.back() }
+    fun keep(message: Dictating) {
+        if (message in kept) return
+        kept += message
+        message.changed = { if (it == Dictating.Stage.Idle) kept -= message }
+    }
+
+    /** June keeps quiet while Jon speaks (Speech.kt). */
+    val recording get() = made?.open == true || free.any { it.open }
+    /** She waits with making more speech while his is recognised, in the same process. */
+    val listening get() = made?.listening == true || free.any { it.listening } || kept.any { it.listening }
+
+    fun left() { made?.left(); kept.forEach { it.left() } }
+    fun back() { made?.back(); kept.forEach { it.back() } }
 }

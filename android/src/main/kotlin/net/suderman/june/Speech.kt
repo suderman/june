@@ -153,6 +153,15 @@ class Speech(context: Context, private val background: Boolean = false, private 
         /** Jon starts to speak: whatever June is saying or about to, on any screen or none, is dropped. */
         internal fun quiet() = listeners.toList().forEach { if (it.busy) it.hush() }
 
+        /** While this one is set, nothing else of June speaks (HandsFree.kt). */
+        internal var only: Speech? = null
+
+        /** How to read an answer to words he spoke into his headphones: as he chose for them, and all of it unless he chose the filter. */
+        internal fun answering(context: Context): SpeechMode {
+            val key = Route.now(context.getSystemService(AudioManager::class.java))?.key
+            return if (key != null && SpeechMode.saved(prefs(context).all[key]) == SpeechMode.Filtered) SpeechMode.Filtered else SpeechMode.Everything
+        }
+
         private fun prefs(context: Context) = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
 
         /** How to speak a reply that arrives while June is closed: null where that is off, or now is no time for it. */
@@ -381,14 +390,16 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (!sound) return
         if ((next == "text") != local) return broken()
         // Never into Jon's own recording: the words are on the screen, and he can play them.
-        if (Dictation.recording) return hush()
+        if (barred) return hush()
         val ticket = reply.optString("ticket")
         if (local) speak(reply.optString("text"), ticket)
         else start(ticket) { Sound(Base64.decode(reply.getString("pcm"), Base64.DEFAULT), ended = true) }
     }
 
+    private val barred get() = Dictation.recording || only.let { it != null && it !== this }
+
     private fun start(ticket: String, sound: () -> Sound) {
-        if (Dictation.recording) return hush()
+        if (barred) return hush()
         runCatching { play(sound().also { attention.open(it, generation, playing) }, ticket) }.onFailure { cancel(); state = "unavailable" }
     }
 

@@ -752,17 +752,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // Why Send did nothing (a command offline, /new, a message that could not be kept), until the words change.
         var sendNotice by remember { mutableStateOf("") }
         // A spoken message (Dictation.kt): its button shows once this phone can recognise speech.
-        val dictation = remember { Dictation.of(context) }
+        val dictation = Dictation.shown(context)
         var hears by remember { mutableStateOf(Ear.installed(context)) }
         androidx.lifecycle.compose.LifecycleResumeEffect(chat && !onDays) {
             hears = Ear.installed(context)
-            if (chat && !onDays) dictation.back()
+            if (chat && !onDays) Dictation.back()
             onPauseOrDispose {}
         }
-        LaunchedEffect(chat && !onDays) { if (!chat || onDays) dictation.left() }
+        LaunchedEffect(chat && !onDays) { if (!chat || onDays) Dictation.left() }
         // A kept recording says why in its own bar.
         val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""
-        val sentBefore = remember { dictation.sent }
+        val sentBefore = remember(dictation) { dictation.sent }
         LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) link.backToToday() }
         LaunchedEffect(Outbox.draft) { sendNotice = ""; if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
         // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.

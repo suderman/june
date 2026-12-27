@@ -16,6 +16,7 @@
   writeShellApplication,
   android-tools,
   callPackage,
+  fetchurl,
 }: let
   platform = "37.0";
   buildTools = "37.0.0";
@@ -59,6 +60,12 @@
   # The embedded terminal's face, as the desktop's terminal has it, with Nerd Font icons (OFL).
   terminalFont = "${nerd-fonts.commit-mono}/share/fonts/opentype/NerdFonts/CommitMono";
 
+  # Tells speech from other sound (Pauses.kt). MIT, © Silero Team.
+  silero = fetchurl {
+    url = "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2/src/silero_vad/data/silero_vad_16k_op15.onnx";
+    sha256 = "7ed98ddbad84ccac4cd0aeb3099049280713df825c610a8ed34543318f1b2c49";
+  };
+
   apk = stdenv.mkDerivation (finalAttrs: {
     pname = "june-android";
     version = "0.1";
@@ -99,6 +106,7 @@
       install -Dm644 ${fonts}/ZenKakuGothicNew-Medium.ttf src/main/res/font/zen_kaku_gothic_new_medium.ttf
       install -Dm644 ${fonts}/ZenKakuGothicNew-Bold.ttf src/main/res/font/zen_kaku_gothic_new_bold.ttf
       install -Dm644 ${juneterm}/arm64-v8a/libjuneterm.so src/main/jniLibs/arm64-v8a/libjuneterm.so
+      install -Dm644 ${silero} src/main/res/raw/silero.onnx
       for face in Regular Bold; do install -Dm644 "${terminalFont}/CommitMonoNerdFontMono-$face.otf" "src/main/assets/terminal/$face.otf"; done
     '';
 

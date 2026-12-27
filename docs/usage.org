@@ -236,6 +236,20 @@ nix run .#android-hearing -- $name             # add -s SERIAL to choose a phone
 nix run .#android-hearing -- --remove
 #+end_src
 
+** Talk to June without the phone in hand
+With Pixel Buds in your ears, touch and hold one of them to talk to June, with the phone locked and in a pocket. It works while June is the phone's assistant and the recognition files are on it. Turn on *Hands-free* in June's settings on the phone. It is off until then, and Android asks for the microphone, for the headphones (nearby devices) and for notifications.
+
+- Touch and hold, and speak after two short, equal notes. Your voice goes through the headphones' own microphone, over the channel they use for calls, so music pauses. A call, or headphones that are gone, keep it from starting.
+- Stop speaking, and after two and a half seconds the message goes by itself. A shorter pause to think does not end it, and after a longer one you can still go on until you hear the next notes: what you add goes as a message of its own, so nothing is lost. Hold again to send at once.
+- Somebody talking close beside you can keep the message open. Hold to send it. After five minutes it closes by itself with the low note. What was said is then kept for June's message bar, not sent.
+- Two falling notes say that June has your message. If she cannot be reached, you hear the closing note instead, a notification says so, and the message goes by itself later.
+- June reads her answer in the headphones, then the microphone opens again for six seconds, with the same two notes. Speak to go on. Say nothing and one low note closes it. It opens only after an answer to you, never after something June begins herself.
+- While she speaks, touch and hold to stop her and speak, or tap to stop her and end the conversation.
+- A notification shows for as long as it lasts. *Stop* on it ends the conversation and throws away what you were saying.
+- If the headphones go, or a call comes, while you speak, what you said is kept. A notification tells you, and June's message bar offers *Send* and ✕. Your voice is never taken from the phone's own microphone instead, and June does not move to its speaker.
+
+The answer is read whole, codes and addresses included, unless you chose *Automatic · Filtered* for these headphones. Only Pixel Buds Pro 2 have been tried.
+
 The files take about 660 MB. They go over ADB into June's private storage in the same way as the voice, and each one is checked. A model without the weights its encoder needs, or with more than 200 MB inside the encoder, is refused before anything is copied, since the phone would read all of that into memory. An installation that is interrupted takes back what it copied. June's settings on the phone show whether the files are there and can remove them, and what an installation left behind if the phone was unplugged. The model is [[https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2][Parakeet TDT 0.6B v2]] by NVIDIA under [[https://creativecommons.org/licenses/by/4.0/][CC BY 4.0]], exported to ONNX by the [[https://github.com/k2-fsa/sherpa-onnx][sherpa-onnx]] project. It hears English only.
 
 It loads at the first tap, in the same process as the voice, and lets go two minutes after the last recording. It takes about 150 MB, plus the model file, which Android keeps in memory only while there is room. Neither the sound nor the words are logged. =adb logcat -s June:I= shows only timings.

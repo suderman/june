@@ -15,14 +15,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import org.json.JSONObject
-import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 /** A reply the daemon just notified this phone of (src/push.ts): its number only, since pushes pass through ntfy. */
 internal object Arrival {
@@ -81,7 +74,8 @@ class Speaking : Service() {
 
         /** Reply ITEM arrived while June was closed. */
         fun arrived(context: Context, item: String) {
-            if (Speech.whileClosed(context) == null) return
+            // Hands-free, June answers there (HandsFree.kt), and may just have said this one.
+            if (HandsFree.says(item) || Speech.whileClosed(context) == null) return
             waiting += item
             if (!start(context)) waiting -= item
         }
@@ -171,31 +165,25 @@ class Speaking : Service() {
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
     }
 
-    /**
-     * One reply, said over a connection of its own: hello, the view, then the reply by its number. It does not call itself
-     * the app, so the daemon goes on notifying. DONE is told once, however it ends.
-     */
+    /** One reply, said over a connection of its own ([Wire]), asked for by its number. DONE is told once, however it ends. */
     private class Talk(private val context: Context, private val item: String, private val done: () -> Unit) {
         companion object {
             private const val START = 20_000L
-            private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).build()
         }
 
         private val main = Handler(Looper.getMainLooper())
         private val began = SystemClock.elapsedRealtime()
-        private var socket: WebSocket? = null
         private var asked = false
         private var over = false
-        private val speech = Speech(context, background = true) { request, id ->
-            socket?.send(request.put("requestId", id).toString()) == true
-        }
+        private val wire = Wire(context, ::hear, ::lost, ::finish)
+        private val speech = Speech(context, background = true, wire::send)
 
         fun open() {
             // The voice loads while the connection is made.
             speech.onRest = { main.post { finish() } }
             speech.listen(true)
             main.postDelayed({ if (!asked) { Log.i(TAG, "speaking: a reply could not be fetched in time"); finish() } }, START)
-            connect()
+            wire.open()
         }
 
         fun end() {
@@ -204,8 +192,7 @@ class Speaking : Service() {
             main.removeCallbacksAndMessages(null)
             speech.onRest = null
             speech.reset()
-            socket?.close(1000, "done")
-            socket = null
+            wire.close()
         }
 
         private fun finish() {
@@ -214,28 +201,8 @@ class Speaking : Service() {
             done()
         }
 
-        private fun connect() {
-            val ticket = ReadCache.stamp(context) ?: run { main.post { finish() }; return }
-            val pairing = ticket.session.pairing
-            socket = client.newWebSocket(Request.Builder().url(pairing.url).build(), object : WebSocketListener() {
-                override fun onOpen(webSocket: WebSocket, response: Response) {
-                    webSocket.send(JSONObject().put("op", "hello").put("requestId", id()).put("token", pairing.token).put("protocol", 1).toString())
-                }
-
-                override fun onMessage(webSocket: WebSocket, text: String) {
-                    val reply = runCatching { JSONObject(text) }.getOrNull() ?: return
-                    main.post { if (webSocket === socket) hear(webSocket, reply, ticket) }
-                }
-
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = lost(webSocket)
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); lost(webSocket) }
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = lost(webSocket)
-            })
-        }
-
-        private fun hear(webSocket: WebSocket, reply: JSONObject, ticket: ReadCache.Stamp) {
+        private fun hear(reply: JSONObject) {
             when (reply.optString("type")) {
-                "hello" -> webSocket.send(JSONObject().put("op", "attach").put("requestId", id()).put("client", "speaker").toString())
                 "view" -> if (!asked) {
                     asked = true
                     // Asked now, not when the push came: the headphones may be off since, or the phone silenced.
@@ -246,22 +213,13 @@ class Speaking : Service() {
                     if (!speech.busy) finish()
                 }
                 "speech" -> speech.receive(reply)
-                "error" -> {
-                    if (reply.optString("code") == "unauthorized") ReadCache.refuse(context, ticket.session)
-                    finish()
-                }
             }
         }
 
         /** The connection went: tried again until the reply is asked for, then given up. */
-        private fun lost(webSocket: WebSocket) {
-            main.post {
-                if (webSocket !== socket || over) return@post
-                socket = null
-                if (asked) finish() else main.postDelayed(::connect, 2000)
-            }
+        private fun lost() {
+            if (over) return
+            if (asked) finish() else main.postDelayed(wire::open, 2000)
         }
-
-        private fun id() = "say-${UUID.randomUUID()}"
     }
 }
