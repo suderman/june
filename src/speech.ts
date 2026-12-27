@@ -42,6 +42,9 @@ export function speechEligible(item: ViewItem): item is Extract<ViewItem, { kind
 	return item.kind === "patter" || (item.kind === "assistant" && !item.streaming && !item.private && !item.error && !/^\s*QUIET\.?\s*$/i.test(item.text));
 }
 
+/** How long queued words wait while nothing is heard, in ms. */
+const EXPIRY = 90_000;
+
 // One explicit listener across all mirrors. A new choice revokes the previous one.
 // Only a committed put above the snapshot watermark can trigger automatic playback.
 // SAY respells what a voice would misread (glossary.ts), whichever voice it is.
@@ -140,7 +143,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			function enqueue(item: string, text: string, filter: boolean) {
 				let words = say(spoken(text, filter));
 				if (!words) return false;
-				const until = Date.now() + 90000;
+				const until = Date.now() + EXPIRY;
 				// Reserve a place for fresh replies even behind a truncated long answer.
 				if (queue.length === 12) queue.pop();
 				while (words && queue.length < 12) {
@@ -194,6 +197,9 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						if (ticket && req.ticket === ticket) {
 							clearTimeout(timer);
 							ticket = "";
+							// Heard to its end: what waits behind it has its time afresh, so a long answer is read whole and
+							// a reply after it is not dropped. Only a voice that is stuck lets the queue expire.
+							for (const job of queue) job.until = Date.now() + EXPIRY;
 							void next();
 						}
 					} else {

@@ -126,7 +126,7 @@ Run =june listen= on the computer where you want to hear June. It opens the term
 
 =june ask= and Telegram stay text-only. To hear those replies, use the same conversation on a local listening client. No audio goes to Telegram. The web source is reserved for a future client.
 
-Only finished, visible June text and patter are eligible. The daemon chooses the words by entry ID. Controls cannot supply arbitrary synthesis text. Code and tables get short descriptions. Automatic filtering can miss sensitive phrases or skip harmless numbers. Use Manual around other people. A failed request drops queued speech. You can still read the text and try again. The queue holds up to twelve 240-character chunks with a 90-second expiry, so long answers may end early. Expiring a render skips stale chunks and preserves fresh messages.
+Only finished, visible June text and patter are eligible. The daemon chooses the words by entry ID. Controls cannot supply arbitrary synthesis text. Code and tables get short descriptions. Automatic filtering can miss sensitive phrases or skip harmless numbers. Use Manual around other people. A failed request drops queued speech. You can still read the text and try again. The queue holds up to twelve 240-character chunks, so an answer of more than about 2,800 characters ends early. Waiting speech expires after 90 seconds in which nothing finishes playing, which skips a stuck voice's old chunks and preserves fresh messages.
 
 ** Choose her voice
 June speaks in the voice of one short recording. Change it on the desktop, in June's settings under *Her voice*:

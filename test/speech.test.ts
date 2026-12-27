@@ -160,11 +160,32 @@ test("expiry aborts only stale synthesis and drains fresh replies, even after a 
 	t.mock.timers.tick(9000);
 	s.observe(put(june("2", "Fresh")));
 	t.mock.timers.tick(2000);
+	assert.equal(signal.aborted, false, "her last part ended at 80 s, so this one has until 170 s");
+	t.mock.timers.tick(79000);
 	assert.equal(signal.aborted, true);
 	late("stale");
 	await setImmediate();
 	assert.equal(replies.at(-1)?.pcm, "Fresh");
 	assert.equal(replies.filter(r => r.state === "audio").length, 5);
+	s.close();
+});
+
+test("a long answer is read whole however long it takes, and the reply after it is not lost", async t => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+	const replies: Speech[] = [];
+	const s = speechHub(async text => text).session(collect(replies));
+	s.control({ op: "speech", mode: "auto", requestId: "a", local: true });
+	const long = "One two three four. ".repeat(130).trim();
+	s.observe(put(june("1", long)));
+	s.observe(put(june("2", "Then this.")));
+	const said = () => replies.filter(r => r.state === "text").map(r => r.text);
+	for (let i = 0; i < 12; i++) {
+		t.mock.timers.tick(17000);
+		s.control({ op: "speech", mode: "ended", requestId: "done", ticket: replies.findLast(r => r.ticket)!.ticket });
+	}
+	assert.equal(said().slice(0, -1).join(" "), long);
+	assert.equal(said().at(-1), "Then this.");
+	assert.equal(replies.findLast(r => r.state !== "ack")!.state, "idle", "after 204 seconds");
 	s.close();
 });
 
