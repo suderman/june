@@ -125,12 +125,6 @@ fun pagePalette(): Style.Palette {
 
 @Composable
 fun Conversation(link: Link, locked: Boolean, screen: Screen?, dismiss: () -> Unit, unlock: () -> Unit) {
-    val listen = !locked && link.status is LinkStatus.Linked && link.speech.supported &&
-        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    androidx.compose.runtime.DisposableEffect(link, listen) {
-        link.speech.listen(listen)
-        onDispose { link.speech.listen(false) }
-    }
     val context = LocalContext.current
     val sensor = remember { fingerprintSensor(context) }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -228,6 +222,14 @@ private fun Prompt(text: String, onClick: () -> Unit, modifier: Modifier = Modif
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fromSheet: Boolean = false, header: Modifier? = null, summoned: Int = 0) {
+    // Here rather than in Conversation, so June full screen (ConversationActivity) listens as the assistant sheet does.
+    // Neither draws this while locked.
+    val listen = link.status is LinkStatus.Linked && link.speech.supported &&
+        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    androidx.compose.runtime.DisposableEffect(link, listen) {
+        link.speech.listen(listen)
+        onDispose { link.speech.listen(false) }
+    }
     val list = rememberLazyListState()
     val shown = link.shownItems.filter { !it.private }
     // Stay on the newest item as the conversation grows.
