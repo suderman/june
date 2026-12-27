@@ -32,6 +32,7 @@
       (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh" || file.hasExt "qsb") ../desktop)
       # Quickshell loads imports inside desktop/ through this relative symlink.
       ../src/listen.ts
+      ../src/pocket.ts
       ../desktop/shared
       ../shared/daemon-address.ts
       ../shared/harnesses.mjs

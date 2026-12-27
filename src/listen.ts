@@ -4,7 +4,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import type { Writable } from "node:stream";
 import { promisify } from "node:util";
+import { pocketVoice } from "./pocket.ts";
 import type { Reply, Request } from "./protocol.ts";
 
 type Sink = { name: string; description: string; active_port?: string; properties: Record<string, string> };
@@ -67,7 +69,11 @@ async function inspect(device: string) {
 // Revoke the generation before changing output, including when no player has started yet.
 export function listener(kind: "desktop" | "terminal", send: (req: Command) => void, changed: (state: {
 	version: string; mode: string; state: string; playing: string; output: string; canSave: boolean; ready: boolean;
-}) => void, machine?: string) {
+	engine: "kit" | "pocket"; local: boolean;
+}) => void, machine?: string, pocket: ReturnType<typeof pocketVoice> | undefined = kind === "desktop" ? pocketVoice() : undefined) {
+	// Which voice this computer's desktop uses. Kit's until the user picks the local one.
+	const choice = join(homedir(), ".local/state/june/speech-engine");
+	let engine: "kit" | "pocket" = "kit";
 	const dir = join(homedir(), ".local/state/june/automatic");
 	let device = "";
 	try { device = machine ?? readFileSync("/etc/machine-id", "utf8").trim(); } catch { /* Manual only */ }
@@ -81,9 +87,11 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	let checking = 0;
 	let settle: NodeJS.Timeout | undefined;
 	function report() {
-		changed({ version, mode, state, playing, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route });
+		changed({ version, mode, state, playing, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route,
+			engine, local: engine === "pocket" || pocket?.configured() === true });
 	}
 	function halt() {
+		pocket?.cancel();
 		player?.kill("SIGKILL");
 		player = undefined;
 		playing = "";
@@ -96,7 +104,13 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		const notify = generation || next !== "quiet";
 		generation = next === "quiet" ? "" : requestId;
 		if (item) { playing = item; state = "loading"; }
-		if (notify) send({ op: "speech", requestId, mode: next, item, restore });
+		if (notify) send({ op: "speech", requestId, mode: next, item, restore, ...(engine === "pocket" && { local: true }) });
+		report();
+	}
+	// The voice failed, not the output: drop what was queued and stay in the same mode. Never try the other voice instead.
+	function broken() {
+		choose(mode, undefined, true);
+		state = "unavailable";
 		report();
 	}
 	function update(next?: Route) {
@@ -121,9 +135,13 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		watch = undefined;
 		route = undefined;
 		choose("quiet");
+		pocket?.rest();
 	}
 	function start() {
 		if (watch) return;
+		engine = "kit";
+		try { if (pocket && readFileSync(choice, "utf8").trim() === "pocket") engine = "pocket"; } catch { /* Never chosen */ }
+		if (engine === "pocket") pocket!.warm();
 		const child = watch = spawn("pactl", ["subscribe"], { env: environment(), stdio: ["ignore", "pipe", "ignore"] });
 		child.on("error", () => {});
 		child.on("close", () => { if (watch === child) stop(); });
@@ -139,10 +157,20 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		});
 		void refresh();
 	}
-	async function action(action: "manual" | "auto" | "all" | "play" | "stop", item?: string, expected = version) {
+	async function action(action: "manual" | "auto" | "all" | "play" | "stop" | "kit" | "pocket", item?: string, expected = version) {
 		const target = route;
 		if (!target || expected !== version) return;
 		if (action === "stop") return choose(mode);
+		if (action === "kit" || action === "pocket") {
+			if (!pocket) return;
+			mkdirSync(join(choice, ".."), { recursive: true, mode: 0o700 });
+			writeFileSync(choice, action, { mode: 0o600 });
+			engine = action;
+			choose(mode, undefined, true);
+			if (engine === "pocket") pocket.warm();
+			else pocket.close();
+			return;
+		}
 		if (action === "manual") {
 			choose("manual");
 			if (target.key) rmSync(join(dir, target.key), { force: true });
@@ -168,17 +196,45 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	async function receive(reply: Reply) {
 		if (reply.type !== "speech" || !generation || reply.generation !== generation || reply.state === "ack") return;
 		if (reply.state === "quiet") { generation = ""; choose("quiet"); return; }
-		if (reply.state !== "audio") {
+		if (reply.state !== "audio" && reply.state !== "text") {
 			halt();
 			playing = reply.item ?? "";
 			state = reply.state;
 			report();
 			return;
 		}
-		if (!reply.pcm || !reply.ticket || !route || state !== "loading") return;
-		const target = route;
+		if (!reply.ticket || !route || state !== "loading") return;
+		const { ticket } = reply;
+		if ((reply.state === "text") !== (engine === "pocket")) return broken();
+		if (reply.state === "audio") {
+			if (reply.pcm) (await open(ticket))?.end(Buffer.from(reply.pcm, "base64"));
+			return;
+		}
+		if (!reply.text) return broken();
+		// Start playing on the first piece. Whatever is made during the route check waits here.
+		let out: Writable | undefined;
+		let waiting: Buffer[] | undefined;
+		let made = false;
+		pocket!.speak(reply.text, async pcm => {
+			if (out) return void (pcm ? out.write(pcm) : out.end());
+			if (!pcm) {
+				made = true;
+				if (!waiting) broken();
+				return;
+			}
+			if (waiting) return void waiting.push(pcm);
+			waiting = [pcm];
+			out = await open(ticket);
+			for (const piece of waiting) out?.write(piece);
+			if (made) out?.end();
+		}, broken);
+	}
+	// A player pinned to the current output, checked just before. Undefined when it or the request has changed.
+	async function open(ticket: string): Promise<Writable | undefined> {
+		const target = route, current = generation;
+		if (!target) return;
 		const now = await inspect(device);
-		if (reply.generation !== generation || route !== target || state !== "loading") return;
+		if (current !== generation || route !== target || state !== "loading") return;
 		update(now);
 		if (target !== route) return;
 		state = "audio";
@@ -189,25 +245,26 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			{ stdio: ["pipe", "ignore", "ignore"], timeout: 33000 });
 		child.on("error", () => {});
 		child.stdin!.on("error", () => {});
-		child.stdin!.end(Buffer.from(reply.pcm, "base64"));
 		child.once("close", code => {
 			if (player !== child) return;
 			player = undefined;
 			if (code !== 0) { choose("quiet"); state = "unavailable"; report(); }
-			else send({ op: "speech", requestId: randomUUID(), mode: "ended", ticket: reply.ticket });
+			else send({ op: "speech", requestId: randomUUID(), mode: "ended", ticket });
 		});
+		return child.stdin!;
 	}
-	return { start, stop, action, receive };
+	return { start, stop, action, receive, close() { stop(); pocket?.close(); } };
 }
 
 if (process.argv[2] === "--desktop-speech" && process.argv[1]?.endsWith("/listen.ts")) {
 	const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 	const voice = listener("desktop", req => write({ req }), state => write({ state }));
 	createInterface({ input: process.stdin }).on("line", line => {
-		const { reply, action, item, version } = JSON.parse(line);
-		if (reply) void voice.receive(reply);
+		const { listening, reply, action, item, version } = JSON.parse(line);
+		// The helper outlives a loss of focus when it holds a loaded voice, so the desktop says when to listen.
+		if (listening !== undefined) listening ? voice.start() : voice.stop();
+		else if (reply) void voice.receive(reply);
 		else void voice.action(action, item, version).catch(voice.stop);
-	}).on("close", voice.stop);
-	process.on("SIGTERM", () => { voice.stop(); process.exit(); });
-	voice.start();
+	}).on("close", voice.close);
+	process.on("SIGTERM", () => { voice.close(); process.exit(); });
 }

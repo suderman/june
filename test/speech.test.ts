@@ -203,3 +203,46 @@ test("spoken input changes only the model hint, text settles without a runner, o
 	assert.ok(replies.some(r => r.type === "settled" && r.text === "Morning."));
 	assert.ok(!other.some(r => r.type === "speech"));
 });
+
+test("a device with its own voice gets June's words, one part at a time, and never kit's audio", async t => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+	const rendered: string[] = [];
+	const hub = speechHub(async text => { rendered.push(text); return "AAAA"; });
+	const a: Speech[] = [], b: Speech[] = [];
+	const heard = (list: Speech[]) => (r: Reply) => { if (r.type === "speech" && r.state !== "ack") list.push(r); };
+	const desk = hub.session(heard(a), "cog"), phone = hub.session(heard(b), "gem");
+	desk.control({ op: "speech", mode: "auto", requestId: "a", local: true });
+	const long = "One two three four. ".repeat(16).trim();
+	const items = [june("1", "The door code is 0429."), { ...june("2"), private: true as const }, june("3", "See [[file:/home/alex/x.org][the plan]]."), june("4", long)];
+	desk.observe(put(...items));
+	phone.observe(put(...items));
+	assert.deepEqual(a.slice(-2).map(r => [r.state, r.text, r.item]), [["loading", undefined, "3"], ["text", "See the plan.", undefined]]);
+	const first = a.at(-1)!.ticket;
+	// Kit's runner has nothing to do with a voice on the device itself.
+	hub.offline();
+	assert.equal(a.at(-1)!.state, "text");
+	desk.control({ op: "speech", mode: "ended", requestId: "x", ticket: "stale" });
+	assert.equal(a.at(-1)!.ticket, first);
+	desk.control({ op: "speech", mode: "ended", requestId: "x", ticket: first });
+	const words = [a.at(-1)!.text];
+	desk.control({ op: "speech", mode: "ended", requestId: "y", ticket: a.at(-1)!.ticket });
+	words.push(a.at(-1)!.text);
+	assert.equal(words.join(" "), long);
+	// A part that is never reported as played ends the run, as kit's audio does.
+	t.mock.timers.tick(36000);
+	assert.equal(a.at(-1)!.state, "unavailable");
+	desk.control({ op: "speech", mode: "manual", requestId: "p", item: "1", local: true });
+	assert.equal(a.at(-1)!.text, "The door code is 0429.", "Play authorizes the reply on this voice too");
+	phone.control({ op: "speech", mode: "manual", requestId: "b", item: "3" });
+	assert.equal(a.at(-1)!.state, "quiet", "another listener takes over");
+	await setImmediate();
+	assert.equal(b.at(-1)!.pcm, "AAAA");
+	// The same connection back on kit's voice, as a client that has never heard of local speech.
+	desk.control({ op: "speech", mode: "manual", requestId: "k", item: "3" });
+	await setImmediate();
+	assert.equal(a.at(-1)!.pcm, "AAAA");
+	assert.deepEqual(rendered, ["See the plan.", "See the plan."]);
+	assert.ok(!a.some(r => r.pcm && r.text) && !b.some(r => r.text));
+	desk.close();
+	phone.close();
+});

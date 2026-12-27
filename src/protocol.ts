@@ -44,7 +44,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean }
 	| { op: "status"; requestId: string }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
@@ -204,7 +204,7 @@ export type Status = {
 };
 
 export type Reply =
-	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "idle" | "unavailable"; item?: string; ticket?: string; pcm?: string }
+	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pcm?: string; text?: string }
 	| { type: "status"; requestId: string; status: Status }
 	/** The whole view, at attach and whenever the daemon starts it over; `earlier` says older entries are not in it. */
 	| { type: "view"; requestId?: string; reset: true; items: ViewItem[]; state: ViewState; earlier: boolean }

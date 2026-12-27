@@ -144,6 +144,25 @@ Keep the CUDA audio.cpp CLI, its GGML backends, model specifications and runtime
 
 The daemon accepts speech capability only from the authenticated =kit= device paired as the =kit= runner. The existing authenticated runner connection carries short text requests and PCM results. The runner starts the CLI per chunk, uses an owner-only directory in =/dev/shm= and removes it after exit. It rejects concurrent work and kills a cancelled process, a synthesis over 42 seconds or a cleanup over 4. No model stays loaded between requests. Audio returns only to the requesting connection, which acknowledges each chunk after playback. Speech never enters conversation history.
 
+** A voice on this computer
+The desktop can speak with [[https://huggingface.co/kyutai/pocket-tts][Pocket TTS]] on its own processor instead of waiting for =kit=. Sound starts while the rest of the reply is still being made. Once set up, choose *Voice · this computer* or *Voice · kit* in the speech menu. The choice belongs to this computer's desktop, covers every output, and starts as =kit=. Automatic settings stay per output. Android and =june listen= keep using =kit=.
+
+Build the worker with =nix build .#pocket-voice -o ~/.local/state/june/pocket-voice=, then write =~/.local/state/june/pocket.json= with absolute paths. Keep it, the directory and the reference readable by you alone. No restart is needed.
+
+#+begin_src json
+{
+  "worker": "/path/to/pocket-voice/bin/june-pocket-voice",
+  "model": "/path/to/pocket-tts",
+  "reference": "/path/to/approved-excerpt.wav"
+}
+#+end_src
+
+=model= is a folder holding the English April 2026 ONNX export: =bundle.json=, the tokenizer, =bos_before_voice.npy=, =text_conditioner.onnx=, =mimi_encoder.onnx= and the int8 =flow_lm_main=, =flow_lm_flow= and =mimi_decoder= files. June never downloads or changes it. =reference= is a clean mono 16-bit 24 kHz WAV of up to 30 seconds. Pocket TTS is by Kyutai under [[https://creativecommons.org/licenses/by/4.0/][CC BY 4.0]], and [[https://huggingface.co/KevinAHM/pocket-tts-onnx][KevinAHM]] made the ONNX export. Use only a voice you have permission to copy.
+
+The daemon still picks the reply, applies the filter and allows one listener. It sends the words in the usual parts of up to 240 characters, and the desktop asks for the next part once the last has finished playing. If the local voice fails, the reply stays text-only. June never switches to the other voice by herself.
+
+The worker loads when the desktop first listens and takes about 550 MB. It keeps the model and the voice's conditioning in memory only, and never writes or logs words, audio or paths. Losing focus silences it at once but leaves it loaded for ten minutes. Choosing =kit= or closing the desktop ends it.
+
 * Telegram
 =june telegram= is the Telegram bridge: a separate client of the daemon's socket, run as the =june-telegram= user service when =programs.june.telegram.enable= is set (the default when =programs.june.telegram.allowedUsers= is not empty). It needs =TELEGRAM_BOT_TOKEN= in one of =programs.june.environmentFiles=, and allowed user ids from =telegram.allowedUsers= or =TELEGRAM_ALLOWED_USERS=. It takes text, photos, and other files up to 20 MB with their captions: an image sent as a file goes to June inline like a photo, and any other file lands in her inbox. Voice notes, audio, video, and stickers get a short refusal. It answers with rich Markdown, shows June's reply as a draft while she writes it, keeps patter in one edited message per wait, and offers =/stop=, =/new=, =/status=, =/compact=, and =/help=. June's own notices reach it when the user last spoke there. Its state is =$XDG_STATE_HOME/june/telegram.json=; see "Telegram bridge" in [[file:architecture.org][architecture]].
 

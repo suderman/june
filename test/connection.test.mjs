@@ -2588,3 +2588,68 @@ Item {
 	assert.equal(code, 0, output);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
+
+test("the desktop's speech helper is told when to listen, and outlives focus only to keep a loaded voice", { skip: !process.env.JUNE_TEST_QS, timeout: 20000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-speech-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "desktop"));
+	await mkdir(join(dir, "src"));
+	await copyFile(new URL("../desktop/Speech.qml", import.meta.url), join(dir, "desktop", "Speech.qml"));
+	// Stands in for the helper: reports the voice it is told to use, and says what it hears from the desktop.
+	await writeFile(join(dir, "src", "listen.ts"), `
+let engine = "kit", stopped = 0;
+const say = () => console.log(JSON.stringify({ state: { engine, pid: process.pid, stopped, version: "v" } }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+	const m = JSON.parse(line);
+	if (m.listening === false) stopped++;
+	if (m.action) engine = m.action;
+	if (m.reply) console.log(JSON.stringify({ req: { op: "heard" } }));
+	if (m.listening !== false) say();
+});`);
+	await writeFile(join(dir, "desktop", "shell.qml"), `
+import QtQuick
+import Quickshell
+ShellRoot {
+  id: root
+  property bool focus: true
+  property int at: 0
+  property int first: 0
+  property int ticks: 0
+  property var sent: []
+  function step(ok, then) { if (!ok) return; at += 1; ticks = 0; then(); }
+  Speech {
+    id: speech
+    listening: root.focus
+    items: []
+    link: QtObject { property bool linked: true; function rid() { return "r"; } function send(r) { root.sent.push(r.mode ?? r.op); } }
+  }
+  Component.onCompleted: speech.receive({ type: "hello", features: ["speech"] })
+  Timer {
+    interval: 20; running: true; repeat: true
+    onTriggered: {
+      const s = speech.status;
+      if (++root.ticks > 200) { console.log("TIMED_OUT " + root.at + JSON.stringify(s)); Qt.quit(); }
+      // Kit's voice holds nothing, so its helper ends with focus.
+      if (root.at === 0) root.step(s.pid, () => { root.first = s.pid; root.focus = false; });
+      else if (root.at === 1) root.step(root.ticks > 20, () => { root.focus = true; });
+      else if (root.at === 2) root.step(s.pid && s.pid !== root.first, () => { root.first = s.pid; speech.act("pocket"); });
+      else if (root.at === 3) root.step(s.engine === "pocket", () => { root.sent = []; root.focus = false; speech.receive({ type: "speech", state: "text" }); speech.act("play", "1"); });
+      else if (root.at === 4) root.step(root.ticks > 20, () => {
+        console.log("AWAY " + JSON.stringify([speech.status, root.sent]));
+        root.focus = true;
+      });
+      else if (root.at === 5) root.step(s.pid, () => { console.log("BACK " + (s.pid === root.first) + " " + s.engine + " " + s.stopped + " " + JSON.stringify(root.sent)); Qt.quit(); });
+    }
+  }
+}
+`);
+	const child = spawn(process.env.JUNE_TEST_QS, ["-p", join(dir, "desktop", "shell.qml")], { env: { ...process.env, XDG_RUNTIME_DIR: dir, WAYLAND_DISPLAY: "", QS_DISABLE_CRASH_HANDLER: "1", QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	t.after(() => child.kill());
+	const [code] = await once(child, "close");
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TIMED_OUT|TypeError|ReferenceError/, output);
+	assert.match(output, /AWAY \[\{\},\["quiet"\]\]/, "without focus nothing is shown, passed on or played, and the daemon is told");
+	assert.match(output, /BACK true pocket 1 \["quiet"\]/, "the same helper, stopped once, with nothing replayed");
+});

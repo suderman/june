@@ -310,6 +310,10 @@ Rectangle {
       MenuItem { text: "Manual"; checkable: true; autoExclusive: true; checked: composer.voice?.status.mode === "manual"; onTriggered: composer.voice.act("manual", undefined, speechMenu.version) }
       MenuItem { text: "Automatic · filtered"; checkable: true; autoExclusive: true; checked: composer.voice?.status.mode === "auto"; onTriggered: composer.voice.act("auto", undefined, speechMenu.version) }
       MenuItem { text: "Automatic · read everything"; checkable: true; autoExclusive: true; checked: composer.voice?.status.mode === "all"; onTriggered: composer.voice.act("all", undefined, speechMenu.version) }
+      MenuSeparator { visible: kitVoice.visible; height: visible ? implicitHeight : 0 }
+      ButtonGroup { buttons: [kitVoice, localVoice] }
+      MenuItem { id: kitVoice; visible: composer.voice?.status.local === true; height: visible ? implicitHeight : 0; text: "Voice · kit"; checkable: true; checked: composer.voice?.status.engine !== "pocket"; onTriggered: composer.voice.act("kit", undefined, speechMenu.version) }
+      MenuItem { id: localVoice; visible: kitVoice.visible; height: visible ? implicitHeight : 0; text: "Voice · this computer"; checkable: true; checked: composer.voice?.status.engine === "pocket"; onTriggered: composer.voice.act("pocket", undefined, speechMenu.version) }
       Connections {
         target: composer.voice
         function onStatusChanged() {

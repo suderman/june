@@ -1,0 +1,81 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** A piece of audio, or undefined once the whole text has been made. */
+type Hear = (pcm: Buffer | undefined) => void;
+
+// This computer's own voice: runs src/pocket.py, which keeps the model and the voice's conditioning in its memory.
+// Only the newest request is ever heard. Errors stay unnamed, since they could carry private paths.
+export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.json"), { stallMs = 10000, restMs = 600000 } = {}) {
+	let worker: ChildProcess | undefined;
+	let job: { hear: Hear; failed: () => void } | undefined;
+	let id = 0;
+	let stall: NodeJS.Timeout | undefined, resting: NodeJS.Timeout | undefined;
+	function close() {
+		clearTimeout(resting);
+		clearTimeout(stall);
+		job = undefined;
+		worker?.kill("SIGKILL");
+		worker = undefined;
+	}
+	function fail() {
+		const failed = job?.failed;
+		close();
+		failed?.();
+	}
+	function watch() {
+		clearTimeout(stall);
+		stall = setTimeout(fail, stallMs);
+	}
+	function start() {
+		clearTimeout(resting);
+		if (worker) return;
+		const child = worker = spawn(JSON.parse(readFileSync(config, "utf8")).worker, [config], { stdio: ["pipe", "pipe", "ignore"] });
+		let data: Buffer = Buffer.alloc(0);
+		child.on("error", () => {});
+		child.stdin!.on("error", () => {});
+		child.on("close", () => { if (worker === child) fail(); });
+		child.stdout!.on("data", (chunk: Buffer) => {
+			data = Buffer.concat([data, chunk]);
+			while (worker === child && data.length >= 8) {
+				const from = data.readUInt32LE(0), length = data.readInt32LE(4);
+				if (data.length < 8 + length) return;
+				const pcm = data.subarray(8, 8 + Math.max(0, length));
+				data = data.subarray(8 + pcm.length);
+				if (!job || from !== id) continue;
+				const { hear, failed } = job;
+				if (length > 0) watch();
+				else { clearTimeout(stall); job = undefined; }
+				if (length < 0) failed();
+				else hear(length ? pcm : undefined);
+			}
+		});
+	}
+	function cancel() {
+		if (!job) return;
+		clearTimeout(stall);
+		job = undefined;
+		worker?.stdin!.write(JSON.stringify({ id: ++id }) + "\n");
+	}
+	return {
+		configured: () => existsSync(config),
+		/** Load the model before it is needed. */
+		warm() { try { start(); } catch { /* The next Play reports it. */ } },
+		/** Nobody is listening: let the memory go after a while. */
+		rest() {
+			clearTimeout(resting);
+			if (worker) resting = setTimeout(close, restMs);
+		},
+		speak(text: string, hear: Hear, failed: () => void) {
+			cancel();
+			job = { hear, failed };
+			try { start(); } catch { return fail(); }
+			watch();
+			worker!.stdin!.write(JSON.stringify({ id: ++id, text }) + "\n");
+		},
+		cancel,
+		close,
+	};
+}

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { listener, output } from "../src/listen.ts";
+import { pocketVoice } from "../src/pocket.ts";
 import type { Request } from "../src/protocol.ts";
 import { tempDir, until } from "./helpers.ts";
 
@@ -136,4 +137,131 @@ test("the shared Linux listener flushes on switch during synthesis or audio, rec
 		local.stop();
 		assert.equal(sent.at(-1)?.mode, "quiet");
 	} finally { local.stop(); }
+});
+
+test("the desktop's own voice streams into the pinned player, and stops with focus, route, mode or failure", async t => {
+	const tmp = await tempDir();
+	const path = process.env.PATH, home = process.env.HOME;
+	process.env.HOME = tmp.dir;
+	process.env.PATH = tmp.dir;
+	t.after(() => { process.env.PATH = path; process.env.HOME = home; return tmp.cleanup(); });
+	const file = (name: string) => join(tmp.dir, name);
+	const read = (name: string) => { try { return readFileSync(file(name), "utf8"); } catch { return ""; } };
+	const script = (name: string, body: string) => writeFileSync(file(name),
+		`#!${process.execPath}\nconst fs = require("node:fs"), file = process.env.HOME + "/";\n${body}`, { mode: 0o700 });
+	script("pactl", `
+		const route = () => fs.readFileSync(file + "route", "utf8");
+		if (process.argv[2] === "subscribe") fs.watchFile(file + "route", { interval: 10 }, () => console.log("Event 'change' on server"));
+		else if (process.argv[2] === "get-default-sink") console.log(route());
+		else console.log(JSON.stringify(${JSON.stringify([first, second])}));`);
+	// Drains 300 ms after its input ends.
+	script("pw-play", `
+		fs.appendFileSync(file + "players", process.pid + " " + process.argv[3] + "\\n");
+		process.stdin.on("data", d => fs.appendFileSync(file + "heard", d));
+		process.stdin.on("end", () => setTimeout(() => { fs.writeFileSync(file + "drained", "yes"); process.exit(); }, 300));`);
+	// Each word of a request is one piece. "wait" holds the rest back, "stale" answers for another request.
+	script("voice", `
+		fs.appendFileSync(file + "workers", process.pid + " " + process.argv[2] + "\\n");
+		const send = (id, body, length = body.length) => { const h = Buffer.alloc(8); h.writeUInt32LE(id); h.writeInt32LE(length, 4); process.stdout.write(Buffer.concat([h, Buffer.from(body)])); };
+		require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+			const { id, text } = JSON.parse(line);
+			fs.appendFileSync(file + "asked", (text ?? "cancel") + "\\n");
+			for (const word of text ? text.split(" ") : []) {
+				if (word === "wait") return;
+				if (word === "crash") process.exit(1);
+				if (word === "fail") return send(id, "", -1);
+				send(word === "stale" ? id - 1 : id, word);
+			}
+			if (text) send(id, "");
+		}).on("close", () => process.exit());`);
+	const config = file("pocket.json");
+	writeFileSync(config, JSON.stringify({ worker: file("voice") }));
+	const select = (name: string) => writeFileSync(file("route"), name);
+	select("a");
+	const sent: Extract<Request, { op: "speech" }>[] = [];
+	let state = { version: "", ready: false, mode: "", playing: "", state: "", engine: "", local: false };
+	const make = () => listener("desktop", r => sent.push(r), s => { state = s; }, "machine", pocketVoice(config, { stallMs: 500 }));
+	let voice = make();
+	t.after(() => voice.close());
+	const alive = (list: string) => read(list).split("\n").filter(l => l && existsSync("/proc/" + l.split(" ")[0])).length;
+	async function play(text: string) {
+		await voice.action("play", "7");
+		const generation = sent.at(-1)!.requestId;
+		await voice.receive({ type: "speech", generation, state: "loading", item: "7" });
+		await voice.receive({ type: "speech", generation, state: "text", ticket: text, text });
+		return generation;
+	}
+	const ended = () => sent.filter(r => r.mode === "ended").map(r => r.ticket);
+
+	voice.start();
+	await until(() => state.ready);
+	assert.deepEqual([state.engine, state.local], ["kit", true]);
+	await voice.action("play", "7");
+	assert.equal(sent.at(-1)!.local, undefined);
+	await voice.receive({ type: "speech", generation: sent.at(-1)!.requestId, state: "text", ticket: "no", text: "words" });
+	assert.equal(read("workers"), "", "kit's voice never starts the local one");
+
+	await voice.action("auto");
+	await voice.action("pocket");
+	assert.deepEqual([state.engine, state.mode, sent.at(-1)!.mode, sent.at(-1)!.local, sent.at(-1)!.item], ["pocket", "auto", "auto", true, undefined]);
+	await play("one two stale three");
+	await until(() => read("heard") === "onetwothree");
+	assert.deepEqual([ended(), state.state], [[], "audio"], "made is not played");
+	await until(() => ended().length === 1);
+	assert.equal(read("drained"), "yes");
+	assert.match(read("players"), /^\d+ 81\n$/);
+
+	// Pieces are heard while the rest is still being made. Losing focus silences them and keeps the voice loaded.
+	await play("four wait");
+	await until(() => read("heard").endsWith("four"));
+	voice.stop();
+	assert.equal(sent.at(-1)!.mode, "quiet");
+	await until(() => !alive("players") && read("asked").endsWith("four wait\ncancel\n"));
+	voice.start();
+	await until(() => state.ready);
+	assert.equal(alive("workers"), 1);
+	assert.equal(read("workers").split("\n").length, 2, "the same worker as before");
+
+	// A new output ends the reply and does not carry it over.
+	await play("five wait");
+	await until(() => read("heard").endsWith("five"));
+	select("b");
+	await until(() => state.ready && state.mode === "manual" && !alive("players"));
+	select("a");
+	await until(() => state.mode === "auto");
+	assert.deepEqual([sent.at(-1)!.restore, sent.at(-1)!.local, sent.at(-1)!.item], [true, true, undefined]);
+
+	// Failures stay on this voice, in this mode: a reported one, a crash, a stall, a voice that says nothing, and kit's audio.
+	for (const text of ["six fail", "crash", "seven wait", "stale"]) {
+		await play(text);
+		await until(() => state.state === "unavailable");
+		assert.deepEqual([state.mode, state.engine, state.playing, sent.at(-1)!.restore, sent.at(-1)!.item], ["auto", "pocket", "", true, undefined], text);
+	}
+	await voice.action("play", "7");
+	const generation = sent.at(-1)!.requestId, players = read("players");
+	await voice.receive({ type: "speech", generation, state: "loading", item: "7" });
+	await voice.receive({ type: "speech", generation, state: "audio", ticket: "kit", pcm: "AAAA" });
+	assert.equal(state.state, "unavailable");
+	assert.equal(read("players"), players);
+	assert.equal(ended().length, 1);
+
+	// The choice lasts. Closing the desktop, or going back to kit, leaves no worker behind.
+	voice.close();
+	await until(() => !alive("workers"));
+	voice = make();
+	voice.start();
+	await until(() => state.mode === "auto" && alive("workers") === 1);
+	assert.equal(state.engine, "pocket");
+	await voice.action("kit");
+	await until(() => !alive("workers"));
+	assert.deepEqual([state.engine, sent.at(-1)!.local], ["kit", undefined]);
+	// A missing setup is a failure to report, never a reason to use kit.
+	await voice.action("pocket");
+	voice.close();
+	unlinkSync(config);
+	voice.start();
+	await until(() => state.ready);
+	assert.equal(state.local, true, "the menu still offers the way back");
+	await play("eight");
+	assert.equal(state.state, "unavailable");
 });

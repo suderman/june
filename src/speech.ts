@@ -56,10 +56,11 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			let high = 0;
 			let generation = "";
 			let filtered = true;
+			let local = false;
 			let ticket = "";
 			let abort: AbortController | undefined;
 			let timer: NodeJS.Timeout | undefined;
-			const listener = { device, auto: false, release, offline() { if (ticket) failed(); } };
+			const listener = { device, auto: false, release, offline() { if (ticket && !local) failed(); } };
 			function flush() {
 				abort?.abort();
 				abort = undefined;
@@ -90,6 +91,12 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				}
 				const id = ticket = randomUUID();
 				send({ type: "speech", generation, state: "loading", item: job.item });
+				if (local) {
+					// The listener speaks these words itself. It has as long as it would to play finished audio.
+					timer = setTimeout(failed, 36000);
+					send({ type: "speech", generation, state: "text", ticket, text: job.text });
+					return;
+				}
 				abort = new AbortController();
 				const expire = () => {
 					if (ticket !== id) return;
@@ -183,6 +190,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						}
 						listener.auto = automatic;
 						filtered = mode !== "all";
+						local = req.local === true;
 						if (listener.auto || (mode === "manual" && req.item)) {
 							owner?.release();
 							owner = listener;
