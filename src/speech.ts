@@ -44,7 +44,8 @@ export function speechEligible(item: ViewItem): item is Extract<ViewItem, { kind
 
 // One explicit listener across all mirrors. A new choice revokes the previous one.
 // Only a committed put above the snapshot watermark can trigger automatic playback.
-export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>) {
+// SAY respells what a voice would misread (glossary.ts), whichever voice it is.
+export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>, say = (words: string) => words) {
 	let owner: { release(): void; offline(): void; away(on: boolean): void; device?: string; app: boolean; auto: boolean } | undefined;
 	let last = 0;
 	return {
@@ -137,7 +138,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				}
 			}
 			function enqueue(item: string, text: string, filter: boolean) {
-				let words = spoken(text, filter);
+				let words = say(spoken(text, filter));
 				if (!words) return false;
 				const until = Date.now() + 90000;
 				// Reserve a place for fresh replies even behind a truncated long answer.

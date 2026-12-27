@@ -44,7 +44,7 @@ import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
 import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
-import { meant } from "./glossary.ts";
+import { aloud, meant } from "./glossary.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
@@ -498,7 +498,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const speech = speechHub(async (text, signal) => {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
-		});
+		}, (words) => aloud(words, paths.data));
 		const scope: Scope = { speech, voice, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
