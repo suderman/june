@@ -68,6 +68,8 @@ internal class Recording(private val limit: Int = LIMIT) {
     /** The voice detector heard somebody in it, and how loud it was says that this was not him (Turn.kt). */
     @Volatile var voiced = false
     @Volatile var softer = false
+    /** He spoke in it, loudly enough to be sure of. */
+    @Volatile var spoke = false
     private fun loud() = Loud.of(synchronized(more) { ShortArray(size / 2) { sample(kept, it).toShort() } })
     /** Nothing in it was loud enough, for long enough, to have been speech. */
     val quiet get() = !Loud.speech(loud(), noise)
@@ -464,6 +466,8 @@ internal class PhoneAlert(private val context: Context) : Alert {
     private companion object {
         const val CHANNEL = "unsent"
         const val NOTICE = 0x4a554e55
+        /** What goes by itself has a notice of its own, and never takes the place of one about what does not. */
+        const val GOES = NOTICE + 1
     }
 
     private val notices = context.getSystemService(NotificationManager::class.java)
@@ -477,21 +481,21 @@ internal class PhoneAlert(private val context: Context) : Alert {
     override fun unsent(why: String) = say("Message not sent", why)
 
     /** The microphone was open for as long as it may. */
-    fun full() = say("June stopped listening", "The microphone closes after five minutes. What you said until then goes to June.")
+    fun full() = say("June stopped listening", "The microphone closes after five minutes. What you said until then goes to June.", GOES)
 
     /** It is in the outbox, and June could not be reached. */
-    fun waits() = say("Message not sent yet", "June could not be reached. It goes by itself once she can be.")
+    fun waits() = say("Message not sent yet", "June could not be reached. It goes by itself once she can be.", GOES)
 
-    private fun say(title: String, why: String) {
+    private fun say(title: String, why: String, id: Int = NOTICE) {
         if (notices.getNotificationChannel(CHANNEL) == null) notices.createNotificationChannel(
             NotificationChannel(CHANNEL, "Spoken messages", NotificationManager.IMPORTANCE_HIGH).apply { description = "When a message you spoke was not sent after all" })
         val open = PendingIntent.getActivity(context, NOTICE, Intent(context, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
             .setData(Uri.parse("june://chat")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        notices.notify(NOTICE, Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_notify_error)
+        notices.notify(id, Notification.Builder(context, CHANNEL).setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(title).setContentText(why).setContentIntent(open).setAutoCancel(true).build())
     }
 
-    override fun seen() = notices.cancel(NOTICE)
+    override fun seen() { notices.cancel(NOTICE); notices.cancel(GOES) }
 }
 
 /** The phone's dictations: the one June's screens share as they do the draft (Outbox.kt), and hands-free ones (HandsFree.kt). */

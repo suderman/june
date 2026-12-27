@@ -11,9 +11,10 @@ import kotlin.math.sqrt
  * Finds where Jon starts and stops speaking, so that he needs no button. VOICE says how likely it is that a step of
  * sound holds speech, by its sound and not its loudness: loudness alone took wind and music for him, and cut him off in a
  * car (measured 2026-12-27). Loudness then tells him from others: on his own headset he is the loudest, so a voice
- * much quieter than his is somebody else's. LOUDEST is how loud he was in an earlier message, 0 if unknown.
+ * much quieter than his is somebody else's. In his first message that is told from the loudest he has been in it, and
+ * after that from [limit].
  */
-internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> Float) {
+internal class Pauses(private val voice: (FloatArray) -> Float) {
     companion object {
         /** 32 ms, what the model takes. */
         const val STEP = 512
@@ -26,21 +27,21 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
         private const val LEAST = 7
         /** Steps over which loudness is judged. */
         private const val LEVELS = 6
-        /** How loud speech must be beside the loudest: to go on, and to begin where he has not spoken yet. */
+        /** How loud speech must be beside the loudest, to go on. */
         private const val GOES_ON = 0.25
-        private const val BEGINS = 0.5
+        /** About as long as a short word. Only what fills more than half of it counts, so no clap and no dish does. */
+        private const val WORD = 8
         /** The detector is late: this many steps before those it calls speech are the word's beginning. */
         private const val BEFORE = 8
     }
 
-    /** How loud he has been at most, for the next message. */
-    var loudest = loudest
-        private set
-    private var known = loudest == 0.0
+    /** A word this loud is his. 0 in the first message, which is all his. */
+    var limit = 0.0
+    /** How loud he has been at most. */
+    private var loudest = 0.0
     private var speaking = false
     private val held = FloatArray(STEP)
     private var count = 0
-    private val levels = ArrayDeque<Double>()
     private val lately = ArrayDeque<Boolean>()
     /** Steps so far, and the last one that was speech. */
     private var at = 0L
@@ -66,11 +67,11 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
     /** Nobody is speaking or beginning to, and nobody has for MILLIS. */
     fun rests(millis: Long) = if (heard) millis(at - lastAny) >= millis else any.none { it }
 
-    /** Another message begins, with the last MILLIS of what was heard in it. */
-    fun next(millis: Long) {
+    /** Another message begins, with the last MILLIS of what was heard in it. LIMIT is known now. */
+    fun next(millis: Long, limit: Double) {
+        this.limit = limit
         last = -1
         lastAny = -1
-        known = false
         val steps = (millis * Recording.RATE / 1000 / STEP).toInt()
         all = ArrayList(all.takeLast(steps))
         speech = ArrayList(speech.takeLast(steps))
@@ -80,20 +81,32 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
     fun silent(millis: Long) = !spoke && millis(at) >= millis && rests(PAUSE)
 
     /**
-     * How loud the words of this message are, without the room's own sound. As his OWN, only the loud part of them counts:
-     * others may talk all through it, and a clank is louder than he is, but over at once.
+     * How loud he is in this message, without the room's own sound. Only the loud part of the words counts: others may
+     * talk all through it, and a clank is louder than he is, but over at once.
      */
-    fun level(own: Boolean = false): Double {
-        var words = all.indices.filter { i -> (i..minOf(i + BEFORE, speech.size - 1)).any { speech[it] } }.toSet()
-        if (words.isEmpty()) words = all.indices.toSet()
-        val room = all.filterIndexed { i, _ -> i !in words }.sorted()
-        val noise = if (room.size < OF) 0.0 else room[room.size * 3 / 4]
-        var loud = words.map { all[it] }.sorted()
-        if (own) {
-            val most = all.indices.map { if (it in words) all[it] else 0.0 }.windowed(LEVELS) { median(it) }.maxOrNull() ?: 0.0
-            loud = loud.filter { it >= most / 2 }
-        }
-        return (loud.getOrNull(if (own) loud.size * 3 / 4 else loud.size * 9 / 10) ?: 0.0).let { sqrt(maxOf(it * it - noise * noise, 0.0)) }
+    fun own(): Double {
+        val words = all.indices.filter(::word).ifEmpty { all.indices.toList() }.toSet()
+        if (words.isEmpty()) return 0.0
+        val most = all.indices.map { if (it in words) all[it] else 0.0 }.windowed(LEVELS) { median(it) }.maxOrNull() ?: 0.0
+        val loud = words.map { all[it] }.filter { it >= most / 2 }.sorted()
+        return without(loud[loud.size * 3 / 4])
+    }
+
+    /** Step I is part of a word. */
+    private fun word(i: Int) = (i..minOf(i + BEFORE, speech.size - 1)).any { speech[it] }
+
+    private fun without(level: Double): Double {
+        val room = all.filterIndexed { i, _ -> !word(i) }.sorted()
+        val noise = if (room.size < OF || room.size == all.size) 0.0 else room[room.size * 3 / 4]
+        return sqrt(maxOf(level * level - noise * noise, 0.0))
+    }
+
+    /** What was just said was as loud as he is, for as long as a short word. */
+    private fun his(): Boolean {
+        val lately = (maxOf(0, all.size - OF - BEFORE) until all.size).map { if (word(it)) all[it] else 0.0 }
+        val stretch = lately.windowed(WORD) { it.sorted()[WORD / 2 - 1] }.maxOrNull() ?: 0.0
+        // The room only takes from it.
+        return stretch >= limit && without(stretch) >= limit
     }
 
     private fun median(of: List<Double>) = of.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
@@ -114,20 +127,17 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
         row = if (speaking) row + 1 else 0
         any += speaking
         if (any.size > OF) any.removeFirst()
-        if (any.count { it } >= LEAST) lastAny = at
+        val heard = any.count { it } >= LEAST
+        if (heard) lastAny = at
         speech += speaking
         all += sqrt(held.sumOf { it.toDouble() * it } / STEP)
-        levels += all.last()
-        if (levels.size > LEVELS) levels.removeFirst()
-        val usual = median(levels)
+        if (limit > 0) { if (heard && his()) last = at; return }
+        val levels = all.takeLast(LEVELS)
         // Not from the noise just before a word.
-        if (row >= LEVELS && usual > loudest) loudest = usual
-        val his = speaking && levels.max() > loudest * (if (known) GOES_ON else BEGINS)
-        lately += his
+        if (row >= LEVELS) loudest = maxOf(loudest, median(levels))
+        lately += speaking && levels.max() > loudest * GOES_ON
         if (lately.size > OF) lately.removeFirst()
-        if (lately.count { it } < LEAST) return
-        known = true
-        last = at
+        if (lately.count { it } >= LEAST) last = at
     }
 }
 

@@ -92,7 +92,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     }
 
     /** In the outbox once OUT, June has it once TAKEN, and he knows once TOLD. */
-    private class Message(val id: String, val text: Dictating) { var out = false; var taken = false; var told = false }
+    private class Message(val id: String, val text: Dictating, val round: Int) { var out = false; var taken = false; var told = false }
 
     /** The microphone, from when it is asked for until everything it heard is dealt with, whatever the exchange does meanwhile. */
     private inner class Ear(private val wait: Long) : Told {
@@ -104,6 +104,8 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         var dropped = false
         /** He ended it with a hold. */
         var ended = false
+        /** June closed it. What he says while it closes is cut off. */
+        var shut = false
         private val turn = open(wait, this)
         private val first = message(turn.first)
         init { message = first }
@@ -122,19 +124,19 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         override fun paused(next: Recording) {
             val done = message
             message = message(next)
-            if (ear === this && goes(done)) return send(done)
-            settle(done)
-            if (ear === this) resume()
+            if (ear === this) send(done) else settle(done)
         }
 
-        override fun silent() { if (ear === this) close() }
+        override fun silent() { if (ear === this) { shut = true; close() } }
         override fun full() { full = true }
         override fun stopped(why: String) { if (this.why == null) this.why = why; close() }
 
         override fun over() { if (ear === this) heard(this) else settle(message) }
 
         /** It may go without his seeing it: his voice is in it, or he began it with a hold and ended it with another. */
-        fun goes(message: Message) = message.holds && message.text.recording!!.let { it.voiced && !it.softer || ended && wait == FIRST && message === first }
+        fun goes(message: Message) = message.holds && message.text.recording!!.let {
+            it.voiced && !it.softer && !(it.spoke && shut && !ended && message === this.message) || ended && wait == FIRST && message === first
+        }
 
         /** What becomes of it without the exchange. True if there is something in it. */
         fun settle(message: Message): Boolean {
@@ -143,7 +145,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
                 dropped || !holds -> message.text.cancel()
                 why != null -> message.text.stop(why!!)
                 else -> {
-                    if (!goes(message)) message.text.doubt = if (message.text.recording!!.voiced) "It was much quieter than you, so it was not sent." else "No voice was heard in it, so it was not sent."
+                    if (!goes(message)) message.text.doubt = message.text.recording!!.let { if (!it.voiced) "No voice was heard in it, so it was not sent." else if (it.softer) "It was much quieter than you, so it was not sent." else "It was cut off, so it was not sent." }
                     finish(message)
                 }
             }
@@ -170,6 +172,8 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     private var answered = false
     private var her = Her.Working
     private var speaking: Reply? = null
+    /** Something he said since he last heard a tone was kept and not sent, which he is to hear. */
+    private var missed = false
     /** The tone for this one is sounding: her words wait for it. */
     private var sounding: Message? = null
     /** Since he last held an earbud: how often the microphone opened by itself, and whether that is too long ago. */
@@ -229,7 +233,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 
     private fun message(sound: Recording): Message {
         val id = SendQueue.newId()
-        val made = Message(id, make(id))
+        val made = Message(id, make(id), round)
         var was = Dictating.Stage.Idle
         made.text.changed = { next -> val before = was; was = next; moved(made, before, next) }
         made.text.start(sound)
@@ -287,36 +291,55 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         }
     }
 
+    /** Somebody spoke in MESSAGE, and it does not go. */
+    private fun misses(message: Message) {
+        if (message.told || message.text.recording?.voiced != true) return
+        message.told = true
+        missed = true
+    }
+
     /** The microphone is closed, and LAST has all it heard. */
     private fun heard(last: Ear) {
         ear = null
         val cut = last.why != null || last.full
         when {
             !cut && last.goes(last.message) -> send(last.message)
-            last.settle(last.message) && cut -> { if (last.full) phone.full(); end(Tone.Closed) }
-            // The tone goes on, or he has been told.
-            sounding == null -> resume()
+            cut && last.message.holds -> { last.settle(last.message); if (last.full) phone.full(); end(Tone.Closed) }
+            else -> {
+                misses(last.message)
+                last.settle(last.message)
+                // The tone goes on, or he has been told.
+                if (sounding == null) resume()
+            }
         }
     }
 
     private fun moved(message: Message, was: Dictating.Stage, next: Dictating.Stage) {
         if (next != Dictating.Stage.Idle && next != Dictating.Stage.Kept) return
         working -= message
-        if (message !in mine) return
+        if (message !in mine) {
+            // Words were found where the detector heard nobody, or it failed. Noise is no message of his.
+            if (next == Dictating.Stage.Kept && message.round == round && !message.told && !message.text.noise) {
+                message.told = true
+                missed = true
+                next()
+            }
+            return
+        }
         if (next == Dictating.Stage.Idle && was == Dictating.Stage.Sending) {
             message.out = true
             answered = false
             her = Her.Working
             // Asked for before the network is, so an answer cannot come first.
             replies.expect(message.id)
-        } else mine -= message
+        } else { mine -= message; missed = true }
         // If nothing came of what he added, it is the one before that June answers.
         if (stage == Stage.Sending) resume()
     }
 
     /** June has message ID. */
     fun taken(id: String) {
-        (mine.find { it.id == id } ?: return).taken = true
+        (mine.find { it.id == id && !it.taken } ?: return).taken = true
         if (stage == Stage.Sending) resume()
     }
 
@@ -343,6 +366,12 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     private fun next() {
         if (stage != Stage.Waiting || sounding != null || ear != null) return
         calm()
+        if (missed) {
+            missed = false
+            val last = mine.last()
+            sounding = last
+            return phone.play(Tone.Closed) { if (sounding === last) { sounding = null; next() } }
+        }
         val reply = answers.removeFirstOrNull()
         when {
             reply != null -> {
@@ -374,7 +403,8 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         calm()
         limit?.invoke()
         limit = null
-        ear?.also { ear = null }?.close()
+        ear?.also { ear = null; it.shut = true }?.close()
+        missed = false
         mine.clear()
         answers.clear()
         answered = false
