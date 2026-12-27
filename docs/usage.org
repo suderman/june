@@ -145,7 +145,7 @@ Keep the CUDA audio.cpp CLI, its GGML backends, model specifications and runtime
 The daemon accepts speech capability only from the authenticated =kit= device paired as the =kit= runner. The existing authenticated runner connection carries short text requests and PCM results. The runner starts the CLI per chunk, uses an owner-only directory in =/dev/shm= and removes it after exit. It rejects concurrent work and kills a cancelled process, a synthesis over 42 seconds or a cleanup over 4. No model stays loaded between requests. Audio returns only to the requesting connection, which acknowledges each chunk after playback. Speech never enters conversation history.
 
 ** A voice on this computer
-The desktop can speak with [[https://huggingface.co/kyutai/pocket-tts][Pocket TTS]] on its own processor instead of waiting for =kit=. Sound starts while the rest of the reply is still being made. Once set up, choose *Voice · this computer* or *Voice · kit* in the speech menu. The choice belongs to this computer's desktop, covers every output, and starts as =kit=. Automatic settings stay per output. Android and =june listen= keep using =kit=.
+The desktop can speak with [[https://huggingface.co/kyutai/pocket-tts][Pocket TTS]] on its own processor instead of waiting for =kit=. Sound starts while the rest of the reply is still being made. Once set up, choose *Voice · this computer* or *Voice · kit* in the speech menu. The choice belongs to this computer's desktop, covers every output, and starts as =kit=. Automatic settings stay per output. The phone has [[*A voice on the phone][its own]]. =june listen= keeps using =kit=.
 
 Build the worker with =nix build .#pocket-voice -o ~/.local/state/june/pocket-voice=, then write =~/.local/state/june/pocket.json= with absolute paths. Keep it, the directory and the reference readable by you alone. No restart is needed.
 
@@ -162,6 +162,20 @@ Build the worker with =nix build .#pocket-voice -o ~/.local/state/june/pocket-vo
 The daemon still picks the reply, applies the filter and allows one listener. It sends the words in the usual parts of up to 240 characters, and the desktop asks for the next part once the last has finished playing. If the local voice fails, the reply stays text-only. June never switches to the other voice by herself.
 
 The worker loads when the desktop first listens and takes about 550 MB. It keeps the model and the voice's conditioning in memory only, and never writes or logs words, audio or paths. Losing focus silences it at once but leaves it loaded for ten minutes. Choosing =kit= or closing the desktop ends it.
+
+** A voice on the phone
+June's Android app can speak with the same model and recipe on the phone. Install the app, attach the phone, and copy the files from a computer that has them:
+
+#+begin_src sh
+nix run .#android-voice -- /path/to/pocket-tts /path/to/approved-excerpt.wav   # add -s SERIAL to choose a phone
+nix run .#android-voice -- --remove
+#+end_src
+
+The files are the model folder and reference described above, about 165 MB. They go over ADB straight into June's private storage, never through shared storage, and the phone checks each one before using it. Android leaves them out of backups and device transfers. Only the ADB shell can write them, and nothing can read them back out of the app. June's settings on the phone show whether the voice is there and can remove it.
+
+Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice *Unavailable*. A failed voice never switches to the other one.
+
+The voice runs in a process of its own and takes about 550 MB while loaded. It loads when June comes to the front, falls silent when she leaves it, and lets the memory go two minutes later, or sooner if Android needs it. Words and audio are never written or logged. =adb logcat -s June:I= shows only timings: how long loading took, how long the first sound took, and whether playback kept up.
 
 * Telegram
 =june telegram= is the Telegram bridge: a separate client of the daemon's socket, run as the =june-telegram= user service when =programs.june.telegram.enable= is set (the default when =programs.june.telegram.allowedUsers= is not empty). It needs =TELEGRAM_BOT_TOKEN= in one of =programs.june.environmentFiles=, and allowed user ids from =telegram.allowedUsers= or =TELEGRAM_ALLOWED_USERS=. It takes text, photos, and other files up to 20 MB with their captions: an image sent as a file goes to June inline like a photo, and any other file lands in her inbox. Voice notes, audio, video, and stickers get a short refusal. It answers with rich Markdown, shows June's reply as a draft while she writes it, keeps patter in one edited message per wait, and offers =/stop=, =/new=, =/status=, =/compact=, and =/help=. June's own notices reach it when the user last spoke there. Its state is =$XDG_STATE_HOME/june/telegram.json=; see "Telegram bridge" in [[file:architecture.org][architecture]].

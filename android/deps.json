@@ -855,6 +855,12 @@
    "jar": "sha256-dXv+kGGTuLZR553CbNZ9a1XQdwos37A4FZFQT3edSnY=",
    "pom": "sha256-eEY5mzXHzWQqmzoADD4tYtBOs3pFR7aTPMixi8wvCGs="
   },
+  "com/microsoft/onnxruntime#onnxruntime-android/1.27.0": {
+   "pom": "sha256-A3RHBR5vWZhD+IDqgEGzTelREERrzJgwlISXdklhVyg="
+  },
+  "com/microsoft/onnxruntime/onnxruntime-android/1.27.0/onnxruntime-android-1.27.0": {
+   "aar": "sha256-B33sXi2CEjTH3Aq6WEvsj5mYVLVGx1TKuTqQdBxW++s="
+  },
   "com/squareup#javapoet/1.13.0": {
    "jar": "sha256-THUX6EinGzbQadErs79Gpw/UzaMQXYIrDtLhnAC2kpE=",
    "pom": "sha256-VKNPqFAqRryQ79tJJiYAWR+oC/mjT1pMeYMRrsFsqXc="

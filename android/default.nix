@@ -64,7 +64,7 @@
     version = "0.1";
     src = lib.fileset.toSource {
       root = ./.;
-      fileset = lib.fileset.unions [./settings.gradle.kts ./build.gradle.kts ./gradle.properties ./src];
+      fileset = lib.fileset.unions [./settings.gradle.kts ./build.gradle.kts ./gradle.properties ./onnxruntime.pro ./src];
     };
     nativeBuildInputs = [gradle_9 jdk17_headless];
 
@@ -171,5 +171,49 @@
       fi
     '';
   };
+
+  # Give June on the phone a voice of its own (PocketService.kt): its files go over adb straight into her private storage.
+  voice = writeShellApplication {
+    name = "june-android-voice";
+    runtimeInputs = [android-tools];
+    text = ''
+      usage="Usage: android-voice MODEL_FOLDER REFERENCE.wav [-s SERIAL], or android-voice --remove [-s SERIAL]"
+      uri=content://net.suderman.june.voice
+      model="''${1:?$usage}"
+      shift
+      call() {
+        adb "''${device[@]}" shell -n content call --uri "$uri" --method "$@" | tr -d '\r'
+      }
+      if [ "$model" = --remove ]; then
+        device=("$@")
+        call remove | grep -q done=true
+        echo "Removed."
+        exit
+      fi
+      reference="''${1:?$usage}"
+      shift
+      device=("$@")
+      # The order of PocketVoice.FILES (Pocket.kt).
+      files=()
+      for name in bundle.json tokenizer.model bos_before_voice.npy text_conditioner.onnx mimi_encoder.onnx \
+        flow_lm_main_int8.onnx flow_lm_flow_int8.onnx mimi_decoder_int8.onnx; do files+=("$model/$name"); done
+      files+=("$reference")
+      for file in "''${files[@]}"; do [ -r "$file" ] || { echo "Missing $file" >&2; exit 1; }; done
+      call begin | grep -q done=true || { echo "June on the phone did not answer. Is this version installed?" >&2; exit 1; }
+      digests=
+      for file in "''${files[@]}"; do
+        name=$(basename "$file")
+        [ "$file" != "$reference" ] || name=reference.wav
+        adb "''${device[@]}" shell content write --uri "$uri/$name" < "$file"
+        digests="$digests,$(sha256sum < "$file" | cut -d ' ' -f 1)"
+      done
+      if call commit --arg "''${digests#,}" | grep -q done=true; then
+        echo "The voice is on the phone. Choose Voice · this phone in June's speech menu."
+      else
+        echo "The phone refused the files: a copy went wrong, or the reference is not mono 16-bit 24 kHz of up to 30 seconds." >&2
+        exit 1
+      fi
+    '';
+  };
 in
-  apk // {inherit install sdk decisions avatar juneterm;}
+  apk // {inherit install voice sdk decisions avatar juneterm;}

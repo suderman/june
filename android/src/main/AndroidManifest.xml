@@ -131,6 +131,11 @@
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- The phone's own voice, in a process of its own (PocketService.kt), and the way in for its files, which refuses
+             every caller but the adb shell (VoiceFiles.kt). -->
+        <service android:name=".PocketService" android:exported="false" android:process=":voice" />
+        <provider android:name=".VoiceFiles" android:authorities="net.suderman.june.voice" android:exported="true" />
+
         <!-- After an app update or a boot, June checks her assistant settings and hands are still on (Keep.kt). -->
         <receiver android:name=".KeepReceiver" android:exported="false">
             <intent-filter>

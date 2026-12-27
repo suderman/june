@@ -129,6 +129,7 @@ private fun Status(resumed: Int) {
                         }) { Text("Make June the assistant") }
                     }
                 }
+                Section("Voice on this phone", p) { VoiceSettings(resumed, p) }
                 Section("About", p) {
                     Setting("Installed", stamp(info.firstInstallTime), p)
                     Setting("Updated", stamp(info.lastUpdateTime), p)
@@ -163,6 +164,28 @@ private fun Setting(name: String, value: String, p: Style.Palette, onTap: (() ->
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = p.pageInk)
         Text(value, style = MaterialTheme.typography.bodyLarge, color = if (onTap != null) p.accent else p.muted)
     }
+}
+
+/** This phone's own voice (PocketService.kt): whether its files are here, and taking them off. The menu beside the composer chooses it. */
+@Composable
+private fun VoiceSettings(resumed: Int, p: Style.Palette) {
+    val context = LocalContext.current
+    var removed by remember { mutableStateOf(0) }
+    var asking by remember { mutableStateOf(false) }
+    val installed = remember(resumed, removed) { Pocket.files(context).isDirectory }
+    Setting("Pocket TTS", if (installed) "remove" else "not set up", p, if (installed) ({ asking = true }) else null)
+    Text(
+        (if (installed) "" else "Set up from a computer with nix run .#android-voice. ") +
+            "Pocket TTS by Kyutai, CC BY 4.0. ONNX export by KevinAHM. Runs on ONNX Runtime, © Microsoft Corporation, MIT License.",
+        Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = p.muted,
+    )
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        confirmButton = { TextButton(onClick = { VoiceFiles.remove(context); removed++; asking = false }) { Text("Remove") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        title = { Text("Remove the voice from this phone?") },
+        text = { Text("Setting it up again needs a computer.") },
+    )
 }
 
 private fun stamp(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())

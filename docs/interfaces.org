@@ -307,11 +307,12 @@ Settled with the user on 2026-11-04: each client draws natively, the best its pl
 - Toggles split by owner: a device's look and behaviour (live June, comic or console, reduced motion) stays on the device; June's own state (quiet mode, a paused heartbeat) is a daemon command every client shows. The system's dark mode and do-not-disturb come from each platform: the desktop portal and mako's mode on Hyprland, =uiMode= and the interruption filter on Android.
 
 ** Building and pairing the app
-=android/= is a Gradle project (Android Gradle Plugin 9.5 on nixpkgs' Gradle 9.8, Kotlin 2.4 built into the plugin, Compose BOM 2026.09, OkHttp 5), compiled against API 37, targeting 36, minimum 33, and shrunk by R8 to about 2.7 MB. Nix builds it offline: =gradle.fetchDeps= replays the Maven downloads recorded in =android/deps.json=, the SDK comes from =androidenv=, and AGP is pointed at the SDK's =aapt2= because the one it downloads does not run on NixOS. Changing a dependency means recording again; a local Gradle home only speeds up local builds and can vanish.
+=android/= is a Gradle project (Android Gradle Plugin 9.5 on nixpkgs' Gradle 9.8, Kotlin 2.4 built into the plugin, Compose BOM 2026.09, OkHttp 5), compiled against API 37, targeting 36, minimum 33, and shrunk by R8 to about 2.7 MB of code. The whole APK is about 47 MB, 28 of them ONNX Runtime for [[file:usage.org::*A voice on the phone][the phone's own voice]]. Nix builds it offline: =gradle.fetchDeps= replays the Maven downloads recorded in =android/deps.json=, the SDK comes from =androidenv=, and AGP is pointed at the SDK's =aapt2= because the one it downloads does not run on NixOS. Changing a dependency means recording again; a local Gradle home only speeds up local builds and can vanish.
 
 #+begin_src sh
 nix build .#android                                           # result/june.apk, unsigned
 nix run .#android-install                                     # sign with ~/.android/debug.keystore, adb install -r, grant network access
+nix run .#android-voice -- MODEL_FOLDER REFERENCE.wav          # optional: give June a voice on the phone (docs/usage.org)
 $(nix build .#android.mitmCache.updateScript --print-out-paths)   # after changing a dependency: record android/deps.json again
 #+end_src
 

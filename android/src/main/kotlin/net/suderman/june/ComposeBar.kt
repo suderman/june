@@ -257,11 +257,12 @@ val StopSquareIcon by lazy { composeIcon("Stop", "M6 6h12v12H6z") }
 private fun SpeechMenu(link: Link, ink: Color) {
     val voice = link.speech
     val version = voice.outputVersion
-    var open by remember(version, voice.canSave) { mutableStateOf(false) }
+    val opens = voice.canSave || voice.localReady
+    var open by remember(version, opens) { mutableStateOf(false) }
     val label = if (voice.state == "unavailable") "Unavailable" else voice.output
     Box {
         BasicText("${voice.mode.short}\n$label", Modifier.width(78.dp).clickable(
-            enabled = voice.canSave, role = Role.Button, onClickLabel = "Choose speech for ${voice.output}",
+            enabled = opens, role = Role.Button, onClickLabel = "Choose speech for ${voice.output}",
         ) { open = true }.padding(vertical = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = TextStyle(color = ink, fontSize = 12.sp, lineHeight = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center))
         // Keep the conversation focused while choosing a policy.
@@ -270,9 +271,17 @@ private fun SpeechMenu(link: Link, ink: Color) {
             androidx.compose.material3.DropdownMenuItem(enabled = false, onClick = {},
                 text = { androidx.compose.material3.Text(voice.output) })
             for (choice in SpeechMode.entries) androidx.compose.material3.DropdownMenuItem(
+                enabled = voice.canSave,
                 text = { androidx.compose.material3.Text(choice.label + if (choice == voice.mode) " ✓" else "") },
                 onClick = { open = false; voice.select(choice, version) },
             )
+            if (voice.localReady) {
+                androidx.compose.material3.HorizontalDivider()
+                for ((label, here) in listOf("Voice · kit" to false, "Voice · this phone" to true)) androidx.compose.material3.DropdownMenuItem(
+                    text = { androidx.compose.material3.Text(label + if (here == voice.local) " ✓" else "") },
+                    onClick = { open = false; voice.speakHere(here, version) },
+                )
+            }
         }
     }
 }

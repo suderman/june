@@ -45,7 +45,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // ONNX Runtime's native half finds its Java classes by name.
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "onnxruntime.pro")
         }
     }
 }
@@ -60,6 +61,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     // QuickJS, to run the decisions the phone shares with the desktop client (assets/june.js, built by Nix).
     implementation("io.github.dokar3:quickjs-kt:1.0.15")
+    // The phone's own voice (Pocket.kt), on the processor. The release nearest the desktop worker's 1.27.1.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
     // JVM tests of the plain classes (SendQueue.kt against the outbox contract shared with June's Node tests); the real
     // org.json, since the one in android.jar is only stubs off the phone.
     testImplementation("junit:junit:4.13.2")
