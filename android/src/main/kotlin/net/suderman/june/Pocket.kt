@@ -188,11 +188,10 @@ internal class PocketVoice(dir: File) {
     }
 
     private fun session(dir: File, name: String) = OrtSession.SessionOptions().use {
-        it.setIntraOpNumThreads(minOf(4, Runtime.getRuntime().availableProcessors()))
+        // More threads are slower on a phone, whose cores differ: on a Pixel 10 Pro one makes speech twice as fast as it plays, four barely keep up.
+        it.setIntraOpNumThreads(1)
         it.setInterOpNumThreads(1)
         it.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL)
-        // Waiting threads otherwise spin: several times the CPU, and slower audio beside other work.
-        it.addConfigEntry("session.intra_op.allow_spinning", "0")
         env.createSession(File(dir, "$name.onnx").path, it)
     }
 
