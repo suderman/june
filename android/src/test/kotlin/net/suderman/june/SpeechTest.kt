@@ -46,6 +46,45 @@ class SpeechTest {
         for (push in listOf("agenda", "floor", "reply 42", "reply x 1000000", "reply 42 1000000 more")) assertNull(push, Arrival.of(push, 1_005_000))
     }
 
+    private fun heard(sound: Sound) = ArrayList<Byte>().apply { while (true) sound.feed { bytes, from, size -> addAll(bytes.slice(from until from + size)); size } ?: break }
+
+    @Test fun eachReplyBeginsWithOneTone() {
+        val wav = java.io.File("src/main/res/raw/attention.wav").readBytes()
+        val head = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals("one channel of 24 kHz s16, and nothing before its sound", listOf(1, 24000, 16, wav.size - 44),
+            listOf(head.getShort(22).toInt(), head.getInt(24), head.getShort(34).toInt(), head.getInt(40)))
+        val tone = wav.drop(44)
+        assertEquals("420 ms", 20160, tone.size)
+        val attention = Attention(wav)
+        val words = ByteArray(3000) { 7 }
+        fun section(generation: String, item: String) = Sound(words, ended = false).also { attention.open(it, generation, item) }
+        val first = section("g1", "42")
+        first.add(words)
+        first.ended = true
+        assertEquals("the end is still the end of her words", 20160 + 8640 + 6000, first.total)
+        assertEquals("the tone, 180 ms of quiet, then her words", tone + List(8640) { 0.toByte() } + words.toList() + words.toList(), heard(first))
+        assertEquals("not between sections", words.toList(), heard(section("g1", "42")))
+        assertEquals("the next reply", 31800, section("g1", "43").total)
+        assertEquals("played again", 31800, section("g2", "43").total)
+    }
+
+    @Test fun herWordsFollowTheToneAtOnce() {
+        val attention = Attention(ByteArray(44) + ByteArray(200) { 9 })
+        val soft = ByteArray(4000) { if (it % 2 == 0) 20 else 0 }
+        val loud = ByteArray(1000) { 7 }
+        fun words(sound: Sound) = heard(sound).drop(200 + 8640)
+        // The quiet comes in pieces of its own, and ends within one.
+        val opening = Sound(soft, ended = false).also { attention.open(it, "g", "1") }
+        opening.add(soft)
+        opening.add(soft.copyOf(400) + loud)
+        opening.add(soft)
+        opening.add(loud)
+        assertEquals("40 ms before the first word, and every pause after it", 200 + 8640 + 1920 + 1000 + 4000 + 1000, opening.total)
+        assertEquals((soft + soft).takeLast(1520) + soft.take(400) + loud.toList() + soft.toList() + loud.toList(), words(opening))
+        assertEquals("a later section keeps its own", 4000, Sound(soft, ended = true).also { attention.open(it, "g", "1") }.total)
+        assertEquals("nothing but quiet still ends", 200 + 8640, Sound(soft, ended = true).also { attention.open(it, "g", "2") }.total)
+    }
+
     @Test fun aClosedJuneNeverInterruptsACallOrQuiet() {
         val normal = android.media.AudioManager.RINGER_MODE_NORMAL
         val silent = android.media.AudioManager.RINGER_MODE_SILENT

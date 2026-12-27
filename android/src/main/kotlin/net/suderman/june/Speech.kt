@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.compose.runtime.*
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.abs
 
 private val BLUETOOTH = setOf(
     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID,
@@ -59,7 +60,40 @@ internal class Sound(first: ByteArray, var ended: Boolean) {
     var total = first.size
         private set
 
-    fun add(piece: ByteArray) { pieces += piece; total += piece.size }
+    /** The end of the quiet passed over since [lead], until her words begin. */
+    private var hush: ByteArray? = null
+
+    fun add(piece: ByteArray) {
+        val sound = hush?.let { before ->
+            val all = before + piece
+            val at = (0 until all.size / 2).firstOrNull { abs((all[2 * it + 1].toInt() shl 8) or (all[2 * it].toInt() and 255)) > QUIET }
+            if (at == null) { hush = all.takeLast(ONSET * 2).toByteArray(); return }
+            hush = null
+            all.copyOfRange(maxOf(0, at - ONSET) * 2, all.size)
+        } ?: piece
+        pieces += sound
+        total += sound.size
+    }
+
+    /**
+     * Put PIECE before everything else, while none of it has been fed. Her words then follow at once: the voice begins
+     * with up to a second of near-silence, which would be a long wait after a sound that announces her.
+     */
+    fun lead(piece: ByteArray) {
+        val held = pieces.toList()
+        pieces.clear()
+        total = 0
+        add(piece)
+        hush = ByteArray(0)
+        held.forEach(::add)
+    }
+
+    private companion object {
+        /** 50 decibels below the loudest. */
+        const val QUIET = 100
+        /** Kept before the first louder sample, in samples: a soft consonant may begin 40 ms earlier. */
+        const val ONSET = 960
+    }
 
     /** Offer up to 20 ms to WRITE(bytes, offset, size), which answers how much it took. Null when nothing is waiting. */
     fun feed(write: (ByteArray, Int, Int) -> Int): Int? {
@@ -68,6 +102,23 @@ internal class Sound(first: ByteArray, var ended: Boolean) {
         if (took > 0) offset += took
         if (offset == piece.size) { pieces.removeFirst(); offset = 0 }
         return took
+    }
+}
+
+/**
+ * What Jon hears just before June speaks, so that the first sound is not her first word: WAV (res/raw/attention.wav, 24 kHz
+ * mono s16, two soft notes, A4 and E5), then a moment of quiet. Part of the reply's own sound, so it goes only where that
+ * goes and stops when that stops.
+ */
+internal class Attention(wav: ByteArray) {
+    private val pcm = wav.copyOfRange(44, wav.size) + ByteArray(24000 * 18 / 100 * 2)
+    private var last = ""
+
+    /** Put it before SOUND where reply ITEM begins. A long reply comes in several, under one GENERATION. */
+    fun open(sound: Sound, generation: String, item: String) {
+        val reply = "$generation $item"
+        if (reply != last) sound.lead(pcm)
+        last = reply
     }
 }
 
@@ -159,6 +210,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private val prefs = prefs(context)
     private val manager = context.getSystemService(AudioManager::class.java)
     private val pocket = Pocket(context)
+    private val attention by lazy { Attention(context.resources.openRawResource(R.raw.attention).use { it.readBytes() }) }
     private var generation = ""
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
@@ -332,7 +384,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
     private fun start(ticket: String, sound: () -> Sound) {
         if (Dictation.recording) return hush()
-        runCatching { play(sound(), ticket) }.onFailure { cancel(); state = "unavailable" }
+        runCatching { play(sound().also { attention.open(it, generation, playing) }, ticket) }.onFailure { cancel(); state = "unavailable" }
     }
 
     /** Say WORDS on this phone, playing from the first piece on. */

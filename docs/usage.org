@@ -110,6 +110,8 @@ Open the speech menu beside the composer for the output shown there. Changing th
 - *Automatic · filtered* reads new replies, patter and follow-ups in order, skipping messages with suspected credentials or codes. This is the setting for previously enabled Automatic outputs.
 - *Automatic · read everything* includes sensitive messages. Choose it explicitly for each output where you want it. The composer shows *Read all*.
 
+On the phone a short, soft tone comes just before each reply June speaks, so that her first word is not the first thing you hear. It plays once, however long the reply is, and not when she reads for other apps.
+
 Playing a reply or enabling automatic speech takes over from another listener. A saved preference cannot displace an active listener. Reconnecting, regaining focus and switching outputs never replay missed messages.
 
 The phone goes on speaking when you leave June's app or the screen goes off, until she has finished. A quiet notification shows meanwhile, and its *Stop* silences her. Swiping June away from the recent apps does too. To hear replies that arrive while June is closed, choose Automatic for the output, then *Also when June is closed* in the same menu. She then says each reply that brings up a notification, filtered or not as that output's Automatic says. She stays quiet in a call and in Do Not Disturb, and on the phone's own speaker unless the phone is set to ring. *With the speaker chosen, anyone nearby can hear it, also while the phone is locked.*
