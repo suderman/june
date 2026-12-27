@@ -681,9 +681,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     if (d != null) JunePage(
                         link, d, palette, if (juneSheet == "settings") "settings" else "now", { juneSheet = if (it == "settings") "settings" else "1" },
                     settings = {
-                        // This device's connection, swipes and assistant role, on Android's settings screen.
+                        // This device's connection, voice, swipes and assistant role, on Android's settings screen.
                         if (settings != null) Text(
-                            "connection, swipes, assistant ›", style = palette.type.button.copy(color = palette.pageInk),
+                            "connection, voice, swipes, assistant ›", style = palette.type.button.copy(color = palette.pageInk),
                             modifier = Modifier.heightIn(min = 40.dp).clickable { juneSheet = ""; settings() }.padding(vertical = 10.dp),
                         )
                     },

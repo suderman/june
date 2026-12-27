@@ -230,7 +230,7 @@ internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Un
         Row(Modifier.fillMaxWidth().height(RailHeight - 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("PROMISED", style = label)
+                    Text("PROMISED", style = label, maxLines = 1, softWrap = false)
                     Text("${rail.optInt("promised")}", style = p.type.title.copy(color = p.pageInk))
                 }
                 val you = rail.optInt("you")
@@ -242,7 +242,7 @@ internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Un
             Box(Modifier.width(1.dp).height(34.dp).background(p.rule.copy(alpha = 0.5f)))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val following = rail.optInt("following")
-                Text("WATCHING $following", style = label)
+                Text("WATCHING $following", style = label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 // As many keys as the width holds; the rest are counted.
                 BoxWithConstraints(Modifier.fillMaxWidth().height(30.dp)) {
                     val all = rail.optJSONArray("watching").objects()
@@ -264,7 +264,7 @@ internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Un
                 }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("NEXT CHECK", style = label)
+                Text("NEXT CHECK", style = label, maxLines = 1, softWrap = false)
                 Text(rail.optString("nextCheck").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
             }
         }
