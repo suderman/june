@@ -224,6 +224,38 @@ test("a reply that arrived with the app closed is said once, as its mode filters
 	a.close(); b.close();
 });
 
+test("patter left out of automatic speech is still played by hand, and replies are read as before", async () => {
+	const patter = (id: string, text: string) => ({ kind: "patter" as const, id, text });
+	for (const mode of ["auto", "all"] as const) {
+		const heard: Speech[] = [];
+		const phone = speechHub(async () => "AAAA").session(collect(heard), "phone");
+		const said = () => heard.filter((r) => r.state === "text").map((r) => r.text);
+		const end = () => phone.control({ op: "speech", mode: "ended", requestId: "e", ticket: heard.findLast((r) => r.state === "text")!.ticket });
+		const speech = { op: "speech", mode, local: true } as const;
+		phone.control({ ...speech, requestId: "off", patter: false });
+		phone.observe(put(patter("1", "Hm"), june("2", "Morning"), patter("3", "Still at it")));
+		end();
+		assert.deepEqual(said(), ["Morning"]);
+		assert.equal(heard.at(-2)?.state, "idle", "nothing waits behind it");
+		phone.control({ ...speech, requestId: "play", patter: false, item: "3" });
+		assert.equal(said().at(-1), "Still at it", "Play reads it");
+		end();
+		phone.away(true); phone.away(false);
+		phone.observe(put(patter("4", "Nearly"), june("5", "Done")));
+		assert.deepEqual(said(), ["Morning", "Still at it", "Done"], "a screen that comes back keeps the choice");
+		end();
+		phone.control({ ...speech, requestId: "on", restore: true, patter: true });
+		assert.equal(said().length, 3, "what was passed over is not caught up on");
+		phone.observe(put(patter("6", "Ah")));
+		assert.equal(said().at(-1), "Ah");
+		end();
+		phone.control({ ...speech, requestId: "unsaid" });
+		phone.observe(put(patter("7", "Oh")));
+		assert.equal(said().at(-1), "Oh", "a client that does not say hears it, as before");
+		phone.close();
+	}
+});
+
 test("a listener whose screen closed finishes speaking, takes nothing new, and listens again once back", async () => {
 	const heard: Speech[] = [], other: Speech[] = [];
 	const hub = speechHub(async () => "AAAA");

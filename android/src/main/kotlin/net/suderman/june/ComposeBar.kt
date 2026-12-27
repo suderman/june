@@ -478,8 +478,13 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
                     onClick = { open = false; allow?.launch(android.Manifest.permission.BLUETOOTH_CONNECT) },
                 )
             }
+            // Above are this output's settings, below those for every output.
+            androidx.compose.material3.HorizontalDivider()
+            androidx.compose.material3.DropdownMenuItem(
+                leadingIcon = room, text = { androidx.compose.material3.Text("Speak patter" + if (voice.patter) " ✓" else "") },
+                onClick = { open = false; voice.speakPatter(!voice.patter, version) },
+            )
             if (voice.localReady) {
-                androidx.compose.material3.HorizontalDivider()
                 for ((label, here) in listOf("Voice · kit" to false, "Voice · this phone" to true)) androidx.compose.material3.DropdownMenuItem(
                     leadingIcon = room, text = { androidx.compose.material3.Text(label + if (here == voice.local) " ✓" else "") },
                     onClick = { open = false; voice.speakHere(here, version) },

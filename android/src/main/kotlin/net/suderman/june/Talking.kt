@@ -52,8 +52,8 @@ internal enum class Her {
     Elsewhere,
 }
 
-/** Something to read out, about his message TO. Only an ANSWER ends her turn; the rest she says on the way. */
-internal class Reply(val item: String, val answer: Boolean, val to: String)
+/** Something June says about his message TO. Only an ANSWER ends her turn; the rest she says on the way. MUTE is only shown. */
+internal class Reply(val item: String, val answer: Boolean, val to: String, val mute: Boolean = false)
 
 /**
  * A conversation with June that needs neither hand nor screen, from a hold on an earbud until one of the two has nothing
@@ -371,7 +371,8 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     /** June said REPLY. */
     fun answered(reply: Reply) {
         if (mine.none { it.id == reply.to }) return
-        answers += reply
+        // What is not read still shows that she is at it, and his wait for her answer begins afresh.
+        if (!reply.mute) answers += reply
         next()
     }
 
@@ -439,9 +440,10 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 /**
  * Reads June's view for what follows a message of his: whether she has it, what she says about it, once each and in
  * order, and where she is with it. It reads along from the moment the connection opens, since the daemon tells her state
- * only when that changes. Only what answers the phone app counts, so nothing June begins of herself is among it.
+ * only when that changes. Only what answers the phone app counts, so nothing June begins of herself is among it. PATTER
+ * tells whether hers is to be read out.
  */
-internal class Answer {
+internal class Answer(private val patter: () -> Boolean) {
     /** His messages, in the order he sent them. */
     private val refs = ArrayList<String>()
     /** What anybody wrote, by its number, and which message of his it is, if any. What follows it answers it. */
@@ -491,7 +493,7 @@ internal class Answer {
                 "assistant" -> if (item.optBoolean("streaming") || item.optString("answers") != "app" || QUIET.matches(item.optString("text"))) null
                     // The daemon marks the one that ends her turn.
                     else Reply(item.getString("id"), answer = item.optString("alert") == "app", to)
-                "patter" -> Reply(item.getString("id"), answer = false, to)
+                "patter" -> Reply(item.getString("id"), answer = false, to, mute = !patter())
                 else -> null
             }
             if (reply != null && seen.add(reply.item)) out += reply

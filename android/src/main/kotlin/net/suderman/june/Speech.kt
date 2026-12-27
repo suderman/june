@@ -35,10 +35,10 @@ internal enum class SpeechMode(val wire: String, val label: String) {
     Filtered("auto", "Automatic · filtered"),
     Everything("all", "Automatic · read everything");
 
-    /** `local` asks for the words, to speak on this phone, instead of kit's audio. */
-    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false) =
+    /** `local` asks for the words, to speak on this phone, instead of kit's audio. Without `patter`, Automatic leaves it out. */
+    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false, patter: Boolean = false) =
         JSONObject().put("op", "speech").put("mode", wire).put("restore", restore).put("item", if (restore) null else item)
-            .put("local", if (local) true else null).put("arrived", if (arrived) true else null)
+            .put("local", if (local) true else null).put("arrived", if (arrived) true else null).put("patter", patter)
 
     companion object {
         fun saved(value: Any?) = when (value) {
@@ -167,6 +167,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
         private fun prefs(context: Context) = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
 
+        /** Whether her patter is read out unasked, on a screen and in the headphones alike. Off until he chooses it. */
+        internal fun patter(context: Context) = prefs(context).getBoolean("patter", false)
+
         /** How to speak a reply that arrives while June is closed: null where that is off, or now is no time for it. */
         internal fun whileClosed(context: Context): SpeechMode? {
             val manager = context.getSystemService(AudioManager::class.java)
@@ -206,6 +209,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
         private set
     /** This phone's own voice speaks, not kit's. One choice for every output; kit until it is made. */
     var local by mutableStateOf(false)
+        private set
+    /** Patter is spoken too, not only shown. One choice for every output. */
+    var patter by mutableStateOf(false)
         private set
     /** The voice menu shows once this phone has a voice, or while it is chosen. */
     var localReady by mutableStateOf(false)
@@ -265,6 +271,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
             manager.registerAudioDeviceCallback(devices, watch)
             local = prefs.getBoolean("local", false)
             localReady = local || pocket.installed
+            patter = patter(context)
             if (local) pocket.warm()
             poll.run()
         } else {
@@ -355,6 +362,14 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (here) pocket.warm() else pocket.close()
     }
 
+    internal fun speakPatter(on: Boolean, version: Int) {
+        if (!active || version != outputVersion || on == patter) return
+        prefs.edit().putBoolean("patter", on).apply()
+        patter = on
+        // On Manual nothing speaks unasked, so what he plays may go on.
+        if (mode != SpeechMode.Manual) choose(mode, restore = true)
+    }
+
     internal fun replay(gesture: SpeechGesture) {
         if (gesture.current(playing, outputVersion)) choose(mode, if (gesture.stop) null else gesture.item)
     }
@@ -368,7 +383,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         generation = UUID.randomUUID().toString()
         whole = false
         if (item != null) busy = true
-        if (!send(next.request(item, restore, local, arrived), generation)) cancel()
+        if (!send(next.request(item, restore, local, arrived, patter), generation)) cancel()
         else if (item == null) rest(how)
     }
 

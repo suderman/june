@@ -328,13 +328,15 @@ private class Answering(private val context: Context, private val headset: Heads
 
     private val wire = Wire(context, ::hear, ::lost) {}
     private var open = false
-    private var answer = Answer()
+    private var answer = answers()
     private var speech: Speech? = null
     private var saying: ((Ending) -> Unit)? = null
 
+    private fun answers() = Answer { Speech.patter(context) }
+
     override fun open() {
         open = true
-        answer = Answer()
+        answer = answers()
         wire.open()
     }
 

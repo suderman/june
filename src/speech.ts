@@ -61,6 +61,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			let generation = "";
 			let filtered = true;
 			let local = false;
+			let patter = true;
 			let resume = false;
 			let ticket = "";
 			let abort: AbortController | undefined;
@@ -163,7 +164,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (!speechEligible(item)) { items.delete(item.id); return; }
 				items.set(item.id, item.text);
 				if (items.size > 3000) items.delete(items.keys().next().value!);
-				if (fresh && listener.auto) {
+				if (fresh && listener.auto && (patter || item.kind !== "patter")) {
 					last = n;
 					enqueue(item.id, item.text, filtered);
 				}
@@ -217,6 +218,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						listener.auto = automatic;
 						filtered = mode !== "all";
 						local = req.local === true;
+						patter = req.patter !== false;
 						if (listener.auto || (mode === "manual" && req.item && !req.arrived)) {
 							owner?.release();
 							owner = listener;

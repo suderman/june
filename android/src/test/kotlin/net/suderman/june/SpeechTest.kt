@@ -46,6 +46,14 @@ class SpeechTest {
         for (push in listOf("agenda", "floor", "reply 42", "reply x 1000000", "reply 42 1000000 more")) assertNull(push, Arrival.of(push, 1_005_000))
     }
 
+    @Test fun patterIsLeftOutUnlessHeChoseIt() {
+        for (choice in SpeechMode.entries) {
+            assertFalse(choice.request().getBoolean("patter"))
+            assertFalse(choice.request("42", local = true).getBoolean("patter"))
+            assertTrue(choice.request(restore = true, patter = true).getBoolean("patter"))
+        }
+    }
+
     private fun heard(sound: Sound) = ArrayList<Byte>().apply { while (true) sound.feed { bytes, from, size -> addAll(bytes.slice(from until from + size)); size } ?: break }
 
     @Test fun eachReplyBeginsWithOneTone() {

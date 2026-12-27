@@ -249,6 +249,22 @@ class TalkingTest {
         over()
     }
 
+    @Test fun patterHeDoesNotHearStillKeepsItGoing() {
+        asks()
+        fun hm(item: String) = talking.answered(Reply(item, answer = false, june.expects, mute = true))
+        repeat(3) { time.pass(Talking.ANSWER - 1); hm("$it") }
+        assertEquals("nothing is said", emptyList<String>(), asked)
+        assertEquals(Stage.Waiting, talking.stage)
+        assertEquals("nor does the microphone open", 1, turns.size)
+        answer("7")
+        hm("8")
+        assertEquals("it does not cut in", Stage.Speaking, talking.stage)
+        june.said()
+        talking.she(Her.Done)
+        assertEquals(listOf("7"), asked)
+        assertEquals("her answer opens it", 2, turns.size)
+    }
+
     @Test fun anAnswerThatNeverComesEndsIt() {
         asks()
         time.pass(Talking.ANSWER)
@@ -1131,7 +1147,7 @@ class TalkingTest {
     private fun view(vararg items: String, state: String) = JSONObject("""{"type":"view","items":[${items.joinToString(",")}],$state}""")
     private fun taken(answer: Answer) = "mine" in answer.taken
     private fun Answer.new(frame: JSONObject) = read(frame).map { it.item to it.answer }
-    private fun mine() = Answer().apply { about("mine") }
+    private fun mine() = Answer { true }.apply { about("mine") }
 
     @Test fun onlyWhatAnswersHimIsRead() {
         val answer = mine()
@@ -1156,6 +1172,18 @@ class TalkingTest {
         assertEquals("a check of her own", Her.Done, answer.her)
     }
 
+    @Test fun patterIsReadOnlyWhileHeWantsIt() {
+        var patter = false
+        val answer = Answer { patter }.apply { about("mine") }
+        fun hm(id: Int) = """{"kind":"patter","id":"$id","text":"Hm."}"""
+        fun read(frame: JSONObject) = answer.read(frame).map { it.item to it.mute }
+        assertEquals(listOf("11" to true, "12" to false), read(put(user(10, "mine"), hm(11), june(12, more = """"answers":"app","streaming":false"""), state = state(true))))
+        patter = true
+        assertEquals("not what he did not want before", listOf("13" to false), read(view(user(10, "mine"), hm(11), june(12), hm(13), state = state(true))))
+        patter = false
+        assertEquals(listOf("14" to true, "15" to false), read(put(hm(14), june(15))))
+    }
+
     @Test fun aMessageFromAnybodyElseEndsWhatAnswersHim() {
         val answer = mine()
         assertEquals(listOf("11" to true), answer.new(put(user(10, "mine"), june(11), user(12, "typed"), june(13), state = state(true))))
@@ -1173,7 +1201,7 @@ class TalkingTest {
 
     @Test fun aMessageIntoATurnThatRunsIsNotDoneYet() {
         // Her state came when the connection opened, before he had said a word, and is not told again.
-        val answer = Answer()
+        val answer = Answer { true }
         answer.new(view(user(3, "other"), """{"kind":"user","id":"4","text":"x"}""", state = state(true)))
         assertEquals("nothing is asked for", emptyList<String>(), answer.taken)
         answer.about("mine")
