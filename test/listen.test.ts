@@ -13,6 +13,20 @@ function headset(name: string, serial: string, address: string) {
 const first = headset("a", "81", "AA:11:22:33:44:55");
 const second = headset("b", "82", "AA:11:22:33:44:56");
 
+/** The fake `pactl subscribe`. Like the real one it misses a change made before it watches, so it says once it does. */
+const watching = `{
+			let seen = route();
+			fs.appendFileSync(file + "watching", ".");
+			setInterval(() => { const now = route(); if (now && now !== seen) { seen = now; console.log("Event 'change' on server"); } }, 10);
+		}`;
+/** Start LISTENER, and wait until its subscription in DIR sees changes. */
+async function watched(listener: { start(): void }, dir: string) {
+	const count = () => { try { return readFileSync(join(dir, "watching"), "utf8").length; } catch { return 0; } };
+	const before = count();
+	listener.start();
+	await until(() => count() > before);
+}
+
 test("private keys distinguish machine, Bluetooth identity and port, never guessing from names", () => {
 	const key = output([first], "a", "one")!.key;
 	assert.match(key, /^[0-9a-f]{64}$/);
@@ -57,7 +71,7 @@ test("the shared Linux listener flushes on switch during synthesis or audio, rec
 		`#!${process.execPath}\nconst fs = require("node:fs"), file = process.env.HOME + "/";\n${body}`, { mode: 0o700 });
 	script("pactl", `
 		const route = () => fs.readFileSync(file + "route", "utf8");
-		if (process.argv[2] === "subscribe") fs.watchFile(file + "route", { interval: 10 }, () => console.log("Event 'change' on server"));
+		if (process.argv[2] === "subscribe") ${watching}
 		else if (process.argv[2] === "get-default-sink") console.log(route());
 		else console.log(JSON.stringify(${JSON.stringify([first, second])}));`);
 	script("pw-play", `
@@ -70,7 +84,7 @@ test("the shared Linux listener flushes on switch during synthesis or audio, rec
 	let state = { version: "", ready: false, mode: "", playing: "" };
 	const local = listener("terminal", r => sent.push(r), s => { state = s; }, "machine");
 	try {
-		local.start();
+		await watched(local, tmp.dir);
 		await until(() => state.ready);
 		assert.equal(state.mode, "manual");
 		await local.action("auto");
@@ -98,12 +112,12 @@ test("the shared Linux listener flushes on switch during synthesis or audio, rec
 		assert.ok(!sent.some(r => r.mode === "ended"));
 		local.stop();
 		select("a");
-		local.start();
+		await watched(local, tmp.dir);
 		await until(() => state.mode === "auto");
 		const pref = file(".local/state/june/automatic/" + output([first, second], "a", "machine/terminal")!.key);
 		local.stop();
 		writeFileSync(pref, "");
-		local.start();
+		await watched(local, tmp.dir);
 		await until(() => state.mode === "auto");
 		const previous = state.version;
 		await local.action("all");
@@ -123,7 +137,7 @@ test("the shared Linux listener flushes on switch during synthesis or audio, rec
 		select("a");
 		await until(() => state.mode === "all");
 		local.stop();
-		local.start();
+		await watched(local, tmp.dir);
 		await until(() => state.mode === "all");
 		assert.equal(sent.at(-1)?.restore, true);
 		assert.equal(sent.at(-1)?.item, undefined);
@@ -151,7 +165,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 		`#!${process.execPath}\nconst fs = require("node:fs"), file = process.env.HOME + "/";\n${body}`, { mode: 0o700 });
 	script("pactl", `
 		const route = () => fs.readFileSync(file + "route", "utf8");
-		if (process.argv[2] === "subscribe") fs.watchFile(file + "route", { interval: 10 }, () => console.log("Event 'change' on server"));
+		if (process.argv[2] === "subscribe") ${watching}
 		else if (process.argv[2] === "get-default-sink") console.log(route());
 		else console.log(JSON.stringify(${JSON.stringify([first, second])}));`);
 	// Drains 300 ms after its input ends.
@@ -193,7 +207,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	}
 	const ended = () => sent.filter(r => r.mode === "ended").map(r => r.ticket);
 
-	voice.start();
+	await watched(voice, tmp.dir);
 	await until(() => state.ready);
 	assert.deepEqual([state.engine, state.local], ["kit", true]);
 	await voice.action("play", "7");
@@ -217,7 +231,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	voice.stop();
 	assert.equal(sent.at(-1)!.mode, "quiet");
 	await until(() => !alive("players") && read("asked").endsWith("four wait\ncancel\n"));
-	voice.start();
+	await watched(voice, tmp.dir);
 	await until(() => state.ready);
 	assert.equal(alive("workers"), 1);
 	assert.equal(read("workers").split("\n").length, 2, "the same worker as before");
@@ -249,7 +263,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	voice.close();
 	await until(() => !alive("workers"));
 	voice = make();
-	voice.start();
+	await watched(voice, tmp.dir);
 	await until(() => state.mode === "auto" && alive("workers") === 1);
 	assert.equal(state.engine, "pocket");
 	await voice.action("kit");
@@ -259,7 +273,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	await voice.action("pocket");
 	voice.close();
 	unlinkSync(config);
-	voice.start();
+	await watched(voice, tmp.dir);
 	await until(() => state.ready);
 	assert.equal(state.local, true, "the menu still offers the way back");
 	await play("eight");

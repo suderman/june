@@ -317,7 +317,10 @@ test("through June: the user's own turn may click; a private check and the worki
 
 	fake.inputs.length = 0;
 	const id = await daemon.root.commit((tx) => admitNotice(tx, daemon.root, daemon.root.id, { requestId: "heartbeat:1", content: "[heartbeat] A private check.", source: "heartbeat", label: "heartbeat" }), BG);
-	await until(async () => (await daemon.harness.submission(id, BG))?.status(BG).then((s) => s.status === "done") ?? false);
+	// This wait once ran out in CI for a reason not found (2026-12-26), so a timeout says how far the check got.
+	let status = "missing";
+	await until(async () => (status = (await (await daemon.harness.submission(id, BG))?.status(BG))?.status ?? "missing") === "done")
+		.catch((error: Error) => { throw new Error(`${error.message}; last status ${status}, ${faux.state.callCount} of 6 provider calls`, { cause: error }); });
 	assert.equal(faux.state.callCount, 6);
 	assert.deepEqual(fake.inputs, [], "the private check sent no input");
 
