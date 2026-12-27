@@ -44,7 +44,7 @@ import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
 import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
-import { aloud, meant } from "./glossary.ts";
+import { aloud, glossaryFile, meant } from "./glossary.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
@@ -484,7 +484,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		};
 		// June's page (src/june-page.ts): her work behind the scenes and her identity files, read when a client asks.
 		const page: PageSource = {
-			files: () => identityFiles(prompt.files(), expandHome(config.org.people)),
+			files: () => identityFiles(prompt.files(), expandHome(config.org.people), glossaryFile(paths.data)),
 			gather: async () => {
 				const now = new Date();
 				const [briefs, following] = await harness.commit(async (tx) => [await pageBriefs(tx), await followDetails(tx)] as const, BG);

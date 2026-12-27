@@ -213,7 +213,7 @@ With the recognition files on the phone, a microphone stands where Send does whi
 - Leaving June, moving to another page, turning the screen off, a call, or five minutes of speech ends the recording. It is kept, and *Send* or ✕ decides what becomes of it. The phone buzzes when it was not you who ended it. It is only in memory, so it is lost if Android ends June.
 - You can leave June as soon as you have tapped the arrow. A notification tells you if the message could not be sent after all, without its words.
 
-Names that recognition gets wrong go in =GLOSSARY.org=, beside June's =SOUL.org=. Each is a list item: the right spelling, =::=, and what is heard instead, separated by commas. If June's voice misreads the name, another =::= and a spelling that sounds right follow. Leave the middle empty for a name that is only misread. Headings and other text are for you.
+Names that recognition gets wrong go in =GLOSSARY.org=, beside June's =SOUL.org=. Each is a list item: the right spelling, =::=, and what is heard instead, separated by commas. If June's voice misreads the name, another =::= and a spelling that sounds right follow. Leave the middle empty for a name that is only misread. Headings and other text are for you. Edit it from any device: it is *GLOSSARY* among her files in June's settings.
 
 #+begin_src org
 - Herdr :: herder, hurdur

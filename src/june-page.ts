@@ -168,16 +168,17 @@ export function schedule(config: Config, state: string, now: Date, promised: rea
 type Identity = PageFile & { path: string };
 
 /**
- * Her identity files, in the order the page shows them. The user edits SOUL, HEARTBEAT, MEMORY and the rolodex; her
+ * Her identity files, in the order the page shows them. The user edits SOUL, HEARTBEAT, MEMORY, the rolodex and the glossary; her
  * nightly passes rewrite JOURNAL, MOOD and SELF, OPEN is her own list, and AGENTS.md is a deployed copy of the file
  * declared beside her config, so those are read-only here.
  */
-export function identityFiles(files: PromptFiles, people: string): Identity[] {
+export function identityFiles(files: PromptFiles, people: string, glossary: string): Identity[] {
 	const list: [string, string | undefined, string, boolean, string][] = [
 		["soul", files.soulFile, "SOUL", true, "who she is: her character, voice and values, in every prompt"],
 		["memory", files.memoryFile, "MEMORY", true, "what is true about your life that she must never get wrong, in every prompt"],
 		["heartbeat", files.heartbeatFile, "HEARTBEAT", true, "her standing instructions for each heartbeat"],
 		["people", people, "PEOPLE", true, "your rolodex, which she keeps"],
+		["glossary", glossary, "GLOSSARY", true, "names speech gets wrong, one a line: - Right name :: what is heard, another :: how she should say it"],
 		["self", files.selfFile, "SELF", false, "her own account of who she has become, revised each month"],
 		["mood", files.moodFile, "MOOD", false, "how she woke up feeling, from last night's reflection"],
 		["journal", files.journalFile, "JOURNAL", false, "her days, weeks and months, written each night"],

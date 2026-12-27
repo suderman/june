@@ -3,20 +3,22 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { identityFiles, IDENTITY_CHARS, nextClock, promised, readIdentity, revisionOf, saveIdentity, schedule } from "../src/june-page.ts";
+import { meant } from "../src/glossary.ts";
 import { tempDir, testConfig } from "./helpers.ts";
 
-test("identity files: the user edits SOUL, MEMORY, HEARTBEAT and the rolodex; the rest are read-only", async (t) => {
+test("identity files: the user edits SOUL, MEMORY, HEARTBEAT, the rolodex and the glossary; the rest are read-only", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
 	const data = join(tmp.dir, "june");
 	mkdirSync(data);
 	for (const name of ["SOUL", "MEMORY", "JOURNAL", "MOOD"]) writeFileSync(join(data, `${name}.org`), `* ${name}\n`);
-	const files = identityFiles({ soulFile: join(data, "SOUL.org"), memoryFile: join(data, "MEMORY.org"), journalFile: join(data, "JOURNAL.org"), heartbeatFile: join(data, "HEARTBEAT.org"), moodFile: join(data, "MOOD.org"), selfFile: join(data, "SELF.org"), openFile: undefined, instructionsFile: undefined }, join(tmp.dir, "people.org"));
+	const files = identityFiles({ soulFile: join(data, "SOUL.org"), memoryFile: join(data, "MEMORY.org"), journalFile: join(data, "JOURNAL.org"), heartbeatFile: join(data, "HEARTBEAT.org"), moodFile: join(data, "MOOD.org"), selfFile: join(data, "SELF.org"), openFile: undefined, instructionsFile: undefined }, join(tmp.dir, "people.org"), join(data, "GLOSSARY.org"));
 	assert.deepEqual(files.map((f) => [f.name, f.editable, f.size !== undefined]), [
 		["soul", true, true],
 		["memory", true, true],
 		["heartbeat", true, false],
 		["people", true, false],
+		["glossary", true, false],
 		["mood", false, true],
 		["journal", false, true],
 	], "a missing editable file is offered empty to start; a missing read-only one is left out");
@@ -27,14 +29,16 @@ test("identity files: the user edits SOUL, MEMORY, HEARTBEAT and the rolodex; th
 	assert.equal(saveIdentity(soul, "* SOUL\nKind.", read.revision).revision, revisionOf("* SOUL\nKind.\n"));
 	assert.equal(readFileSync(soul.path, "utf8"), "* SOUL\nKind.\n", "a save ends the file with a newline");
 	assert.throws(() => saveIdentity(soul, "stale", read.revision), /changed since you opened it/);
-	assert.throws(() => saveIdentity(files[4]!, "x", readIdentity(files[4]!).revision), /read-only/);
+	assert.throws(() => saveIdentity(files[5]!, "x", readIdentity(files[5]!).revision), /read-only/);
 	writeFileSync(join(data, "SOUL.sync-conflict-20261204-101010-ABC.org"), "other");
 	assert.throws(() => saveIdentity(soul, "x", readIdentity(soul).revision), /conflict copy/);
 	saveIdentity(files[3]!, "* People\n", revisionOf(""));
 	assert.equal(readFileSync(join(tmp.dir, "people.org"), "utf8"), "* People\n", "a missing editable file is made on its first save");
+	saveIdentity(files[4]!, "- Hyprland :: hyper land :: Hyper-land\n", revisionOf(""));
+	assert.equal(meant("Restart hyper land.", data), "Restart Hyprland.", "the glossary saved here is the one speech reads");
 
 	writeFileSync(join(data, "JOURNAL.org"), `${"old line\n".repeat(IDENTITY_CHARS / 4)}* Newest\n`);
-	const journal = readIdentity(files[5]!);
+	const journal = readIdentity(files[6]!);
 	assert.equal(journal.truncated, true);
 	assert.ok(journal.text.endsWith("* Newest\n") && journal.text.length <= IDENTITY_CHARS, "a long file is sent as its end");
 });
