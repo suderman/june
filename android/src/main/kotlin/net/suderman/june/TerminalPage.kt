@@ -761,8 +761,7 @@ internal fun TerminalPage(
                     )
                 }
             }
-            // Above the shared capsule's line when it draws the compose bar.
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (bar != null) TerminalBar.ONE_LINE else 0.dp)) {
+            TerminalFoot(bar != null, rule, said = {
                 if (showSaid) androidx.compose.runtime.CompositionLocalProvider(LocalTaskMedia provides media) {
                     Row(
                         Modifier.fillMaxWidth().background(barBg).onSizeChanged { saidPx = it.height }.padding(start = 10.dp, top = 6.dp, bottom = 4.dp),
@@ -772,12 +771,11 @@ internal fun TerminalPage(
                         Text("✕", Modifier.clickable { putAwayMedia[target.key] = saidKey }.padding(horizontal = 12.dp, vertical = 6.dp), color = muted, fontSize = 15.sp)
                     }
                 }
-                // Subtle top hairline so the compose bar separates cleanly from the dark terminal behind it.
-                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
+            }) {
                 // Without a shared capsule, the Muse-style rounded compose bar sits here: plus and quick recent
                 // screenshot on the left, a newline-capable field ("to <name>..."), and a circular send on the right.
-                if (bar == null && editor) tools(Modifier.background(barBg))
-                if (bar == null && !editor) Box(
+                if (editor) tools(Modifier.background(barBg))
+                else Box(
                     Modifier.fillMaxWidth().background(barBg).onSizeChanged { size ->
                         if (draft.text.isEmpty() || oneLineBarPx == 0 || size.height < oneLineBarPx) oneLineBarPx = size.height
                     }.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -840,6 +838,21 @@ internal fun TerminalPage(
             resetZoom = { view.setFontSize(TerminalView.DEFAULT_SP); copying = null },
         )
     }
+    }
+}
+
+/**
+ * What sits over the terminal's foot: SAID, a hairline, and the page's OWN bar unless a SHARED capsule draws it. Apart
+ * from TerminalPage because R8 compiled these checks inside that very large function into code Android refuses to load.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.TerminalFoot(shared: Boolean, rule: Color, said: @Composable () -> Unit, own: @Composable () -> Unit) {
+    // Above the shared capsule's line when it draws the compose bar.
+    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = if (shared) TerminalBar.ONE_LINE else 0.dp)) {
+        said()
+        // Subtle top hairline so the compose bar separates cleanly from the dark terminal behind it.
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
+        if (!shared) own()
     }
 }
 
