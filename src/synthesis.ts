@@ -4,6 +4,8 @@ import { spawn, type SpawnOptions } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { given, type Recording, wav } from "./voice.ts";
 
 export function speechWorker(config = `${homedir()}/.local/state/june/speech.json`) {
 	let active: { id: string; abort: AbortController } | undefined;
@@ -12,12 +14,13 @@ export function speechWorker(config = `${homedir()}/.local/state/june/speech.jso
 		cancel(id?: string) {
 			if (!id || id === active?.id) active?.abort.abort();
 		},
-		async run(id: string, text: unknown): Promise<string> {
+		/** TRIAL speaks this once with another voice than June's. */
+		async run(id: string, text: unknown, trial?: Recording): Promise<string> {
 			if (active && !active.abort.signal.aborted) throw new Error("Speech busy");
 			if (typeof text !== "string" || !text || text.length > 240) throw new Error("Invalid speech request");
 			const job = active = { id, abort: new AbortController() };
 			try {
-				return await synthesize(config, text, job.abort.signal);
+				return await synthesize(config, text, job.abort.signal, trial);
 			} catch {
 				// Runner errors reach the log. Never include paths, arguments, output or private inputs.
 				throw new Error("Speech unavailable");
@@ -28,17 +31,22 @@ export function speechWorker(config = `${homedir()}/.local/state/june/speech.jso
 	};
 }
 
-async function synthesize(config: string, text: string, signal: AbortSignal) {
-	const { cli, libraries, model, reference, transcript, cleanup } = JSON.parse(await readFile(config, "utf8"));
-	const ref = (await readFile(transcript, "utf8")).trim();
+async function synthesize(config: string, text: string, signal: AbortSignal, trial?: Recording) {
+	const { cli, libraries, model, cleanup, ...own } = JSON.parse(await readFile(config, "utf8"));
+	// The voice chosen in June's settings (src/voice.ts) comes before the one this host was set up with.
+	const chosen = given(join(dirname(config), "voice"));
+	const reference = chosen?.reference ?? own.reference;
+	const ref = trial?.words ?? chosen?.words ?? (await readFile(own.transcript, "utf8")).trim();
 	if (!ref || ![cli, model, reference, cleanup ?? "/"].every(p => typeof p === "string" && p.startsWith("/"))) throw new Error();
 	const dir = await mkdtemp("/dev/shm/june-voice-");
 	try {
 		const file = `${dir}/request.yaml`;
 		const out = `${dir}/reply.wav`;
+		const heard = trial ? `${dir}/voice.wav` : reference;
+		if (trial) await writeFile(heard, wav(trial.pcm), { mode: 0o600 });
 		await writeFile(file, `reference-text: ${JSON.stringify(ref)}\ntext: ${JSON.stringify(text)}\n`, { mode: 0o600 });
 		await run(cli, ["--family", "qwen3_tts", "--task", "clon", "--model", model, "--backend", "cuda",
-			"--language", "en", "--voice-ref", reference, "--config-file", file, "--out", out], signal, {
+			"--language", "en", "--voice-ref", heard, "--config-file", file, "--out", out], signal, {
 			stdio: "ignore", cwd: dir, timeout: 42000,
 			env: libraries ? { ...process.env, LD_LIBRARY_PATH: libraries } : process.env,
 		});

@@ -174,6 +174,15 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
     var asking by remember { mutableStateOf(false) }
     val installed = remember(resumed, removed) { Pocket.files(context).isDirectory }
     Setting("Pocket TTS", if (installed) "remove" else "not set up", p, if (installed) ({ asking = true }) else null)
+    if (installed) {
+        val chosen = remember(resumed, removed) { VoiceSync.name(context) }
+        Setting("Recording", chosen ?: "as set up", p)
+        // Android keeps its preferred engine to itself on some versions; then this only opens the page.
+        val engine = remember(resumed) { runCatching { Settings.Secure.getString(context.contentResolver, "tts_default_synth") }.getOrNull() }
+        Setting("Reads for other apps", if (engine == context.packageName) "yes" else "choose", p) {
+            runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
     Text(
         (if (installed) "" else "Set up from a computer with nix run .#android-voice. ") +
             "Pocket TTS by Kyutai, CC BY 4.0. ONNX export by KevinAHM. Runs on ONNX Runtime, © Microsoft Corporation, MIT License.",

@@ -11,12 +11,15 @@ import androidx.compose.runtime.*
 import org.json.JSONObject
 import java.util.UUID
 
+private val BLUETOOTH = setOf(
+    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_HEARING_AID,
+)
+
 // Device ids last only for one connection. Never restore by product name, type alone or a masked address.
 internal fun outputKey(type: Int, address: String): String? {
     val identity = when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "internal"
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
-        AudioDeviceInfo.TYPE_HEARING_AID -> address.uppercase().takeIf {
+        in BLUETOOTH -> address.uppercase().takeIf {
             it.matches(Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")) &&
                 it !in listOf("00:00:00:00:00:00", "02:00:00:00:00:00", "FF:FF:FF:FF:FF:FF")
         } ?: return null
@@ -82,6 +85,9 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         private set
     var canSave by mutableStateOf(false)
         private set
+    /** Bluetooth headphones Android will not name to June, so Automatic cannot be remembered for them. */
+    var masked by mutableStateOf(false)
+        private set
     /** This phone's own voice speaks, not kit's. One choice for every output; kit until it is made. */
     var local by mutableStateOf(false)
         private set
@@ -100,7 +106,7 @@ class Speech(private val context: Context, private val send: (JSONObject, String
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
     private var active = false
-    private data class Route(val id: Int, val key: String?, val label: String)
+    private data class Route(val id: Int, val key: String?, val label: String, val masked: Boolean)
     private var route: Route? = null
 
     private fun current() = runCatching {
@@ -113,7 +119,7 @@ class Speech(private val context: Context, private val send: (JSONObject, String
             AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired"
             else -> device.productName.toString().ifBlank { "External" }
         }
-        Route(device.id, key, label)
+        Route(device.id, key, label, device.type in BLUETOOTH && outputKey(device.type, device.address) == null)
     }.getOrNull()
 
     private val noisy = object : BroadcastReceiver() {
@@ -154,11 +160,12 @@ class Speech(private val context: Context, private val send: (JSONObject, String
             pocket.rest()
             route = null
             canSave = false
+            masked = false
             output = "No output"
         }
     }
 
-    private fun refresh() {
+    internal fun refresh() {
         if (!active) return
         val next = current()
         if (next == route) return
@@ -167,6 +174,7 @@ class Speech(private val context: Context, private val send: (JSONObject, String
         route = next
         output = next?.label ?: "No output"
         canSave = next?.key != null
+        masked = next?.masked == true
         val saved = SpeechMode.saved(next?.key?.let { prefs.all[it] })
         if (saved != SpeechMode.Manual) choose(saved, restore = true)
     }

@@ -1238,11 +1238,14 @@ ShellRoot {
     listening: root.linked && (stripWindow.focused || root.shown || (live.shown && live.inputShown))
     items: root.past ? root.past.items : root.view.items
   }
+  // The recording she speaks with, chosen on the settings page.
+  property alias juneVoice: voiceKeeper
+  JuneVoice { id: voiceKeeper; link: connection; hush: () => speech.act("stop") }
   Connection {
     id: connection
     url: root.url
     token: () => { tokenFile.reload(); return tokenFile.text().trim(); }
-    onReceived: reply => { speech.receive(reply); if (reply.type !== "speech") root.receive(reply); }
+    onReceived: reply => { speech.receive(reply); voiceKeeper.receive(reply); if (reply.type !== "speech" && reply.type !== "voice") root.receive(reply); }
   }
   Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.toastUndo = null; } }
   // What the toast's undo does, when it has one: done & close's, for a sheet already put away.

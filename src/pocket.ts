@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { given, write } from "./voice.ts";
 
 /** A piece of audio, or undefined once the whole text has been made. */
 type Hear = (pcm: Buffer | undefined) => void;
@@ -10,6 +11,8 @@ type Hear = (pcm: Buffer | undefined) => void;
 // Only the newest request is ever heard. Errors stay unnamed, since they could carry private paths.
 export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.json"), { stallMs = 10000, restMs = 600000 } = {}) {
 	let worker: ChildProcess | undefined;
+	/** The voice it was started with. */
+	let loaded: string | undefined;
 	let job: { hear: Hear; failed: () => void } | undefined;
 	let id = 0;
 	let stall: NodeJS.Timeout | undefined, resting: NodeJS.Timeout | undefined;
@@ -31,8 +34,14 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 	}
 	function start() {
 		clearTimeout(resting);
-		if (worker) return;
-		const child = worker = spawn(JSON.parse(readFileSync(config, "utf8")).worker, [config], { stdio: ["pipe", "pipe", "ignore"] });
+		// The voice chosen in June's settings (src/voice.ts), if this computer was given one, before its own setting's.
+		const voices = join(dirname(config), "voice"), chosen = given(voices);
+		if (worker && loaded === chosen?.id) return;
+		worker?.kill("SIGKILL");
+		loaded = chosen?.id;
+		const own = JSON.parse(readFileSync(config, "utf8")), used = chosen ? join(voices, "pocket.json") : config;
+		if (chosen) write(used, JSON.stringify({ ...own, reference: chosen.reference }));
+		const child = worker = spawn(own.worker, [used], { stdio: ["pipe", "pipe", "ignore"] });
 		let data: Buffer = Buffer.alloc(0);
 		child.on("error", () => {});
 		child.stdin!.on("error", () => {});

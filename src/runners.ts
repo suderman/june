@@ -9,6 +9,7 @@
 //   the runner's Org, runtime and media folders, checked again on the runner, up to REMOTE_MEDIA_MAX;
 // - the daemon asks for an Org or Markdown file a task links (read-document, src/document.ts), checked the same way.
 // - a runner with a local speech configuration also renders short spoken replies (src/synthesis.ts).
+// - a runner that speaks as June takes the recording she speaks with, and kit's tries out a new one (src/voice.ts).
 // - the runner carries its run log (src/runlog.ts), which the daemon keeps in a mirror under the same log ID and
 //   sequence numbers, for the run-log subscriptions (src/subscriptions.ts);
 // - the daemon pushes quota snapshots, and answers a runner's quota-refresh with a fresh one.
@@ -26,7 +27,7 @@ export const RUNNER_PROTOCOL = 1;
 export const OWNER_OPS = ["stop-task", "reassign-task", "reschedule-task", "remove-dependencies"] as const;
 export type OwnerOp = (typeof OWNER_OPS)[number];
 /** The commands a runner may be sent, by the name each takes on the wire. */
-export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document", "speech"] as const;
+export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document", "speech", "voice"] as const;
 export type RunnerOp = (typeof RUNNER_OPS)[number];
 /** What a runner may say it can do: the commands, and carrying its run log and taking quota snapshots. */
 export const RUNNER_CAPABILITIES: readonly string[] = [...RUNNER_OPS, "run-log", "quota"];
@@ -77,6 +78,8 @@ export type RunnerHubOptions = {
 	/** Every account's quota, as GET /quota answers it; REFRESH asks for a new read. */
 	quota?: (refresh: boolean) => Promise<unknown[]>;
 	speechOffline?: () => void;
+	/** A runner that takes June's voice connected, holding the recording ID ("" for none given). */
+	voiceConnected?: (host: string, id: string) => void;
 	/** How often a snapshot is pushed to each runner; tests shorten it. */
 	quotaEveryMs?: number;
 	pingMs?: number;
@@ -95,7 +98,7 @@ export type RunnerHub = {
 };
 
 /** How long each command may take on the owner: a stop waits for the worker to settle. */
-const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000, speech: 48_000 };
+const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000, speech: 48_000, voice: 48_000 };
 
 export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 	const { log } = options;
@@ -149,7 +152,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 
 	return {
 		accept(hello, device, socket) {
-			const runner = hello.runner as { host?: unknown; capabilities?: unknown; version?: unknown } | undefined;
+			const runner = hello.runner as { host?: unknown; capabilities?: unknown; version?: unknown; voice?: unknown } | undefined;
 			const host = typeof runner?.host === "string" ? runner.host : undefined;
 			// A runner is exactly the paired device of its own name, and only for a dispatch host other than this one.
 			if (host === undefined || host !== device || !allowed.has(host) || hello.runnerProtocol !== RUNNER_PROTOCOL) {
@@ -171,6 +174,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 			log.info("runner_connected", { host, capabilities: [...capabilities].join(" "), ...(link.version ? { version: link.version } : {}) });
 			socket.send({ type: "welcome", requestId: String(hello.requestId ?? ""), host, runLog: position });
 			void push(link, false);
+			if (capabilities.has("voice")) options.voiceConnected?.(host, typeof runner!.voice === "string" ? runner!.voice : "");
 			return {
 				message(value) {
 					if (link.closed || value === null || typeof value !== "object") return;

@@ -45,6 +45,12 @@ export function parseCommand(text: string): { name: string; args: string } | und
 
 export type Request =
 	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean }
+	/**
+	 * June's voice (src/voice.ts). `get` answers with the chosen one, and with every later change on this connection; a
+	 * device that speaks for itself says which it holds in `have` ("" for one set up by hand). `recording` fetches it.
+	 * `try` answers with a sample of a new one, `use` chooses it, and `back` returns to the one before. `pcm` is 24 kHz mono s16.
+	 */
+	| { op: "voice"; requestId: string; action: "get" | "recording" | "try" | "use" | "back"; have?: string; name?: string; words?: string; pcm?: string }
 	| { op: "status"; requestId: string }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
@@ -173,9 +179,12 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * request's trash shelf), `answer` (a blocked session's
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
- * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet).
+ * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
+ * (that request: the recording June speaks with).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice"] as const;
+
+export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 
 export type DeviceInfo = { name: string; createdAt: string; connections: number };
 
@@ -205,6 +214,8 @@ export type Status = {
 
 export type Reply =
 	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pcm?: string; text?: string }
+	/** `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it. */
+	| { type: "voice"; requestId?: string; current?: ChosenVoice; previous?: ChosenVoice; devices: { name: string; has: boolean }[]; pcm?: string; sample?: string }
 	| { type: "status"; requestId: string; status: Status }
 	/** The whole view, at attach and whenever the daemon starts it over; `earlier` says older entries are not in it. */
 	| { type: "view"; requestId?: string; reset: true; items: ViewItem[]; state: ViewState; earlier: boolean }

@@ -257,7 +257,12 @@ val StopSquareIcon by lazy { composeIcon("Stop", "M6 6h12v12H6z") }
 private fun SpeechMenu(link: Link, ink: Color) {
     val voice = link.speech
     val version = voice.outputVersion
-    val opens = voice.canSave || voice.localReady
+    val opens = voice.canSave || voice.localReady || voice.masked
+    val context = LocalContext.current
+    // Android names Bluetooth headphones only to an app allowed "Nearby devices". Not asked for in the assistant sheet, which
+    // cannot show the question.
+    val allow = if (LocalActivityResultRegistryOwner.current == null) null
+        else rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { voice.refresh() }
     var open by remember(version, opens) { mutableStateOf(false) }
     val label = if (voice.state == "unavailable") "Unavailable" else voice.output
     Box {
@@ -275,6 +280,18 @@ private fun SpeechMenu(link: Link, ink: Color) {
                 text = { androidx.compose.material3.Text(choice.label + if (choice == voice.mode) " ✓" else "") },
                 onClick = { open = false; voice.select(choice, version) },
             )
+            if (voice.masked) {
+                val allowed = context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                androidx.compose.material3.DropdownMenuItem(
+                    enabled = !allowed && allow != null,
+                    text = { androidx.compose.material3.Text(when {
+                        allowed -> "Reconnect these headphones to use Automatic"
+                        allow == null -> "Open June full screen to allow Automatic on Bluetooth"
+                        else -> "Allow Automatic on Bluetooth…"
+                    }) },
+                    onClick = { open = false; allow?.launch(android.Manifest.permission.BLUETOOTH_CONNECT) },
+                )
+            }
             if (voice.localReady) {
                 androidx.compose.material3.HorizontalDivider()
                 for ((label, here) in listOf("Voice · kit" to false, "Voice · this phone" to true)) androidx.compose.material3.DropdownMenuItem(

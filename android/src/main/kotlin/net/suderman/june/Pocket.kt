@@ -113,7 +113,7 @@ internal class Pieces(model: ByteArray) {
 }
 
 /** The loaded model and voice. One thread at a time. The words, the voice and its conditioning stay in memory. */
-internal class PocketVoice(dir: File) {
+internal class PocketVoice(dir: File) : AutoCloseable {
     companion object {
         /** What a voice needs, in the order VoiceFiles.kt takes their digests. */
         val FILES = listOf(
@@ -185,6 +185,11 @@ internal class PocketVoice(dir: File) {
         val empty = fresh("flow_lm_state_manifest")
         floats(latents, 1, latents.size / width, width).use { heard = state(empty, main.run(mapOf("sequence" to nothing, "text_embeddings" to it) + empty), 2) }
         empty.values.forEach(OnnxTensor::close)
+    }
+
+    override fun close() {
+        for (session in listOf(text, main, flow, decoder)) session.close()
+        for (tensor in heard.values + decoding.values + silent + nothing) tensor.close()
     }
 
     private fun session(dir: File, name: String) = OrtSession.SessionOptions().use {

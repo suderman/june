@@ -752,7 +752,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     },
     {
@@ -783,7 +784,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": true,
    "outcome": {
@@ -843,7 +845,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     },
     {
@@ -874,7 +877,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": true,
    "outcome": {
@@ -912,7 +916,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     },
     {
@@ -948,7 +953,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": true,
    "outcome": {
@@ -1003,7 +1009,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     },
     {
@@ -1035,7 +1042,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": true,
    "outcome": {
@@ -1082,7 +1090,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     }
    ],
@@ -1109,7 +1118,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": true,
    "outcome": {
@@ -1166,7 +1176,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     }
    ],
@@ -1192,7 +1203,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": false,
    "outcome": {
@@ -1235,7 +1247,8 @@
       "snooze",
       "editor-hosts",
       "taskbar",
-      "create"
+      "create",
+      "voice"
      ]
     },
     {
@@ -1266,7 +1279,8 @@
     "snooze",
     "editor-hosts",
     "taskbar",
-    "create"
+    "create",
+    "voice"
    ],
    "sent": true,
    "outcome": {

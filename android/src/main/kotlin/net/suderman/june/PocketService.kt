@@ -16,6 +16,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 private const val SPEAK = 1
@@ -29,11 +30,18 @@ private const val FAILED = 4
  * Nothing is written or logged.
  */
 class PocketService : Service() {
+    companion object {
+        /** Read and written on the main thread. */
+        var alive = false
+            private set
+    }
+
     private class Request(val id: Int, val text: String?, val client: Messenger)
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val changed = Object()
     @Volatile private var wanted: Request? = null
+    private var over = false
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { message ->
         val request = Request(message.arg1, message.data.getString("text"), message.replyTo)
         synchronized(changed) {
@@ -45,13 +53,19 @@ class PocketService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        alive = true
         thread(name = "voice") { serve() }
     }
 
     override fun onBind(intent: Intent): IBinder = inbox.binder
 
-    // The process holds half a gigabyte, and Android would keep it cached.
-    override fun onDestroy() = Process.killProcess(Process.myPid())
+    // The process holds half a gigabyte, and Android would keep it cached. While June is the phone's text-to-speech engine
+    // it is shared, and only the voice in it goes, once that rests too (JuneTts.kt).
+    override fun onDestroy() {
+        alive = false
+        synchronized(changed) { over = true; wanted = null; changed.notifyAll() }
+        JuneTts.alive?.rest() ?: Process.killProcess(Process.myPid())
+    }
 
     private fun tell(request: Request, what: Int, pcm: ByteArray? = null) {
         val message = Message.obtain(null, what, request.id, 0)
@@ -60,20 +74,19 @@ class PocketService : Service() {
     }
 
     private fun serve() {
-        val began = SystemClock.elapsedRealtime()
-        val voice = runCatching { PocketVoice(Pocket.files(this)) }.getOrNull()
-        Log.i(TAG, "voice: ${if (voice == null) "failed to load" else "loaded"} in ${SystemClock.elapsedRealtime() - began} ms")
+        runCatching { VoiceRoom.use(this) {} }
         var done: Request? = null
         while (true) {
             val request = synchronized(changed) {
-                while (wanted === done) changed.wait()
+                while (wanted === done && !over) changed.wait()
+                if (over) return
                 wanted!!.also { done = it }
             }
             val text = request.text ?: continue
             try {
                 var began = 0L
                 var made = 0L
-                val whole = voice!!.speak(text) { pcm ->
+                val whole = VoiceRoom.use(this, first = true) { voice -> voice.speak(text) { pcm ->
                     if (began == 0L) began = SystemClock.elapsedRealtime()
                     made += pcm.size * 1000L / 2 / PocketVoice.RATE
                     if (wanted === request) tell(request, PIECE, pcm)
@@ -86,13 +99,61 @@ class PocketService : Service() {
                         }
                     }
                     wanted === request
-                }
+                } }
                 if (whole) tell(request, END)
             } catch (_: Throwable) {
                 // Unnamed, since it could carry the words. Out of memory included: the listener then lets the process go.
                 tell(request, FAILED)
             }
         }
+    }
+}
+
+/**
+ * The voice loaded in this process, for June's replies and for other apps' words (JuneTts.kt). It is loaded when first
+ * needed, and again once another recording is in place. June is never kept waiting for another app's words.
+ */
+internal object VoiceRoom {
+    private class Held(val voice: PocketVoice, val stamp: String) { var users = 0; var over = false }
+
+    private var held: Held? = null
+    private val replies = AtomicInteger()
+
+    /** June is making a reply. */
+    val replying get() = replies.get() > 0
+
+    /** Let SPEAK have the voice. June's own replies are FIRST. */
+    fun <T> use(context: Context, first: Boolean = false, speak: (PocketVoice) -> T): T {
+        val mine = synchronized(this) { take(context).also { it.users++ } }
+        if (first) replies.incrementAndGet()
+        try {
+            return speak(mine.voice)
+        } finally {
+            if (first) replies.decrementAndGet()
+            synchronized(this) { if (--mine.users == 0 && mine.over) mine.voice.close() }
+        }
+    }
+
+    /** Called between pieces of another app's words: wait while June makes a reply. */
+    fun giveWay() {
+        while (replying) Thread.sleep(20)
+    }
+
+    /** Let the voice go, once whoever is speaking with it is done. */
+    @Synchronized fun close() {
+        held?.let { it.over = true; if (it.users == 0) it.voice.close() }
+        held = null
+    }
+
+    private fun take(context: Context): Held {
+        val files = Pocket.files(context)
+        val stamp = File(files, "reference.wav").let { "${it.lastModified()} ${it.length()}" }
+        held?.let { if (it.stamp == stamp) return it }
+        close()
+        val began = SystemClock.elapsedRealtime()
+        val loaded = runCatching { PocketVoice(files) }
+        Log.i(TAG, "voice: ${if (loaded.isSuccess) "loaded" else "failed to load"} in ${SystemClock.elapsedRealtime() - began} ms")
+        return Held(loaded.getOrThrow(), stamp).also { held = it }
     }
 }
 

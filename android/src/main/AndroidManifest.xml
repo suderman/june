@@ -16,6 +16,9 @@
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
     <!-- ComposeBar.kt: one-tap recent screenshot/image attaching from the device gallery. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Speech.kt: telling one pair of Bluetooth headphones from another, so Automatic is remembered for the right ones. Asked
+         for in the speech menu. June connects to nothing herself. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- June opens apps by name through her hands: the launcher's apps must be visible to her. -->
     <queries>
@@ -134,6 +137,23 @@
         <!-- The phone's own voice, in a process of its own (PocketService.kt), and the way in for its files, which refuses
              every caller but the adb shell (VoiceFiles.kt). -->
         <service android:name=".PocketService" android:exported="false" android:process=":voice" />
+        <!-- June as the phone's text-to-speech engine, in the same process (JuneTts.kt). Android's settings offer her. -->
+        <service android:name=".JuneTts" android:exported="true" android:process=":voice" android:label="June">
+            <intent-filter>
+                <action android:name="android.intent.action.TTS_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.speech.tts" android:resource="@xml/tts_engine" />
+        </service>
+        <activity android:name=".TtsData" android:exported="true" android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.speech.tts.engine.CHECK_TTS_DATA" />
+                <action android:name="android.speech.tts.engine.GET_SAMPLE_TEXT" />
+                <action android:name="android.speech.tts.engine.INSTALL_TTS_DATA" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <provider android:name=".VoiceFiles" android:authorities="net.suderman.june.voice" android:exported="true" />
 
         <!-- After an app update or a boot, June checks her assistant settings and hands are still on (Keep.kt). -->

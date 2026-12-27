@@ -115,7 +115,7 @@ Playing a reply or enabling automatic speech takes over from another listener. A
 Each client remembers Automatic locally per device and output. New outputs start in Manual. The menu stays disabled without a stable, unambiguous identity. A missing or ambiguous playback route disables Play too. Check the output before playing private replies.
 
 - Desktop and local terminal use Node, PipeWire’s =pw-play= and =pactl= with the PipeWire Pulse server. Each keeps separate owner-only preference files named by a digest under =~/.local/state/june/automatic/=. Playback targets the current node serial with fallback, movement and reconnection disabled. The saved key uses the machine, client and Bluetooth address or hardware identity, profile and port. A physical jack identifies the port. For USB, June checks Linux sysfs for a fixed controller or a matching hardware serial. Removable devices with only a generic model label stay Manual.
-- Android uses private app preferences and a digest of the media output identity. It recognizes the built-in speaker and Bluetooth outputs with distinct, unmasked addresses. Wired, USB and redacted devices stay Manual. Android requests transient audio focus and checks the actual track route with silence before sending words.
+- Android uses private app preferences and a digest of the media output identity. It recognizes the built-in speaker and Bluetooth outputs with distinct, unmasked addresses. Wired and USB outputs stay Manual. Android hides a Bluetooth address until June has the /Nearby devices/ permission, so headphones stay Manual until you choose *Allow Automatic on Bluetooth…* in the speech menu. June uses it only to tell one pair from another. Android requests transient audio focus and checks the actual track route with silence before sending words.
 - Changing routes interrupts pending synthesis and playback. Android routing preferences are advisory. Route callbacks and PipeWire changes within a single hardware node can lag audio already buffered by the system. For sensitive conversations, turn Automatic off before disconnecting headphones.
 
 Run =june listen= on the computer where you want to hear June. It opens the terminal locally, using the desktop pairing over WSS when the daemon is elsewhere. SSH stays text-only. Use =/voice play= for the latest reply or =/voice play ID= for a reply in the open view. Find older IDs with =/search= and open their day with =/at ID=. Use =/voice auto= for filtered Automatic and =/voice all= to read everything, including codes. Use =/voice manual= to turn Automatic off and =/voice stop= to interrupt playback. Focus loss stops listening where the emulator reports it. Elsewhere, switch to Manual and stop playback before switching away.
@@ -123,6 +123,18 @@ Run =june listen= on the computer where you want to hear June. It opens the term
 =june ask= and Telegram stay text-only. To hear those replies, use the same conversation on a local listening client. No audio goes to Telegram. The web source is reserved for a future client.
 
 Only finished, visible June text and patter are eligible. The daemon chooses the words by entry ID. Controls cannot supply arbitrary synthesis text. Code and tables get short descriptions. Automatic filtering can miss sensitive phrases or skip harmless numbers. Use Manual around other people. A failed request drops queued speech. You can still read the text and try again. The queue holds up to twelve 240-character chunks with a 90-second expiry, so long answers may end early. Expiring a render skips stale chunks and preserves fresh messages.
+
+** Choose her voice
+June speaks in the voice of one short recording. Change it on the desktop, in June's settings under *Her voice*:
+
+1. *Choose a recording…* takes any audio file with 2 to 15 seconds of one person speaking, without music or noise. June copies whatever else is in it.
+2. Type the exact words said in it.
+3. *Play it* plays the recording. *Hear June with it* has =kit= say a short sample, and changes nothing.
+4. *Use this voice* keeps it and sends it to every device that speaks as June. A device that is away gets it when it next connects, and the page says which are still waiting.
+
+*Go back to* returns to the recording before, which is the only older one kept. Use only a voice you have permission to copy.
+
+The daemon keeps both recordings under =~/.local/state/june/voice=, readable by you alone. They travel only between June's own paired devices, over the connections she already uses, and never enter the conversation, the log or this repository. =kit= and the desktops use a new voice from their next words, and the phone when June next connects. The section is missing while the daemon is too old for it. Until a voice is chosen here, each device uses the recording it was set up with, as described below. Choosing one leaves those files alone.
 
 ** Local voice worker
 On =kit=, prepare a private =~/.local/state/june/speech.json= outside the source tree before starting =june host=. The file is optional. Use absolute paths and owner-only permissions for the directory, file, reference and transcript.
@@ -173,9 +185,18 @@ nix run .#android-voice -- --remove
 
 The files are the model folder and reference described above, about 165 MB. They go over ADB straight into June's private storage, never through shared storage, and the phone checks each one before using it. Android leaves them out of backups and device transfers. Only the ADB shell can write them, and nothing can read them back out of the app. June's settings on the phone show whether the voice is there and can remove it.
 
+June's settings on the phone also name the recording in use. A voice chosen on the desktop replaces the one copied here, and is fetched when June connects.
+
 Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice *Unavailable*. A failed voice never switches to the other one.
 
 The voice runs in a process of its own and takes about 550 MB while loaded. It loads when June comes to the front, falls silent when she leaves it, and lets the memory go two minutes later, or sooner if Android needs it. Words and audio are never written or logged. =adb logcat -s June:I= shows only timings: how long loading took, how long the first sound took, and whether playback kept up.
+
+*** June as Android's text-to-speech engine
+With the voice on the phone, June can read for other apps, such as a book reader. In June's settings, tap *Reads for other apps*, and pick June as the preferred engine on the Android page that opens. Android warns that an engine can collect the text it is given. June makes the sound on the phone, and never sends, logs or keeps those words. They do not reach her conversation or the daemon.
+
+She reads English only, in her one voice, with or without a connection. Android's speech rate works, and its pitch setting does nothing. Long texts are read a sentence at a time. When June has a reply of her own to say, she makes that first. About half the memory goes two minutes after the last words, and the rest when the app reading lets June go.
+
+Any app on the phone can then have June's voice say its words, and can save the sound. Pick another engine to end that.
 
 * Telegram
 =june telegram= is the Telegram bridge: a separate client of the daemon's socket, run as the =june-telegram= user service when =programs.june.telegram.enable= is set (the default when =programs.june.telegram.allowedUsers= is not empty). It needs =TELEGRAM_BOT_TOKEN= in one of =programs.june.environmentFiles=, and allowed user ids from =telegram.allowedUsers= or =TELEGRAM_ALLOWED_USERS=. It takes text, photos, and other files up to 20 MB with their captions: an image sent as a file goes to June inline like a photo, and any other file lands in her inbox. Voice notes, audio, video, and stickers get a short refusal. It answers with rich Markdown, shows June's reply as a draft while she writes it, keeps patter in one edited message per wait, and offers =/stop=, =/new=, =/status=, =/compact=, and =/help=. June's own notices reach it when the user last spoke there. Its state is =$XDG_STATE_HOME/june/telegram.json=; see "Telegram bridge" in [[file:architecture.org][architecture]].

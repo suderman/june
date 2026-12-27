@@ -857,6 +857,7 @@ class Link(private val context: Context) {
     }
 
     val speech = Speech(context) { request, id -> send(request, id) }
+    private val voice = VoiceSync(context) { request, id -> send(request, id) }
 
     private fun send(request: JSONObject, id: String = requestId()): Boolean {
         val ws = socket ?: return false
@@ -1115,11 +1116,13 @@ class Link(private val context: Context) {
                     if (status !is LinkStatus.Linked && type != "hello" && type != "view") return@post
                     when (type) {
                         "speech" -> speech.receive(reply)
+                        "voice" -> voice.receive(reply)
                         "hello" -> {
                             if (id != helloId || hello != null || start != ticket) return@post
                             hello = reply
                             val features = reply.optJSONArray("features") ?: JSONArray()
                             speech.supported = (0 until features.length()).any { features.optString(it) == "speech" }
+                            voice.supported = (0 until features.length()).any { features.optString(it) == "voice" }
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
@@ -1191,6 +1194,7 @@ class Link(private val context: Context) {
                             if (first) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
+                                voice.linked()
                                 terminalOnLink?.let { (target, asked) -> terminalOnLink = null; openTerminal(target, asked) }
                                 if (editorOnLink) {
                                     editorOnLink = false

@@ -5,7 +5,8 @@
 // Over it the runner answers the daemon's commands for its own tasks (OwnerCommands below, the same checks and org-edit
 // commands June runs for her own host's tasks), carries its run log page by page from where the daemon's mirror ends,
 // and keeps the quota snapshots the daemon pushes, asking for a fresh one on demand.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { WebSocket } from "ws";
 import { type Quota, save, savedQuotas } from "./accounts.ts";
 import { hostOfDestination } from "../shared/daemon-address.ts";
@@ -13,6 +14,7 @@ import { readRunLog } from "./runlog.ts";
 import { readDocument } from "./document.ts";
 import { readMedia } from "./media.ts";
 import { speechWorker } from "./synthesis.ts";
+import { give, given, recording, voiceDir } from "./voice.ts";
 import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -26,6 +28,8 @@ export type RunnerLinkOptions = {
 	tokenFile: string;
 	/** This host, which must be the device's own name. */
 	host: string;
+	/** Where its speech.json or pocket.json and June's voice are: ~/.local/state/june. */
+	voiceDir?: string;
 	log: Logger;
 	/** This host's run log, carried to the daemon; none without it. */
 	runLog?: string;
@@ -83,9 +87,12 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	let inFlight = false;
 	// A page the daemon refused is sent again only after a pause, not on every tick.
 	let pausedUntil = 0;
-	const speech = speechWorker();
+	const voiced = options.voiceDir ?? dirname(voiceDir());
+	const speech = speechWorker(join(voiced, "speech.json"));
+	// Kit's voice, or a desktop's own (src/pocket.ts): either speaks with the recording the daemon gives this host.
+	const speaks = speech.enabled || existsSync(join(voiced, "pocket.json"));
 	const capabilities = RUNNER_CAPABILITIES.filter((c) =>
-		c === "speech" ? host === "kit" && speech.enabled : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+		c === "speech" ? host === "kit" && speech.enabled : c === "voice" ? speaks : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
 
 	const sendPage = () => {
 		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;
@@ -158,18 +165,29 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 		else if (value.type === "command" && typeof value.id === "string") void command(value.id, value.op, value.request);
 	};
 
+	const voice = (id: string, request: Record<string, unknown>) => {
+		const next = recording(request);
+		if (request.action === "try") return speech.run(id, request.text, next);
+		if (request.action !== "set") throw new Error("not a voice command");
+		try {
+			return give(join(voiced, "voice"), next, typeof request.at === "number" ? request.at : undefined).id;
+		} catch {
+			throw new Error("the voice could not be saved");
+		}
+	};
+
 	const command = async (id: string, op: unknown, request: unknown) => {
 		const origin = ws;
 		const answer = (body: Record<string, unknown>) => {
 			if (ws && ws === origin && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
 		};
 		const read = READS[String(op)];
-		const offered = op === "speech" ? capabilities.includes("speech") : read !== undefined ? options.media === true : options.commands !== undefined;
+		const offered = op === "speech" || op === "voice" ? capabilities.includes(op) : read !== undefined ? options.media === true : options.commands !== undefined;
 		if (!offered || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
 			return answer({ ok: false, error: `not a runner command: ${String(op)}` });
 		log.info("runner_command_received", { op, id });
 		try {
-			const result = op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
+			const result = op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : op === "voice" ? await voice(id, request as Record<string, unknown>) : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
 			log.info("runner_command_done", { op, id });
 			answer({ ok: true, result });
 		} catch (error) {
@@ -194,7 +212,7 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 		const socket = new WebSocket(options.url, { handshakeTimeout: 15_000 });
 		ws = socket;
 		const hello = setTimeout(() => socket.terminate(), options.helloMs ?? 20_000);
-		socket.on("open", () => socket.send(JSON.stringify({ op: "hello", protocol: 1, runnerProtocol: RUNNER_PROTOCOL, token, requestId: "runner", runner: { host, capabilities, ...(options.version ? { version: options.version } : {}) } })));
+		socket.on("open", () => socket.send(JSON.stringify({ op: "hello", protocol: 1, runnerProtocol: RUNNER_PROTOCOL, token, requestId: "runner", runner: { host, capabilities, ...(options.version ? { version: options.version } : {}), ...(speaks ? { voice: given(join(voiced, "voice"))?.id ?? "" } : {}) } })));
 		let welcomed = false;
 		socket.on("message", (data) => {
 			if (!welcomed) {
