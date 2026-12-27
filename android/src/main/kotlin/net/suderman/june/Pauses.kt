@@ -29,6 +29,8 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
         /** How loud speech must be beside the loudest: to go on, and to begin where he has not spoken yet. */
         private const val GOES_ON = 0.25
         private const val BEGINS = 0.5
+        /** The detector is late: this many steps before those it calls speech are the word's beginning. */
+        private const val BEFORE = 8
     }
 
     /** How loud he has been at most, for the next message. */
@@ -45,6 +47,12 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
     private var last = -1L
     /** Steps of speech without a gap, up to now. */
     private var row = 0
+    // The same without regard to loudness, for whoever it is that speaks.
+    private val any = ArrayDeque<Boolean>()
+    private var lastAny = -1L
+    /** How loud each step of this message is, and which of them are speech. */
+    private var all = ArrayList<Double>()
+    private var speech = ArrayList<Boolean>()
 
     /** He has said something. */
     val spoke get() = last >= 0
@@ -53,14 +61,42 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
     /** How long ago he last spoke, in milliseconds of sound; 0 before he has. */
     val still get() = if (spoke) millis(at - last) else 0
 
-    /** Another message begins: what he said until now is not in it, and what he began just now is. */
-    fun next() {
+    /** Somebody has said something, however quietly. */
+    val heard get() = lastAny >= 0
+    /** Nobody is speaking or beginning to, and nobody has for MILLIS. */
+    fun rests(millis: Long) = if (heard) millis(at - lastAny) >= millis else any.none { it }
+
+    /** Another message begins, with the last MILLIS of what was heard in it. */
+    fun next(millis: Long) {
         last = -1
+        lastAny = -1
         known = false
+        val steps = (millis * Recording.RATE / 1000 / STEP).toInt()
+        all = ArrayList(all.takeLast(steps))
+        speech = ArrayList(speech.takeLast(steps))
     }
 
-    /** He has said nothing in the first MILLIS, and is not beginning to. */
-    fun silent(millis: Long) = !spoke && millis(at) >= millis && lately.none { it }
+    /** He has said nothing in the first MILLIS, is not beginning to, and nobody is in the middle of something. */
+    fun silent(millis: Long) = !spoke && millis(at) >= millis && rests(PAUSE)
+
+    /**
+     * How loud the words of this message are, without the room's own sound. As his OWN, only the loud part of them counts:
+     * others may talk all through it, and a clank is louder than he is, but over at once.
+     */
+    fun level(own: Boolean = false): Double {
+        var words = all.indices.filter { i -> (i..minOf(i + BEFORE, speech.size - 1)).any { speech[it] } }.toSet()
+        if (words.isEmpty()) words = all.indices.toSet()
+        val room = all.filterIndexed { i, _ -> i !in words }.sorted()
+        val noise = if (room.size < OF) 0.0 else room[room.size * 3 / 4]
+        var loud = words.map { all[it] }.sorted()
+        if (own) {
+            val most = all.indices.map { if (it in words) all[it] else 0.0 }.windowed(LEVELS) { median(it) }.maxOrNull() ?: 0.0
+            loud = loud.filter { it >= most / 2 }
+        }
+        return (loud.getOrNull(if (own) loud.size * 3 / 4 else loud.size * 9 / 10) ?: 0.0).let { sqrt(maxOf(it * it - noise * noise, 0.0)) }
+    }
+
+    private fun median(of: List<Double>) = of.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
 
     private fun millis(steps: Long) = steps * STEP * 1000 / Recording.RATE
 
@@ -76,9 +112,14 @@ internal class Pauses(loudest: Double = 0.0, private val voice: (FloatArray) -> 
         at++
         speaking = voice(held) > (if (speaking) OFF else ON)
         row = if (speaking) row + 1 else 0
-        levels += sqrt(held.sumOf { it.toDouble() * it } / STEP)
+        any += speaking
+        if (any.size > OF) any.removeFirst()
+        if (any.count { it } >= LEAST) lastAny = at
+        speech += speaking
+        all += sqrt(held.sumOf { it.toDouble() * it } / STEP)
+        levels += all.last()
         if (levels.size > LEVELS) levels.removeFirst()
-        val usual = levels.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
+        val usual = median(levels)
         // Not from the noise just before a word.
         if (row >= LEVELS && usual > loudest) loudest = usual
         val his = speaking && levels.max() > loudest * (if (known) GOES_ON else BEGINS)

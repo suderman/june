@@ -390,6 +390,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
         state = next
         val sound = next == "audio" || next == "text"
         if (sound || next == "loading") busy = true
+        // A part that is announced and never comes was dropped: the voice is stuck, and she has not said it all.
+        if (next == "loading") whole = false
         if (!sound) playing = reply.optString("item")
         if (next == "quiet") { generation = ""; cancel() }
         // The daemon also rests when it had to drop what was left.

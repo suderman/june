@@ -5,6 +5,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
 
 /** One opening of the microphone: how its sound is dealt out, what looks after the recorder, and what is borrowed for it. */
 class TurnTest {
@@ -25,16 +26,16 @@ class TurnTest {
     private fun bytes(recording: Recording): ByteArray { var all = ByteArray(0); while (true) all += recording.read(all.size) ?: return all }
 
     /** SOUND is a list of milliseconds and loudness; louder than 1000 is his voice to the detector. Each sample differs from the next, so a shift would show. */
-    private fun deal(vararg sound: Pair<Int, Int>, room: Room = Room(), wait: Long = 8000, live: Boolean = true): Triple<Heard, ByteArray, List<Recording>> {
+    private fun deal(vararg sound: Pair<Int, Int>, room: Room = Room(), wait: Long = 8000, live: Boolean = true, held: Boolean = false, leave: List<Int> = emptyList()): Triple<Heard, ByteArray, List<Recording>> {
         val whole = sound.fold(ByteArray(0)) { all, (millis, loud) -> all + pcm(millis, loud) }
         for (i in whole.indices step 64) whole[i] = (i / 64).toByte()
         val heard = Heard()
         val recording = Recording()
-        val dealer = Dealer(recording, Pauses(room.loudest) { step -> if (step.maxOf { it } > 1000 / 32768f) .9f else 0f }, wait, room, heard)
+        val dealer = Dealer(recording, Pauses(if (held) 0.0 else room.loudest) { step -> if (step.maxOf { it } > 1000 / 32768f) .9f else 0f }, wait, room, heard, held)
         val worker = Thread { dealer.run() }
         // Live, each piece is dealt before the next comes. Otherwise a slow phone finds it all there.
         if (live) {
-            for (at in whole.indices step 1024) { recording.add(whole.copyOfRange(at, minOf(at + 1024, whole.size))); if (at == 0) worker.start(); while (worker.state != Thread.State.WAITING) Thread.onSpinWait() }
+            for (at in whole.indices step 1024) { recording.add(whole.copyOfRange(at, minOf(at + 1024, whole.size))); if (at == 0) worker.start(); while (worker.state != Thread.State.WAITING) Thread.onSpinWait(); if (leave.any { it in at / 32 until (at + 1024) / 32 }) dealer.leave() }
             recording.end()
         } else { recording.add(whole); recording.end(); worker.start() }
         worker.join()
@@ -94,12 +95,100 @@ class TurnTest {
         assertEquals(emptyList<String>(), deal(5900 to 20, wait = 6000).first.all)
         assertEquals("he is just beginning", listOf("spoke"), deal(5950 to 20, 1000 to 3000, wait = 6000).first.all)
         assertEquals("he spoke, and is silent now", listOf("spoke", "paused"), deal(1000 to 3000, 13_000 to 20).first.all)
-        // Somebody who is never loud enough to be him does not keep it open.
-        assertEquals(listOf("silent"), deal(6100 to 2000, wait = 6000, room = Room().apply { loudest = 9000 / 32768.0 }).first.all)
+        // Somebody who is not loud enough to be him is not cut off, but does not keep it open for longer than twelve seconds.
+        val him = Room().apply { loudest = 9000 / 32768.0 }
+        assertEquals(emptyList<String>(), deal(6100 to 2000, wait = 6000, room = him).first.all)
+        assertEquals(emptyList<String>(), deal(5000 to 2000, 2300 to 20, wait = 6000, room = him).first.all)
+        assertEquals(listOf("silent"), deal(5000 to 2000, 2800 to 20, wait = 6000, room = him).first.all)
+        assertEquals(listOf("silent"), deal(12_100 to 2000, wait = 6000, room = him).first.all)
         // What keeps beginning and never becomes speech does, though no longer than twelve seconds.
         fun flicker(seconds: Double) = Array((seconds * 1000 / 360).toInt() * 2) { if (it % 2 == 0) 100 to 3000 else 260 to 20 }
         assertEquals(emptyList<String>(), deal(*flicker(11.9), wait = 6000).first.all)
         assertEquals(listOf("silent"), deal(*flicker(13.0), wait = 6000).first.all)
+    }
+
+    @Test fun whoSpeaksQuietlyIsHeardToTheEnd() {
+        // Quieter from the middle of a sentence on: his message ends, and the rest is whole in the next one.
+        val (heard, whole, messages) = deal(1000 to 9000, 6000 to 1500, 1500 to 20)
+        assertEquals(listOf("spoke", "paused"), heard.all)
+        assertArrayEquals(whole, messages.map(::bytes).reduce(ByteArray::plus))
+        assertTrue(messages[1].voiced)
+        assertTrue(messages[1].softer)
+    }
+
+    @Test fun whoseVoiceItIsShowsBesideHisFirstMessage() {
+        fun softer(second: Int, room: Room = Room()) = deal(1000 to 9000, 3000 to 20, 1000 to second, 3000 to 20, room = room).third[1]
+        assertFalse("half as loud, he is still himself", softer(4500).softer)
+        assertFalse("ten decibels", softer(2850).softer)
+        assertTrue("twelve", softer(2250).softer)
+        assertTrue("and yet somebody spoke", softer(1500).voiced)
+        // A later opening knows him, and a loud one in between is no new measure.
+        val room = Room()
+        softer(20_000, room)
+        assertEquals(9000 / 32768.0, room.his, .01)
+        assertTrue(deal(1000 to 1500, 3000 to 20, room = room, wait = 6000).third[0].softer)
+        assertFalse(deal(1000 to 4500, 3000 to 20, room = room, wait = 6000).third[0].softer)
+        // Unless he holds an earbud: that is he, however softly.
+        val anew = deal(1000 to 1500, 3000 to 20, 1000 to 1500, 3000 to 20, room = room, held = true).third
+        assertEquals(listOf(false, false), anew.take(2).map { it.softer })
+        assertEquals(1500 / 32768.0, room.his, .01)
+        assertTrue("not all he says after it", deal(1000 to 9000, 3000 to 20, 1000 to 1500, 3000 to 20, held = true).third[1].softer)
+        // A door that falls shut among their words does not make them his.
+        assertTrue(deal(1000 to 9000, 3000 to 20, 2000 to 1500, 160 to 9000, 1000 to 1500, 3000 to 20).third[1].softer)
+        // Somebody talks all through his first message: his own loudness is what counts.
+        val among = deal(9000 to 1600, 1000 to 9000, 3000 to 1600, 3000 to 20, 1000 to 1600, 3000 to 20, held = true).third
+        assertFalse(among[0].softer)
+        assertTrue(among[1].softer)
+        // Noise beside his words does not count for either.
+        val loud = Room()
+        deal(3000 to 800, 1000 to 4000, 3000 to 800, room = loud)
+        assertEquals(sqrt(4000.0 * 4000 - 800 * 800) / 32768, loud.his, .001)
+        // A word of one kind of loudness has a loud beginning, before the detector is sure of it.
+        assertEquals("silence is no measure", 0.0, Room().also { deal(3000 to 20, room = it) }.his, 0.0)
+    }
+
+    @Test fun nobodyIsCutOffInAWord() {
+        fun left(vararg sound: Pair<Int, Int>, leave: Int) = deal(1000 to 3000, 2700 to 20, *sound, leave = listOf(leave)).first.all.drop(2)
+        assertEquals("nobody is speaking", listOf("silent"), left(300 to 20, leave = 3800))
+        // A word had begun: it goes on.
+        assertEquals(listOf("spoke"), left(100 to 20, 1000 to 3000, leave = 3900))
+        // It was a knock.
+        assertEquals(emptyList<String>(), left(100 to 20, 100 to 3000, 250 to 20, leave = 3850))
+        assertEquals(listOf("silent"), left(100 to 20, 100 to 3000, 600 to 20, leave = 3850))
+        // Somebody else: until they pause.
+        val him = { Room().apply { loudest = 9000 / 32768.0; his = loudest } }
+        fun others(rest: Int) = deal(1000 to 9000, 2700 to 20, 2000 to 1500, rest to 20, room = him(), leave = listOf(4500)).first.all.drop(2)
+        assertEquals(emptyList<String>(), others(500))
+        assertEquals(listOf("silent"), others(800))
+        // And no longer than twelve seconds.
+        assertEquals(emptyList<String>(), deal(1000 to 9000, 2700 to 20, 11_000 to 1500, room = him(), leave = listOf(3900)).first.all.drop(2))
+        assertEquals(listOf("silent"), deal(1000 to 9000, 2700 to 20, 13_000 to 1500, room = him(), leave = listOf(3900)).first.all.drop(2))
+        // Noise that keeps beginning is none either.
+        val flicker = Array(10) { if (it % 2 == 0) 100 to 3000 else 260 to 20 }
+        assertEquals(listOf("silent"), left(*flicker, leave = 3850))
+        // He went on, and is given the same time after that.
+        val twice = arrayOf(1000 to 3000, 2700 to 20, 1000 to 3000, 2750 to 20, 1000 to 3000)
+        assertEquals(listOf("spoke", "paused", "spoke", "paused", "spoke"), deal(*twice, leave = listOf(3750, 7500)).first.all)
+        // What he went on to say has a pause of its own.
+        assertEquals(listOf("spoke", "paused"), left(100 to 20, 1000 to 3000, 3000 to 20, leave = 3900))
+    }
+
+    @Test fun aDetectorThatFailsClosesTheMicrophoneFirst() {
+        // The recording goes on, and nobody else would end it.
+        val sound = Recording()
+        val heard = Heard()
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val told = object : Told by heard { override fun stopped(why: String) { heard.stopped(why); closed.countDown() } }
+        val dealer = Dealer(sound, Pauses { error("broken") }, 8000, Room(), told)
+        val worker = Thread { runCatching { dealer.run() } }
+        sound.add(pcm(1000, 3000))
+        worker.start()
+        assertTrue(closed.await(10, TimeUnit.SECONDS))
+        assertTrue("it is still open", worker.isAlive)
+        sound.add(pcm(500, 3000)); sound.end()
+        worker.join()
+        assertEquals(1500, dealer.first.millis)
+        assertEquals(listOf("Recording stopped: pauses could not be told."), heard.all)
     }
 
     @Test fun aDetectorThatFailsLosesNothing() {

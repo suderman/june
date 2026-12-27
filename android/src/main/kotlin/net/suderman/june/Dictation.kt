@@ -65,8 +65,9 @@ internal class Recording(private val limit: Int = LIMIT) {
     val full get() = synchronized(more) { size >= limit }
     /** The loudness that is only the room's, where that is known ([Loud.room]). */
     @Volatile var noise = 0f
-    /** The voice detector heard him in it (Pauses.kt). */
+    /** The voice detector heard somebody in it, and how loud it was says that this was not him (Turn.kt). */
     @Volatile var voiced = false
+    @Volatile var softer = false
     private fun loud() = Loud.of(synchronized(more) { ShortArray(size / 2) { sample(kept, it).toShort() } })
     /** Nothing in it was loud enough, for long enough, to have been speech. */
     val quiet get() = !Loud.speech(loud(), noise)
@@ -172,6 +173,12 @@ internal class Dictating(private val microphone: Microphone, private val hearing
     private var told = false
     /** He sent it and left June. */
     private var away = false
+    /** Why it is not to go by itself, words or not. */
+    var doubt: String? = null
+    /** Nobody spoke in it: neither the voice detector nor the recogniser heard anything. */
+    val noise get() = recording?.voiced == false && heard?.words?.isBlank() == true
+    /** It is not in the outbox yet, and may get there. */
+    val underway get() = stage == Stage.Working || stage == Stage.Sending
 
     fun start(now: Recording = Recording()) {
         if (stage != Stage.Idle) return
@@ -213,7 +220,8 @@ internal class Dictating(private val microphone: Microphone, private val hearing
     fun finish() {
         val now = recording ?: return
         if (stage != Stage.Recording && stage != Stage.Kept) return
-        if (stage == Stage.Recording) microphone.close()
+        // On June's screen it is he who sends it.
+        if (stage == Stage.Recording) microphone.close() else doubt = null
         notice = ""
         away = outside
         stage = Stage.Working
@@ -227,6 +235,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
             now.millis < Recording.SHORTEST || got != null && blank && now.quiet -> nothing()
             got == null -> keep("The words could not be made out.", "Retry")
             blank -> { failed = true; keep("No words could be made out.", "Retry") }
+            doubt != null -> keep(doubt!!, "Send")
             got.missed && !told -> { told = true; keep("Part of it was not made out. Send the rest?", "Send") }
             else -> {
                 stage = Stage.Sending
@@ -284,6 +293,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
         recording = null
         heard = null
         failed = false
+        doubt = null
         listening = false
         stage = Stage.Idle
     }
@@ -505,10 +515,10 @@ internal object Dictation {
     /** What the bar shows: a message that waits for him, once the screen's own is done with. */
     fun shown(context: Context): Dictating = of(context).let { own -> if (own.stage == Dictating.Stage.Idle) kept.firstOrNull() ?: own else own }
 
-    /** Of recordings in which nobody was heard, only the newest: in wind there may be one after every message. */
+    /** Of noise in which nobody spoke, only the newest: in wind there may be some after every message. */
     fun keep(message: Dictating) {
         if (message in kept) return
-        if (message.recording?.voiced == false) kept.filter { it.recording?.voiced == false && it.stage == Dictating.Stage.Kept }.forEach { it.cancel() }
+        if (message.noise) kept.filter { it.noise && it.stage == Dictating.Stage.Kept }.forEach { it.cancel() }
         kept += message
         message.changed = { if (it == Dictating.Stage.Idle) kept -= message }
     }
@@ -516,6 +526,8 @@ internal object Dictation {
     val onScreen get() = made?.open == true
     /** June keeps quiet while Jon speaks (Speech.kt). */
     val recording get() = onScreen || free.any { it.open }
+    /** Something spoken without a screen is still on its way to the outbox. */
+    val underway get() = free.any { it.underway }
     /** She waits with making more speech while his is recognised, in the same process. */
     val listening get() = made?.listening == true || free.any { it.listening } || kept.any { it.listening }
 

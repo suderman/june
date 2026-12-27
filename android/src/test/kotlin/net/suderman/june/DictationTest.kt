@@ -253,6 +253,33 @@ class DictationTest {
         assertEquals(listOf("All of it."), outbox)
     }
 
+    @Test fun whatIsInDoubtIsHisToSend() {
+        val message = Dictating(microphone, hearing, alert, outside = true) { words, done -> outbox += words; done(null) }
+        fun hears(words: String) { message.start(); microphone.into!!.add(pcm(1000, 400)); microphone.started!!(); message.doubt = "Not his voice."; message.finish(); assertTrue(message.underway); hearing.says(words) }
+        hears("Yeah.")
+        assertEquals("Not his voice.", message.notice)
+        assertEquals(emptyList<String>(), outbox)
+        assertFalse("there are words in it", message.noise)
+        message.finish()
+        assertEquals(listOf("Yeah."), outbox)
+        // The next one is not.
+        message.start(); microphone.into!!.add(pcm(1000, 3000)); microphone.started!!(); message.finish(); hearing.says("Yes.")
+        assertEquals("Yes.", outbox.last())
+        hears("Yeah."); message.cancel()
+        message.start(); microphone.into!!.add(pcm(1000, 3000)); microphone.started!!(); message.finish(); hearing.says("No.")
+        assertEquals("No.", outbox.last())
+        // Only what the recogniser found nothing in is noise: not what it failed at.
+        hears("")
+        assertTrue(message.noise)
+        message.recording!!.voiced = true
+        assertFalse("somebody spoke", message.noise)
+        message.cancel()
+        message.start(); microphone.into!!.add(pcm(1000, 400)); microphone.started!!(); message.finish(); hearing.done!!(null)
+        assertEquals(Dictating.Stage.Kept, message.stage)
+        assertFalse(message.noise)
+        assertFalse(message.underway)
+    }
+
     @Test fun wordsThatCouldNotBeSavedAreKept() {
         speak()
         dictating.finish()

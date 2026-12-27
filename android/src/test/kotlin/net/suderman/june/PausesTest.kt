@@ -102,6 +102,42 @@ class PausesTest {
         assertFalse("once he speaks, he may be quieter", next.paused)
     }
 
+    @Test fun aWordIsAsLoudAsItsBeginning() {
+        // The detector calls only the end of it speech.
+        val pauses = pauses()
+        pauses.hear(1000, 100, 0f); pauses.hear(200, 4000, 0f); pauses.hear(320, 500, .9f); pauses.hear(1000, 100, 0f)
+        assertEquals(4000 / 32768.0, pauses.level(), .004)
+        // Another message knows nothing of it, but for the pause it begins with.
+        pauses.next(500)
+        pauses.hear(500, 1000, .9f)
+        assertEquals(1000 / 32768.0, pauses.level(), .002)
+    }
+
+    @Test fun hisOwnLoudnessIsNoClankAndNobodyElses() {
+        val pauses = pauses()
+        pauses.hear(5000, 1000, .9f)
+        repeat(8) { pauses.hear(40, 30_000, .9f); pauses.hear(300, 4000, .9f) }
+        pauses.hear(1000, 4000, .9f)
+        assertEquals(4000 / 32768.0, pauses.level(own = true), .002)
+        assertEquals("one word and nothing else", 4000 / 32768.0, pauses().apply { hear(120, 4000, .9f) }.level(own = true), .002)
+        assertEquals("no sound at all", 0.0, pauses().level(own = true), 0.0)
+        // Words the detector did not hear, sent by a hold.
+        assertEquals(700 / 32768.0, pauses().apply { hear(1000, 700, 0f) }.level(own = true), .002)
+    }
+
+    @Test fun nobodyIsForgottenForBeingQuiet() {
+        val pauses = pauses(9000 / 32768.0)
+        pauses.hear(1000, 1500, .9f)
+        assertFalse("not him", pauses.spoke)
+        assertTrue(pauses.heard)
+        assertFalse(pauses.rests(600))
+        pauses.hear(1000, 20, 0f)
+        assertTrue(pauses.rests(600))
+        assertFalse(pauses.rests(2500))
+        pauses.next(500)
+        assertFalse(pauses.heard)
+    }
+
     @Test fun piecesOfAnySizeAreTheSameSound() {
         val steps = ArrayList<Float>()
         val pauses = Pauses { step -> steps += step[0]; 0f }

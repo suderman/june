@@ -8,7 +8,7 @@ internal interface Told {
     fun spoke()
     /** He stopped speaking for long enough. NEXT gets what he says from there on. */
     fun paused(next: Recording)
-    /** He has said nothing in the time he had. */
+    /** Nobody spoke in the time he had, or nobody does any more after [Turn.leave]. */
     fun silent()
     /** The microphone has been open as long as it may, and closed. */
     fun full()
@@ -23,35 +23,50 @@ internal interface Turn {
     val first: Recording
     /** Stop, a moment later: [Told.over] follows once everything said until now is in. */
     fun close()
+    /** Tell [Told.silent] as soon as nobody is in the middle of a word. */
+    fun leave()
 }
 
 /** What is known of him and of the room from one message to the next: how loud each is. */
 internal class Room {
     @Volatile var loudest = 0.0
     @Volatile var noise = 0f
+    /** His own measure: how loud the message was that he last held an earbud for. */
+    @Volatile var his = 0.0
 }
 
 /**
  * Deals SOUND, everything from the moment the microphone opened until it closed, out to the messages in it, without
  * losing or repeating any of it. A message ends a little after its last word, and the next one begins right there, with
  * the pause in front: a word he began before the pause was long enough is in it from its start. WAIT is the time he has
- * for a first word.
+ * for a first word. If he HELD an earbud for it, the first message is his, and the measure of what is.
  */
-internal class Dealer(private val sound: Recording, private val pauses: Pauses, private val wait: Long, private val room: Room, private val told: Told) {
+internal class Dealer(private val sound: Recording, private val pauses: Pauses, private val wait: Long, private val room: Room, private val told: Told, private val held: Boolean = false) {
     companion object {
         /** What follows the last word at once still belongs to it. */
         const val AFTER = 600L
-        /** Sound that never becomes speech keeps the microphone open no longer than this. */
+        /** Sound that never becomes speech of his keeps the microphone open no longer than this. */
         const val MOST = 12_000L
+        /**
+         * What is 11 decibels below his own measure is taken for somebody else. In a quiet room his "no" 8 below it went 40
+         * times of 40, and a voice 15 below it never, also when that spoke all through his first message (measured
+         * 2026-12-27).
+         */
+        const val SOFTER = 0.282
+        /** What the detector needs to be sure of a word, in bytes. */
+        private const val SURE = 12 * Pauses.STEP * 2
         private const val PIECE = Pauses.STEP * 2
     }
 
     val first = Recording().also { it.noise = room.noise }
     private var message = first
     /** The pause so far: his thought, or the beginning of the next message. */
-    private var held = ArrayList<ByteArray>()
+    private var pause = ArrayList<ByteArray>()
     private var spoke = false
     private var silent = false
+    @Volatile private var leaving = false
+    /** Where that was asked for. */
+    private var left = -1
 
     /** Until SOUND ends. Whatever fails, what was heard is dealt out. */
     fun run() {
@@ -65,35 +80,59 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
                     hear(part, from)
                 }
             }
-        } finally {
+        } catch (e: Throwable) {
+            // First, since it would go on for minutes.
+            told.stopped("Recording stopped: pauses could not be told.")
             keep()
             while (true) { val rest = runCatching { sound.read(from) }.getOrNull() ?: break; message.add(rest); from += rest.size }
+            throw e
+        } finally {
+            keep()
+            judge()
             // Nobody need look for words in what will be thrown away.
             if (message.voiced || !message.silent) message.end() else message.drop()
         }
     }
 
-    private fun keep() { held.forEach { message.add(it) }; held = ArrayList() }
+    /** Once nobody is in the middle of a word, there is nothing more to wait for. */
+    fun leave() { leaving = true }
+
+    private fun keep() { pause.forEach { message.add(it) }; pause = ArrayList() }
 
     private fun hear(part: ByteArray, at: Int) {
-        held += part
+        pause += part
         pauses.add(part)
         room.loudest = pauses.loudest
+        if (pauses.heard) message.voiced = true
         if (pauses.still < AFTER) keep()
-        if (!spoke && pauses.spoke) { spoke = true; silent = true; message.voiced = true; told.spoke() }
+        if (!spoke && pauses.spoke) { spoke = true; told.spoke() }
         // What came in meanwhile may show that he went on.
         if (sound.beyond(at)) return
-        if (pauses.paused) next()
-        else if (!silent && (pauses.silent(wait) || at / 32 >= maxOf(wait, MOST))) { silent = true; told.silent() }
+        if (pauses.paused) next() else if (!spoke && !silent && over(at)) { silent = true; told.silent() }
+    }
+
+    private fun over(at: Int): Boolean {
+        if (!leaving) return message === first && (pauses.silent(wait) || at / 32 >= maxOf(wait, MOST))
+        if (left < 0) left = at
+        return pauses.rests(AFTER) || !pauses.heard && at - left >= SURE || (at - left) / 32 >= MOST
+    }
+
+    /** Whether it is his, by how loud he was at first. */
+    private fun judge() {
+        if (room.his > 0 && !(held && message === first)) message.softer = pauses.level() < room.his * SOFTER
+        else if (message.voiced || !message.silent) room.his = pauses.level(own = true)
     }
 
     private fun next() {
-        room.noise = Loud.room(held)
+        judge()
+        room.noise = Loud.room(pause)
         message.end()
         message = Recording().also { it.noise = room.noise }
         keep()
         spoke = false
-        pauses.next()
+        leaving = false
+        left = -1
+        pauses.next(message.millis)
         told.paused(message)
     }
 }
