@@ -36,31 +36,33 @@ private const val ENDED = 0
  */
 class HearingService : Service() {
     companion object {
-        /** Read and written on the main thread. */
-        var alive = false
-            private set
+        @Volatile private var now: HearingService? = null
+        val alive get() = now != null
+        /** A recording is being made or recognised: other apps' words wait (JuneTts.kt). */
+        val busy get() = now?.working == true
     }
 
     private class Request(val id: Int, val sound: ParcelFileDescriptor, val client: Messenger)
 
     private val asked = LinkedBlockingQueue<Request>()
+    @Volatile private var working = false
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { message ->
         val sound = message.data.apply { classLoader = ParcelFileDescriptor::class.java.classLoader }.getParcelable("sound", ParcelFileDescriptor::class.java)
-        if (message.what == HEAR && sound != null) asked += Request(message.arg1, sound, message.replyTo)
+        if (message.what == HEAR && sound != null) synchronized(asked) { asked += Request(message.arg1, sound, message.replyTo); working = true }
         true
     })
     private lateinit var worker: Thread
 
     override fun onCreate() {
         super.onCreate()
-        alive = true
+        now = this
         worker = thread(name = "hearing") { serve() }
     }
 
     override fun onBind(intent: Intent): IBinder = inbox.binder
 
     override fun onDestroy() {
-        alive = false
+        if (now === this) now = null
         worker.interrupt()
         // As PocketService.kt: the memory goes with the process, unless the voice is still wanted in it.
         if (!PocketService.alive && JuneTts.alive == null) Process.killProcess(Process.myPid())
@@ -73,11 +75,12 @@ class HearingService : Service() {
         try {
             while (true) {
                 val request = asked.take()
-                val words = runCatching { ParcelFileDescriptor.AutoCloseInputStream(request.sound).use { hear(loaded.getOrThrow(), it) } }
+                val got = runCatching { ParcelFileDescriptor.AutoCloseInputStream(request.sound).use { hear(loaded.getOrThrow(), it) } }
                 // Only its kind, since it could carry the words. Out of memory included.
-                words.exceptionOrNull()?.let { Log.w(TAG, if (loaded.isSuccess && it is IOException) "hearing: recording cut off" else "hearing: failed with ${it.javaClass.name}") }
-                val reply = Message.obtain(null, if (words.isSuccess) WORDS else FAILED, request.id, 0)
-                reply.data = Bundle().apply { putString("words", words.getOrNull()) }
+                got.exceptionOrNull()?.let { Log.w(TAG, if (loaded.isSuccess && it is IOException) "hearing: recording cut off" else "hearing: failed with ${it.javaClass.name}") }
+                val reply = Message.obtain(null, if (got.isSuccess) WORDS else FAILED, request.id, 0)
+                reply.data = Bundle().apply { putString("words", got.getOrNull()?.words); putBoolean("missed", got.getOrNull()?.missed == true) }
+                synchronized(asked) { working = asked.isNotEmpty() }
                 runCatching { request.client.send(reply) }
             }
         } catch (_: InterruptedException) {
@@ -86,9 +89,9 @@ class HearingService : Service() {
         }
     }
 
-    private fun hear(model: Parakeet, sound: ParcelFileDescriptor.AutoCloseInputStream): String {
+    private fun hear(model: Parakeet, sound: ParcelFileDescriptor.AutoCloseInputStream): Heard {
         val sections = Sections()
-        val words = ArrayList<String>()
+        val transcript = Transcript()
         val piece = ByteArray(16384)
         var held = 0
         var total = 0L
@@ -102,13 +105,13 @@ class HearingService : Service() {
             // A pipe may cut a sample in two.
             if (held % 2 == 1) piece[0] = piece[held - 1]
             held %= 2
-            sections.add(samples) { words += model.hear(it) }
+            sections.add(samples) { transcript.add(it, model.hear(it)) }
         }
         if (held == 0) throw IOException("cut off")
         val ended = SystemClock.elapsedRealtime()
-        words += model.hear(sections.end())
+        sections.end().let { transcript.add(it, model.hear(it)) }
         Log.i(TAG, "hearing: ${total * 1000 / Sections.RATE} ms of sound, words ${SystemClock.elapsedRealtime() - ended} ms after its end")
-        return Parakeet.join(words)
+        return transcript.heard()
     }
 }
 
@@ -125,12 +128,14 @@ internal class Ear(context: Context) : Hearing {
         private const val REST = 120_000L
     }
 
-    private class Job(val recording: Recording, val done: (String?) -> Unit) { var tries = 0; var began = System.nanoTime() }
+    private class Job(val recording: Recording, val done: (Heard?) -> Unit) { var tries = 0; var began = System.nanoTime() }
 
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var id = 0
+    private val room = VoiceProcess.of(context)
     private var job: Job? = null
+        set(value) { field = value; room.working(this, value != null) }
     private var worker: Messenger? = null
     private var bound: ServiceConnection? = null
     private val rested = Runnable { close() }
@@ -141,8 +146,7 @@ internal class Ear(context: Context) : Hearing {
             val waited = now.recording.endedAt?.let { (System.nanoTime() - maxOf(it, now.began)) / 1_000_000 } ?: 0
             if (waited < STALL + now.recording.millis) { main.postDelayed(this, 1000); return }
             lost(again = false)
-            // Too stuck to notice that nobody is bound, it would keep its memory.
-            Pocket.end(context)
+            room.stuck()
         }
     }
     private val replies = Messenger(Handler(Looper.getMainLooper()) { message ->
@@ -152,12 +156,12 @@ internal class Ear(context: Context) : Hearing {
             main.removeCallbacks(watch)
             // What failed to load is loaded afresh for the next try.
             if (message.what == WORDS) rest() else close()
-            now.done(if (message.what == WORDS) message.data.getString("words").orEmpty() else null)
+            now.done(if (message.what == WORDS) Heard(message.data.getString("words").orEmpty(), message.data.getBoolean("missed")) else null)
         }
         true
     })
 
-    override fun hear(recording: Recording, done: (String?) -> Unit) {
+    override fun hear(recording: Recording, done: (Heard?) -> Unit) {
         cancel()
         job = Job(recording, done)
         main.removeCallbacks(rested)

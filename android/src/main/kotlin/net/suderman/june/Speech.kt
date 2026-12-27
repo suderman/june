@@ -97,6 +97,11 @@ internal data class Route(val id: Int, val key: String?, val label: String, val 
 /** Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). */
 class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean) {
     companion object {
+        private val listeners = LinkedHashSet<Speech>()
+
+        /** Jon starts to speak: whatever June is saying or about to, on any screen or none, is dropped. */
+        internal fun quiet() = listeners.toList().forEach { if (it.busy) it.hush() }
+
         private fun prefs(context: Context) = context.getSharedPreferences("speech", Context.MODE_PRIVATE)
 
         /** How to speak a reply that arrives while June is closed: null where that is off, or now is no time for it. */
@@ -186,6 +191,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (enabled == active) return
         active = enabled
         if (enabled) {
+            listeners += this
             context.registerReceiver(noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), Context.RECEIVER_NOT_EXPORTED)
             manager.registerAudioDeviceCallback(devices, watch)
             local = prefs.getBoolean("local", false)
@@ -197,6 +203,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
             manager.unregisterAudioDeviceCallback(devices)
             context.unregisterReceiver(noisy)
             cancel()
+            listeners -= this
             pocket.rest()
             route = null
             canSave = false
@@ -316,13 +323,14 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (next == "idle" || next == "unavailable") rest()
         if (!sound) return
         if ((next == "text") != local) return broken()
+        // Never into Jon's own recording: the words are on the screen, and he can play them.
+        if (Dictation.recording) return hush()
         val ticket = reply.optString("ticket")
         if (local) speak(reply.optString("text"), ticket)
         else start(ticket) { Sound(Base64.decode(reply.getString("pcm"), Base64.DEFAULT), ended = true) }
     }
 
     private fun start(ticket: String, sound: () -> Sound) {
-        // Never into Jon's own recording: the words are on the screen, and he can play them.
         if (Dictation.recording) return hush()
         runCatching { play(sound(), ticket) }.onFailure { cancel(); state = "unavailable" }
     }
@@ -330,6 +338,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     /** Say WORDS on this phone, playing from the first piece on. */
     private fun speak(words: String, ticket: String) {
         state = "loading"
+        // What he said is being recognised in the voice's own process: a moment later, then.
+        if (Dictation.listening) { main.postDelayed({ speak(words, ticket) }, 100); return }
         val asked = SystemClock.elapsedRealtime()
         var sound: Sound? = null
         pocket.speak(words, { pcm ->

@@ -39,6 +39,7 @@ class JuneTts : TextToSpeechService() {
     private val main = Handler(Looper.getMainLooper())
     private val rested = Runnable { if (!PocketService.alive && speaking == null) thread { VoiceRoom.close() } }
     @Volatile private var speaking: Thread? = null
+    @Volatile private var halted = false
 
     override fun onCreate() {
         alive = this
@@ -78,6 +79,7 @@ class JuneTts : TextToSpeechService() {
     override fun onLoadVoice(name: String?) = if (name == NAME && installed) TextToSpeech.SUCCESS else TextToSpeech.ERROR
 
     override fun onStop() {
+        halted = true
         speaking?.interrupt()
     }
 
@@ -88,14 +90,16 @@ class JuneTts : TextToSpeechService() {
         if (!installed) return refuse(TextToSpeech.ERROR_NOT_INSTALLED_YET)
         if (!english(request.language)) return refuse(TextToSpeech.ERROR_INVALID_REQUEST)
         main.removeCallbacks(rested)
+        halted = false
         val sound = LinkedBlockingQueue<ByteArray>()
         val end = ByteArray(0)
         var failed = false
-        // Made ahead of its playing, so the pause while June makes a reply is seldom heard.
+        // Made ahead of its playing, so the pause while June makes a reply is seldom heard. One while Jon speaks to her is meant.
         val maker = thread(name = "tts") {
             try {
                 for ((words, pause) in SpokenParts.of(request.charSequenceText?.toString().orEmpty())) {
                     while (sound.size > AHEAD) Thread.sleep(100)
+                    VoiceRoom.giveWay()
                     val whole = VoiceRoom.use(this) { voice -> voice.speak(words) { piece -> sound += piece; VoiceRoom.giveWay(); !Thread.currentThread().isInterrupted } }
                     if (!whole) return@thread
                     if (pause) sound += PAUSE
@@ -125,12 +129,14 @@ class JuneTts : TextToSpeechService() {
             while (true) {
                 val piece = sound.poll(1, TimeUnit.SECONDS)
                 if (piece == null) {
-                    // A voice this slow is stuck, unless June is speaking.
-                    if (VoiceRoom.replying) quiet = 0 else if (++quiet == 20) return refuse(TextToSpeech.ERROR_SYNTHESIS)
+                    // A voice this slow is stuck, unless it waits for June.
+                    if (VoiceRoom.taken) quiet = 0 else if (++quiet == 20) return refuse(TextToSpeech.ERROR_SYNTHESIS)
                     continue
                 }
                 quiet = 0
                 if (piece === end) break
+                // Never aloud into Jon's own recording.
+                while (HearingService.busy && !halted) Thread.sleep(20)
                 if (!give(stretch.add(piece))) return
             }
             if (failed) return refuse(TextToSpeech.ERROR_SYNTHESIS)

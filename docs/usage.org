@@ -203,11 +203,13 @@ Any app on the phone can then have June's voice say its words, and can save the 
 ** Talk to June on the phone
 With the recognition files on the phone, a microphone stands where Send does while the message field is empty and nothing is attached. Typing or attaching something brings Send back. The phone turns the speech into words itself. The sound never leaves it, and June gets only the words.
 
-- Tap the microphone and speak. The bar shows the time and how loud you are. June stops speaking, and other sound pauses. A reply that arrives meanwhile is not read aloud, but can be played afterwards.
+- Tap the microphone, and speak once the bar shows the time and how loud you are. June stops speaking, and other sound pauses, what June reads for other apps included. A reply that arrives meanwhile is not read aloud, but can be played afterwards.
 - Tap the arrow to stop and send. The words go as they were heard, without a chance to edit them. They go through the same outbox as a typed message, so this works offline too, and June may answer in words made to be heard.
-- Tap ✕ at any time to throw the recording away.
-- If nothing was heard, June says so and sends nothing. If recognition fails, *Retry* tries the same recording again.
-- Leaving June, moving to another page, a call, or five minutes of speech ends the recording. It is kept, and *Send* or ✕ decides what becomes of it. It is only in memory, so it is lost if Android ends June.
+- Tap ✕ to throw the recording away, for as long as it shows. Once the words are on their way it is gone.
+- If the recording is very short or quiet throughout, June says that nothing was heard and sends nothing. If it was loud enough for speech and gave no words, or recognition failed, it is kept, and *Retry* tries it again.
+- If only a part of a longer message gave no words, June says so before anything goes, and *Send* sends the rest.
+- Leaving June, moving to another page, turning the screen off, a call, or five minutes of speech ends the recording. It is kept, and *Send* or ✕ decides what becomes of it. The phone buzzes when it was not you who ended it. It is only in memory, so it is lost if Android ends June.
+- You can leave June as soon as you have tapped the arrow. A notification tells you if the message could not be sent after all, without its words.
 
 Android asks for the microphone at the first tap. The assistant sheet closes for that question and comes back after it.
 
@@ -221,7 +223,7 @@ nix run .#android-hearing -- $name             # add -s SERIAL to choose a phone
 nix run .#android-hearing -- --remove
 #+end_src
 
-The files take about 660 MB. They go over ADB into June's private storage in the same way as the voice, and each one is checked. June's settings on the phone show whether they are there and can remove them. The model is [[https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2][Parakeet TDT 0.6B v2]] by NVIDIA under [[https://creativecommons.org/licenses/by/4.0/][CC BY 4.0]], exported to ONNX by the [[https://github.com/k2-fsa/sherpa-onnx][sherpa-onnx]] project. It hears English only.
+The files take about 660 MB. They go over ADB into June's private storage in the same way as the voice, and each one is checked. A model without the weights its encoder needs, or with more than 200 MB inside the encoder, is refused before anything is copied, since the phone would read all of that into memory. An installation that is interrupted takes back what it copied. June's settings on the phone show whether the files are there and can remove them, and what an installation left behind if the phone was unplugged. The model is [[https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2][Parakeet TDT 0.6B v2]] by NVIDIA under [[https://creativecommons.org/licenses/by/4.0/][CC BY 4.0]], exported to ONNX by the [[https://github.com/k2-fsa/sherpa-onnx][sherpa-onnx]] project. It hears English only.
 
 It loads at the first tap, in the same process as the voice, and lets go two minutes after the last recording. It takes about 150 MB, plus the model file, which Android keeps in memory only while there is room. Neither the sound nor the words are logged. =adb logcat -s June:I= shows only timings.
 

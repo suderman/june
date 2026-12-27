@@ -200,6 +200,8 @@
       files+=("$reference")
       for file in "''${files[@]}"; do [ -r "$file" ] || { echo "Missing $file" >&2; exit 1; }; done
       call begin | grep -q done=true || { echo "June on the phone did not answer. Is this version installed?" >&2; exit 1; }
+      # Whatever ends this early takes back what was copied; beginning again does that.
+      trap 'call begin > /dev/null || true' EXIT
       digests=
       for file in "''${files[@]}"; do
         name=$(basename "$file")
@@ -208,6 +210,7 @@
         digests="$digests,$(sha256sum < "$file" | cut -d ' ' -f 1)"
       done
       if call commit --arg "''${digests#,}" | grep -q done=true; then
+        trap - EXIT
         echo "The voice is on the phone. Choose Voice · this phone in June's speech menu."
       else
         echo "The phone refused the files: a copy went wrong, or the reference is not mono 16-bit 24 kHz of up to 30 seconds." >&2
@@ -216,45 +219,11 @@
     '';
   };
 
-  # Let June on the phone recognise speech (HearingService.kt): Parakeet's files, the same way.
+  # Let June on the phone recognise speech, the same way.
   hearing = writeShellApplication {
     name = "june-android-hearing";
     runtimeInputs = [android-tools];
-    text = ''
-      usage="Usage: android-hearing MODEL_FOLDER [-s SERIAL], or android-hearing --remove [-s SERIAL]"
-      uri=content://net.suderman.june.voice
-      model="''${1:?$usage}"
-      shift
-      device=("$@")
-      call() {
-        adb "''${device[@]}" shell -n content call --uri "$uri" --method "$@" | tr -d '\r'
-      }
-      if [ "$model" = --remove ]; then
-        call hearing-remove | grep -q done=true
-        echo "Removed."
-        exit
-      fi
-      # The order of Parakeet.FILES (Parakeet.kt). A small model keeps its weights in its encoder.
-      files=(tokens.txt decoder.int8.onnx joiner.int8.onnx encoder.int8.onnx encoder.int8.weights)
-      for name in "''${files[@]:0:4}"; do [ -r "$model/$name" ] || { echo "Missing $model/$name" >&2; exit 1; }; done
-      call hearing-begin | grep -q done=true || { echo "June on the phone did not answer. Is this version installed?" >&2; exit 1; }
-      digests=
-      for name in "''${files[@]}"; do
-        digest=
-        if [ -r "$model/$name" ]; then
-          echo "Sending $name"
-          adb "''${device[@]}" shell content write --uri "$uri/hearing/$name" < "$model/$name"
-          digest=$(sha256sum < "$model/$name" | cut -d ' ' -f 1)
-        fi
-        digests="$digests,$digest"
-      done
-      if call hearing-commit --arg "''${digests#,}" | grep -q done=true; then
-        echo "June on the phone can hear. Her microphone button shows while the field is empty."
-      else
-        echo "The phone refused the files: a copy went wrong." >&2
-        exit 1
-      fi
-    '';
+    text = builtins.readFile ./hearing.sh;
   };
 in
   apk // {inherit install voice hearing sdk decisions avatar juneterm;}

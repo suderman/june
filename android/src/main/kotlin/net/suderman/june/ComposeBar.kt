@@ -193,11 +193,7 @@ internal fun ComposeBar(
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", style = TextStyle(color = muted, fontSize = 14.sp)) }
     }
-    val start: () -> Unit = {
-        // Before the microphone opens, so she is not heard in it.
-        speech?.speech?.let { if (it.busy) it.hush() }
-        dictating?.start()
-    }
+    val start: () -> Unit = { dictating?.start() }
     val askMicrophone = if (dictating != null && LocalActivityResultRegistryOwner.current != null) {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) start() else dictating.notice = MICROPHONE_REFUSED
@@ -282,12 +278,12 @@ internal fun ComposeBar(
 
 internal const val MICROPHONE_REFUSED = "June may not use the microphone. Allow it for her in Android's settings."
 
-/** The bar while a spoken message is recorded, recognised, or kept: throw it away on the left, stop or send on the right. */
+/** The bar while a spoken message is recorded, recognised, or kept: throw it away on the left, while it still can be, and stop or send on the right. */
 @Composable
 private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: Color, actionInk: Color) {
     val stage = dictating.stage
     val recording = stage == Dictating.Stage.Recording
-    val working = stage == Dictating.Stage.Working
+    val kept = stage == Dictating.Stage.Kept
     // The last few seconds' loudness, a bar for each tenth, and the time.
     var levels by remember { mutableStateOf(emptyList<Float>()) }
     var seconds by remember { mutableStateOf(0L) }
@@ -302,13 +298,14 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
     }
     // A long message has no touches in it to keep the screen on, and the screen going off would end it.
     val view = LocalView.current
-    DisposableEffect(recording) {
-        view.keepScreenOn = recording
+    DisposableEffect(dictating.open) {
+        view.keepScreenOn = dictating.open
         onDispose { view.keepScreenOn = false }
     }
     val style = TextStyle(color = palette.pageInk, fontSize = 15.sp, lineHeight = 20.sp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(
+        if (stage == Dictating.Stage.Sending) Box(Modifier.size(36.dp))
+        else Box(
             Modifier.size(36.dp).clickable(onClickLabel = "Throw the recording away", role = Role.Button) { dictating.cancel() }
                 .semantics { contentDescription = "Throw the recording away" },
             contentAlignment = Alignment.Center,
@@ -322,11 +319,16 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
                 drawLine(action, Offset(x, (size.height - tall) / 2), Offset(x, (size.height + tall) / 2), step / 2, StrokeCap.Round)
             }
         } else BasicText(
-            if (working) "Working out the words…" else dictating.notice,
+            when (stage) {
+                Dictating.Stage.Opening -> "Opening the microphone…"
+                Dictating.Stage.Working -> "Working out the words…"
+                Dictating.Stage.Sending -> "Sending…"
+                else -> dictating.notice
+            },
             Modifier.weight(1f).padding(horizontal = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            style = style.copy(color = if (working) palette.muted else palette.pageInk, fontSize = 14.sp),
+            style = style.copy(color = if (kept) palette.pageInk else palette.muted, fontSize = 14.sp),
         )
-        if (!working) {
+        if (recording || kept) {
             val label = if (recording) "Stop and send" else "${dictating.again} the recording"
             Row(
                 Modifier.height(36.dp).widthIn(min = 36.dp).background(action, CircleShape)

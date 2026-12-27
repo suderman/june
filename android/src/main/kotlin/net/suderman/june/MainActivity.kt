@@ -186,6 +186,8 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
         }
     }
     Setting("Microphone button", if (hears) "remove" else "not set up", p, if (hears) ({ asking = "hearing" }) else null)
+    val unfinished = remember(resumed, removed) { VoiceFiles.unfinished(context) }
+    if (unfinished.isNotEmpty()) Setting("Files of an unfinished setup", "remove", p) { unfinished.forEach { it.deleteRecursively() }; removed++ }
     Text(
         (if (installed) "" else "Set up the voice from a computer with nix run .#android-voice. ") +
             (if (hears) "" else "Set up the microphone button with nix run .#android-hearing. ") +

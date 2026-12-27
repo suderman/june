@@ -124,8 +124,8 @@ internal object VoiceRoom {
     private var held: Held? = null
     private val replies = AtomicInteger()
 
-    /** June is making a reply. */
-    val replying get() = replies.get() > 0
+    /** June is making a reply, or hears Jon: another app's words wait. */
+    val taken get() = replies.get() > 0 || HearingService.busy
 
     /** Let SPEAK have the voice. June's own replies are FIRST. */
     fun <T> use(context: Context, first: Boolean = false, speak: (PocketVoice) -> T): T {
@@ -139,9 +139,9 @@ internal object VoiceRoom {
         }
     }
 
-    /** Called between pieces of another app's words: wait while June makes a reply. */
+    /** Called before and between pieces of another app's words: wait until they may be made. */
     fun giveWay() {
-        while (replying) Thread.sleep(20)
+        while (taken) Thread.sleep(20)
     }
 
     /** Let the voice go, once whoever is speaking with it is done. */
@@ -159,6 +159,33 @@ internal object VoiceRoom {
         val loaded = runCatching { PocketVoice(files) }
         Log.i(TAG, "voice: ${if (loaded.isSuccess) "loaded" else "failed to load"} in ${SystemClock.elapsedRealtime() - began} ms")
         return Held(loaded.getOrThrow(), stamp).also { held = it }
+    }
+}
+
+/**
+ * The `:voice` process as June's own process sees it, on the main thread. The voice and the hearing share it: one that
+ * got stuck there has it ended, since too stuck to notice that nobody is bound it would keep its memory, but only once
+ * the other has nothing to do in it.
+ */
+internal class VoiceProcess(private val end: () -> Unit) {
+    companion object {
+        private var made: VoiceProcess? = null
+        fun of(context: Context) = made ?: context.applicationContext.let { app -> VoiceProcess { Pocket.end(app) } }.also { made = it }
+    }
+
+    private val busy = HashSet<Any>()
+    private var due = false
+
+    /** WHO has work in it, or no more. */
+    fun working(who: Any, on: Boolean) {
+        if (on) busy += who else busy -= who
+        if (due && busy.isEmpty()) stuck()
+    }
+
+    /** Whoever asks has given its own work up. */
+    fun stuck() {
+        due = busy.isNotEmpty()
+        if (!due) end()
     }
 }
 
@@ -181,7 +208,9 @@ internal class Pocket(context: Context) {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var id = 0
+    private val room = VoiceProcess.of(context)
     private var job: Job? = null
+        set(value) { field = value; room.working(this, value != null) }
     private var waiting: Message? = null
     private var worker: Messenger? = null
     private var bound: ServiceConnection? = null
@@ -215,7 +244,7 @@ internal class Pocket(context: Context) {
 
             // Android would start it again by itself, loaded or not wanted.
             override fun onServiceDisconnected(name: ComponentName) {
-                if (bound === this) fail()
+                if (bound === this) fail(gone = true)
             }
         }
         bound = connection
@@ -265,10 +294,11 @@ internal class Pocket(context: Context) {
         else runCatching { to.send(message) }.onFailure { fail() }
     }
 
-    private fun fail() {
+    /** GONE: the process ended by itself, and there may be a new one by now that hears Jon. */
+    private fun fail(gone: Boolean = false) {
         val failed = job?.failed
         close()
-        end(context) // A process too stuck to notice that nobody is bound would keep its memory.
+        if (!gone) room.stuck()
         failed?.invoke()
     }
 }

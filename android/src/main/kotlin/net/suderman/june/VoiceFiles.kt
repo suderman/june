@@ -25,20 +25,42 @@ class VoiceFiles : ContentProvider() {
         /** Take the hearing off this phone, and the microphone button with it. */
         fun removeHearing(context: Context) = HEARING.remove(context)
 
-        /** One set of FILES in FOLDER, in the order their digests come. LACKING may be left out, its digest empty. */
-        private class Files(val folder: String, val files: List<String>, val lacking: String?, val fit: (File) -> Boolean) {
-            fun coming(context: Context) = File(context.noBackupFilesDir, "$folder.new")
-            fun home(context: Context) = File(context.noBackupFilesDir, folder)
-
-            fun remove(context: Context) {
-                home(context).deleteRecursively()
-                coming(context).deleteRecursively()
-                Pocket.end(context)
-            }
-        }
+        /** Files an installation that was cut off left behind, which nothing uses. */
+        fun unfinished(context: Context) = listOf(VOICE, HEARING).map { it.coming(context.noBackupFilesDir) }.filter { it.isDirectory }
 
         private val VOICE = Files("voice", PocketVoice.FILES, null) { runCatching { PocketVoice.reference(File(it, "reference.wav").readBytes()) }.isSuccess }
-        private val HEARING = Files("hearing", Parakeet.FILES, Parakeet.WEIGHTS) { true }
+        private val HEARING = Files("hearing", Parakeet.FILES, Parakeet.WEIGHTS) { Parakeet.lacks(it) == null }
+    }
+
+    /** One set of FILES in FOLDER, in the order their digests come. LACKING may be left out, its digest empty. */
+    internal class Files(val folder: String, val files: List<String>, private val lacking: String?, private val fit: (File) -> Boolean) {
+        fun coming(root: File) = File(root, "$folder.new")
+        fun home(root: File) = File(root, folder)
+
+        fun remove(context: Context) {
+            home(context.noBackupFilesDir).deleteRecursively()
+            coming(context.noBackupFilesDir).deleteRecursively()
+            Pocket.end(context)
+        }
+
+        /** Put what came in its place, if it is whole and fit to use. Otherwise it goes, and what was there stays. */
+        fun commit(root: File, digests: List<String>): Boolean {
+            val coming = coming(root)
+            val good = digests == files.map { digest(File(coming, it)) ?: if (it == lacking) "" else null } && fit(coming)
+            if (!good) { coming.deleteRecursively(); return false }
+            home(root).deleteRecursively()
+            return coming.renameTo(home(root))
+        }
+
+        private fun digest(file: File): String? {
+            if (!file.isFile) return null
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
     }
 
     private fun shellOnly() {
@@ -52,7 +74,7 @@ class VoiceFiles : ContentProvider() {
         val name = uri.lastPathSegment
         val set = if (uri.pathSegments.size == 2 && uri.pathSegments[0] == HEARING.folder) HEARING else VOICE
         if (mode != "w" || name !in set.files) throw FileNotFoundException()
-        val coming = set.coming(context!!).also { it.mkdirs() }
+        val coming = set.coming(context!!.noBackupFilesDir).also { it.mkdirs() }
         return ParcelFileDescriptor.open(File(coming, name!!), ParcelFileDescriptor.parseMode("wt"))
     }
 
@@ -61,30 +83,12 @@ class VoiceFiles : ContentProvider() {
         shellOnly()
         val set = if (method.startsWith("hearing-")) HEARING else VOICE
         val done = when (method.removePrefix("hearing-")) {
-            "begin" -> set.coming(context!!).deleteRecursively()
-            "commit" -> commit(set, arg.orEmpty().split(","))
+            "begin" -> set.coming(context!!.noBackupFilesDir).deleteRecursively()
+            "commit" -> set.commit(context!!.noBackupFilesDir, arg.orEmpty().split(",")).also { if (it) Pocket.end(context!!) }
             "remove" -> { set.remove(context!!); true }
             else -> false
         }
         return Bundle().apply { putBoolean("done", done) }
-    }
-
-    private fun commit(set: Files, digests: List<String>): Boolean {
-        val coming = set.coming(context!!)
-        val whole = digests == set.files.map { name ->
-            val file = File(coming, name)
-            if (!file.isFile) return@map if (name == set.lacking) "" else return false
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(65536)
-                while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
-            }
-            digest.digest().joinToString("") { "%02x".format(it) }
-        }
-        if (!whole || !set.fit(coming)) return false
-        val files = set.home(context!!)
-        files.deleteRecursively()
-        return coming.renameTo(files).also { Pocket.end(context!!) }
     }
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?) = null

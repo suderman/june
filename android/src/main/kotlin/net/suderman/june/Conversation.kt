@@ -754,7 +754,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // A spoken message (Dictation.kt): its button shows once this phone can recognise speech.
         val dictation = remember { Dictation.of(context) }
         var hears by remember { mutableStateOf(Ear.installed(context)) }
-        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { hears = Ear.installed(context); onPauseOrDispose {} }
+        androidx.lifecycle.compose.LifecycleResumeEffect(chat && !onDays) {
+            hears = Ear.installed(context)
+            if (chat && !onDays) dictation.back()
+            onPauseOrDispose {}
+        }
         LaunchedEffect(chat && !onDays) { if (!chat || onDays) dictation.left() }
         // A kept recording says why in its own bar.
         val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""

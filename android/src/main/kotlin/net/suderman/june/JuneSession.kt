@@ -93,6 +93,9 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         if (dismissal == null) dismissal = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) = hide()
         }.also { context.registerReceiver(it, android.content.IntentFilter(Hands.DISMISS), Context.RECEIVER_NOT_EXPORTED) }
+        if (dark == null) dark = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) = if (intent.action == Intent.ACTION_SCREEN_OFF) Dictation.left() else Dictation.back()
+        }.also { context.registerReceiver(it, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }, Context.RECEIVER_NOT_EXPORTED) }
         lines.clear()
         screen = null
         app = runCatching {
@@ -169,6 +172,8 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         super.onHide()
         dismissal?.let { runCatching { context.unregisterReceiver(it) } }
         dismissal = null
+        dark?.let { runCatching { context.unregisterReceiver(it) } }
+        dark = null
         stopWatchingUnlock()
         // Over June's own full screen the sheet never showed, and what is being said there goes on.
         if (!overJune) Dictation.left()
@@ -247,6 +252,9 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
     // June's hands (in their own process) ask the session to close before they act: it sits above the apps and even
     // the power menu.
     private var dismissal: android.content.BroadcastReceiver? = null
+
+    // The sheet stays shown behind a dark screen: no hide comes, and a recording would go on (seen 2026-12-27).
+    private var dark: android.content.BroadcastReceiver? = null
 
     // The system's args include invocation_type (1 gesture, 5 home long press, 6 power long press, 7 handle long press).
     private fun describe(bundle: Bundle?): String =

@@ -110,7 +110,9 @@ internal class Sections {
     companion object {
         const val RATE = 16000
         /** Quiet is judged over 20 ms. */
-        private const val STEP = RATE / 50
+        const val STEP = RATE / 50
+        /** Quiet is this small a part of how loud the speech is, whatever the room and the microphone. */
+        const val QUIET = 5
         private const val PAUSE = 20
         /** A pause this far in ends a section. */
         private const val ENOUGH = 10 * RATE
@@ -144,10 +146,9 @@ internal class Sections {
     private fun cut(): Int? {
         val steps = size / STEP
         if (size >= ENOUGH + PAUSE * STEP) {
-            // Quiet is a small part of how loud this section's speech is, whatever the room and the microphone.
             var mean = 0f
             for (i in 0 until steps) mean += loud[i] / steps
-            if ((steps - PAUSE until steps).all { loud[it] < mean / 5 }) return size - PAUSE / 2 * STEP
+            if ((steps - PAUSE until steps).all { loud[it] < mean / QUIET }) return size - PAUSE / 2 * STEP
         }
         if (size < LONGEST) return null
         fun around(i: Int) = (i - 5 until i + 5).sumOf { loud[it].toDouble() }
@@ -155,17 +156,80 @@ internal class Sections {
     }
 }
 
+/** How loud sound is, by the mean size of its samples over each 20 ms, and whether speech could be in it. */
+internal object Loud {
+    /** A quiet room: 50 decibels below the loudest there can be. */
+    private const val LEAST = 80f
+    /** As long as a short word, in steps. A knock or a tap on the phone is shorter. */
+    private const val WORD = 15
+
+    fun of(samples: ShortArray) = FloatArray(samples.size / Sections.STEP) { step -> (step * Sections.STEP until (step + 1) * Sections.STEP).sumOf { abs(samples[it].toInt()) } / Sections.STEP.toFloat() }
+
+    fun speech(loud: FloatArray, over: Float = 0f) = loud.count { it > maxOf(LEAST, over) } >= WORD
+}
+
+/** What was made of a recording. MISSED when part of it held speech, by its loudness, and gave no words. */
+internal class Heard(val words: String, val missed: Boolean = false)
+
+/** Gathers the sections' words, and what those without any sounded like. */
+internal class Transcript {
+    private val words = ArrayList<String>()
+    private val silent = ArrayList<FloatArray>()
+    private var speech = 0f
+
+    fun add(section: ShortArray, said: String) {
+        val loud = Loud.of(section)
+        if (said.isBlank()) { silent += loud; return }
+        words += said
+        if (loud.isNotEmpty()) speech = maxOf(speech, loud.average().toFloat())
+    }
+
+    // The room behind the speech is no speech, judged as Sections judges a pause.
+    fun heard() = Heard(Parakeet.join(words), words.isNotEmpty() && silent.any { Loud.speech(it, speech / Sections.QUIET) })
+}
+
 /** The loaded model. One thread at a time. The sound and the words stay in memory. */
 internal class Parakeet(dir: File, threads: Int = THREADS, prepack: Boolean = false) : AutoCloseable {
     companion object {
-        /** What it needs, in the order VoiceFiles.kt takes their digests. A small model keeps its weights in its encoder. */
+        /** What it needs, in the order VoiceFiles.kt takes their digests. A small model keeps its weights in its encoder ([lacks]). */
         val FILES = listOf("tokens.txt", "decoder.int8.onnx", "joiner.int8.onnx", "encoder.int8.onnx", WEIGHTS)
         const val WEIGHTS = "encoder.int8.weights"
-        const val THREADS = 4
+        /**
+         * One is fastest on gem, a Pixel 10 Pro, whose processors are unlike each other: 10 s of speech took 1.1 s with
+         * one, 1.5 with two, 1.9 with four and 2.5 with six (2026-12-27). It also leaves the most to the rest of the phone.
+         */
+        const val THREADS = 1
         /** A twentieth of a second is no word, and the model makes one up. */
         private const val SHORTEST = Sections.RATE / 5
         /** The most pieces of words in one 80 ms step. */
         private const val MOST = 5
+
+        /** More than this inside the encoder would all be read into memory, where weights beside it stay in their file. */
+        const val HEAVIEST = 200_000_000L
+
+        /** What keeps the model in DIR from being used, or null. android/hearing.sh asks the same before it copies anything. */
+        fun lacks(dir: File): String? {
+            FILES.firstOrNull { it != WEIGHTS && !File(dir, it).isFile }?.let { return it }
+            val encoder = File(dir, "encoder.int8.onnx")
+            if (!File(dir, WEIGHTS).isFile && names(encoder, WEIGHTS)) return WEIGHTS
+            return if (encoder.length() > HEAVIEST) "an encoder with its weights beside it" else null
+        }
+
+        /** Whether NAME is written anywhere in FILE. */
+        private fun names(file: File, name: String): Boolean {
+            file.inputStream().use { input ->
+                val piece = ByteArray(1 shl 16)
+                var before = ""
+                var count = input.read(piece)
+                while (count >= 0) {
+                    val text = before + String(piece, 0, count, Charsets.ISO_8859_1)
+                    if (name in text) return true
+                    before = text.takeLast(name.length - 1)
+                    count = input.read(piece)
+                }
+            }
+            return false
+        }
 
         /** WORDS from pieces, where ▁ starts a word. */
         fun words(pieces: List<String>) = pieces.filterNot { it.startsWith("<") && it.endsWith(">") }.joinToString("").replace('▁', ' ').trim()
