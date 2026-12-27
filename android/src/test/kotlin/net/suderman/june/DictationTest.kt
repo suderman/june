@@ -11,9 +11,12 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** MILLIS of sound as loud as LOUD. */
+internal fun pcm(millis: Int, loud: Int) = ByteArray(millis * 32) { i -> (if (i % 4 < 2) loud else -loud).let { if (i % 2 == 0) it.toByte() else (it shr 8).toByte() } }
+
 /** A spoken message without a phone: its recording, what is made of it, and what becomes of it. The model itself was compared with sherpa-onnx. */
 class DictationTest {
-    private class FakeMicrophone : Microphone {
+    internal class FakeMicrophone : Microphone {
         var into: Recording? = null
         var stopped: ((String) -> Unit)? = null
         var started: (() -> Unit)? = null
@@ -24,7 +27,7 @@ class DictationTest {
         val open get() = into != null
     }
 
-    private class FakeHearing : Hearing {
+    internal class FakeHearing : Hearing {
         var recordings = ArrayList<Recording>()
         var done: ((Heard?) -> Unit)? = null
         override fun hear(recording: Recording, done: (Heard?) -> Unit) { recordings += recording; this.done = done }
@@ -32,7 +35,7 @@ class DictationTest {
         fun says(words: String, missed: Boolean = false) = done!!(Heard(words, missed))
     }
 
-    private class FakeAlert : Alert {
+    internal class FakeAlert : Alert {
         var buzzes = 0
         var notice: String? = null
         override fun stopped() { buzzes++ }
@@ -49,9 +52,6 @@ class DictationTest {
     private var slow: ((Throwable?) -> Unit)? = null
     private var waits = false
     private val dictating = Dictating(microphone, hearing, alert) { words, done -> if (refusal == null) outbox += words; if (waits) slow = done else done(refusal) }
-
-    /** MILLIS of sound as loud as LOUD. */
-    private fun pcm(millis: Int, loud: Int) = ByteArray(millis * 32) { i -> (if (i % 4 < 2) loud else -loud).let { if (i % 2 == 0) it.toByte() else (it shr 8).toByte() } }
 
     private fun speak(millis: Int = 1000, loud: Int = 3000) { dictating.start(); microphone.into!!.add(pcm(millis, loud)); microphone.started!!() }
 
@@ -370,6 +370,15 @@ class DictationTest {
         assertFalse("a knock", heard(said, sound(0.1, 9000) to "").missed)
         assertFalse(heard(said, ShortArray(0) to "").missed)
         assertFalse("the recording as a whole is judged instead", heard(sound(3.0, 5000) to "").missed)
+    }
+
+    @Test fun aPauseAtTheEndAddsNoWord() {
+        fun words(vararg sections: Pair<ShortArray, String>) = Transcript().apply { for ((sound, words) in sections) add(sound, words) }.heard().words
+        val said = sound(10.0, 6000) to "One."
+        assertEquals("One.", words(said, sound(.8, 20) to "But"))
+        assertEquals("nor does the car", "One.", words(said, sound(.8, 900) to "But"))
+        assertEquals("a short word is one", "One. No.", words(said, sound(.2, 4000) to "No."))
+        assertEquals("a whisper alone is judged as a whole", "But", words(sound(.8, 20) to "But"))
     }
 
     @Test fun aRecordingIsReadAsItGrowsAndAgainFromTheStart() {

@@ -23,6 +23,7 @@ private const val SPEAK = 1
 private const val PIECE = 2
 private const val END = 3
 private const val FAILED = 4
+private const val LOADED = 5
 
 /**
  * Holds the loaded voice in its own process (`:voice`), so its memory goes when nobody is bound and a native fault takes
@@ -91,7 +92,7 @@ class PocketService : Service() {
             try {
                 var began = 0L
                 var made = 0L
-                val whole = VoiceRoom.use(this, first = true) { voice -> voice.speak(text) { pcm ->
+                val whole = VoiceRoom.use(this, first = true) { voice -> tell(request, LOADED); voice.speak(text) { pcm ->
                     if (began == 0L) began = SystemClock.elapsedRealtime()
                     made += pcm.size * 1000L / 2 / PocketVoice.RATE
                     if (wanted === request) tell(request, PIECE, pcm)
@@ -200,6 +201,8 @@ internal class Pocket(context: Context) {
             .filter { it.processName == context.packageName + ":voice" }.forEach { Process.killProcess(it.pid) }
 
         private const val STALL = 10_000L
+        /** A slow or busy phone may take this long to load it. */
+        private const val LOAD = 60_000L
         private const val REST = 120_000L
     }
 
@@ -214,6 +217,8 @@ internal class Pocket(context: Context) {
     private var waiting: Message? = null
     private var worker: Messenger? = null
     private var bound: ServiceConnection? = null
+    /** The process has said that it has the voice. */
+    private var loaded = false
     private val stalled = Runnable { fail() }
     private val rested = Runnable { close() }
     private val replies = Messenger(Handler(Looper.getMainLooper()) { message ->
@@ -221,6 +226,7 @@ internal class Pocket(context: Context) {
         if (now != null && message.arg1 == id) {
             main.removeCallbacks(stalled)
             when (message.what) {
+                LOADED -> { loaded = true; main.postDelayed(stalled, STALL) }
                 PIECE -> { main.postDelayed(stalled, STALL); now.hear(message.data.getByteArray("pcm")!!) }
                 END -> { job = null; now.hear(null) }
                 else -> fail()
@@ -263,7 +269,7 @@ internal class Pocket(context: Context) {
         job = Job(hear, failed)
         warm()
         if (bound == null) return fail()
-        main.postDelayed(stalled, STALL)
+        main.postDelayed(stalled, if (loaded) STALL else LOAD)
         post(request(text))
     }
 
@@ -280,6 +286,7 @@ internal class Pocket(context: Context) {
         job = null
         waiting = null
         worker = null
+        loaded = false
         bound?.let { bound = null; context.unbindService(it) }
     }
 

@@ -162,10 +162,14 @@ internal object Loud {
     private const val LEAST = 80f
     /** As long as a short word, in steps. A knock or a tap on the phone is shorter. */
     private const val WORD = 15
+    /** The least there is of any word. */
+    private const val SOUND = 5
 
     fun of(samples: ShortArray) = FloatArray(samples.size / Sections.STEP) { step -> (step * Sections.STEP until (step + 1) * Sections.STEP).sumOf { abs(samples[it].toInt()) } / Sections.STEP.toFloat() }
 
     fun speech(loud: FloatArray, over: Float = 0f) = loud.count { it > maxOf(LEAST, over) } >= WORD
+
+    fun nothing(loud: FloatArray, over: Float) = loud.count { it > maxOf(LEAST, over) } < SOUND
 }
 
 /** What was made of a recording. MISSED when part of it held speech, by its loudness, and gave no words. */
@@ -179,7 +183,8 @@ internal class Transcript {
 
     fun add(section: ShortArray, said: String) {
         val loud = Loud.of(section)
-        if (said.isBlank()) { silent += loud; return }
+        // The pause he ends with can be a section of its own, and the model makes up a word for it.
+        if (said.isBlank() || words.isNotEmpty() && Loud.nothing(loud, speech / Sections.QUIET)) { silent += loud; return }
         words += said
         if (loud.isNotEmpty()) speech = maxOf(speech, loud.average().toFloat())
     }
