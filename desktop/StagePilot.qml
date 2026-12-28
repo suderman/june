@@ -127,7 +127,7 @@ ShellRoot {
         active: root.poses !== null
         sourceComponent: StageScroll {
           day: root.day
-          mouths: root.read(mouthFile)
+          clipMouths: root.read(mouthFile)
           clips: "file://" + root.home + "story/day/voice/"
           pictures: "file://" + root.home + "story/day/pictures/"
           poses: root.poses

@@ -50,14 +50,67 @@ function lastSaid(beats) {
  * met at once. A line of June's that was not there before is acted out in silence; one still being written goes on.
  */
 export function reread(s, beats) {
-	const at = lastSaid(beats), now = beats[at];
-	const known = s.beats.some((b) => b.id === now.id);
-	const of = (b) => b.id.split("#")[0];
+	const to = moved(s, beats), at = lastSaid(beats), now = beats[at];
+	const known = s.beats.some((_, i) => to(i) === at);
 	// A message in several parts is said in order: a part that comes while she is on an earlier one follows it.
-	const list = s.play ? s.play.list.map((i) => beats.findIndex((b) => b.id === s.beats[i].id)) : [];
+	const list = s.play ? s.play.list.map(to) : [];
 	const on = list.length > 0 && list.every((i) => i >= 0 && of(beats[i]) === of(now));
 	const play = on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
 	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
+}
+const of = (b) => b.id.split("#")[0];
+/** Where each line of `s` stands in `beats`, -1 for gone. June's line has another name once it is written. */
+export function moved(s, beats) {
+	const at = {};
+	beats.forEach((b, i) => { at[b.id] = i; });
+	const out = s.beats.map((b) => at[b.id] ?? -1);
+	const first = s.beats.findIndex((b) => b.writing);
+	const from = first < 0 ? -1 : s.beats.findIndex((b) => of(b) === of(s.beats[first]));
+	const to = from > 0 && out[from] < 0 && out[from - 1] >= 0 ? out[from - 1] + 1 : -1;
+	if (to >= 0) for (let i = from; i < out.length && of(s.beats[i]) === of(s.beats[from]); i++) {
+		const b = beats[to + i - from];
+		if (b && b.who === "june" && of(b) === of(beats[to]) && !out.includes(to + i - from)) out[i] = to + i - from;
+	}
+	return (i) => out[i] ?? -1;
+}
+/**
+ * The same conversation as June's daemon has it now, for a scroll with voices. What June or a clanker has finished saying
+ * since is said in its turn, or waits for a reader who is `away`; what is still being written has nothing to say yet.
+ * With `fresh` false all of it was there before anyone looked, and none of it is news.
+ */
+export function follow(s, beats, away, fresh = true) {
+	const to = moved(s, beats), whole = (list) => list.every((i) => i >= 0);
+	const kept = s.waiting.map((unit) => unit.map(to)).filter(whole);
+	// Every part of a reply is unfinished while its last one is.
+	const open = (list) => { const out = {}; for (const b of list) if (b.writing) out[of(b)] = true; return (b) => out[of(b)] === true; };
+	const was = open(s.beats), is = open(beats), known = {};
+	let end = -1, met = -1;
+	s.beats.forEach((b, i) => { const n = to(i); if (n < 0) return; if (!was(b)) { known[n] = true; end = Math.max(end, n); } if (i < s.met) met = Math.max(met, n); });
+	// The user's own words, from here or anywhere, close what stood open: whatever waited is above them to be read.
+	let mine = -1;
+	const units = [];
+	for (let i = end + 1; fresh && end >= 0 && i < beats.length; i++) {
+		const b = beats[i];
+		if (known[i]) continue;
+		if (b.who === "user") { mine = i; continue; }
+		if (b.who === "note" || is(b) || b.text === "") continue;
+		if (units.length > 0 && last(last(units)) === i - 1 && of(beats[i - 1]) === of(b)) last(units).push(i); else units.push([i]);
+	}
+	const missed = {};
+	for (const i of Object.keys(s.missed)) if (to(Number(i)) >= 0) missed[to(Number(i))] = true;
+	const over = (unit) => !fresh || last(unit) < mine;
+	const waiting = kept.concat(units);
+	for (const unit of waiting) if (over(unit)) for (const i of unit) missed[i] = true;
+	const left = waiting.filter((unit) => !over(unit));
+	const list = s.play ? s.play.list.map(to) : [];
+	const play = s.play && whole(list) && !(s.play.where === "live" && (mine >= 0 || !fresh)) ? Object.assign({}, s.play, { list }) : null;
+	// On Manual, in the present, her words are acted as they are written.
+	if (!away && !s.auto && !(play && play.aloud) && left.length === units.filter((unit) => !over(unit)).length) return Object.assign(reread(s, beats), { missed });
+	let at = left.length > 0 ? left[0][0] - 1 : beats.length - 1;
+	while (at > 0 && (beats[at].who === "note" || is(beats[at]))) at--;
+	const next = set(s, { beats, missed, play, waiting: left, met: away && fresh && met >= 0 ? Math.max(met, mine) + 1 : beats.length, scene: play && play.where === "live" ? sceneOf(beats, last(list)) : sceneOf(beats, Math.max(0, at)) });
+	if (away) return Object.assign(next, { ring: s.auto && kept.length === 0 && left.length > 0 });
+	return left.length > 0 && !(play && (play.aloud || !s.auto)) ? step(next, s.auto) : next;
 }
 /** What stands on the stage with beat `i`: whoever she answers, and her answer. */
 function sceneOf(beats, i) {
@@ -86,7 +139,9 @@ export function arrive(s, unit, away) {
 export function step(s, aloud) {
 	const unit = s.waiting[0];
 	if (!unit) return set(s, {});
-	return set(s, { waiting: s.waiting.slice(1), scene: sceneOf(s.beats, last(unit)), met: last(unit) + 1, play: { list: unit, k: 0, where: "live", on: "playing", aloud: Boolean(aloud) } });
+	const rest = s.waiting.slice(1), met = Math.max(s.met, rest.length > 0 ? rest[0][0] : s.beats.length);
+	// `news` was not asked for: what may not be read aloud unasked is not.
+	return set(s, { waiting: rest, scene: sceneOf(s.beats, last(unit)), met, play: { list: unit, k: 0, where: "live", on: "playing", aloud: Boolean(aloud), news: true } });
 }
 /** The line being said has ended. */
 export function ended(s, away) {
@@ -110,18 +165,18 @@ export function pause(s) {
 	const p = s.play;
 	if (!p) return s;
 	// One going by unheard has nothing to hold: the press asks to hear it.
-	if (!p.aloud) return set(s, { play: Object.assign({}, p, { k: 0, on: "playing", aloud: true }) });
-	return set(s, { play: Object.assign({}, p, p.on === "done" ? { k: 0, on: "playing" } : { on: p.on === "playing" ? "paused" : "playing" }) });
+	if (!p.aloud) return set(s, { play: Object.assign({}, p, { k: 0, on: "playing", aloud: true, news: false }) });
+	return set(s, { play: Object.assign({}, p, { news: false }, p.on === "done" ? { k: 0, on: "playing" } : { on: p.on === "playing" ? "paused" : "playing" }) });
 }
 export const close = (s) => set(s, { play: null });
 
 /** To the present by the button: the first thing missed is said, or acted in silence on Manual. */
 export function now(s) {
 	const kept = s.play && s.play.where === "live" && (s.play.aloud || s.waiting.length === 0) ? s.play : null;
-	return s.waiting.length > 0 && !kept ? step(set(s, { play: null }), s.auto) : set(s, { play: kept });
+	return s.waiting.length > 0 && !kept ? step(set(s, { play: null }), s.auto) : set(s, { play: kept, met: s.waiting.length > 0 ? s.met : s.beats.length });
 }
 /** To the present by hand: the first thing missed is there to read, and nothing sounds. */
-export const reach = (s) => (s.waiting.length > 0 && !s.play ? step(s, false) : set(s, {}));
+export const reach = (s) => (s.waiting.length > 0 && !s.play ? step(s, false) : set(s, s.waiting.length > 0 ? {} : { met: s.beats.length }));
 /** On to the next one now, over whatever she is saying. */
 export const more = (s) => step(set(s, { play: null }), s.auto);
 export const setAuto = (s, auto) => set(s, { auto, play: !auto && s.play && s.play.where === "live" ? null : s.play });
@@ -202,13 +257,8 @@ function turns(s, most) {
 }
 // How fast a silent subtitle goes by: letters a second, as films give their readers.
 const READING = 17;
-/**
- * A line as subtitles: a sentence at a time, a long one turned over at a comma, each from the second it starts `at` to the
- * one it ends at. With its `clip` (its length and mouth track) `starts` has when each word begins. Nothing says where a
- * word really falls, so that is guessed: a subtitle from its share of the letters, moved to the nearest rest in the voice,
- * and its words from their share of the sound within it. With no clip they pass at reading speed and `starts` is null.
- */
-export function subtitles(text, clip, most = 72) {
+/** A line's words a subtitle at a time: by the sentence, a long one turned over at a comma, short ones together. */
+function pieces(text, most) {
 	const parts = [];
 	const sentences = plain(text).split(/([.!?:]["”]?)\s+(?=\S)/);
 	const whole = [];
@@ -218,6 +268,16 @@ export function subtitles(text, clip, most = 72) {
 		if (parts.length > 0 && (last(parts).length < 16 || t.length < 12) && last(parts).length + t.length < most) parts[parts.length - 1] += ` ${t}`;
 		else parts.push(t);
 	}
+	return parts;
+}
+/**
+ * A line as subtitles: a sentence at a time, a long one turned over at a comma, each from the second it starts `at` to the
+ * one it ends at. With its `clip` (its length and mouth track) `starts` has when each word begins. Nothing says where a
+ * word really falls, so that is guessed: a subtitle from its share of the letters, moved to the nearest rest in the voice,
+ * and its words from their share of the sound within it. With no clip they pass at reading speed and `starts` is null.
+ */
+export function subtitles(text, clip, most = 72) {
+	const parts = pieces(text, most);
 	if (!clip) {
 		let at = 0;
 		return parts.map((words) => { const from = at; at += Math.max(1.2, 0.5 + words.length / READING); return { words, at: from, until: at, starts: null }; });
@@ -237,6 +297,43 @@ export function subtitles(text, clip, most = 72) {
 	const at = frames.map((f, i) => (i === 0 ? 0 : f / 12));
 	return parts.map((words, i) => { const until = Math.max(at[i], at[i + 1] ?? clip.seconds); return { words, at: at[i], until, starts: starts(words, sound, at[i], until) }; });
 }
+/**
+ * What is being said as subtitles, from the voice as it is made (StageSpeech.qml): each of `parts` has its `text`, when it
+ * starts (`from`), its mouth track so far, when each of its sentences begins (`starts`) and, once it is all made, its
+ * `seconds`. The sentences are where the voice says they are. Within one, words fall as in `subtitles`, and one still in
+ * the making is taken to last as long as its letters usually do.
+ */
+export function spoken(parts, most = 72) {
+	const out = [];
+	for (const p of parts) {
+		const sentences = p.text.replace(/([.!?])\s+/g, "$1\n").split("\n");
+		const made = p.mouth.length / 12, marked = p.starts.length <= sentences.length;
+		// When each word is said: a sentence's between its own bounds.
+		const times = [];
+		let from = 0;
+		sentences.forEach((text, i) => {
+			const known = marked && i < p.starts.length;
+			from = known ? p.starts[i] : from;
+			const ends = marked && i + 1 < p.starts.length ? p.starts[i + 1] - 0.15 : p.seconds !== undefined && (i === sentences.length - 1 || !marked) ? p.seconds : Math.max(made, from + text.length / SAYING);
+			// Without the voice's own marks, or past the last of them, the rest goes by letters.
+			const until = p.seconds !== undefined && !marked ? from + (p.seconds - from) * text.length / sentences.slice(i).join(" ").length : ends;
+			const sound = [];
+			for (let f = 0; f < until * 12; f++) sound[f] = f < p.mouth.length ? p.mouth[f] !== "0" : true;
+			for (const t of starts(text, sound, from, until)) times.push(t);
+			from = until;
+		});
+		let n = 0;
+		for (const words of pieces(p.text, most)) {
+			const count = words.split(" ").length, own = times.slice(n, n + count).map((t) => p.from + t);
+			n += count;
+			if (out.length > 0) last(out).until = own[0] ?? p.from + from;
+			out.push({ words, at: own[0] ?? p.from + from, until: p.from + from, starts: own });
+		}
+	}
+	return out;
+}
+// How fast a voice usually goes, in letters a second.
+const SAYING = 15;
 /** How long a word takes to say, as letters: a number is far longer than it is written. */
 const weigh = (w) => w.replace(/[^0-9]/g, "").length * 2.5 + w.length + 1.5;
 /**
@@ -272,10 +369,14 @@ function starts(words, sound, from, until) {
 	let n = 0;
 	return list.map((w) => { const share = n / all; n += weigh(w); return heard.length > 0 ? heard[Math.floor(share * heard.length)] : from + (until - from) * share; });
 }
-/** The subtitle up at `seconds`: which one, and how many of its words have begun (-1 when nothing says). */
-export function subtitleAt(list, seconds) {
+/**
+ * The subtitle up at `seconds`: which one, and how many of its words have begun (-1 when nothing says). It never goes back
+ * from where it `was`, though what is known of a voice in the making may move.
+ */
+export function subtitleAt(list, seconds, was = { at: -1, lit: -1 }) {
 	let at = list.length > 0 ? 0 : -1;
 	list.forEach((c, i) => { if (c.at <= seconds + 0.05) at = i; });
 	const s = at < 0 ? null : list[at].starts;
-	return { at, lit: s ? s.filter((t) => t <= seconds + 0.05).length : -1 };
+	const lit = s ? s.filter((t) => t <= seconds + 0.05).length : -1;
+	return was.at < list.length && (was.at > at || (was.at === at && was.lit >= lit)) ? was : { at, lit };
 }

@@ -12,8 +12,12 @@ FocusScope {
   // { today, history }: everything said so far (stage-history.mjs beatsOf, or the pilot's invented lines).
   required property var day
   // Whether a time replays its exchange. Without clips there is no sound, and nothing to replay.
-  property bool replays: clips !== ""
-  property var mouths: ({})
+  property bool replays: clips !== "" || spoken
+  // June's own voice on this computer (StageSpeech.qml), or null for clips or none; and whether it can be heard now.
+  property var speaker: null
+  readonly property bool spoken: speaker !== null && speaker.on
+  property var clipMouths: ({})
+  readonly property var mouths: spoken ? speaker.tracks : clipMouths
   property string clips: ""
   property string pictures: ""
   property real heardAfter: 0
@@ -50,12 +54,14 @@ FocusScope {
   readonly property bool sorting: filter !== ""
   property var held: null
   readonly property bool selecting: held !== null
-  readonly property bool away: !atFoot || sorting || band || selecting || hoursOpen
+  // Something else is read over it, as what a search found.
+  property bool covered: false
+  readonly property bool away: covered || !atFoot || sorting || band || selecting || hoursOpen
   property bool hoursOpen: false
   property bool going: false
   // Back in the present by hand: the first thing missed is there to read, unspoken.
   onAwayChanged: arriveByHand()
-  function arriveByHand() { if (!away && !going && waiting > 0 && t.play === null) take(Talk.reach(t)); }
+  function arriveByHand() { if (!away && !going && (waiting > 0 || t.met < t.beats.length) && t.play === null) take(Talk.reach(t)); }
   // Moving about in one step: what lies between, which may look like the present for an instant, does not count.
   function move(change) { if (going) { change(); return; } going = true; change(); going = false; arriveByHand(); }
 
@@ -90,11 +96,14 @@ FocusScope {
   // They wait while a hand is on the page, whose glide any placing of the page would end, unless it is near their edge.
   Timer { interval: 16; repeat: true; running: talk.first > 0 && talk.visible && (!view.handled || view.contentY < view.height); onTriggered: talk.layOlder(0, 8) }
 
-  /** June's conversation as her daemon has it now. Nothing sounds; a new line of hers is acted out. */
-  function reread(beats) {
-    const was = t, line = p => p ? t.beats[p.list[p.k]].id : "";
-    const said = line(was.play), top = was.beats[first]?.id;
-    t = Talk.reread(was, beats);
+  /**
+   * June's conversation as her daemon has it now. With her voice, what is new is said in its turn or waits, unless it was
+   * there before (`fresh` false). Without it nothing sounds, and a new line of hers is acted out.
+   */
+  function reread(beats, fresh) {
+    const was = t, top = was.beats[first]?.id, to = Talk.moved(was, beats), stood = was.beats.indexOf(june.beat);
+    t = spoken ? Talk.follow(was, beats, away, fresh) : Talk.reread(was, beats);
+    if (t.ring) voice.chime();
     // Older lines may have come in front: the rows stay with the lines they show, and the rest are made behind them.
     const at = top === undefined ? -1 : beats.findIndex(b => b.id === top);
     if (at !== first) {
@@ -105,10 +114,10 @@ FocusScope {
     }
     layRows();
     const now = Talk.shown(t), b = t.beats[now.at], lead = now.lead >= 0 ? t.beats[now.lead] : null;
-    if (t.play && line(t.play) !== said) startLine(0);
+    if (t.play && (!was.play || to(was.play.list[was.play.k]) !== t.play.list[t.play.k] || was.play.aloud !== t.play.aloud)) startLine(0);
     else {
       if (!t.play) hushLine();
-      if (june.beat && june.beat.id === b.id) june.reread(b, lead); else june.perform(b, lead, false);
+      if (stood >= 0 && to(stood) === now.at) june.reread(b, lead); else june.perform(b, lead, false);
     }
   }
 
@@ -128,7 +137,7 @@ FocusScope {
       else june.hush();
     } else if (p.on === "done") june.hush();
     else if (p.on === "paused") { voice.pause(); leadIn.stop(); june.hush(); }
-    else if (same && q.on === "paused") { if (voice.beat !== "") voice.resume(); else if (!telling) leadIn.restart(); }
+    else if (same && q.on === "paused") { if (voice.beat !== "") voice.resume(); else if (!telling) leadIn.restart(); else if (aloud) startLine(0); }
     else if (!same) startLine(q !== null && p.where === "live" && p.k === 0 && q.where === "live" ? 380 : 0);
     if (moved) Qt.callLater(() => talk.settle());
   }
@@ -137,18 +146,26 @@ FocusScope {
   // The line as subtitles, up once she or whoever says it has begun (`telling`). One still being written keeps its last
   // piece back until that is whole. A line may be `said` in other words than it is written in: what stands for code, say.
   readonly property bool aloud: t.play !== null && t.play.aloud && line !== null && voice.has(line.id)
-  readonly property var subtitles: line ? Talk.subtitles(aloud ? line.said ?? line.text : line.text, aloud ? mouths[line.id] : null, june.place.most) : []
+  readonly property var subtitles: line ? aloud && spoken ? Talk.spoken(mouths[line.id]?.parts ?? [], june.place.most) : Talk.subtitles(aloud ? line.said ?? line.text : line.text, aloud ? mouths[line.id] : null, june.place.most) : []
   readonly property var ready: line && line.writing ? subtitles.slice(0, -1) : subtitles
-  readonly property var up: Talk.subtitleAt(ready, saidSoFar)
+  property var up: ({ at: -1, lit: -1 })
+  onReadyChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
+  onSaidSoFarChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
   property bool telling: false
   property real saidSoFar: 0
   property real heard: 0
+  // The line has to be made first: worth showing once that takes longer than a breath.
+  readonly property bool loading: telling && aloud && !voice.playing && saidSoFar === 0 && t.play.on === "playing"
+  property bool late: false
+  onLoadingChanged: { late = false; if (loading) lateness.restart(); else lateness.stop(); }
+  Timer { id: lateness; interval: 300; onTriggered: talk.late = true }
   function startLine(rest) {
-    hushLine();
-    heard = 0; saidSoFar = 0;
+    // The voice may have this line in the making behind the last one.
+    if (t.play.aloud && spoken) { leadIn.stop(); telling = false; } else hushLine();
+    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 };
     const now = Talk.shown(t);
     const wait = june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
-    if (t.play.aloud && voice.has(line.id)) voice.open(line.id);
+    if (t.play.aloud && (spoken || voice.has(line.id))) voice.open(line.id, t.play.list.slice(t.play.k).map(i => t.beats[i].id), t.play.news === true);
     leadIn.interval = wait + rest;
     leadIn.restart();
     if (band) Qt.callLater(reveal);
@@ -163,10 +180,13 @@ FocusScope {
       if (talk.aloud) voice.say(b.id);
     }
   }
+  // The voice was cut off: a replay waits to go on, and in the present it is over.
+  function cutOff() { if (t.play && t.play.aloud && t.play.on === "playing") take(band ? Talk.pause(t) : Talk.close(t)); }
+  Connections { target: talk.speaker; function onEnded() { talk.lineEnded(); } function onDropped() { talk.cutOff(); } }
   function lineEnded() { heard = 1; take(Talk.ended(t, away)); }
   // The one voice, or with no clips one that says nothing.
-  readonly property var voice: sound.item ?? silence
-  Loader { id: sound; active: talk.clips !== ""; sourceComponent: StageVoice { mouths: talk.mouths; clips: talk.clips; heardAfter: talk.heardAfter; onEnded: talk.lineEnded() } }
+  readonly property var voice: spoken ? speaker : sound.item ?? silence
+  Loader { id: sound; active: talk.clips !== ""; sourceComponent: StageVoice { mouths: talk.clipMouths; clips: talk.clips; heardAfter: talk.heardAfter; onEnded: talk.lineEnded() } }
   QtObject {
     id: silence
     readonly property string beat: ""
@@ -176,6 +196,7 @@ FocusScope {
     readonly property int started: 0
     readonly property int chimes: 0
     function has(id) { return false; }
+    function length(id) { return 1; }
     function frame() { return -1; }
     function seconds() { return 0; }
     function stop() {}
@@ -190,7 +211,7 @@ FocusScope {
     onTriggered: {
       if (talk.aloud) {
         if (!voice.playing) return;
-        talk.saidSoFar = voice.seconds(); talk.heard = Math.min(1, talk.saidSoFar / talk.mouths[voice.beat].seconds);
+        talk.saidSoFar = voice.seconds(); talk.heard = Math.min(1, talk.saidSoFar / voice.length(voice.beat, talk.line.text.length));
         return;
       }
       const end = talk.ready.length > 0 ? talk.ready[talk.ready.length - 1].until : 0;
@@ -496,7 +517,7 @@ FocusScope {
     weather: talk.weather
     working: talk.working
     motion: talk.motion
-    subtitle: talk.telling && talk.t.play !== null && talk.t.play.on !== "done" && talk.up.at >= 0 ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.ready[talk.up.at].words, lit: talk.up.lit } : null
+    subtitle: talk.late ? { who: talk.line.who, harness: talk.line.harness ?? "", words: "…", lit: 0 } : talk.telling && talk.t.play !== null && talk.t.play.on !== "done" && talk.up.at >= 0 ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.ready[talk.up.at].words, lit: talk.up.lit } : null
     Component.onCompleted: { const now = Talk.shown(talk.t); perform(talk.t.beats[now.at], now.lead >= 0 ? talk.t.beats[now.lead] : null, false); }
     // The present's own time, and what she has still to say.
     StageTime {
@@ -639,7 +660,7 @@ FocusScope {
     return Object.assign(june.report(), {
       count: t.beats.length, met: t.met, waiting: waiting, away: away, atFoot: atFoot, scene: t.scene.map(i => t.beats[i].id),
       play: p ? { list: p.list.map(i => t.beats[i].id), k: p.k, id: t.beats[p.list[p.k]].id, where: p.where, on: p.on, aloud: p.aloud } : null,
-      voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, chimes: voice.chimes, heard: heard,
+      voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, chimes: voice.chimes, heard: heard, late: late, news: t.play ? t.play.news === true : false,
       y: view.contentY, end: view.end, viewH: view.height, when: view.whenText, filter: filter, shows: plan.filter(p => p.show).length,
       selected: held ? held.selectedText : "", lit: lit, working: working, wide: wide, band: band, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, hours: hoursOpen, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
     });

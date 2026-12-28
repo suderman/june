@@ -565,6 +565,7 @@ ShellRoot {
   property bool livingComic: false
   readonly property bool livingShown: livingComic && !Theme.consoleStyle
   readonly property string livingFolder: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/living-comic/"
+  readonly property string livingBell: "file://" + livingFolder + "chime.wav"
   readonly property string celsBase: "file://" + livingFolder
   property var cels: ({})
   FileView {
@@ -815,6 +816,8 @@ ShellRoot {
   // The panel holding the moment opened, marked in the strip; "" for none.
   property string markedPanel: ""
   // Each strip lands on a day as it opens: on its newest panel, or on the panel holding the moment.
+  // A whole new view rather than changes to it: on attach, or as the day turns.
+  signal viewReset()
   signal landed(string panel)
   // Each history request with the read cache's epoch when it was asked: a reply from before the hidden revision moved
   // may hold what is hidden now, so it is neither kept nor shown, and the day is asked for again.
@@ -1291,7 +1294,12 @@ ShellRoot {
     link: connection
     listening: root.linked && (stripWindow.focused || root.shown || (live.shown && live.inputShown))
     items: root.past ? root.past.items : root.view.items
+    staged: root.stageInWindow || root.stageInOverlay
+    news: root.past === null
   }
+  // Where the living comic is in sight. Over the ordinary window, the overlay's is the one that speaks.
+  property bool stageInWindow: false
+  property bool stageInOverlay: false
   // The recording she speaks with, chosen on the settings page.
   property alias juneVoice: voiceKeeper
   JuneVoice { id: voiceKeeper; link: connection; speech: root.voice; hush: () => root.voice.act("stop") }
@@ -1936,7 +1944,7 @@ ShellRoot {
       const tb = view.state?.taskbar;
       if (tb && tb.revision !== syncedTaskbar?.revision) syncedTaskbar = tb;
       // A fresh view, on attach or at the day's start: the days may have moved on.
-      if (reply.reset === true) { scrollWanted = ""; listDays(); }
+      if (reply.reset === true) { scrollWanted = ""; listDays(); viewReset(); }
       sync();
       watchLive();
       return;
@@ -2704,6 +2712,8 @@ ShellRoot {
             id: livingTalk
             shell: root
             showing: visible && root.shown
+            covered: overlayFind.visible
+            Binding { target: root; property: "stageInOverlay"; value: livingTalk.showing }
             visible: root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
             anchors { top: list.top; bottom: list.bottom; left: list.left; right: list.right }
             onPreview: item => {

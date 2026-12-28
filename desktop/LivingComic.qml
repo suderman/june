@@ -1,6 +1,6 @@
 // The living comic in June's own windows, in the comic's place while this device's setting is on (shell.qml livingComic):
-// her conversation as one scroll with her live scene at its foot (StageScroll.qml). So far it only reads: it makes no
-// sound, replays nothing and holds nothing back. It answers to the comic's names for moving about (StripList.qml), so a
+// her conversation as one scroll with her live scene at its foot (StageScroll.qml). Where this computer has a voice of its
+// own, a time replays its exchange, and on Automatic what is new is said or waits; elsewhere it only reads. It answers to the comic's names for moving about (StripList.qml), so a
 // window's keys work on whichever of the two shows.
 import QtQuick
 import "stage-history.mjs" as History
@@ -11,6 +11,9 @@ Item {
   required property var shell
   // Whether its window shows it: nothing is made or read otherwise.
   property bool showing: false
+  // Whether it is the one that speaks, when two windows show it.
+  property bool voiced: showing
+  property bool covered: false
   signal preview(var item)
   signal copyText(string text)
   signal link(string url)
@@ -49,10 +52,15 @@ Item {
       days.push({ date: have[shell.today] ? shell.today : "", items: History.joined(have[shell.today] ?? [], live) });
     }
     const next = History.kept(beats, History.beatsOf(days, about));
+    const news = fresh;
+    fresh = shell.linked;
     if (next.length === beats.length && next.every((b, i) => b === beats[i])) return;
     beats = next;
-    if (scroll.item && next.length > 0) scroll.item.reread(next);
+    if (scroll.item && next.length > 0) scroll.item.reread(next, news);
   }
+  // What a new connection or a whole new view brings was said while nobody was here to hear it: none of it is news.
+  property bool fresh: false
+  StageSpeech { id: teller; speech: comic.shell.voice; on: comic.voiced && comic.shell.voice.lines; bell: comic.shell.livingBell }
   // A reply being written changes the view many times a second.
   Timer { id: soon; interval: 50; onTriggered: comic.read() }
   function again() { if (showing && !soon.running) soon.start(); }
@@ -63,6 +71,7 @@ Item {
   Connections {
     target: comic.shell
     function onViewChanged() { comic.again(); }
+    function onViewReset() { comic.fresh = false; }
     function onScrollDaysChanged() { comic.again(); }
     function onPosesChanged() { comic.again(); }
     function onAttachedChanged() { comic.again(); }
@@ -78,14 +87,16 @@ Item {
     sourceComponent: StageScroll {
       day: ({ today: comic.shell.today, history: comic.beats })
       today: comic.shell.today
-      auto: false
+      auto: comic.shell.voice.automatic && comic.past === null
+      speaker: teller
+      covered: comic.covered
       poses: comic.cast
       marksArt: comic.marksArt
       scenery: comic.shell.scenery
       clankers: comic.shell.scenery.clankers ?? null
       hour: comic.shell.lightHour >= 0 ? comic.shell.lightHour : comic.past ? 12 : new Date(comic.shell.now).getHours() + new Date(comic.shell.now).getMinutes() / 60
       weather: comic.past ? null : comic.shell.view.state.sky?.condition ?? null
-      working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items)
+      working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
       onPreview: item => comic.preview(item)

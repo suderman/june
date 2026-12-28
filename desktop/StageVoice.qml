@@ -17,6 +17,7 @@ Item {
   readonly property real position: player.position
   signal ended()
 
+  function length(id) { return mouths[id].seconds; }
   function has(id) { return Boolean(mouths[id]); }
   // Opening a clip takes longer than a breath, so it is opened while whoever says it is still coming to their line.
   function open(id) { beat = ""; player.stop(); player.told = 0; player.toldAt = 0; player.source = clips + id + ".wav"; }

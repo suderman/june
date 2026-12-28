@@ -188,3 +188,70 @@ test("random reading never loses, repeats or reorders what June says, nor speaks
 		assert.deepEqual(met, met.slice().sort((x, y) => x - y));
 	}
 });
+
+test("with voices, what June finishes is said in its turn, or waits for a reader who is away", () => {
+	const u = b("j1", "9:00", { text: "Morning?" }), j = b("a1", "9:00", { text: "Morning." }), live = (text) => b("live", "9:01", { text, writing: true });
+	const at = (s) => [ids(s, s.scene), s.met, s.waiting.length, s.play && [ids(s, s.play.list), s.play.aloud], s.ring];
+	const start = Talk.open([u, j], true);
+	// Written first, in the scroll and unsaid; said once it is finished, under its lasting name.
+	let s = Talk.follow(start, [u, j, live("The ket")], false);
+	assert.deepEqual(at(s), [["j1", "a1"], 3, 0, null, false]);
+	s = Talk.follow(s, [u, j, b("a2", "9:01", { text: "The kettle is on." })], false);
+	assert.deepEqual([at(s), s.play.news], [[["j1", "a2"], 3, 0, [["a2"], true], false], true]);
+	// Seen again as it is, nothing starts over. More of hers is there to read at once, and is said after this.
+	const said = [u, j, s.beats[2]], c = b("c1", "9:02", { text: "Shelf done.", name: "Ada" });
+	assert.equal(Talk.follow(s, said, false).play.list.join(), "2");
+	s = Talk.follow(s, [...said, c], false);
+	assert.deepEqual(at(s), [["j1", "a2"], 4, 1, [["a2"], true], false]);
+	s = Talk.ended(s, false);
+	assert.deepEqual(at(s), [["c1"], 4, 0, [["c1"], true], false]);
+	s = Talk.ended(s, false);
+	// Away, it waits unseen, rings once and only counts after that. An earlier day in front changes nothing.
+	const old = { ...b("a0", "8:00"), day: "2026-01-01" }, more = [old, ...said, c, b("a3", "9:10"), live("And")];
+	s = Talk.follow(s, more, true);
+	assert.deepEqual([s.met, s.waiting, s.ring, s.play], [5, [[5]], true, null]);
+	s = Talk.follow(s, [...more.slice(0, 6), b("a4", "9:10", { text: "And so" })], true);
+	assert.deepEqual([s.met, s.waiting, s.ring], [5, [[5], [6]], false]);
+	assert.deepEqual(at(Talk.now(s)), [["a3"], 6, 1, [["a3"], true], false]);
+	assert.deepEqual([Talk.reach(s).play.aloud, Talk.reach(s).met], [false, 6]);
+	// The user's own words close what stood open: it is above them, marked.
+	s = Talk.follow(s, [...s.beats, b("j2", "9:12"), b("a5", "9:12")], true);
+	assert.deepEqual([s.met, s.waiting, Object.keys(s.missed)], [8, [[8]], ["5", "6"]]);
+	// After a break in the connection nothing is news.
+	s = Talk.follow(s, [...s.beats, b("a6", "9:20")], true, false);
+	assert.deepEqual([s.met, s.waiting, s.play, Object.keys(s.missed)], [10, [], null, ["5", "6", "8"]]);
+});
+
+test("a reply in several parts is one thing to say, and a replay outlives what arrives", () => {
+	const u = b("j1", "9:00"), part = (id, n, more) => b(n ? `${id}#${n}` : id, "9:01", { text: `Part ${n}.`, ...more });
+	let s = Talk.follow(Talk.open([u], true), [u, part("live", 0), part("live", 1, { writing: true })], false);
+	assert.equal(s.play, null);
+	s = Talk.follow(s, [u, part("7", 0), part("7", 1)], false);
+	assert.deepEqual(ids(s, s.play.list), ["7", "7#1"]);
+	s = Talk.replay(s, [0]);
+	s = Talk.follow(s, [b("a0", "8:00"), ...s.beats, b("a8", "9:05")], true);
+	assert.deepEqual([ids(s, s.play.list), s.play.where, s.waiting, s.met], [["j1"], "band", [[4]], 4]);
+	// On Manual it waits as well, without a sound; in the present it is acted as it is written, and goes on once finished.
+	s = Talk.follow(Talk.open([u], false), [u, part("7", 0)], true);
+	assert.deepEqual([s.waiting, s.ring], [[[1]], false]);
+	s = Talk.follow(Talk.open([u], false), [u, part("live", 0, { writing: true })], false);
+	assert.deepEqual([s.play.list, s.play.aloud], [[1], false]);
+	const play = Talk.follow(s, [u, part("7", 0)], false).play;
+	assert.deepEqual([play.list, play.k], [[1], 0]);
+	assert.equal(Talk.follow(Talk.ended(s), [u, part("7", 0)], false).play, null, "not acted twice");
+});
+
+test("words are lit where the voice says each sentence is, while it is still being made", () => {
+	const text = "The kettle is on. Ada checked the brackets twice today.";
+	const part = { text, from: 0, mouth: "333333333333", starts: [0] };
+	let subs = Talk.spoken([part]);
+	assert.deepEqual(subs.map((s) => s.words), ["The kettle is on.", "Ada checked the brackets twice today."]);
+	assert.ok(subs[0].starts.every((t, i, all) => i === 0 || t > all[i - 1]));
+	subs = Talk.spoken([{ ...part, mouth: "3".repeat(24) + "00" + "3".repeat(34), starts: [0, 2.15], seconds: 5 }, { text: "Good.", from: 5, mouth: "33", starts: [0], seconds: 0.2 }]);
+	assert.ok(Math.abs(subs[1].at - 2.15) < 1 / 12);
+	assert.ok(subs[0].starts.at(-1) < 2 && subs[1].starts.at(-1) < 5);
+	assert.deepEqual([subs[2].words, subs[2].at, subs[2].until], ["Good.", 5, 5.2]);
+	assert.deepEqual(Talk.spoken([]), []);
+	assert.equal(Talk.subtitleAt(subs, 5.1).lit, 1);
+	assert.deepEqual([Talk.subtitleAt(subs, 1, { at: 1, lit: 3 }), Talk.subtitleAt(subs, 5.1, { at: 1, lit: 3 }).at, Talk.subtitleAt([], 1, { at: 1, lit: 3 }).at], [{ at: 1, lit: 3 }, 2, -1]);
+});

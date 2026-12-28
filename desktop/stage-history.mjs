@@ -82,14 +82,17 @@ export function kept(was, next) {
 	return next.map((b) => (old[b.id] && JSON.stringify(old[b.id]) === JSON.stringify(b) ? old[b.id] : b));
 }
 
-/** What June is at work on before her words come: her latest patter since the last thing said, else that she is thinking. */
-export function atWork(state, items) {
+/**
+ * What June is at work on before her words come: her latest patter since the last thing said, else that she is thinking.
+ * Where she will say them once they are written (`aloud`), she is writing until then.
+ */
+export function atWork(state, items, aloud = false) {
 	if (!state || (!state.running && !state.compacting) || state.looking) return "";
 	if (state.compacting) return "tidying up";
 	for (let i = items.length - 1; i >= 0; i--) {
 		const item = items[i];
 		if (item.kind === "patter") return item.text;
-		if (item.kind === "assistant" && item.streaming && item.text.trim() !== "") return "";
+		if (item.kind === "assistant" && item.streaming && item.text.trim() !== "") return aloud ? "writing" : "";
 		if (item.kind === "user" || item.kind === "worker") break;
 	}
 	return "thinking";

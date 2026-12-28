@@ -57,13 +57,16 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 		offline: () => owner?.offline(),
 		listening: (device: string) => owner?.auto && owner.device === device,
 		session(send: (reply: Reply) => void, device?: string) {
-			const items = new Map<string, { text: string; from?: ViewItem }>();
-			const queue: { item: string; text: string; voices?: string[]; until: number }[] = [];
+			const items = new Map<string, { text: string; parts?: string[]; from?: ViewItem }>();
+			const queue: { item: string; text: string; shown?: string; voices?: string[]; until: number }[] = [];
 			let high = 0;
 			let generation = "";
 			let filtered = true;
 			let local = false;
 			let cast = false;
+			// It asks for each line itself (`own`), and for several at once (`lines`).
+			let own = false;
+			let lines = false;
 			let patter = true;
 			let resume = false;
 			let ticket = "";
@@ -103,6 +106,14 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				flush();
 				send({ type: "speech", generation, state: "unavailable" });
 			}
+			/** What a listener that asked for lines hears about a part beside its words. */
+			function ahead(job: (typeof queue)[number]) {
+				const after = queue[0];
+				return {
+					...(job.shown !== undefined ? { shown: job.shown } : {}), ...(after?.item === job.item ? { more: true } : {}),
+					...(after ? { next: { text: after.text, ...(after.voices ? { voices: after.voices } : {}) } } : {}),
+				};
+			}
 			async function next() {
 				if (ticket) return;
 				while (queue.length && queue[0]!.until <= Date.now()) queue.shift();
@@ -117,7 +128,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (local) {
 					// The listener speaks these words itself. It has as long as it would to play finished audio.
 					timer = setTimeout(failed, 36000);
-					send({ type: "speech", generation, state: "text", ticket, pausable: true, text: job.text, ...(job.voices ? { voices: job.voices } : {}) });
+					send({ type: "speech", generation, state: "text", ticket, pausable: true, text: job.text, ...(job.voices ? { voices: job.voices } : {}), ...(lines ? ahead(job) : {}) });
 					return;
 				}
 				abort = new AbortController();
@@ -143,6 +154,24 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					if (Date.now() >= job.until) expire();
 					else if (ticket === id) failed();
 				}
+			}
+			/** A line of several, up to its last whole sentence that fits: its parts are captions too. */
+			function line(item: string, filter: boolean) {
+				const [, id = item, part] = /^(.+)#(\d+)$/.exec(item) ?? [];
+				const { text = "", parts, from } = items.get(items.has(item) ? item : id) ?? {};
+				const as = from && voices(from);
+				// The filter reads the whole reply, whichever part is asked for.
+				let words = spoken(text, filter) && spoken(items.has(item) ? parts?.[0] ?? text : parts?.[Number(part)] ?? "", false);
+				if (!words || (from && !(cast && as?.length))) return false;
+				while (words && queue.length < 40) {
+					const fits = words.slice(0, 241), ends = [...fits.matchAll(/[.!?]["”)]?(?= )/g)].at(-1);
+					const end = words.length <= 240 ? words.length : ends ? ends.index + ends[0].length : fits.lastIndexOf(" ");
+					if (end <= 0) { words = words.slice(240); continue; }
+					const shown = words.slice(0, end), text = say(shown);
+					queue.push({ item, text, ...(text !== shown ? { shown } : {}), ...(as ? { voices: as } : {}), until: Date.now() + EXPIRY });
+					words = words.slice(end).trimStart();
+				}
+				return true;
 			}
 			function enqueue(item: string, filter: boolean) {
 				const { text = "", from } = items.get(item) ?? {};
@@ -170,9 +199,11 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				high = Math.max(high, n);
 				const june = speechEligible(item);
 				if (!june && item.kind !== "worker" && voices(item) === undefined) { items.delete(item.id); return; }
-				items.set(item.id, { text: (item as { text: string }).text, ...(june ? {} : { from: item }) });
+				// A reply in several parts, as the living comic shows them (desktop/stage-history.mjs beatsOf).
+				const parts = item.kind === "assistant" ? item.parts?.filter((p) => p.text.trim() !== "").map((p) => p.artifact ? `\`\`\`\n${p.text}\n\`\`\`` : p.text) : undefined;
+				items.set(item.id, { text: (item as { text: string }).text, ...(parts ? { parts } : {}), ...(june ? {} : { from: item }) });
 				if (items.size > 3000) items.delete(items.keys().next().value!);
-				if (fresh && listener.auto && (patter || item.kind !== "patter") && item.kind !== "user") {
+				if (fresh && listener.auto && !own && (patter || item.kind !== "patter") && item.kind !== "user") {
 					last = n;
 					enqueue(item.id, filtered);
 				}
@@ -202,7 +233,8 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				control(req: Extract<Request, { op: "speech" }>, app = false) {
 					const { requestId, mode } = req;
 					listener.app = app;
-					if (mode === "pause" || mode === "resume") {
+					if (mode === "own") own = req.own === true;
+					else if (mode === "pause" || mode === "resume") {
 						// Keep the same section and queue, but bound an abandoned pause.
 						if (ticket && req.ticket === ticket) {
 							clearTimeout(timer);
@@ -222,7 +254,8 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						resume = false;
 						if (owner === listener) owner = undefined;
 						generation = requestId;
-						const automatic = !req.arrived && (mode === "auto" || mode === "all");
+						own = req.own === true;
+						const automatic = (own || !req.arrived) && (mode === "auto" || mode === "all");
 						if (automatic && req.restore && app && owner?.app && owner.device === device) owner.away(true);
 						if (automatic && req.restore && owner) {
 							release();
@@ -234,10 +267,17 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						local = req.local === true;
 						cast = local && req.cast === true;
 						patter = req.patter !== false;
-						if (listener.auto || (mode === "manual" && req.item && !req.arrived)) {
+						lines = local && req.items !== undefined;
+						if (listener.auto || (mode === "manual" && (req.item || lines) && !req.arrived)) {
 							owner?.release();
 							owner = listener;
 						}
+					}
+					if (lines && req.items && !req.restore && (mode === "manual" || mode === "auto" || mode === "all")) {
+						const said = req.items.slice(0, 40).filter((item) => line(item, req.arrived === true && filtered));
+						send({ type: "speech", requestId, generation, state: "ack", said });
+						void next();
+						return;
 					}
 					send({ type: "speech", requestId, generation, state: "ack" });
 					// Explicit Play authorizes just this eligible item. Never replay an item on restore or completion.

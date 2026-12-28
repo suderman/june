@@ -427,3 +427,40 @@ test("spoken input changes only the model hint, text settles without a runner, o
 	assert.ok(replies.some(r => r.type === "settled" && r.text === "Morning."));
 	assert.ok(!other.some(r => r.type === "speech"));
 });
+
+test("the living comic asks for lines in order, hears the next ahead, and is read nothing unasked", () => {
+	const voices = (item: ViewItem) => item.kind === "worker" ? ["ada"] : item.kind === "user" ? ["me"] : undefined;
+	const hub = speechHub(async () => "AAAA", words => words.replaceAll("Pax", "Pacs"), voices);
+	const out: Speech[] = [], s = hub.session(collect(out), "desk");
+	const parts = [{ text: "Here it is." }, { text: "ls", artifact: true, language: "sh" }, { text: "Pax ran it." }];
+	const long = "One two three four five six. ".repeat(12).trim();
+	s.observe(put({ kind: "user", id: "1", source: "gui", text: "Show me" }, { ...june("2", "Here it is.\n\nPax ran it."), parts } as ViewItem, { kind: "worker", id: "3#w0", text: "Done.", title: "", signal: "DONE", harness: "claude", clanker: "ada" }, june("4", long), june("5", "The door code is 0429.")));
+	const ask = (items: string[], more: object = {}) => {
+		out.length = 0;
+		s.control({ op: "speech", mode: "auto", requestId: "r", local: true, cast: true, own: true, items, ...more });
+		const said = out.find(r => r.said)!.said, heard = [];
+		for (let last; (last = out.findLast(r => r.state !== "ack")!)?.state === "text";) { heard.push(last); s.control({ op: "speech", mode: "ended", requestId: "e", ticket: last.ticket }); }
+		return { said, heard };
+	};
+	const { said, heard } = ask(["1", "2", "2#1", "2#2", "3#w0", "9", "2#7"]);
+	assert.deepEqual(said, ["1", "2", "2#1", "2#2", "3#w0"]);
+	assert.deepEqual(heard.map(r => [r.text, r.shown, r.voices?.[0], r.next?.text, r.next?.voices?.[0]]), [
+		["Show me", undefined, "me", "Here it is.", undefined], ["Here it is.", undefined, undefined, "There's code on screen.", undefined],
+		["There's code on screen.", undefined, undefined, "Pacs ran it.", undefined], ["Pacs ran it.", "Pax ran it.", undefined, "Done.", "ada"], ["Done.", undefined, "ada", undefined, undefined],
+	]);
+	// A long line comes in parts of whole sentences.
+	const run = ask(["4"]).heard;
+	assert.equal(run.map(r => r.text).join(" "), long);
+	assert.ok(run.length === 2 && run.every(r => r.text!.endsWith(".") && r.text!.length <= 240));
+	assert.deepEqual(run.map(r => r.more), [true, undefined]);
+	// News keeps the filter; asking for it by hand does not. Either way it still listens.
+	assert.deepEqual([ask(["5"], { arrived: true }).said, ask(["5"]).said], [[], ["5"]]);
+	assert.ok(s.listening() && hub.listening("desk"));
+	const quiet = out.length;
+	s.observe(put(june("6")));
+	assert.equal(out.length, quiet, "what arrives is its to ask for");
+	s.control({ op: "speech", mode: "own", requestId: "o", own: false });
+	s.observe(put(june("7")));
+	assert.equal(out.at(-1)!.text, "Morning");
+	s.close();
+});

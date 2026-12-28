@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { listener, output } from "../src/listen.ts";
+import { listener, output, type Sound } from "../src/listen.ts";
 import { pocketVoice } from "../src/pocket.ts";
-import type { Request } from "../src/protocol.ts";
+import type { Reply, Request } from "../src/protocol.ts";
 import { tempDir, until } from "./helpers.ts";
 
 function headset(name: string, serial: string, address: string) {
@@ -331,6 +331,47 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	assert.equal(state.state, "unavailable");
 	assert.equal(read("players"), players);
 	assert.equal(ended().length, heard, "none of those counts as heard");
+
+	// The living comic: lines in turn, each held until it is let go, the next made meanwhile, and what is heard of them told.
+	voice.close();
+	const told: Sound[] = [];
+	voice = listener("desktop", r => sent.push(r), s => { state = s; }, "machine", pocketVoice(config, { stallMs: 500, doubtMs: 200 }), s => told.push(s));
+	voice.stage(true, true);
+	await watched(voice, tmp.dir);
+	await until(() => state.ready && state.mode === "auto");
+	assert.equal(sent.at(-1)!.own, true);
+	writeFileSync(file("asked"), "");
+	writeFileSync(file("heard"), "");
+	await voice.say(["1", "2"], true, 5);
+	const asked = sent.at(-1)!;
+	assert.deepEqual([asked.mode, asked.items, asked.arrived, asked.local, asked.own], ["auto", ["1", "2"], true, true, true]);
+	const hear = (more: object) => voice.receive({ type: "speech", generation: asked.requestId, ...more } as Reply);
+	await hear({ state: "ack", said: ["1", "2"] });
+	await hear({ state: "loading", item: "1" });
+	await hear({ state: "text", ticket: "t1", text: "mine now", shown: "Mine now", voices: [here], next: { text: "hers" } });
+	await until(() => read("asked") === "mine now\nhers\n");
+	assert.equal(read("heard"), "", "made, and held");
+	voice.go("1");
+	await until(() => ended().at(-1) === "t1");
+	assert.equal(read("heard"), "minenow");
+	await hear({ state: "loading", item: "2" });
+	voice.go("2");
+	await hear({ state: "text", ticket: "t2", text: "hers" });
+	await until(() => ended().at(-1) === "t2");
+	assert.equal(read("asked"), "mine now\nhers\n", "made once");
+	assert.deepEqual(told.map(s => Object.keys(s)[0]), ["lines", "words", "track", "clock", "over", "words", "track", "clock", "over"]);
+	assert.deepEqual([told[0], told[1], told[4]], [{ lines: ["1", "2"], ask: 5 }, { words: { item: "1", part: 0, text: "Mine now" } }, { over: { item: "1" } }]);
+	// One nobody here can say is told as such; anything that cuts the lines off is told too.
+	told.length = 0;
+	await voice.say(["3", "4"], false, 6);
+	const again = sent.at(-1)!.requestId;
+	await voice.receive({ type: "speech", generation: again, state: "loading", item: "3" });
+	await voice.receive({ type: "speech", generation: again, state: "text", ticket: "t3", text: "gone", voices: [away] });
+	assert.deepEqual([told, ended().at(-1)], [[{ over: { item: "3", unsaid: true } }], "t3"]);
+	voice.stop();
+	assert.deepEqual(told.at(-1), { dropped: 6 });
+	await voice.say(["5"], false, 7);
+	assert.deepEqual(told.at(-1), { lines: [], ask: 7 });
 
 	// The choice lasts. Closing the desktop, or going back to kit, leaves no worker behind.
 	voice.close();

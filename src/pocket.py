@@ -5,6 +5,8 @@
 # base64) in place of "voice" in one that is only being tried. An older worker finds no text there, and never says those
 # words in June's voice. This one opens with an empty frame of id 0xffffffff, to tell the two apart.
 # Out: 8-byte headers (id, length) with 24 kHz mono s16 audio, 80 ms each; length 0 ends a reply, -1 is a failure.
+# A sentence after the first opens with its 150 ms of rest in the same piece, so a longer piece marks where one begins
+# (src/listen.ts). It is made as fast as it can be, so the next speaker's words can be made while these are heard.
 # The words, the voice and the voice's conditioning stay in this process's memory. Nothing is written or logged.
 # Pocket TTS is by Kyutai, CC BY 4.0; its ONNX export is KevinAHM's.
 import base64
@@ -15,7 +17,6 @@ import re
 import struct
 import sys
 import threading
-import time
 import wave
 
 import numpy as np
@@ -28,8 +29,8 @@ STEPS, TEMPERATURE = 5, 0.7
 RATE, SAMPLES, FPS = 24000, 1920, 12.5
 FADE = 0.5 * (1 - np.cos(np.linspace(0, np.pi, 120, dtype=np.float32)))
 PAUSE = b"\0" * int(RATE * 0.15) * 2
-# Speech longer than June's 30-second limit for one part is a runaway. Never get more than this far ahead of playback.
-LONGEST, AHEAD = 30, 2.0
+# Speech longer than June's 30-second limit for one part is a runaway.
+LONGEST = 30
 # How many voices beside June's stay ready, at about 50 MB each. The one heard longest ago goes first.
 OTHERS = 4
 
@@ -158,21 +159,18 @@ def main():
             continue
         try:
             start = voice.start(said.get("voice"), said.get("pcm"))
-            began, made = None, 0.0
+            made = 0.0
             sentences = [s for s in re.split(r"(?<=[.!?])\s+", said["text"].strip()) if s]
             for n, text in enumerate(sentences):
                 for i, pcm in enumerate(voice.sentence(text, start)):
                     if n and not i:
                         pcm = PAUSE + pcm
-                    began = began or time.monotonic()
                     made += len(pcm) / 2 / RATE
                     if made > LONGEST:
                         raise ValueError("too long")
                     if wanted is not request:
                         break
                     send(request, pcm)
-                    with changed:
-                        changed.wait_for(lambda: wanted is not request, max(0, began + made - AHEAD - time.monotonic()))
                 if wanted is not request:
                     break
             else:

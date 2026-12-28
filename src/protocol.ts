@@ -44,7 +44,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean; /** With `local`: this device can speak as someone other than June, so clankers read their own reports. */ cast?: boolean }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended" | "own"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean; /** With `local`: this device can speak as someone other than June, so clankers read their own reports. */ cast?: boolean; /** With `local`: these lines in order, in place of ITEM, "ID#N" for one part of a reply in several. The acknowledgement has those that can be `said`, and each text the `next` one, to be made in time. */ items?: string[]; /** This listener asks for what arrives itself, with ITEMS and `arrived`; nothing is read to it unasked. */ own?: boolean }
 	/** The phone app's screen closed (or came back) while she speaks there: she finishes, and new replies are notified again. */
 	| { op: "away"; requestId: string; away: boolean }
 	/**
@@ -189,7 +189,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
  * the speech request's `cast`).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 
@@ -220,7 +220,7 @@ export type Status = {
 };
 
 export type Reply =
-	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string; /** Not June: the recordings to speak TEXT with, first choice first. */ voices?: string[] }
+	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string; /** Not June: the recordings to speak TEXT with, first choice first. */ voices?: string[]; /** TEXT as it is spelled on screen, where it is said from another spelling. */ shown?: string; /** More of the same line follows. */ more?: boolean; /** What will be asked for after TEXT. */ next?: { text: string; voices?: string[] }; /** Those of the lines asked for that will be said. */ said?: string[] }
 	/**
 	 * `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it.
 	 * `cast` names everyone else with a voice of their own: "user", "clanker" (the default), "harness:NAME" and "clanker:SLUG".

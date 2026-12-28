@@ -18,6 +18,21 @@ Item {
   readonly property bool local: status.local === true
   readonly property bool casting: status.engine === "pocket" && cast
   property bool cast: false
+  // The living comic is in sight (StageSpeech.qml) and asks for the lines it wants said. With `news` it has the present on
+  // it, and asks for what arrives as well: nothing else is read out.
+  property bool staged: false
+  property bool news: false
+  property bool able: false
+  readonly property bool lines: active && local && able
+  property int asks: 0
+  signal sounded(var sound)
+  /** Have the lines `items` said in order, each once it is let go(). `arrived` as news, which Automatic filters. */
+  function say(items, arrived) { helper.write(JSON.stringify({ say: { items: items, arrived: arrived, ask: ++asks } }) + "\n"); return asks; }
+  function go(item) { if (helper.running) helper.write(JSON.stringify({ go: item }) + "\n"); }
+  function stage() { if (helper.running) helper.write(JSON.stringify({ stage: { on: staged && able, news: news } }) + "\n"); }
+  onStagedChanged: stage()
+  onNewsChanged: stage()
+  onAbleChanged: stage()
   signal sampled(string id, string pcm)
   property string making: ""
   // Have REQUEST ({ id, text, pcm or voices }) made here. False when nothing here can.
@@ -31,7 +46,7 @@ Item {
     if (active && helper.running) helper.write(JSON.stringify({ action, item, version, ticket }) + "\n");
   }
   function receive(reply) {
-    if (reply.type === "hello") supported = (reply.features ?? []).includes("speech");
+    if (reply.type === "hello") { supported = (reply.features ?? []).includes("speech"); able = (reply.features ?? []).includes("lines"); }
     if (reply.type === "voice") cast = Object.keys(reply.cast ?? {}).some(who => who !== "user");
     if (active && helper.running && reply.type === "speech") helper.write(JSON.stringify({ reply }) + "\n");
   }
@@ -45,16 +60,17 @@ Item {
     command: ["node", "--experimental-strip-types", Quickshell.shellPath("../src/listen.ts"), "--desktop-speech"]
     stdinEnabled: true
     running: voice.active || voice.resident
-    onStarted: write(JSON.stringify({ listening: voice.active }) + "\n")
+    onStarted: { voice.stage(); write(JSON.stringify({ listening: voice.active }) + "\n"); }
     stdout: SplitParser {
       onRead: line => {
         if (!voice.active || !line) return;
         const message = JSON.parse(line);
         if (message.req) voice.link.send(message.req);
+        else if (message.sound) voice.sounded(message.sound);
         else if (message.sample) voice.sampled(message.sample.id, message.sample.pcm ?? "");
         else {
           voice.status = message.state;
-          voice.resident = message.state.engine === "pocket";
+          voice.resident = message.state.engine === "pocket" || voice.staged;
         }
       }
     }
