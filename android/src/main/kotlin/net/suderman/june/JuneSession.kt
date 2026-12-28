@@ -80,8 +80,8 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         if (overJune) {
-            Log.i(TAG, "summoned over the full screen: its text field takes focus")
-            ConversationActivity.summoned++
+            if (args?.getInt("invocation_type") == 6) ConversationActivity.power?.invoke()
+            else ConversationActivity.summoned++
             hide()
             return
         }

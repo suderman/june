@@ -33,6 +33,8 @@ import androidx.compose.ui.layout.onSizeChanged
  */
 class ConversationActivity : ComponentActivity() {
     companion object {
+        /** Only the resumed full screen can answer a power hold. Never replay one on return. */
+        internal var power: (() -> Unit)? = null
         /** Bumped when Jon summons June while this screen is in front (JuneSession): its text field takes focus. */
         var summoned by mutableIntStateOf(0)
         /** Back and forward through the screen's places (Nav.kt), kept through the screen's being made again. */

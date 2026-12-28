@@ -207,6 +207,8 @@ Any app on the phone can then have June's voice say its words, and can save the 
 ** Talk to June on the phone
 With the recognition files on the phone, a microphone stands where Send does while the message field is empty and nothing is attached. Typing or attaching something brings Send back. The phone turns the speech into words itself. The sound never leaves it, and June gets only the words.
 
+If holding the power button calls June, you can use it while June is full screen and unlocked. Hold once to start recording with an empty message and again to stop and send. Let go between holds. You can also start with the microphone and finish with power, or the other way around. A draft, an attachment or a kept recording waits for you to use the screen. The corner swipe still brings up the keyboard.
+
 - Tap the microphone, and speak once the bar shows the time and how loud you are. June stops speaking, and other sound pauses, what June reads for other apps included. A reply that arrives meanwhile is not read aloud, but can be played afterwards.
 - Tap the arrow to stop and send. The words go without a chance to edit them, corrected from the glossary below. They go through the same outbox as a typed message, so this works offline too, and June may answer in words made to be heard.
 - Tap ✕ to throw the recording away, for as long as it shows. Once the words are on their way it is gone.
@@ -226,7 +228,7 @@ Names that recognition gets wrong go in =GLOSSARY.org=, beside June's =SOUL.org=
 
 The daemon corrects every message you spoke to June's app as it arrives, whole words only, whatever their capitals or hyphens. Typed messages are left alone. What June says aloud on any device uses the spelling that sounds right, while the screen keeps the real one. Speech for other Android apps is not changed. An edit counts from the next message. A word that is sometimes right, such as "cash" for "cache", does not belong there: June has to tell those from the rest of what you said.
 
-Android asks for the microphone at the first tap. The assistant sheet closes for that question and comes back after it.
+Android asks for the microphone the first time. The assistant sheet closes for that question and comes back after it.
 
 To set it up, install the app, attach the phone, and copy the files from a computer. June never downloads them.
 

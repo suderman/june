@@ -184,6 +184,15 @@ internal class Dictating(private val microphone: Microphone, private val hearing
     /** It is not in the outbox yet, and may get there. */
     val underway get() = stage == Stage.Working || stage == Stage.Sending
 
+    /** Only a live recording can be sent by holding power. A kept one needs an explicit tap. */
+    fun power(record: () -> Unit) {
+        when (stage) {
+            Stage.Idle -> record()
+            Stage.Recording -> finish()
+            else -> Unit
+        }
+    }
+
     fun start(now: Recording = Recording()) {
         if (stage != Stage.Idle) return
         recording = now

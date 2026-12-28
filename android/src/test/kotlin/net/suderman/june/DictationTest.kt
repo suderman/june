@@ -55,6 +55,40 @@ class DictationTest {
 
     private fun speak(millis: Int = 1000, loud: Int = 3000) { dictating.start(); microphone.into!!.add(pcm(millis, loud)); microphone.started!!() }
 
+    @Test fun powerStartsAndSendsOnlyALiveRecording() {
+        fun power() = dictating.power { dictating.start() }
+        power()
+        power()
+        assertEquals(1, hearing.recordings.size)
+        assertEquals(Dictating.Stage.Opening, dictating.stage)
+        microphone.into!!.add(pcm(1000, 3000))
+        microphone.started!!()
+        waits = true
+        power()
+        power()
+        hearing.says("Once.")
+        power()
+        assertEquals(listOf("Once."), outbox)
+        slow!!(null)
+        assertEquals(Dictating.Stage.Idle, dictating.stage)
+    }
+
+    @Test fun powerCannotSendAnInterruptedRecording() {
+        speak()
+        microphone.stopped!!("Call")
+        hearing.says("Private.")
+        dictating.power { fail() }
+        assertEquals(Dictating.Stage.Kept, dictating.stage)
+        assertTrue(outbox.isEmpty())
+        dictating.cancel()
+        speak()
+        dictating.left()
+        dictating.back()
+        dictating.power { fail() }
+        assertEquals(Dictating.Stage.Kept, dictating.stage)
+        assertTrue(outbox.isEmpty())
+    }
+
     @Test fun aRecordingIsSentOnceItsWordsAreKnown() {
         speak()
         assertEquals(Dictating.Stage.Recording, dictating.stage)

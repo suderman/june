@@ -319,6 +319,48 @@ private fun BarLayout(text: String, content: @Composable () -> Unit) {
     }
 }
 
+/** A power hold over the full screen acts immediately, even if the chat bar has yet to scroll into view. */
+@Composable
+internal fun PowerMicrophone(showChat: () -> Unit) {
+    val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    val show by androidx.compose.runtime.rememberUpdatedState(showChat)
+    val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+    val screen = context.getSystemService(android.os.PowerManager::class.java)
+    fun unlocked() = screen.isInteractive && !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked
+    fun ready() = Outbox.draft.isEmpty() && Outbox.items.isEmpty() && Ear.installed(context) && !Dictation.recording
+
+    // A permission answer can arrive before resume, or after leaving the screen. It can only start, never send.
+    var asking by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (asking) {
+            asking = false
+            if (!granted) Dictation.of(context).notice = MICROPHONE_REFUSED
+            else if (unlocked() && ready()) Dictation.shown(context).start()
+        }
+    }
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) {
+        onStopOrDispose { asking = false }
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val handle: () -> Unit = handle@{
+            if (asking || !view.hasWindowFocus() || !unlocked()) return@handle
+            val message = Dictation.shown(context)
+            message.power {
+                if (!ready()) return@power
+                show()
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) message.start()
+                else {
+                    asking = true
+                    ask.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+        ConversationActivity.power = handle
+        onPauseOrDispose { if (ConversationActivity.power === handle) ConversationActivity.power = null }
+    }
+}
+
 internal const val MICROPHONE_REFUSED = "June may not use the microphone. Allow it for her in Android's settings."
 
 /** The bar while a spoken message is recorded, recognised, or kept: throw it away on the left, while it still can be, and stop or send on the right. */
