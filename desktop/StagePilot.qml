@@ -99,7 +99,6 @@ ShellRoot {
         else if (key === Qt.Key_Home) talk.scrollBy(-1e6);
         else if (key === Qt.Key_End || text === "n" || text === ".") talk.toNow();
         else if (key === Qt.Key_Return || key === Qt.Key_Enter) page.send();
-        else if (text === "/") talk.setFinding(true);
         else if (text === "a") page.arrive();
         else if (text === "v") page.auto = !page.auto;
         else if (text === "m") page.nextMotion();
@@ -188,7 +187,6 @@ ShellRoot {
     function replay(id: string): void { const i = loader.item.t.beats.findIndex(b => b.id === id); loader.item.replay(Talk.exchangeOf(loader.item.t.beats, i)); }
     function land(id: string): void { loader.item.landOn(loader.item.t.beats.findIndex(b => b.id === id)); }
     function filter(kind: string): void { loader.item.setFilter(kind); }
-    function find(words: string): void { if (!loader.item.finding) loader.item.setFinding(true); loader.item.type(words); }
     function scroll(by: int): void { loader.item.scrollBy(by); }
     function close(): void { loader.item.closeBand(); }
   }

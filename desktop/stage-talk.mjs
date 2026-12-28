@@ -144,31 +144,16 @@ export function shown(s) {
 	return { at, lead };
 }
 
-// ---- Finding ----
+// ---- What to show ----
 export const KINDS = { files: (b) => Boolean(b.files && b.files.length), yours: (b) => b.who === "user", crew: (b) => b.who === "clanker" };
-export const words = (query) => query.trim().toLowerCase().split(/\s+/).filter((w) => w !== "");
-/** Whether every word of the search is in a beat's own words, its files' names or its clanker's name. */
-export function hit(beat, terms) {
-	if (terms.length === 0) return false;
-	const hay = [beat.text, beat.name ?? ""].concat((beat.files ?? []).map((f) => f.name)).join(" ").toLowerCase();
-	return terms.every((w) => hay.includes(w));
-}
 /** Words that are not June's as rich text: exactly as they were written, so nothing in them reads as markup. */
 export const lettered = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ {2}/g, " &nbsp;").replace(/\n/g, "<br>");
-/** `html` with the search's words marked, never inside a tag or an entity. */
-export function marked(html, query, style) {
-	const terms = words(query).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-	if (terms.length === 0) return html;
-	const find = new RegExp(`(${terms.join("|")})`, "gi");
-	return html.split(/(<[^>]*>|&[a-z#0-9]+;)/i).map((part, i) => (i % 2 === 1 ? part : part.replace(find, `<span style="${style}">$1</span>`))).join("");
-}
 /**
  * How each met beat stands in the scroll: whether it shows, the day it opens, and the exchange its time replays (null for
  * none). `off` lists beats the stage is showing instead.
  */
-export function plan(s, { filter = "", query = "", finding = false, off = [] } = {}) {
-	const terms = words(query);
-	const sorting = finding && terms.length > 0 ? (b) => hit(b, terms) : filter ? KINDS[filter] : null;
+export function plan(s, { filter = "", off = [] } = {}) {
+	const sorting = filter ? KINDS[filter] : null;
 	const out = [];
 	let day = "";
 	for (const e of exchanges(s.beats)) for (const i of e) {

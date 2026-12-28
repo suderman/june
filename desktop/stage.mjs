@@ -7,6 +7,14 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const LISTENING = "idle-attentive";
 export const poseOf = (beat) => (beat.who === "june" && beat.pose ? beat.pose : LISTENING);
 
+/** How long a face stays after its line, in seconds, when it cannot blink. */
+export const HELD = 6;
+/** The drawing she idles in: the one she has, or if that has no eyes to close, the one she listens in. */
+export function idles(poses, pose) {
+	const has = (id) => Boolean(poses[id] && poses[id].eyes);
+	return !has(pose) && has(LISTENING) ? LISTENING : pose;
+}
+
 /** How a beat enters: a jolt snaps, anything else changes behind a blink. Reduced motion and beats met before just cut. */
 export function entrance(beat, act, motion, changes) {
 	if (!act || motion !== "full" || !changes) return "cut";

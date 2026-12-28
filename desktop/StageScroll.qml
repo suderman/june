@@ -47,12 +47,10 @@ FocusScope {
   // Where the reader is. `atFoot` follows their hand, never the talk growing or a picture loading under them.
   property bool atFoot: true
   property string filter: ""
-  property bool finding: false
-  property string query: ""
-  readonly property bool sorting: filter !== "" || (finding && query.trim() !== "")
+  readonly property bool sorting: filter !== ""
   property var held: null
   readonly property bool selecting: held !== null
-  readonly property bool away: !atFoot || filter !== "" || finding || band || selecting || hoursOpen
+  readonly property bool away: !atFoot || sorting || band || selecting || hoursOpen
   property bool hoursOpen: false
   property bool going: false
   // Back in the present by hand: the first thing missed is there to read, unspoken.
@@ -70,7 +68,7 @@ FocusScope {
     return out;
   }
   readonly property var plans: plan.map(p => JSON.stringify(p))
-  readonly property var plan: Talk.plan(t, { filter: filter, query: query, finding: finding, off: [] })
+  readonly property var plan: Talk.plan(t, { filter: filter, off: [] })
   // The rows made so far start at line `first`: the newest are made at once and the rest behind them, a few at a time.
   property int first: 0
   function rowOf(i) { return i >= first ? rows.itemAt(i - first) : null; }
@@ -213,7 +211,7 @@ FocusScope {
   function toNow() {
     going = true;
     if (held) { held.deselect(); held = null; }
-    keep = null; filter = ""; finding = false; query = ""; hoursOpen = false; atFoot = true;
+    keep = null; filter = ""; hoursOpen = false; atFoot = true;
     take(Talk.now(t));
     toEnd();
     going = false;
@@ -222,7 +220,7 @@ FocusScope {
   function send(beat) {
     going = true;
     if (held) { held.deselect(); held = null; }
-    keep = null; filter = ""; finding = false; query = ""; hoursOpen = false; atFoot = true;
+    keep = null; filter = ""; hoursOpen = false; atFoot = true;
     take(Talk.send(t, beat));
     toEnd();
     going = false;
@@ -239,23 +237,20 @@ FocusScope {
   property var keep: null
   function sort(change) { move(() => resort(change)); }
   function resort(change) {
-    if (!sorting && !finding && filter === "" && keep === null) keep = { y: view.contentY, foot: atFoot };
+    if (!sorting && keep === null) keep = { y: view.contentY, foot: atFoot };
     change();
     if (sorting) layOlder(0, 1e6);
     if (sorting) { atFoot = true; toEnd(); return; }
     if (keep === null) return;
     const k = keep;
-    if (!finding) keep = null;
+    keep = null;
     column.forceLayout();
     if (k.foot) { atFoot = true; toEnd(); } else { atFoot = false; view.go(k.y); }
   }
-  function setFilter(kind) { sort(() => { filter = filter === kind ? "" : kind; if (filter !== "") { finding = false; query = ""; } }); }
-  function setFinding(on) { sort(() => { finding = on; if (on) filter = ""; query = ""; }); if (on) Qt.callLater(find.focusField); }
-  function type(words) { find.text = words; }
-  function setQuery(words) { if (words !== query) sort(() => { query = words; }); }
+  function setFilter(kind) { sort(() => { filter = filter === kind ? "" : kind; }); }
   function landOn(i) { move(() => land(i)); }
   function land(i) {
-    keep = null; filter = ""; finding = false; query = ""; hoursOpen = false;
+    keep = null; filter = ""; hoursOpen = false;
     column.forceLayout();
     layOlder(i, 1e6);
     const r = rowOf(i);
@@ -303,7 +298,6 @@ FocusScope {
     width: body.scrollWidth; height: 44
     Item {
       id: whenButton
-      visible: !talk.finding
       width: whenText.width + 26; height: parent.height
       Accessible.role: Accessible.Button; Accessible.name: "Go to an hour"
       Accessible.onPressAction: talk.hoursOpen = !talk.hoursOpen
@@ -313,7 +307,6 @@ FocusScope {
       TapHandler { onTapped: talk.hoursOpen = !talk.hoursOpen }
     }
     Row {
-      visible: !talk.finding
       anchors { right: parent.right; verticalCenter: parent.verticalCenter }
       spacing: 6
       Repeater {
@@ -327,20 +320,7 @@ FocusScope {
           Accessible.role: Accessible.Button; Accessible.name: text + (talk.filter === modelData[0] ? ", on" : "")
         }
       }
-      PressTab { small: true; text: "Find"; onClicked: talk.setFinding(true); Accessible.role: Accessible.Button; Accessible.name: "Find words or a file" }
     }
-    FindField {
-      id: find
-      visible: talk.finding
-      width: parent.width - shut.width - 8; height: 38
-      anchors.verticalCenter: parent.verticalCenter
-      placeholder: "words, or a file's name"
-      onTextChanged: talk.setQuery(text)
-      onEscaped: talk.setFinding(false)
-      Connections { target: talk; function onFindingChanged() { find.text = ""; if (!talk.finding) { find.letGo(); talk.letGo(); } } }
-      Text { anchors { right: parent.right; rightMargin: 40; verticalCenter: parent.verticalCenter } visible: talk.sorting; text: talk.plan.filter(p => p.show).length + " found"; font.family: Theme.caption; font.pixelSize: 14; color: Theme.muted }
-    }
-    PressTab { id: shut; visible: talk.finding; small: true; anchors { right: parent.right; verticalCenter: parent.verticalCenter } text: "Done"; onClicked: talk.setFinding(false); Accessible.role: Accessible.Button; Accessible.name: "Close find" }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.rule }
   }
 
@@ -426,7 +406,7 @@ FocusScope {
           visible: talk.sorting && !talk.plan.some(p => p.show)
           width: parent.width; topPadding: 30
           horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-          text: talk.finding ? "Nothing has “" + talk.query.trim() + "” in it." : "Nothing here yet."
+          text: "Nothing here yet."
           font.family: Theme.caption; font.pixelSize: 16; color: Theme.muted
         }
         // June's place at the foot of the scroll. It keeps its height while she is away in a band, so nothing above moves.
@@ -544,7 +524,7 @@ FocusScope {
     id: nowButton
     readonly property bool inBand: talk.band && !talk.wide
     readonly property bool news: talk.waiting > 0
-    visible: !talk.hoursOpen && (!talk.atFoot || talk.sorting || talk.finding || talk.filter !== "" || inBand || (talk.wide && talk.band) || (talk.selecting && news))
+    visible: !talk.hoursOpen && (!talk.atFoot || talk.sorting || inBand || (talk.wide && talk.band) || (talk.selecting && news))
     width: 112; height: 40
     x: inBand ? body.width - width - 48 : body.scrollWidth - width - (talk.wide ? 20 : 8)
     y: body.y + (inBand ? view.height + 5 : body.height - height - 10)
@@ -649,7 +629,6 @@ FocusScope {
     if (held) held.deselect();
     else if (hoursOpen) hoursOpen = false;
     else if (band) closeBand();
-    else if (finding) setFinding(false);
     else if (filter !== "") setFilter(filter);
     else return false;
     return true;
@@ -661,7 +640,7 @@ FocusScope {
       count: t.beats.length, met: t.met, waiting: waiting, away: away, atFoot: atFoot, scene: t.scene.map(i => t.beats[i].id),
       play: p ? { list: p.list.map(i => t.beats[i].id), k: p.k, id: t.beats[p.list[p.k]].id, where: p.where, on: p.on, aloud: p.aloud } : null,
       voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, chimes: voice.chimes, heard: heard,
-      y: view.contentY, end: view.end, viewH: view.height, when: view.whenText, filter: filter, finding: finding, query: query, shows: plan.filter(p => p.show).length,
+      y: view.contentY, end: view.end, viewH: view.height, when: view.whenText, filter: filter, shows: plan.filter(p => p.show).length,
       selected: held ? held.selectedText : "", lit: lit, working: working, wide: wide, band: band, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, hours: hoursOpen, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
     });
   }

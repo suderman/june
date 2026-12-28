@@ -63,6 +63,8 @@ export function living(art) {
 			// A drawing whose mouth cannot move gives way to one that can, once she speaks.
 			speaks: b.who === "june" && pose && pose.eyes && !pose.mouth ? { wants: stage.LISTENING, pose: poses()[stage.LISTENING] } : null,
 			listening: poses()[stage.LISTENING] ?? null,
+			// The drawing she idles in, and how long the line's own stays after it is said.
+			idle: poses()[stage.idles(poses(), wants)] ?? null, held: stage.HELD,
 			crew: other ? crew(other, about) : null, crewSpeaks: b.who === "clanker",
 			play: t.play !== null, writing: b.writing === true,
 			// One still being written keeps its last piece back until that is whole.
@@ -81,7 +83,7 @@ export function living(art) {
 		close(id) { return delete screens[id]; },
 		/**
 		 * For screen ID, the conversation as ITEMS (the live view, or a past day's) have it: every line's id in order, the lines that
-		 * changed since the last read, and the stage. HOW: { past, today, attached, now, dark, filter, finding, query }.
+		 * changed since the last read, and the stage. HOW: { past, today, attached, now, dark, filter }.
 		 */
 		read(id, items, how) {
 			const my = screens[id];
@@ -102,7 +104,7 @@ export function living(art) {
 			else if (beats.length !== my.t.beats.length || beats.some((b, i) => b !== my.t.beats[i])) my.t = talk.reread(my.t, beats);
 			const ids = [], rows = {}, had = my.sent;
 			my.sent = {};
-			talk.plan(my.t, { filter: how.filter ?? "", finding: how.finding === true, query: how.query ?? "" }).forEach((p, i) => {
+			talk.plan(my.t, { filter: how.filter ?? "" }).forEach((p, i) => {
 				if (!p.show) return;
 				const r = row(my.t.beats[i], p, how), text = JSON.stringify(r);
 				ids.push(r.id); my.sent[r.id] = text;

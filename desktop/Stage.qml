@@ -40,6 +40,10 @@ Item {
   readonly property bool full: motion === "full"
   readonly property bool moving: motion !== "still" && stage.visible && width > 0
   property string pose: Stage.LISTENING
+  // The pose her line asked for, whatever she has relaxed into since, and when something was last said.
+  property string asked: ""
+  property bool relaxed: false
+  property real quietFrom: 0
   // June's line whose marks show: a beat behind the pose, so a face lands before its line.
   property var spoken: null
   property bool marksShown: true
@@ -64,13 +68,15 @@ Item {
   function perform(b, to, act) {
     const wasCrew = crew;
     beat = b; lead = to; acting = act; murmur = "";
-    const wants = Stage.poseOf(b);
+    asked = Stage.poseOf(b); relaxed = false; quietFrom = time;
+    // One she is only found in, not seen to say, has already passed: she idles.
+    const wants = act || motion === "still" ? asked : Stage.idles(poses, asked);
     figure.hold(wants);
     const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
-    if (how === "cut") settle();
+    if (how === "cut") settle(wants);
     else if (how === "jolt") {
-      settle();
+      settle(wants);
       marksShown = false;
       tall.x = 0.055; hop.v = -5; push.x = 0.05; hair.v = 9;
       burstFrom = time;
@@ -89,7 +95,7 @@ Item {
   function reread(b, to) {
     const wants = Stage.poseOf(b);
     lead = to;
-    if (wants !== pose && pending !== wants && b.who === "june") {
+    if (wants !== asked && b.who === "june") {
       // Only her drawing changes: what goes with her words stays up.
       const said = spoken !== null && spoken.id === b.id;
       perform(b, to, true);
@@ -111,23 +117,25 @@ Item {
   function turn(to) { pending = to; lids = [["half", time + 0.05], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]]; }
   function hush() { murmur = ""; }
   // Everything at rest on the current line, with nothing left over from the last.
-  function settle() {
+  function settle(to) {
     lids = []; pending = ""; figure.eyes = ""; figure.mouth = 0; robot.glow = 0;
-    pose = beat ? Stage.poseOf(beat) : Stage.LISTENING; spoken = beat && beat.who === "june" ? beat : null; marksShown = true; burstFrom = -10;
+    const wants = beat ? Stage.poseOf(beat) : Stage.LISTENING;
+    pose = to || (motion === "still" ? wants : Stage.idles(poses, wants)); relaxed = pose !== wants;
+    spoken = !relaxed && beat && beat.who === "june" ? beat : null; marksShown = true; burstFrom = -10;
     for (const p of [hop, tall, push, hair, nod, flight]) { p.x = 0; p.v = 0; }
     rest();
   }
   function rest() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.stretch = 1; camera.push = 0; landed = true; robot.offX = 0; robot.offY = 0; }
   function swap() {
-    pose = pending; pending = ""; spoken = beat && beat.who === "june" ? beat : null;
+    pose = pending; pending = ""; spoken = !relaxed && beat && beat.who === "june" ? beat : null;
     hop.x = 0.05; hop.v = -0.3; hair.v = pose === Stage.LISTENING ? 2.5 : 4; tall.x = -0.018;
     markBeat.restart();
   }
   Timer { id: markBeat; interval: 190; onTriggered: stage.marksShown = true }
 
   // One clock, on twos: the drawing changes twelve times a second for a face and twenty-four for a bend. Still has none.
-  onMovingChanged: if (!moving) settle()
-  onMotionChanged: settle()
+  onMovingChanged: if (!moving) settle("")
+  onMotionChanged: settle("")
   Timer {
     id: clock
     property real was: 0
@@ -155,6 +163,9 @@ Item {
     if (heard) level = Stage.lips(mouths[beat.id]?.mouth, voice.frame());
     else if (murmur !== "") { const f = Math.floor((time - murmurFrom) * 12); if (f >= murmur.length) murmur = ""; else level = Stage.lips(murmur, f); }
     const june = beat !== null && beat.who === "june";
+    // With nothing more to say, a face that cannot blink gives way to one that can.
+    if (heard || subtitle !== null || murmur !== "") quietFrom = time;
+    else if (time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && Stage.idles(poses, pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
     figure.mouth = june && pending === "" ? level : 0;
     robot.glow += ((heard && crewSpeaks ? 0.25 + level * 0.19 : 0) - robot.glow) * Math.min(1, dt * 14);
     // Weight.

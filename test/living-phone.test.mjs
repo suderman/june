@@ -48,7 +48,6 @@ test("whole days stand in front of the live view once, and a past day stands alo
 	assert.deepEqual(comic.read(me, [june("p", "Then.", at(9, 0) - 5 * 864e5)], { ...HOW, past: "2026-04-27" }).ids, ["p"]);
 	assert.deepEqual(comic.read(me, live, HOW).ids, ["a", "1", "2", "3"]);
 	assert.deepEqual(comic.read(me, live, { ...HOW, filter: "yours" }).ids, ["1"]);
-	assert.deepEqual(comic.read(me, live, { ...HOW, finding: true, query: "thre" }).ids, ["3"]);
 });
 
 test("her drawings come with their cels, and files with where the daemon serves them", () => {

@@ -29,9 +29,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,14 +47,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -62,6 +59,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -111,6 +110,9 @@ private class Drawing(spec: JSONObject) {
     }
 }
 
+/** How long she goes on breathing and blinking on a phone with nothing said, about three blinks. */
+private const val IdleSeconds = 10f
+
 private val Mouths = listOf("", "small", "teeth", "mid", "wide")
 
 /** A damped spring toward 0, as desktop/stage.mjs `spring`. */
@@ -146,6 +148,7 @@ private class Acting {
     private var pending: Drawing? = null
     private var lids = ArrayDeque<Pair<String, Float>>()
     private var blinkAt = 2.5f
+    private var quietFrom = 0f
     private val hop = Spring()
     private val tall = Spring()
     private val hair = Spring()
@@ -159,6 +162,8 @@ private class Acting {
         pending = to
         lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.13f, "swap" to time + 0.13f, "shut" to time + 0.2f, "half" to time + 0.27f))
     }
+    /** Nothing is on its way: she can stop where she is, eyes open. */
+    val restful get() = pending == null && lids.isEmpty() && mouth == 0
     fun fly() { flight.x = 1f; flight.v = 0f }
     fun rest() {
         pending?.let { drawing = it }
@@ -167,9 +172,13 @@ private class Acting {
         tick++
     }
 
-    /** One drawing of the clock: DT seconds on, her mouth at LEVEL, FACE her face's height; READY says a drawing can be cut to. */
-    fun play(dt: Float, level: Int, face: Float, ready: (Drawing) -> Boolean) {
+    /**
+     * One drawing of the clock: DT seconds on, her mouth at LEVEL, FACE her face's height; READY says a drawing can be cut to.
+     * HELD seconds after the last BUSY one she relaxes into IDLE.
+     */
+    fun play(dt: Float, level: Int, face: Float, busy: Boolean, idle: Drawing?, held: Float, ready: (Drawing) -> Boolean) {
         time += dt
+        if (busy) quietFrom = time else if (time > quietFrom + held && lids.isEmpty()) turn(idle, true)
         if (lids.isEmpty() && time > blinkAt) {
             lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.14f, "half" to time + 0.2f))
             blinkAt = time + if (Math.random() < 0.15) 0.45f else (2.4 + Math.random() * 3.6).toFloat()
@@ -245,10 +254,11 @@ private fun Stage(scene: JSONObject, working: String, stand: JSONObject, acting:
     val faceX = place.getDouble("faceX").toFloat() * density
     val faceY = place.getDouble("faceY").toFloat() * density
     val listening = remember(scene.optJSONObject("listening")?.toString()) { scene.optJSONObject("listening")?.let(::Drawing) }
+    val idle = remember(scene.optJSONObject("idle")?.toString()) { scene.optJSONObject("idle")?.let(::Drawing) }
     val wanted = remember(scene.optJSONObject("pose")?.toString()) { scene.optJSONObject("pose")?.let(::Drawing) }
     // Her pictures by url: the stills of the drawings in use, and the cels and motion map of those that have them.
     val art = remember(avatar, artVersion) { androidx.compose.runtime.mutableStateMapOf<String, ImageBitmap>() }
-    val want = listOfNotNull(listening, wanted, acting.drawing).distinct()
+    val want = listOfNotNull(listening, wanted, idle, acting.drawing).distinct()
     LaunchedEffect(want, face, artVersion) {
         for (d in want) {
             val unit = face / (d.face[3] * d.size[1])
@@ -269,7 +279,8 @@ private fun Stage(scene: JSONObject, working: String, stand: JSONObject, acting:
     LaunchedEffect(line, wanted) {
         val act = playing && moving && acted.isNotEmpty()
         acted = line
-        acting.turn(wanted, act)
+        // A line she is only found with, not seen to say, has already passed: she idles.
+        acting.turn(if (act || playing || !moving) wanted else idle, act)
         val crew = scene.optJSONObject("crew")?.optString("name").orEmpty() + scene.optJSONObject("crew")?.optString("harness").orEmpty()
         if (act && crew.isNotEmpty() && crew != crewed) acting.fly()
         crewed = crew
@@ -284,20 +295,26 @@ private fun Stage(scene: JSONObject, working: String, stand: JSONObject, acting:
     }
     var since by remember { mutableStateOf(0f) }
     LaunchedEffect(acting.cue, line) { since = acting.time }
-    LaunchedEffect(moving, face) {
+    // On a phone she idles for a while and then holds still, until something is said or she comes into view again.
+    var seen by remember { mutableStateOf(false) }
+    val up by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val awake = seen && up.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val busy = playing || working.isNotEmpty()
+    LaunchedEffect(moving, face, awake, busy, line, wanted) {
         if (!moving) { acting.rest(); return@LaunchedEffect }
         var was = 0L
-        while (true) {
+        val from = acting.time
+        while (awake && (busy || acting.time < from + IdleSeconds || !acting.restful)) {
             // Twenty-four drawings a second, however fast the screen is, and none while it is off.
             delay(38)
             withFrameNanos { now ->
                 val dt = if (was == 0L) 0.041f else ((now - was) / 1e9f).coerceIn(0f, 0.5f)
                 was = now
-                acting.play(dt, level.value(acting.time - since), face, ready)
+                acting.play(dt, level.value(acting.time - since), face, busy, idle, scene.optDouble("held").toFloat(), ready)
             }
         }
     }
-    Box(modifier.clipToBounds().background(Style.color(room.getString("ground")))) {
+    Box(modifier.onGloballyPositioned { seen = it.boundsInWindow().height > it.size.height / 4f }.clipToBounds().background(Style.color(room.getString("ground")))) {
         SceneView(room, avatar, artVersion)
         val figure = room.getJSONObject("figure")
         val filter = remember(room.getString("grade"), figure.toString()) { figureFilter(room) }
@@ -438,8 +455,6 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
     val acting = remember { Acting() }
     var filter by remember { mutableStateOf("") }
-    var finding by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
     var ids by remember { mutableStateOf(listOf<String>()) }
     val rows = remember { androidx.compose.runtime.mutableStateMapOf<String, JSONObject>() }
     var scene by remember { mutableStateOf<JSONObject?>(null) }
@@ -450,10 +465,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     var atFoot by remember { mutableStateOf(true) }
     var lit by remember { mutableStateOf("") }
     var reading by remember { mutableStateOf(false) }
-    val sorting = filter.isNotEmpty() || query.isNotBlank()
+    val sorting = filter.isNotEmpty()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    // The whole talk again. The field lets go first: taken away with the focus on it, it would pass that to the next page's.
-    fun whole() { focus.clearFocus(); filter = ""; finding = false; query = "" }
+    // The whole talk again. Focus lets go first, or the hours give it back to a line, which scrolls itself into view.
+    fun whole() { focus.clearFocus(); filter = "" }
 
     LaunchedEffect(art) { if (art > 0) avatar.cels()?.let { decisions.callOrNull("living.setCels", it) } }
     androidx.compose.runtime.DisposableEffect(link) { link.scrollWanted = true; onDispose { link.scrollWanted = false } }
@@ -471,7 +486,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     }
     val past = link.past
     val how = JSONObject().put("past", past?.date ?: "").put("today", link.today).put("attached", "").put("dark", palette.neon)
-        .put("filter", filter).put("finding", finding).put("query", query)
+        .put("filter", filter)
     LaunchedEffect(art, screen, reading, days, link.shownItems, link.shownState, how.toString()) {
         // What a read hands over it does not hand over again, so one begun is seen through though a newer one waits.
         if (art > 0 && screen > 0 && reading) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) read@{
@@ -518,7 +533,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (hand, more) -> if (hand) atFoot = !more }
     }
     // Back leaves a list of finds before it leaves June, and a day opens whole.
-    if (sorting || finding) androidx.activity.compose.BackHandler { whole(); atFoot = true }
+    if (sorting) androidx.activity.compose.BackHandler { whole(); atFoot = true }
     LaunchedEffect(link.landing) { whole() }
     var landed by remember { mutableIntStateOf(-1) }
     var goingTo by remember { mutableStateOf("") }
@@ -550,8 +565,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         LocalPalette provides palette,
     ) {
         Column(modifier) {
-            Bar(filter, finding, query, atFoot && !sorting && !finding, { decisions.callOrNull("living.hours", screen) }, palette, onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; atFoot = true },
-                onFind = { whole(); finding = it; atFoot = true }, onQuery = { query = it }, onHour = { whole(); goingTo = it })
+            Bar(filter, atFoot && !sorting, { decisions.callOrNull("living.hours", screen) }, palette, onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; atFoot = true },
+                onHour = { whole(); goingTo = it })
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val width = maxWidth.value
                 val tall = maxHeight.value
@@ -623,38 +638,27 @@ private fun Key(label: String, strong: Boolean, palette: Style.Palette, modifier
 
 /** Above the scroll: the hours to go to, and what to show. */
 @Composable
-private fun Bar(filter: String, finding: Boolean, query: String, present: Boolean, hoursOf: suspend () -> String?, palette: Style.Palette, onFilter: (String) -> Unit, onFind: (Boolean) -> Unit, onQuery: (String) -> Unit, onHour: (String) -> Unit) {
+private fun Bar(filter: String, present: Boolean, hoursOf: suspend () -> String?, palette: Style.Palette, onFilter: (String) -> Unit, onHour: (String) -> Unit) {
     var hours by remember { mutableStateOf<JSONArray?>(null) }
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        if (finding) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            Box(Modifier.weight(1f).background(palette.surface, RoundedCornerShape(18.dp)).border(1.5.dp, palette.line, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                if (query.isEmpty()) Text("find words", style = palette.type.body.copy(color = palette.muted))
-                BasicTextField(query, onQuery, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, textStyle = palette.type.body.copy(color = palette.surfaceInk), cursorBrush = SolidColor(palette.surfaceInk))
-            }
-            Key("Close", false, palette) { onFind(false) }
-        } else {
-            Box(Modifier.weight(1f)) {
-                Text(
-                    (if (present) "Now" else "Hours") + " ▾", Modifier.clickable(role = Role.Button) { scope.launch { hours = hoursOf()?.let { JSONArray(it) } } }.padding(vertical = 8.dp),
-                    style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.pageInk),
-                )
-                androidx.compose.material3.DropdownMenu(hours != null, { hours = null }) {
-                    val all = hours ?: JSONArray()
-                    for (i in all.length() - 1 downTo 0) {
-                        val h = all.getJSONObject(i)
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Column { Text("${h.optString("day")}, ${h.optString("hour")} · ${h.optInt("count")}", fontWeight = FontWeight.Bold); Text(h.optString("text"), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                            onClick = { hours = null; onHour(h.getString("id")) },
-                        )
-                    }
+        Box(Modifier.weight(1f)) {
+            Text(
+                (if (present) "Now" else "Hours") + " ▾", Modifier.clickable(role = Role.Button) { scope.launch { hours = hoursOf()?.let { JSONArray(it) } } }.padding(vertical = 8.dp),
+                style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.pageInk),
+            )
+            androidx.compose.material3.DropdownMenu(hours != null, { hours = null }) {
+                val all = hours ?: JSONArray()
+                for (i in all.length() - 1 downTo 0) {
+                    val h = all.getJSONObject(i)
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Column { Text("${h.optString("day")}, ${h.optString("hour")} · ${h.optInt("count")}", fontWeight = FontWeight.Bold); Text(h.optString("text"), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                        onClick = { hours = null; onHour(h.getString("id")) },
+                    )
                 }
             }
-            for ((name, kind) in listOf("Files" to "files", "Yours" to "yours", "Crew" to "crew")) Key(name, filter == kind, palette) { onFilter(kind) }
-            Key("Find", false, palette) { onFind(true) }
         }
+        for ((name, kind) in listOf("Files" to "files", "Yours" to "yours", "Crew" to "crew")) Key(name, filter == kind, palette) { onFilter(kind) }
     }
 }
 

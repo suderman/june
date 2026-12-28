@@ -36,3 +36,11 @@ test("she listens while the user or a clanker speaks", () => {
 	assert.equal(Stage.poseOf({ who: "june", pose: "x" }), "x");
 	assert.equal(Stage.poseOf({ who: "june" }), Stage.LISTENING);
 });
+
+test("she idles in a drawing that can blink", () => {
+	const poses = { "idle-attentive": { eyes: {} }, grin: { eyes: {} }, stern: { eyes: null } };
+	assert.equal(Stage.idles(poses, "grin"), "grin");
+	assert.equal(Stage.idles(poses, "stern"), "idle-attentive");
+	assert.equal(Stage.idles(poses, "unknown"), "idle-attentive");
+	assert.equal(Stage.idles({ "idle-attentive": { eyes: null }, stern: { eyes: null } }, "stern"), "stern", "with no eyes anywhere she keeps her face");
+});

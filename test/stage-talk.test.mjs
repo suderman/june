@@ -97,22 +97,11 @@ test("a reply to what the user sent stands with it; what they had not met is kep
 	assert.deepEqual(Talk.replay(s, [8]).missed, {});
 });
 
-test("filters and search show single lines, each with its exchange to replay; waiting ones are left out", () => {
+test("filters show single lines, each with its exchange to replay; waiting ones are left out", () => {
 	const s = Talk.arrive(Talk.open([b("j0", "9:00", { files: [{ name: "gate-post.jpg" }] }), b("a0", "9:00", { text: "The post is oak." }), b("c0", "9:20", { name: "Biggs" })]), [b("n0", "10:00", { text: "post" })], true);
 	const shows = (view) => Talk.plan(s, view).map((p) => p.show);
-	assert.deepEqual(shows({ finding: true, query: "GATE post" }), [true, false, false]);
-	assert.deepEqual(shows({ finding: true, query: "post" }), [true, true, false]);
-	assert.deepEqual(shows({ finding: true, query: "biggs" }), [false, false, true]);
-	assert.deepEqual(shows({ finding: true, query: "" }), [true, true, true]);
 	assert.deepEqual([shows({ filter: "files" }), shows({ filter: "yours" }), shows({ filter: "crew" })], [[true, false, false], [true, false, false], [false, false, true]]);
-	assert.deepEqual(Talk.plan(s, { finding: true, query: "oak" })[1].plays, [0, 1]);
-});
-
-test("a search marks its words in the text, never in a tag or an entity", () => {
-	const html = 'a <a href="https://x.org/amp">amp</a> &amp; Ampère';
-	assert.equal(Talk.marked(html, "amp", "S"), 'a <a href="https://x.org/amp"><span style="S">amp</span></a> &amp; <span style="S">Amp</span>ère');
-	assert.equal(Talk.marked(html, "  ", "S"), html);
-	assert.equal(Talk.marked("(1) a+b", "a+b (1", "S"), '<span style="S">(1</span>) <span style="S">a+b</span>');
+	assert.deepEqual(Talk.plan(s, { filter: "yours" })[0].plays, [0, 1]);
 });
 
 test("the hours name the user's first words and count files; days are ruled once", () => {

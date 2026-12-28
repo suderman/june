@@ -92,7 +92,7 @@ Item {
         x: 15; y: 10
         width: Math.min(natural.implicitWidth + 2, bubble.inside)
         visible: row.beat.text !== ""
-        text: !bubble.visible ? "" : Talk.marked(row.his ? Talk.lettered(row.beat.text) : Strip.markup(row.beat.text, row.host.lettering), row.host.finding ? row.host.query : "", "background-color:" + Theme.highlight)
+        text: !bubble.visible ? "" : (row.his ? Talk.lettered(row.beat.text) : Strip.markup(row.beat.text, row.host.lettering))
         textFormat: TextEdit.RichText
         readOnly: true; selectByMouse: true
         wrapMode: TextEdit.Wrap
