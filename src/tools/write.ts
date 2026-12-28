@@ -5,7 +5,8 @@ import { lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import type { Config } from "../config.ts";
 import { TaskCommands } from "../task-commands.ts";
-import { writable } from "./dispatch.ts";
+import type { RunnerHub } from "../runners.ts";
+import { Dispatch, type TaskUpdate, writable } from "./dispatch.ts";
 import { type Run, runProcess } from "./herdr.ts";
 import { locate, type Org, outline, parseHeading } from "./org.ts";
 import { user } from "../user.ts";
@@ -26,23 +27,15 @@ export type NewTask = {
 	todo?: boolean;
 };
 
-export type TaskUpdate = {
-	file: string;
-	heading: string;
-	revision: string;
-	title?: string;
-	scope?: string;
-	note: string;
-	key: string;
-};
-
 export class OrgWrites {
+	readonly #dispatch: Dispatch;
 	readonly #org: Org;
 	readonly #config: Config;
 	readonly #commands: TaskCommands;
 	readonly #created: CreatedTasks | undefined;
 
-	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), created?: CreatedTasks) {
+	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), created?: CreatedTasks, runners?: Pick<RunnerHub, "command">) {
+		this.#dispatch = new Dispatch(org, config, run, commands, runners);
 		this.#org = org;
 		this.#config = config;
 		this.#commands = commands;
@@ -85,20 +78,8 @@ export class OrgWrites {
 		return { file: this.#org.rel(path), heading: out.trim().split("\n")[0], written: true };
 	}
 
-	/** Update only title/Scope under the dispatcher's lock, with revision and replay guards. */
-	async updateTask(request: TaskUpdate) {
-		const path = await writable(this.#org, this.#config, request.file);
-		const { file: _, heading, key, ...spec } = request;
-		const out = await this.#commands.edit(["update-task", path, heading, JSON.stringify({ ...spec, request: key })], 120_000).catch((error: Error) => {
-			if (/usage: org-edit/.test(error.message) && !/update-task FILE HEADING JSON/.test(error.message))
-				throw new Error(`The installed org-edit cannot update task content yet and wrote nothing; ${user()} needs to update June's Nix input and activate the updated Org commands. Do not bypass it with text edits.`);
-			throw error;
-		});
-		try {
-			return { file: this.#org.rel(path), ...JSON.parse(out.trim().split("\n").at(-1)!) };
-		} catch (cause) {
-			throw new Error("org-edit update-task did not return a result; re-read the task before retrying", { cause });
-		}
+	updateTask(request: TaskUpdate) {
+		return this.#dispatch.updateTask(request);
 	}
 
 	/** Set or clear SCHEDULED or DEADLINE through Org. */
@@ -115,8 +96,8 @@ export class OrgWrites {
 
 const WHEN = "As org-edit takes it: a date (2026-10-30, +3d, fri, today), an optional time or range (14:00, 9:00-10:30), and optional repeater or warning cookies (+1w, .+1d, -2d)";
 
-export function createOrgWriteExtension(config: Config, org: Org, instance: string, run: Run = runProcess, commands = new TaskCommands(run), created?: CreatedTasks): Extension {
-	const writes = new OrgWrites(org, config, run, commands, created);
+export function createOrgWriteExtension(config: Config, org: Org, instance: string, run: Run = runProcess, commands = new TaskCommands(run), created?: CreatedTasks, runners?: Pick<RunnerHub, "command">): Extension {
+	const writes = new OrgWrites(org, config, run, commands, created, runners);
 	const json = (value: unknown) => ({ output: [{ type: "text" as const, text: JSON.stringify(value, null, 1) }] });
 	const file = str({ description: "Agenda Org file under ~/org, as org_search returns it" });
 	const heading = str({ description: 'Exact title, outline path such as "Parent / Title", or id:UUID' });
@@ -158,7 +139,7 @@ export function createOrgWriteExtension(config: Config, org: Org, instance: stri
 			}),
 			defineTool({
 				name: "org_update_task",
-				description: `Correct an existing task's stale title and/or Scope when ${user()} asks to organize or update their work. Read the whole task with org_read_task first and pass its revision. Keeps state, priority, tags, dates, prerequisites, checklist and history; records replaced content and the reason in its LOGBOOK. scope replaces only a direct Scope section's prose. If none exists, it replaces the heading's own prose below metadata with a new direct Scope section ahead of child sections, which a live-content or deployment approval needs. Old prose stays in its LOGBOOK. Never expand permissions, waive approval gates or rewrite what its LOGBOOK recorded. Refuses AUTO, WORK, DONE, active/unknown agents and review-contract tasks; to change a queued AUTO task, park it first with org_pause_task, then update it and requeue it with org_resume_task yourself. Stop/reconcile active work first; this tool never resumes or launches anything. A remote task needs that host's June. Requires updated installed org-edit; never bypass a refusal with raw edits.`,
+				description: `Correct an existing task's stale title and/or Scope when ${user()} asks to organize or update their work. Read the whole task with org_read_task first and pass its revision. Keeps state, priority, tags, dates, prerequisites, checklist and history; records replaced content and the reason in its LOGBOOK. scope replaces only a direct Scope section's prose. If none exists, it replaces the heading's own prose below metadata with a new direct Scope section ahead of child sections, which a live-content or deployment approval needs. Old prose stays in its LOGBOOK. Never expand permissions, waive approval gates or rewrite what its LOGBOOK recorded. Queued AUTO permits only a rename. Refuses WORK, DONE, active/unknown agents and review-contract tasks; to change a queued AUTO task, park it first with org_pause_task, then update it and requeue it with org_resume_task yourself. Stop/reconcile active work first; this tool never resumes or launches anything. For a remote task use id:UUID. Its owning runner must support update-task. Wait for sync and read the changed task again before resuming. Requires updated installed org-edit; never bypass a refusal with raw edits.`,
 				parameters: obj({
 					file,
 					heading,

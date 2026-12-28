@@ -15,6 +15,7 @@ import { readDocument } from "./document.ts";
 import { readMedia } from "./media.ts";
 import { speechWorker } from "./synthesis.ts";
 import { give, given, hold, keep, recording, voiceDir } from "./voice.ts";
+import type { TaskUpdate } from "./tools/dispatch.ts";
 import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -36,7 +37,7 @@ export type RunnerLinkOptions = {
 	runLog?: string;
 	/** Where quota snapshots are kept, the file `june accounts` reads on a worker host; none without it. */
 	quotaFile?: string;
-	/** The four commands; without them the runner says it supports none. */
+	/** The commands; without them the runner says it supports none. */
 	commands?: OwnerCommands;
 	/** Whether it answers read-media (src/media.ts) and read-document (src/document.ts) from this home's folders. */
 	media?: boolean;
@@ -343,6 +344,7 @@ export function runnerUrl(daemonHost: string, daemonUrl?: string, env: NodeJS.Pr
 const FIELDS: Record<OwnerOp, readonly string[]> = {
 	"stop-task": [],
 	"pause-task": [],
+	"update-task": ["title", "scope"],
 	"reassign-task": ["agents"],
 	"reschedule-task": ["scheduled"],
 	"remove-dependencies": ["expected", "remove"],
@@ -350,6 +352,7 @@ const FIELDS: Record<OwnerOp, readonly string[]> = {
 
 /** What the owner's side needs of June's dispatch tools (src/tools/dispatch.ts Dispatch). */
 export type OwnerDispatch = {
+	updateTask(request: TaskUpdate): Promise<unknown>;
 	stop(request: { file: string; heading: string; revision: string; note: string; key: string }): Promise<unknown>;
 	pause(request: { file: string; heading: string; revision: string; note: string; key: string }): Promise<unknown>;
 	reassign(request: { file: string; heading: string; revision: string; note: string; key: string; agents: readonly string[] }): Promise<unknown>;
@@ -406,6 +409,13 @@ export function ownerCommands(options: {
 				return options.dispatch.stop(base);
 			case "pause-task":
 				return options.dispatch.pause(base);
+			case "update-task":
+				if (request.title === undefined && request.scope === undefined) throw new Error("update-task needs title and/or scope");
+				return options.dispatch.updateTask({
+					...base,
+					...(request.title === undefined ? {} : { title: text(request.title, "title") }),
+					...(request.scope === undefined ? {} : { scope: text(request.scope, "scope", 30_000) }),
+				});
 			case "reassign-task":
 				return options.dispatch.reassign({ ...base, agents: list(request.agents, "agents") });
 			case "reschedule-task":

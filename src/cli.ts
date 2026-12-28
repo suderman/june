@@ -425,7 +425,7 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 			const herdr = new Herdr(config.herdr);
 			const defaultHost = config.dispatch.host ?? config.dispatch.hosts[0]!;
 			commands = ownerCommands({
-				dispatch: { stop: (r) => dispatch.stop(r), pause: (r) => dispatch.pause(r), reassign: (r) => dispatch.reassign(r), reschedule: (r) => dispatch.reschedule(r), removeDependencies: (r) => dispatch.removeDependencies(r, herdr) },
+				dispatch: { updateTask: (r) => dispatch.updateTask(r), stop: (r) => dispatch.stop(r), pause: (r) => dispatch.pause(r), reassign: (r) => dispatch.reassign(r), reschedule: (r) => dispatch.reschedule(r), removeDependencies: (r) => dispatch.removeDependencies(r, herdr) },
 				read: (file, heading) => org.read(file, heading),
 				host,
 				defaultHost,

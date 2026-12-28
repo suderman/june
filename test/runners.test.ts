@@ -20,6 +20,7 @@ import { appendRunEvent, mirrorFile, mirrorRunEvents, readRunLog, runLogFile } f
 import type { Logger } from "../src/runtime.ts";
 import { clankerCards, Dispatch } from "../src/tools/dispatch.ts";
 import type { Herdr } from "../src/tools/herdr.ts";
+import { OrgWrites } from "../src/tools/write.ts";
 import { Org } from "../src/tools/org.ts";
 import { tempDir, testConfig, until } from "./helpers.ts";
 
@@ -120,7 +121,7 @@ async function twoHosts(options: { commands?: boolean; quota?: (refresh: boolean
 	const kitDispatch = new Dispatch(kit.org, kit.config, kit.run, undefined, hub);
 	const cogDispatch = new Dispatch(cog.org, cog.config, cog.run);
 	const commands = ownerCommands({
-		dispatch: { stop: (r) => cogDispatch.stop(r), pause: (r) => cogDispatch.pause(r), reassign: (r) => cogDispatch.reassign(r), reschedule: (r) => cogDispatch.reschedule(r), removeDependencies: (r) => cogDispatch.removeDependencies(r, idleHerdr) },
+		dispatch: { updateTask: (r) => cogDispatch.updateTask(r), stop: (r) => cogDispatch.stop(r), pause: (r) => cogDispatch.pause(r), reassign: (r) => cogDispatch.reassign(r), reschedule: (r) => cogDispatch.reschedule(r), removeDependencies: (r) => cogDispatch.removeDependencies(r, idleHerdr) },
 		read: (file, heading) => cog.org.read(file, heading),
 		host: "cog",
 		defaultHost: "kit",
@@ -164,6 +165,31 @@ async function twoHosts(options: { commands?: boolean; quota?: (refresh: boolean
 }
 
 const base = { file: FILE, heading: "id:resume123", key: "inst:remote1" };
+
+test("only the owner changes a paused task's Scope, under the same revision and replay guards", { skip: !hasEmacs }, async (t) => {
+	const f = await twoHosts();
+	t.after(f.cleanup);
+	const writes = new OrgWrites(f.kit.org, f.kit.config, f.kit.run, undefined, undefined, f.hub);
+	const before = cogTask("HOLD").replace(/:SESSIONS:[\s\S]*?:END:\n/, "");
+	await f.write(before);
+	const request = { ...base, revision: await f.kit.revision(), note: "Correct the brief.", scope: "Check access.\n- Keep permissions.", title: "Verify access" };
+	const result = await writes.updateTask(request);
+	assert.deepEqual([result.state, result.written, result.host, result.via], ["HOLD", true, "cog", "runner"]);
+	const after = await readFile(f.cog.project, "utf8");
+	assert.match(after, /^\* HOLD Verify access\nSCHEDULED:/m);
+	assert.ok(after.includes("** Scope\n" + request.scope));
+	assert.match(after, /Previous content .*Keep this scope/);
+	assert.match(after, /^:DEPENDS: id:drop id:keep$/m);
+	assert.equal((await writes.updateTask(request)).written, false);
+	await assert.rejects(writes.updateTask({ ...request, scope: "Other." }), /key reused with different content/);
+	await assert.rejects(writes.updateTask({ ...request, key: "inst:stale" }), /cog: [\s\S]*revision changed/);
+	assert.equal(await readFile(f.cog.project, "utf8"), after);
+	assert.equal(await readFile(f.kit.project, "utf8"), before);
+	await f.write(cogTask());
+	await assert.rejects(writes.updateTask({ ...request, revision: await f.kit.revision(), key: "inst:queued" }), /pause a queued task/);
+	assert.equal(await readFile(f.cog.project, "utf8"), cogTask());
+	assert.deepEqual(f.kit.calls, []);
+});
 
 test("a queued cog task is reassigned, rescheduled and freed of a prerequisite by cog's runner, in cog's copy alone", { skip: !hasEmacs }, async (t) => {
 	const f = await twoHosts();
@@ -254,6 +280,7 @@ test("with cog disconnected, asleep or older, every command is refused with noth
 	const text = await readFile(f.cog.project, "utf8");
 	const revision = await f.kit.revision();
 	const all = () => [
+		() => f.kitDispatch.updateTask({ ...base, revision, title: "New title", note: "Rename it." }),
 		() => f.kitDispatch.reassign({ ...base, revision, agents: ["pi"], note: "Jon asked for pi." }),
 		() => f.kitDispatch.reschedule({ ...base, revision, scheduled: "2036-11-20 11:38", note: "Morning." }),
 		() => f.kitDispatch.removeDependencies({ ...base, expected: "AUTO", revision, remove: ["id:drop"], note: "Drop Drop." }, idleHerdr),
@@ -348,11 +375,15 @@ test("only the paired device of a runner host's own name may be its runner; othe
 	// The client protocol's socket carries no runner commands at all.
 	assert.equal(f.hub.status().length, 1);
 
-	// The owner's checks: only the four commands and their own fields, and only for a task its copy says is its own.
+	// The owner's checks: only the supported commands and their own fields, and only for a task its copy says is its own.
 	await assert.rejects(f.commands("reassign-task", { ...base, revision: "x", note: "n", agents: ["pi"], argv: ["rm"] }), /takes no field argv/);
 	await assert.rejects(f.commands("stop-task", { ...base, heading: "Existing thread", revision: "x", note: "n" }), /id:UUID/);
+	const update = { ...base, revision: "a".repeat(64), note: "Change it.", scope: "Check access." };
+	await assert.rejects(f.commands("update-task", { ...update, state: "AUTO" }), /takes no field state/);
+	await assert.rejects(f.commands("update-task", { ...update, heading: "Existing thread" }), /id:UUID/);
 	await assert.rejects(f.commands("exec" as never, {}), /not a runner command: exec/);
 	await f.write(cogTask("AUTO", "kit"));
+	await assert.rejects(f.commands("update-task", update), /cannot prove it owns it/);
 	await assert.rejects(f.commands("reassign-task", { ...base, revision: "x", note: "n", agents: ["pi"] }), /cog's copy of the task says it runs on kit, so cog cannot prove it owns it; nothing was changed/);
 	await assert.rejects(f.commands("reassign-task", { ...base, heading: "id:missing1", revision: "x", note: "n", agents: ["pi"] }), /cog cannot read the task in its own copy of Org/);
 });

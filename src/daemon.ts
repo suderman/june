@@ -219,7 +219,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			...(hass ? [createHomeAssistantExtension(hass)] : []),
 			createCodingExtension(),
 			createOrgExtension(config, org),
-			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created),
+			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created, runners),
 			createHerdrExtension(config, herdr),
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onStarted: () => void boards?.agents(0).catch(() => {}) }),
 			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created, watcher)] : []),

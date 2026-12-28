@@ -310,6 +310,16 @@ export type RemoveDependenciesRequest = {
 	key: string;
 };
 
+export type TaskUpdate = {
+	file: string;
+	heading: string;
+	revision: string;
+	title?: string;
+	scope?: string;
+	note: string;
+	key: string;
+};
+
 export class Dispatch {
 	readonly #org: Org;
 	readonly #config: Config;
@@ -319,7 +329,7 @@ export class Dispatch {
 	readonly #runners: Pick<RunnerHub, "command"> | undefined;
 	readonly #created: CreatedTasks | undefined;
 
-	/** RUNNERS, the runner channel (src/runners.ts), takes the four commands for a task another dispatch host owns. */
+	/** RUNNERS, the runner channel (src/runners.ts), takes commands for a task another dispatch host owns. */
 	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), runners?: Pick<RunnerHub, "command">, created?: CreatedTasks) {
 		this.#org = org;
 		this.#config = config;
@@ -366,6 +376,24 @@ export class Dispatch {
 			if (error instanceof RunnerLost)
 				throw new Error(`${error.message}. Do not send it again blindly: read the task again once ${owner.host}'s copy has synced, and inspect the agent, before deciding what happened.`, { cause: error });
 			throw error;
+		}
+	}
+
+	/** Update only title/Scope under the dispatcher's lock, with revision and replay guards. */
+	async updateTask(request: TaskUpdate) {
+		const path = await this.#target(request.file);
+		const owner = await this.#owner(request.file, request.heading);
+		if (owner) return this.#routed("update-task", owner, request);
+		const { file: _, heading, key, ...spec } = request;
+		const out = await this.#commands.edit(["update-task", path, heading, JSON.stringify({ ...spec, request: key })], 120_000).catch((error: Error) => {
+			if (/usage: org-edit/.test(error.message) && !/update-task FILE HEADING JSON/.test(error.message))
+				throw new Error(`The installed org-edit cannot update task content yet and wrote nothing; ${user()} needs to update June's Nix input and activate the updated Org commands. Do not bypass it with text edits.`);
+			throw error;
+		});
+		try {
+			return { file: this.#org.rel(path), ...JSON.parse(out.trim().split("\n").at(-1)!) };
+		} catch (cause) {
+			throw new Error("org-edit update-task did not return a result; re-read the task before retrying", { cause });
 		}
 	}
 
