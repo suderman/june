@@ -56,6 +56,24 @@ object Drops {
         return drops to refused
     }
 
+    /** Read a camera photo file and delete it: kept as-is up to MAX, or shrunk via Outbox.picture if larger. */
+    fun readPhoto(file: java.io.File): Pair<List<Drop>, List<String>> = try {
+        val raw = runCatching { file.takeIf { it.isFile && it.length() <= MAX }?.readBytes() }.getOrNull()
+        val bytes = raw ?: runCatching {
+            val bitmap = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { d, _, _ ->
+                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            android.util.Base64.decode(Outbox.picture(bitmap, "photo.jpg").data, android.util.Base64.NO_WRAP)
+        }.getOrNull()
+        when {
+            bytes == null || bytes.isEmpty() -> emptyList<Drop>() to listOf("the photo could not be read")
+            bytes.size > MAX -> emptyList<Drop>() to listOf("photo.jpg is over 8 MB")
+            else -> listOf(Drop("photo.jpg", bytes)) to emptyList()
+        }
+    } finally {
+        file.delete()
+    }
+
     /** The file's own name, with an extension for its type when it has none, so a screenshot stays a .png. */
     private fun nameOf(context: Context, uri: Uri, type: String?): String {
         val shown = runCatching {

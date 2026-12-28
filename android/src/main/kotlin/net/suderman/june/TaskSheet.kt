@@ -678,6 +678,7 @@ internal fun TaskSheet(
     // belong to the page, which outlasts the trip. Pickers need an activity; the assistant's sheet has none.
     val canAttach = androidx.activity.compose.LocalActivityResultRegistryOwner.current != null
     val picks = remember(slot) { ReplyPicks(context, pending) }
+    val camera = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { taken -> if (taken) picks.takePhoto() } else null
     val photos = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(ReplyFiles)) { picks.take(it) } else null
     val documents = if (canAttach) androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { picks.take(it) } else null
     // A reply that was refused comes back to the composer, words and files, ahead of anything written or attached
@@ -837,6 +838,7 @@ internal fun TaskSheet(
                 if (at < 0.999f) ReplyBar(
                     Modifier.graphicsLayer { translationX = -at * size.width; alpha = 1f - at },
                     reply, onReply, pending, picks,
+                    camera?.let { { it.launch(AttachActivity.photoUri(context)) } },
                     photos?.let { { it.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
                     documents?.let { { it.launch(arrayOf("*/*")) } }, busy = busy && !toSession, onFocus = { typing = it; composing = it },
                     placeholder = if (toSession) "${if (listener!!.optBoolean("working")) "queue a reply to" else "reply to"} ${listener.optString("who")}..."
@@ -2012,7 +2014,7 @@ private fun ReplyNotes(pending: androidx.compose.runtime.snapshots.SnapshotState
 @Composable
 private fun ReplyBar(
     modifier: Modifier, text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
-    picks: ReplyPicks, photos: (() -> Unit)?, documents: (() -> Unit)?,
+    picks: ReplyPicks, camera: (() -> Unit)?, photos: (() -> Unit)?, documents: (() -> Unit)?,
     busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, send: () -> Unit,
     suggestion: String = "", sendSuggestion: ((String) -> Unit)? = null,
 ) {
@@ -2037,8 +2039,9 @@ private fun ReplyBar(
         suggestion = if (pending.isEmpty()) suggestion else "",
         onSendSuggestion = sendSuggestion?.let { say -> { text: String -> if (!busy) say(text) } },
     ) { dismiss ->
-        androidx.compose.material3.DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = { dismiss(); photos?.invoke() })
-        androidx.compose.material3.DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); documents?.invoke() })
+        androidx.compose.material3.DropdownMenuItem(text = { Text("camera") }, onClick = { dismiss(); camera?.invoke() })
+        androidx.compose.material3.DropdownMenuItem(text = { Text("photos") }, onClick = { dismiss(); photos?.invoke() })
+        androidx.compose.material3.DropdownMenuItem(text = { Text("files") }, onClick = { dismiss(); documents?.invoke() })
     }
 }
 
@@ -2120,6 +2123,29 @@ private class ReplyPicks(private val context: android.content.Context, private v
                 val room = (ReplyFiles - pending.size).coerceAtLeast(0)
                 pending.addAll(added.take(room))
                 note = (refused + added.drop(room).map { "${it.name}: at most $ReplyFiles files a reply" }).joinToString("; ")
+            }
+        }.start()
+    }
+
+    fun takePhoto() {
+        val file = AttachActivity.photoFile(context)
+        if (pending.size >= ReplyFiles) {
+            file.delete()
+            note = "at most $ReplyFiles files a reply"
+            return
+        }
+        reading++
+        Thread {
+            val item = runCatching {
+                Outbox.picture(
+                    android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { d, _, _ -> d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE },
+                    "photo.jpg",
+                )
+            }.getOrNull()
+            file.delete()
+            main.post {
+                reading--
+                if (item == null) note = "the photo could not be read" else { note = ""; pending.add(item) }
             }
         }.start()
     }

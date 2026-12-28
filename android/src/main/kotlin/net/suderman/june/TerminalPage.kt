@@ -299,12 +299,7 @@ internal fun TerminalPage(
             if (refused.isNotEmpty()) note = refused.joinToString("; ")
         }
     }.start()
-    val photos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty()) take { Drops.read(context, uris) }
-    }
-    val files = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) take { Drops.read(context, uris) }
-    }
+    val pickers = rememberTerminalPickers(context, ::take)
     LaunchedEffect(view) {
         view.onImage = { info, flags ->
             take {
@@ -657,11 +652,9 @@ internal fun TerminalPage(
                     recentAttached.clear()
                 } else null,
             ) { dismiss ->
-                DropdownMenuItem(text = { Text("Photos and screenshots") }, onClick = {
-                    dismiss()
-                    photos.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                })
-                DropdownMenuItem(text = { Text("Files") }, onClick = { dismiss(); files.launch(arrayOf("*/*")) })
+                DropdownMenuItem(text = { Text("camera") }, onClick = { dismiss(); pickers.camera() })
+                DropdownMenuItem(text = { Text("photos") }, onClick = { dismiss(); pickers.photos() })
+                DropdownMenuItem(text = { Text("files") }, onClick = { dismiss(); pickers.files() })
             }
         }
         // The editor's toolbar where the others have their compose bar (Jon, 2026-12-10), as the desktop's EditorBar.qml.
@@ -1044,3 +1037,26 @@ private val NewerIcon by lazy { iconOf("Newer", "M7.41 8.59L12 13.17l4.59-4.58L1
 
 /** X icon for closing the copy sheet. */
 private val CloseIcon by lazy { iconOf("Close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
+
+private class TerminalPickers(val camera: () -> Unit, val photos: () -> Unit, val files: () -> Unit)
+
+@Composable
+private fun rememberTerminalPickers(
+    context: android.content.Context,
+    take: (() -> Pair<List<Drop>, List<String>>) -> Unit,
+): TerminalPickers {
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { taken ->
+        if (taken) take { Drops.readPhoto(AttachActivity.photoFile(context)) }
+    }
+    val photos = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isNotEmpty()) take { Drops.read(context, uris) }
+    }
+    val files = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) take { Drops.read(context, uris) }
+    }
+    return TerminalPickers(
+        camera = { camera.launch(AttachActivity.photoUri(context)) },
+        photos = { photos.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        files = { files.launch(arrayOf("*/*")) },
+    )
+}

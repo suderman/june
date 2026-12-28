@@ -142,4 +142,30 @@ class TaskSheetTest {
         assertEquals(listOf("d1", "0"), f.earlier.map { it.optString("key") })
         assertEquals(thread.size, floorDialog(thread, board, "", emptyList(), stand).earlier.size)
     }
+
+    @Test fun terminalCameraPhotoIsReadAndRemoved() {
+        val dir = java.nio.file.Files.createTempDirectory("photo-drop").toFile()
+        try {
+            val ok = java.io.File(dir, "photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+            val (drops, refused) = Drops.readPhoto(ok)
+            assertEquals(1, drops.size)
+            assertEquals("photo.jpg", drops[0].name)
+            assertEquals(4, drops[0].bytes.size)
+            assertTrue(refused.isEmpty())
+            assertFalse("camera temp file is deleted after reading", ok.exists())
+
+            val empty = java.io.File(dir, "empty.jpg").apply { createNewFile() }
+            val (emptyDrops, emptyRefused) = Drops.readPhoto(empty)
+            assertTrue(emptyDrops.isEmpty())
+            assertEquals(listOf("the photo could not be read"), emptyRefused)
+            assertFalse("empty temp file is still deleted", empty.exists())
+
+            val missing = java.io.File(dir, "missing.jpg")
+            val (missingDrops, missingRefused) = Drops.readPhoto(missing)
+            assertTrue(missingDrops.isEmpty())
+            assertEquals(listOf("the photo could not be read"), missingRefused)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

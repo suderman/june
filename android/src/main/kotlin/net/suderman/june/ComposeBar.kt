@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.group
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -100,9 +103,10 @@ object RecentGallery {
 }
 
 /**
- * Shared Muse-style rounded compose bar used on both June's chat page and the embedded Terminal page:
- * plus button (recent image inside it in chat, beside it elsewhere) on the left, multi-line text field (onscreen Return inserts a newline)
- * in the middle, and a circular up-arrow send button on the right, all enclosed in one rounded bar.
+ * Shared Muse-style rounded compose bar used across June's chat page, the embedded Terminal page, and the task sheet:
+ * a single plus button (tap for screenshot/camera/photos/files; long press for screenshot) on the left, multi-line text
+ * field (onscreen Return inserts a newline) in the middle, and a circular up-arrow send button on the right, all
+ * enclosed in one rounded bar.
  *
  * SUGGESTION is what the agent will likely hear next (src/suggest.ts), offered on a line above the words while the box is
  * empty and ON_SEND_SUGGESTION is given (Jon, 2026-12-21): its arrow sends it as it is, a tap on its words puts it in the
@@ -135,6 +139,7 @@ internal fun ComposeBar(
     attachMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     // This turn's suggestion once sent, answered or put away; the next turn's comes back.
     var putAway by remember { mutableStateOf("") }
     val offered = onSendSuggestion != null && suggestion.isNotEmpty() && suggestion != putAway && value.text.isEmpty()
@@ -212,10 +217,19 @@ internal fun ComposeBar(
     if (dictating != null && dictating.stage != Dictating.Stage.Idle) DictationRow(dictating, palette, action, actionInk)
     else BarLayout(value.text) {
         Row(Modifier.layoutId("before")) {
-        // ATTACH false: words only, without the attach and recent-image buttons.
+        // ATTACH false: words only, without the attach button.
         if (attach) Box {
             Box(
-                Modifier.size(SLOT).clickable { menuOpen.value = true },
+                Modifier.size(SLOT).combinedClickable(
+                    onClickLabel = "Attach",
+                    onLongClickLabel = "Attach recent screenshot",
+                    onClick = { menuOpen.value = true },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen.value = false
+                        recent()
+                    },
+                ),
                 contentAlignment = Alignment.Center,
             ) { Icon(PlusIcon, "Attach", Modifier.size(22.dp), tint = ink) }
             DropdownMenu(
@@ -223,17 +237,13 @@ internal fun ComposeBar(
                 // Keep the chat field and keyboard up while adding several pictures.
                 properties = androidx.compose.ui.window.PopupProperties(focusable = chatMenu == null),
             ) {
-                if (chatMenu != null) androidx.compose.material3.DropdownMenuItem(
-                    text = { androidx.compose.material3.Text("Screenshot") },
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { androidx.compose.material3.Text("screenshot") },
                     onClick = recent,
                 )
                 attachMenu { menuOpen.value = false }
             }
         }
-        if (attach && chatMenu == null) Box(
-            Modifier.size(SLOT).clickable(onClick = recent),
-            contentAlignment = Alignment.Center,
-        ) { Icon(RecentImageIcon, "Attach recent image", Modifier.size(20.dp), tint = muted) }
         if (speech != null && speech.speech.supported && speech.status is LinkStatus.Linked) SpeechMenu(speech, muted, action)
         }
         BasicTextField(
@@ -335,6 +345,7 @@ private fun BarLayout(text: String, content: @Composable () -> Unit) {
 internal fun MicrophoneKeys(showChat: () -> Unit) {
     val activity = androidx.activity.compose.LocalActivity.current as ConversationActivity
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val view = androidx.compose.ui.platform.LocalView.current
     val show by androidx.compose.runtime.rememberUpdatedState(showChat)
     val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
@@ -470,12 +481,6 @@ private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83
 private val MicrophoneIcon by lazy {
     composeIcon("Microphone", "M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z")
 }
-private val RecentImageIcon by lazy {
-    composeIcon(
-        "RecentImage",
-        "M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z",
-    )
-}
 val StopSquareIcon by lazy { composeIcon("Stop", "M6 6h12v12H6z") }
 
 /** Where June is heard, a speaker or headphones, with a wave for replies read by themselves and a second for all of them. */
@@ -506,6 +511,7 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
     val version = voice.outputVersion
     val opens = voice.canSave || voice.localReady || voice.masked
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     // Android names Bluetooth headphones only to an app allowed "Nearby devices". Not asked for in the assistant sheet, which
     // cannot show the question.
     val allow = if (LocalActivityResultRegistryOwner.current == null) null

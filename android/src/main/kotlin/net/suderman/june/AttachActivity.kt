@@ -37,7 +37,7 @@ class AttachActivity : ComponentActivity() {
         when (intent.getStringExtra(SOURCE)) {
             "photos" -> photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             "files" -> documents.launch(arrayOf("*/*"))
-            "camera" -> camera.launch(FileProvider.getUriForFile(this, "$packageName.files", photoFile(this).also { it.delete() }))
+            "camera" -> camera.launch(photoUri(this))
             "gallery" -> galleryPermission.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
             "microphone" -> microphone.launch(android.Manifest.permission.RECORD_AUDIO)
             else -> finish()
@@ -91,6 +91,10 @@ class AttachActivity : ComponentActivity() {
         }
 
         /** Where the camera writes its photo, under the cache directory res/xml/files.xml shares. */
-        private fun photoFile(context: Context) = File(context.cacheDir, "camera").also { it.mkdirs() }.resolve("photo.jpg")
+        internal fun photoFile(context: Context) = File(context.cacheDir, "camera").also { it.mkdirs() }.resolve("photo.jpg")
+
+        /** A content URI for TakePicture, clearing any earlier shot first. */
+        internal fun photoUri(context: Context): Uri =
+            FileProvider.getUriForFile(context, "${context.packageName}.files", photoFile(context).also { it.delete() })
     }
 }
