@@ -7,6 +7,7 @@ import ai.onnxruntime.OrtSession
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -161,7 +162,11 @@ internal class PocketVoice(private val dir: File) : AutoCloseable {
 
         fun keep(file: File, latents: FloatArray) {
             val next = File(file.path + ".new")
-            next.writeBytes(ByteBuffer.allocate(latents.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(latents) }.array())
+            // On the disk before it has its name: it is not made again.
+            FileOutputStream(next).use { out ->
+                out.write(ByteBuffer.allocate(latents.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(latents) }.array())
+                out.fd.sync()
+            }
             check(next.renameTo(file))
         }
 
@@ -217,7 +222,7 @@ internal class PocketVoice(private val dir: File) : AutoCloseable {
     private val latents = run {
         val wav = File(dir, "reference.wav").readBytes()
         val file = File(dir, "june-" + MessageDigest.getInstance("SHA-256").digest(wav).joinToString("") { "%02x".format(it) })
-        if (file.isFile) kept(file) else encode(dir, reference(wav)).also { made ->
+        runCatching { kept(file) }.getOrNull() ?: encode(dir, reference(wav)).also { made ->
             runCatching {
                 dir.listFiles().orEmpty().filter { it.name.startsWith("june-") }.forEach(File::delete)
                 keep(file, made)

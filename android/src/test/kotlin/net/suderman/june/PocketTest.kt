@@ -127,6 +127,9 @@ class PocketTest {
             for (id in listOf(low, own)) File(held, "$id.wav").writeBytes(byteArrayOf(1))
             PocketVoice.keep(PocketVoice.latents(dir, own), floatArrayOf(1f))
             assertEquals(listOf(low), Encoder.missing(dir))
+            File(held, "a-longer-one.wav").writeBytes(ByteArray(9))
+            assertEquals(listOf(low, "a-longer-one"), Encoder.missing(dir))
+            File(held, "a-longer-one.wav").delete()
             assertEquals(setOf("$low.wav", "$own.wav", "$own.latents"), held.list()!!.toSet())
         } finally {
             dir.deleteRecursively()

@@ -197,9 +197,9 @@ internal class Pocket(context: Context) {
         /** Never backed up or moved to another phone, and in no store another app can read. */
         fun files(context: Context) = File(context.noBackupFilesDir, "voice")
 
-        /** End the voice's process, if there is one. */
-        fun end(context: Context) = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
-            .filter { it.processName == context.packageName + ":voice" }.forEach { Process.killProcess(it.pid) }
+        /** End the voice's process, or the one NAME, if there is one. */
+        fun end(context: Context, name: String = ":voice") = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
+            .filter { it.processName == context.packageName + name }.forEach { Process.killProcess(it.pid) }
 
         /** The first of VOICES this phone can speak with. */
         fun holds(context: Context, voices: List<String>) = voices.firstOrNull { PocketVoice.latents(files(context), it).isFile }
@@ -207,8 +207,8 @@ internal class Pocket(context: Context) {
         private const val STALL = 10_000L
         /** A slow or busy phone may take this long to load it. */
         private const val LOAD = 60_000L
-        /** For anyone but June: the daemon drops everything it has queued once a part takes 36 seconds. */
-        private const val OTHERS = 25_000L
+        /** For anyone but June to begin: the daemon drops all it has queued, her reply too, once a part takes 36 seconds. */
+        private const val OTHERS = 15_000L
         private const val REST = 120_000L
     }
 
@@ -230,9 +230,10 @@ internal class Pocket(context: Context) {
     private val replies = Messenger(Handler(Looper.getMainLooper()) { message ->
         val now = job
         if (now != null && message.arg1 == id) {
-            main.removeCallbacks(stalled)
+            // Loading is part of the one limit that anyone else's first piece has.
+            if (message.what != LOADED || now.june) main.removeCallbacks(stalled)
             when (message.what) {
-                LOADED -> { loaded = true; main.postDelayed(stalled, STALL) }
+                LOADED -> { loaded = true; if (now.june) main.postDelayed(stalled, STALL) }
                 PIECE -> { main.postDelayed(stalled, STALL); now.hear(message.data.getByteArray("pcm")!!) }
                 END -> { job = null; now.hear(null) }
                 // Someone else's voice failed. June's own is still loaded, and may be needed at once.
@@ -277,7 +278,7 @@ internal class Pocket(context: Context) {
         job = Job(voice == null, hear, failed)
         warm()
         if (bound == null) return fail()
-        main.postDelayed(stalled, if (loaded) STALL else if (voice == null) LOAD else OTHERS)
+        main.postDelayed(stalled, if (voice != null) OTHERS else if (loaded) STALL else LOAD)
         post(request(text, voice))
     }
 

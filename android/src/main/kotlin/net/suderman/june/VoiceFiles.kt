@@ -37,7 +37,8 @@ class VoiceFiles : ContentProvider() {
         fun coming(root: File) = File(root, "$folder.new")
         fun home(root: File) = File(root, folder)
 
-        fun remove(context: Context) {
+        fun remove(context: Context) = synchronized(VoiceSync) {
+            Pocket.end(context, ":encoder")
             home(context.noBackupFilesDir).deleteRecursively()
             coming(context.noBackupFilesDir).deleteRecursively()
             Pocket.end(context)
@@ -48,10 +49,9 @@ class VoiceFiles : ContentProvider() {
             val coming = coming(root)
             val good = digests == files.map { digest(File(coming, it)) ?: if (it == lacking) "" else null } && fit(coming)
             if (!good) { coming.deleteRecursively(); return false }
-            // Out of the way in one step, since the clankers' recordings may be written there at this moment (VoiceSync.kt).
+            // Out of the way in one step: a voice may be made ready in it at this moment (EncoderService.kt).
             val old = File(root, "$folder.old").also { it.deleteRecursively() }
-            home(root).renameTo(old)
-            return coming.renameTo(home(root)).also { old.deleteRecursively() }
+            return synchronized(VoiceSync) { home(root).renameTo(old); coming.renameTo(home(root)) }.also { old.deleteRecursively() }
         }
 
         private fun digest(file: File): String? {

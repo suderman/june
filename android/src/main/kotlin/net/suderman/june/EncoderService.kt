@@ -50,8 +50,9 @@ internal object Encoder {
     /** More came while it was at work. */
     private var again = false
 
-    fun missing(dir: File) = PocketVoice.held(dir).list().orEmpty().filter { it.endsWith(".wav") }.map { it.removeSuffix(".wav") }
-        .filter { !PocketVoice.latents(dir, it).isFile }
+    /** The shortest first: one too long for this phone's memory ends the process, and must not keep the others waiting. */
+    fun missing(dir: File) = PocketVoice.held(dir).listFiles().orEmpty().filter { it.extension == "wav" }.sortedBy(File::length)
+        .map(File::nameWithoutExtension).filter { !PocketVoice.latents(dir, it).isFile }
 
     fun run(context: Context) {
         if (bound != null) { again = true; return }
