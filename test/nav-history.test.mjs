@@ -93,8 +93,8 @@ test("a window's boards give their lenses, sheets and pick, and are put back so"
 	assert.equal(desk.pickState, "LOOK");
 	assert.equal(desk.detailKey, "id:abc");
 	assert.equal(boardsPlace(floor, desk).floorSheet, "clanker:pax");
-	restoreBoards(floor, desk, { floor: "gear", floorSheet: "host:kit", desk: "tasks" });
-	assert.equal(floor.mode, "gear");
+	restoreBoards(floor, desk, { floor: "capacity", floorSheet: "host:kit", desk: "tasks" });
+	assert.equal(floor.mode, "capacity");
 	assert.equal(floor.hostKey, "kit");
 	assert.equal(floor.clankerSlug, "");
 	restoreBoards(floor, desk, { floor: "crew", floorSheet: "task:a:b", desk: "tasks" });
@@ -153,7 +153,7 @@ test("a place is titled by what it shows most closely", () => {
 	assert.deepEqual(t(at("chat", { juneSheet: "open" })), ["Plans", ""]);
 	assert.deepEqual(t(at("chat", { juneSheet: "settings" })), ["Settings", ""]);
 	assert.deepEqual(t(at("agents", { floor: "crew" })), ["Floor", "crew"]);
-	assert.deepEqual(t(at("agents", { floor: "gear" })), ["Floor", "gear"]);
+	assert.deepEqual(t(at("agents", { floor: "capacity" })), ["Floor", "capacity"]);
 	assert.deepEqual(t(at("agents", { floor: "crew", floorSheet: "clanker:pax" })), ["pax", "floor · clanker"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "host:kit" })), ["kit", "floor · host"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "task:id:a" }), { floorTask: "Fix the build" }), ["Fix the build", "floor · activity"]);

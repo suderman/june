@@ -98,7 +98,7 @@ class NavTest {
         assertEquals("Plans" to "", t(at("chat", "juneSheet" to "1")))
         assertEquals("Settings" to "", t(at("chat", "juneSheet" to "settings")))
         assertEquals("Floor" to "crew", t(at("agents", "floor" to "crew")))
-        assertEquals("Floor" to "gear", t(at("agents", "floor" to "gear")))
+        assertEquals("Floor" to "capacity", t(at("agents", "floor" to "capacity")))
         assertEquals("pax" to "floor · clanker", t(at("agents", "floorClanker" to "pax")))
         assertEquals("Fix the build" to "floor · activity", t(at("agents", "floorTask" to "id:a"), floorTask = "Fix the build"))
         assertEquals("Desk" to "tasks · WORK", t(at("projects", "desk" to "tasks", "deskState" to "WORK")))

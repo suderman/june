@@ -1,4 +1,4 @@
-// The floor's crew (clankers) and gear (accounts, weekly quotas, hosts) lenses (AgentsBoard), beside activity in its
+// The floor's crew (clankers) and capacity (accounts, weekly quotas, hosts) lenses (AgentsBoard), beside activity in its
 // head. A host or a clanker opens its own sheet (HostDetail, ClankerDetail). SELECTED is the keyboard's place
 // ("host:NAME", "clanker:SLUG"); REACHED asks the board to bring it into view.
 import QtQuick
@@ -7,7 +7,7 @@ Column {
   id: crew
   // A host's cpu, memory, gpu and vram meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
   function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("WORK"); }
-  // Which floor lens to render: "crew" (clankers) or "gear" (accounts and hosts).
+  // Which floor lens to render: "crew" (clankers) or "capacity" (accounts and hosts).
   property string lens: "crew"
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
@@ -89,13 +89,13 @@ Column {
     }
   }
 
-  SectionRule { text: "ACCOUNTS · WEEKLY QUOTA LEFT"; visible: crew.lens === "gear" && (crew.view.accounts ?? []).length > 0 }
+  SectionRule { text: "ACCOUNTS · WEEKLY QUOTA LEFT"; visible: crew.lens === "capacity" && (crew.view.accounts ?? []).length > 0 }
   Card {
-    visible: crew.lens === "gear" && (crew.view.accounts ?? []).length > 0
+    visible: crew.lens === "capacity" && (crew.view.accounts ?? []).length > 0
     width: crew.width
     Repeater {
       // A harness that spends another's accounts (board.mjs crewView repeats) is that one's row again: left out.
-      model: crew.lens === "gear" ? (crew.view.accounts ?? []).filter(r => !r.repeats) : []
+      model: crew.lens === "capacity" ? (crew.view.accounts ?? []).filter(r => !r.repeats) : []
       delegate: Column {
         id: harnessRow
         required property var modelData
@@ -113,7 +113,7 @@ Column {
     }
   }
   Words {
-    visible: crew.lens === "gear" && (crew.view.accounts ?? []).length > 0
+    visible: crew.lens === "capacity" && (crew.view.accounts ?? []).length > 0
     width: parent.width
     wrapMode: Text.Wrap
     role: "meta"
@@ -121,9 +121,9 @@ Column {
     color: Theme.muted
   }
 
-  SectionRule { visible: crew.lens === "gear" && (crew.view.hosts ?? []).length > 0; text: crew.view.title }
+  SectionRule { visible: crew.lens === "capacity" && (crew.view.hosts ?? []).length > 0; text: crew.view.title }
   Repeater {
-    model: crew.lens === "gear" ? (crew.view.hosts ?? []) : []
+    model: crew.lens === "capacity" ? (crew.view.hosts ?? []) : []
     delegate: Card {
       id: hostCard
       required property var modelData

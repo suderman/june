@@ -19,7 +19,7 @@ Item {
   property bool active: visible
   property bool motionActive: active
   readonly property bool activityActive: active && query === "" && mode === "activity"
-  readonly property bool crewActive: active && query === "" && (mode === "crew" || mode === "gear")
+  readonly property bool crewActive: active && query === "" && (mode === "crew" || mode === "capacity")
   property var openSections: ({ needs: true, snoozed: false, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
   function sectionOpen(name) { return openSections[name] !== undefined ? Boolean(openSections[name]) : name !== "idle" && name !== "snoozed"; }
@@ -445,9 +445,9 @@ Item {
           anchors.right: parent.right
           spacing: 8
           SectionBar {
-            width: Theme.consoleStyle ? 264 : 224
+            width: Theme.consoleStyle ? 276 : 244
             height: 32
-            sections: [{ id: "gear", label: "gear" }, { id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
+            sections: [{ id: "capacity", label: "capacity" }, { id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
             current: board.mode
             // Another lens puts away the open sheet, which belongs to the one left.
             onPicked: id => { if (id === board.mode) board.resetSection(); else board.setSection(id); }
@@ -524,16 +524,16 @@ Item {
       }
 
       Words {
-        visible: board.query === "" && board.mode === "gear" && board.loaded && (board.view.hosts ?? []).length === 0
+        visible: board.query === "" && board.mode === "capacity" && board.loaded && (board.view.hosts ?? []).length === 0
         width: parent.width
         role: "lettering"
         text: "No hosts reported yet."
         color: Theme.muted
       }
       CrewView {
-        visible: board.query === "" && (board.mode === "crew" || board.mode === "gear")
+        visible: board.query === "" && (board.mode === "crew" || board.mode === "capacity")
         width: parent.width
-        lens: board.mode === "gear" ? "gear" : "crew"
+        lens: board.mode === "capacity" ? "capacity" : "crew"
         view: board.crewActive ? (board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })) : ({ title: "", hosts: [], accounts: [], clankers: [] })
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)

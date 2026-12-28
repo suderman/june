@@ -9,7 +9,7 @@
 // side of June's icon, outside the five even slots. A press and hold or a right-click on one opens its menu
 // (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
 // The same on the floor, June or the desk lists that page's lenses, another way to them (Jon, 2026-12-11): the floor's
-// activity, crew and gear; June's chat, search (the calendar and search), her plans and settings; the desk's agenda, tasks and
+// activity, crew and capacity; June's chat, search (the calendar and search), her plans and settings; the desk's agenda, tasks and
 // projects. A choice goes to the page there (LENS).
 import QtQuick
 import QtQuick.Controls
@@ -43,7 +43,7 @@ Item {
   // A page's lens from its list: ("agents", "crew"), ("chat", "search"), ("projects", "tasks").
   signal lens(string page, string lens)
   readonly property var lenses: ({
-    agents: [["activity", "activity"], ["crew", "crew"], ["gear", "gear"]],
+    agents: [["activity", "activity"], ["crew", "crew"], ["capacity", "capacity"]],
     chat: [["chat", "chat"], ["search", "search"], ["page", "plans"], ["settings", "settings"]],
     projects: [["agenda", "agenda"], ["tasks", "tasks"], ["projects", "projects"]],
   })

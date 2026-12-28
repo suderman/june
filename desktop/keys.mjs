@@ -4,8 +4,8 @@
 // or object spread).
 
 export const COLUMNS = ["agents", "chat", "projects"];
-// The floor's lenses: gear (accounts, quotas, hosts), crew (clankers), and activity, the default beside the chat.
-export const AGENT_SECTIONS = ["gear", "crew", "activity"];
+// The floor's lenses: capacity (accounts, quotas, hosts), crew (clankers), and activity, the default beside the chat.
+export const AGENT_SECTIONS = ["capacity", "crew", "activity"];
 export const PROJECT_SECTIONS = ["agenda", "tasks", "projects"];
 
 /** The pages in the navbar's order, which h and l walk as the phone's swipes do. */
@@ -251,7 +251,7 @@ export function agentsItems(view, mode, opts) {
 	const v = view || {};
 	const o = opts || {};
 	const out = [];
-	// The crew lens lists clankers; the gear lens lists hosts.
+	// The crew lens lists clankers; the capacity lens lists hosts.
 	if (mode === "crew") {
 		const cards = v.roster || [];
 		for (let i = 0; i < cards.length; i++) {
@@ -259,7 +259,7 @@ export function agentsItems(view, mode, opts) {
 		}
 		return out;
 	}
-	if (mode === "gear") {
+	if (mode === "capacity") {
 		const hosts = v.hosts || [];
 		for (let i = 0; i < hosts.length; i++) {
 			out.push({ kind: "host", group: "hosts", key: "host:" + hosts[i].host, host: hosts[i].host });
@@ -745,7 +745,7 @@ export function helpSections(surface, column, sheet) {
 			? {
 				title: "Floor",
 				rows: [
-					["[ / ]", "gear ↔ crew ↔ activity"],
+					["[ / ]", "capacity ↔ crew ↔ activity"],
 					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
 					["N / P", "page down / up"],
