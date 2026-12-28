@@ -340,6 +340,7 @@ export function runnerUrl(daemonHost: string, daemonUrl?: string, env: NodeJS.Pr
 /** The request fields each command takes, beside file, heading, revision, note and key. */
 const FIELDS: Record<OwnerOp, readonly string[]> = {
 	"stop-task": [],
+	"pause-task": [],
 	"reassign-task": ["agents"],
 	"reschedule-task": ["scheduled"],
 	"remove-dependencies": ["expected", "remove"],
@@ -348,6 +349,7 @@ const FIELDS: Record<OwnerOp, readonly string[]> = {
 /** What the owner's side needs of June's dispatch tools (src/tools/dispatch.ts Dispatch). */
 export type OwnerDispatch = {
 	stop(request: { file: string; heading: string; revision: string; note: string; key: string }): Promise<unknown>;
+	pause(request: { file: string; heading: string; revision: string; note: string; key: string }): Promise<unknown>;
 	reassign(request: { file: string; heading: string; revision: string; note: string; key: string; agents: readonly string[] }): Promise<unknown>;
 	reschedule(request: { file: string; heading: string; revision: string; note: string; key: string; scheduled: string }): Promise<unknown>;
 	removeDependencies(request: { file: string; heading: string; revision: string; note: string; key: string; expected: "TODO" | "LOOK" | "HOLD" | "AUTO"; remove: readonly string[] }): Promise<unknown>;
@@ -400,6 +402,8 @@ export function ownerCommands(options: {
 		switch (op) {
 			case "stop-task":
 				return options.dispatch.stop(base);
+			case "pause-task":
+				return options.dispatch.pause(base);
 			case "reassign-task":
 				return options.dispatch.reassign({ ...base, agents: list(request.agents, "agents") });
 			case "reschedule-task":

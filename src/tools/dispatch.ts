@@ -599,6 +599,8 @@ export class Dispatch {
 		if (!/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(heading)) throw new Error("heading must be id:UUID of the queued task");
 		if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!note.trim() || /[\n\r]/.test(note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction`);
+		const owner = await this.#owner(file, heading);
+		if (owner) return this.#routed("pause-task", owner, { heading, revision, key, note: note.trim() });
 		const path = await this.#target(file);
 		const out = await this.#commands.edit([
 			"pause-task", path, heading, JSON.stringify({ revision, request: key, note: note.trim() }),

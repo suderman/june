@@ -120,7 +120,7 @@ async function twoHosts(options: { commands?: boolean; quota?: (refresh: boolean
 	const kitDispatch = new Dispatch(kit.org, kit.config, kit.run, undefined, hub);
 	const cogDispatch = new Dispatch(cog.org, cog.config, cog.run);
 	const commands = ownerCommands({
-		dispatch: { stop: (r) => cogDispatch.stop(r), reassign: (r) => cogDispatch.reassign(r), reschedule: (r) => cogDispatch.reschedule(r), removeDependencies: (r) => cogDispatch.removeDependencies(r, idleHerdr) },
+		dispatch: { stop: (r) => cogDispatch.stop(r), pause: (r) => cogDispatch.pause(r), reassign: (r) => cogDispatch.reassign(r), reschedule: (r) => cogDispatch.reschedule(r), removeDependencies: (r) => cogDispatch.removeDependencies(r, idleHerdr) },
 		read: (file, heading) => cog.org.read(file, heading),
 		host: "cog",
 		defaultHost: "kit",
@@ -258,6 +258,7 @@ test("with cog disconnected, asleep or older, every command is refused with noth
 		() => f.kitDispatch.reschedule({ ...base, revision, scheduled: "2036-11-20 11:38", note: "Morning." }),
 		() => f.kitDispatch.removeDependencies({ ...base, expected: "AUTO", revision, remove: ["id:drop"], note: "Drop Drop." }, idleHerdr),
 		() => f.kitDispatch.stop({ ...base, revision, note: "Stop it." }),
+		() => f.kitDispatch.pause({ ...base, revision, note: "Pause it." }),
 	];
 	await f.link.close();
 	await until(async () => f.hub.connected("cog") === undefined, 5_000);
@@ -557,4 +558,25 @@ esac
 	const moved2 = await f.kitDispatch.reschedule({ ...base, key: "inst:implied2", revision: await f.kit.revision(), scheduled: "2036-11-22 09:30", note: "Move owned-file task." });
 	assert.deepEqual([moved2.state, moved2.host, moved2.via, moved2.written], ["AUTO", "cog", "runner", true]);
 	assert.deepEqual(f.kit.calls, [], "kit never edits cog's owned-file task locally");
+});
+
+test("a queued cog task is paused to HOLD on cog's copy alone, with replay and stale-revision protection", { skip: !hasEmacs }, async (t) => {
+	const f = await twoHosts();
+	t.after(f.cleanup);
+	await f.write(cogTask());
+	const before = await readFile(f.kit.project, "utf8");
+
+	await assert.rejects(f.kitDispatch.pause({ ...base, key: "inst:pause1", revision: "0".repeat(64), note: "Amend scope." }), /cog: [\s\S]*revision changed/);
+	assert.equal(await readFile(f.cog.project, "utf8"), before);
+
+	const paused = await f.kitDispatch.pause({ ...base, key: "inst:pause1", revision: await f.kit.revision(), note: "Amend scope." });
+	assert.deepEqual([paused.state, paused.written, paused.host, paused.via], ["HOLD", true, "cog", "runner"]);
+	assert.match(await readFile(f.cog.project, "utf8"), /^\* HOLD Existing thread$/m);
+	assert.equal(await readFile(f.kit.project, "utf8"), before, "kit's synced copy is never written");
+	assert.deepEqual(f.kit.calls, [], "kit runs no org-edit for a cog pause");
+
+	// Replay with the same request key is recognised on cog and writes nothing.
+	await f.sync();
+	const replay = await f.kitDispatch.pause({ ...base, key: "inst:pause1", revision: await f.cog.revision(), note: "Amend scope." });
+	assert.equal(replay.written, false);
 });
