@@ -55,6 +55,40 @@ class DictationTest {
 
     private fun speak(millis: Int = 1000, loud: Int = 3000) { dictating.start(); microphone.into!!.add(pcm(millis, loud)); microphone.started!!() }
 
+    @Test fun composerFilesFollowOneRecordingThroughRetryOnly() {
+        val sent = mutableListOf<String>()
+        var fail = true
+        val files: SendMessage = { words, done ->
+            if (fail) done(IOException("full")) else { sent += words; done(null) }
+        }
+        fun record() {
+            dictating.start(withFiles = files)
+            microphone.into!!.add(pcm(1000, 3000))
+            microphone.started!!()
+            dictating.finish()
+        }
+        record()
+        val late = hearing.done!!
+        dictating.cancel()
+        record()
+        late(Heard("Cancelled", false))
+        hearing.done!!(null)
+        assertEquals(Dictating.Stage.Kept, dictating.stage)
+        assertTrue(sent.isEmpty())
+        dictating.finish()
+        hearing.says("With files")
+        assertEquals(Dictating.Stage.Kept, dictating.stage)
+        assertTrue(sent.isEmpty())
+        fail = false
+        dictating.finish()
+        dictating.finish()
+        speak()
+        dictating.finish()
+        hearing.says("Alone")
+        assertEquals(listOf("With files"), sent)
+        assertEquals(listOf("Alone"), outbox)
+    }
+
     @Test fun powerStartsAndSendsOnlyALiveRecording() {
         fun power() = dictating.power { dictating.start() }
         power()

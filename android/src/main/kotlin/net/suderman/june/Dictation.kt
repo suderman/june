@@ -135,13 +135,17 @@ internal interface Alert {
     fun seen()
 }
 
+internal typealias SendMessage = (String, (Throwable?) -> Unit) -> Unit
+
 /**
  * A spoken message from the first tap to the outbox, on the main thread. Its recording is dropped only once its words
  * are kept, there was nothing in it to hear, or Jon throws it away.
  */
 internal class Dictating(private val microphone: Microphone, private val hearing: Hearing, private val alert: Alert,
     /** Made without a screen (HandsFree.kt), so whatever goes wrong is told outside, until a screen shows it ([back]). */
-    private var outside: Boolean = false, private val send: (String, (Throwable?) -> Unit) -> Unit) {
+    private var outside: Boolean = false, private val send: SendMessage) {
+    // Only a recording started from the composer can take its attachments. Keep the same selection through retries.
+    private var withFiles: SendMessage? = null
     /** Sending is a moment too: the words are the outbox's, and can no longer be taken back here. */
     enum class Stage { Idle, Opening, Recording, Working, Sending, Kept }
 
@@ -188,8 +192,9 @@ internal class Dictating(private val microphone: Microphone, private val hearing
         }
     }
 
-    fun start(now: Recording = Recording()) {
+    fun start(now: Recording = Recording(), withFiles: SendMessage? = null) {
         if (stage != Stage.Idle) return
+        this.withFiles = withFiles
         recording = now
         notice = ""
         told = false
@@ -248,7 +253,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
             got.missed && !told -> { told = true; keep("Part of it was not made out. Send the rest?", "Send") }
             else -> {
                 stage = Stage.Sending
-                send(got.words) { error ->
+                (withFiles ?: send)(got.words) { error ->
                     if (error == null) { clear(); sent++ } else keep("Not saved, so not sent: ${error.message ?: error}", "Retry", "It could not be saved.")
                 }
             }
@@ -299,6 +304,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
 
     private fun clear() {
         recording?.drop()
+        withFiles = null
         recording = null
         heard = null
         failed = false

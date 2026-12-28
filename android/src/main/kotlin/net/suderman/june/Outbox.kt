@@ -90,7 +90,7 @@ object Outbox {
     fun clearSent(text: String, keys: Set<String>) {
         val rest = when {
             words == text -> ""
-            words.startsWith(text) -> words.removePrefix(text).trimStart()
+            text.isNotEmpty() && words.startsWith(text) -> words.removePrefix(text).trimStart()
             else -> words
         }
         if (rest.isEmpty() && items.all { it.key in keys }) return clear()
@@ -106,8 +106,25 @@ object Outbox {
         if (text.isNotEmpty()) draft = if (draft.isBlank()) text else "$draft\n$text"
     }
 
-    /** What Send hands the outbox: each attachment's description and bytes, in the draft's order. */
-    fun queued(): List<Pair<QueuedFile, ByteArray>> = items.map { QueuedFile(it.key, it.name, it.mimeType, it.picture, if (it.picture) it.sha1 else null) to Base64.decode(it.data, Base64.NO_WRAP) }
+    /** Take only what was selected at the tap, even if another share arrives while June makes out the words. */
+    internal fun chat(context: Context, screen: Screen?, voice: Boolean, used: () -> Unit): SendMessage {
+        val app = context.applicationContext
+        val selected = items
+        return { text, done ->
+            val attachments = queued(selected)
+            val shot = screen?.let { listOf(QueuedFile(java.util.UUID.randomUUID().toString(), "screen from ${it.app}", "image/jpeg", true) to Base64.decode(it.jpeg(), Base64.NO_WRAP)) }.orEmpty()
+            // Pictures first, as the daemon numbers them, the screen after the ones Jon added.
+            Delivery.send(app, "chat", text, attachments.filter { it.first.picture } + shot + attachments.filterNot { it.first.picture }, voice = voice) { error ->
+                if (error == null) {
+                    clearSent(if (voice) "" else text, selected.map { it.key }.toSet())
+                    if (screen != null) used()
+                }
+                done(error)
+            }
+        }
+    }
+
+    private fun queued(selected: List<Attachment>): List<Pair<QueuedFile, ByteArray>> = selected.map { QueuedFile(it.key, it.name, it.mimeType, it.picture, if (it.picture) it.sha1 else null) to Base64.decode(it.data, Base64.NO_WRAP) }
 
     private var store: DraftStore? = null
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()

@@ -888,17 +888,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 }
                 plain && input is ChatInput.Refuse -> { sendNotice = input.message; return@send }
             }
-            val text = Outbox.draft
-            val attachments = Outbox.queued()
-            val keys = attachments.map { it.first.key }.toSet()
-            val screenShot = showing?.let { listOf(QueuedFile(java.util.UUID.randomUUID().toString(), "screen from ${it.app}", "image/jpeg", true) to android.util.Base64.decode(it.jpeg(), android.util.Base64.NO_WRAP)) }.orEmpty()
             keeping = true
-            // Pictures first, as the daemon numbers them, the screen after the ones Jon added.
-            Delivery.send(context, "chat", text, attachments.filter { it.first.picture } + screenShot + attachments.filterNot { it.first.picture }) { error ->
+            val deliver = Outbox.chat(context, showing, voice = false) { used = true }
+            deliver(Outbox.draft) { error ->
                 keeping = false
                 if (error == null) {
-                    Outbox.clearSent(text, keys)
-                    if (screenShot.isNotEmpty()) used = true
                     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
                     link.backToToday()
                 } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
@@ -950,7 +944,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 if (offered != null) Row(
                     Modifier.padding(top = 8.dp)
                         .then(if (attach) Modifier.background(palette.field, RoundedCornerShape(8.dp)) else Modifier.border(1.dp, palette.muted, RoundedCornerShape(8.dp)))
-                        .clickable { attach = !attach }.padding(6.dp),
+                        .clickable(enabled = dictation.stage == Dictating.Stage.Idle) { attach = !attach }.padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (attach) {
@@ -965,7 +959,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (item in waiting) Row(
-                        Modifier.background(palette.field, RoundedCornerShape(8.dp)).clickable { Outbox.remove(item) }.padding(6.dp),
+                        Modifier.background(palette.field, RoundedCornerShape(8.dp)).clickable(enabled = dictation.stage == Dictating.Stage.Idle) { Outbox.remove(item) }.padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val thumb = item.thumb
@@ -993,7 +987,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 canSend = canSend,
                 onSend = send,
                 speech = link,
-                dictating = dictation.takeIf { (hears && !anything) || it.stage != Dictating.Stage.Idle },
+                dictating = dictation.takeIf { (hears && !keeping && Outbox.draft.isEmpty()) || it.stage != Dictating.Stage.Idle },
+                onRecord = {
+                    if (!keeping && Outbox.draft.isEmpty()) {
+                        val files = if (anything) Outbox.chat(context, showing, voice = true) { used = true } else null
+                        dictation.start(withFiles = files)
+                    }
+                },
                 onRecentImage = addRecent,
                 chatMenu = chatMenu,
                 modifier = mod,

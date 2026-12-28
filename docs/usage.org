@@ -226,7 +226,7 @@ She reads English only, in her one voice, with or without a connection. Android'
 Any app on the phone can then have June's voice say its words, and can save the sound. Pick another engine to end that.
 
 ** Talk to June on the phone
-With the recognition files on the phone, a microphone stands where Send does while the message field is empty and nothing is attached. Typing or attaching something brings Send back. The phone turns the speech into words itself. The sound never leaves it, and June gets only the words.
+With the recognition files on the phone, the microphone appears while the message field is empty. Attach a picture or file and Send appears beside it. Tap Send for the attachments alone, or record a message to send your words with them. Typing hides the microphone. The phone turns the speech into words itself. The sound never leaves it, and June gets only the words.
 
 For push-to-talk, first give June microphone permission with the microphone button. With June full screen, unlocked and the message empty, hold the phone's volume-up button. Wait for the timer and sound level, speak, then release to send. Tap ✕ to cancel. Losing focus or pressing volume down during a hold cancels the recording. A short press raises the volume when you let go. Volume down works as usual, including a long press.
 

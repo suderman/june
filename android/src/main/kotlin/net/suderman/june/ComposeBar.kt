@@ -112,7 +112,7 @@ object RecentGallery {
  * empty and ON_SEND_SUGGESTION is given (Jon, 2026-12-21): its arrow sends it as it is, a tap on its words puts it in the
  * box to edit with the keyboard up, ✕ puts it away for this turn, and typing ignores it. The box is never filled.
  *
- * With DICTATING (Dictation.kt) and nothing to send, a microphone stands in for the arrow. A recording takes the whole bar.
+ * With DICTATING and an empty field, the microphone shares the bar with Send when files are attached. A recording takes the whole bar.
  *
  * Words that fit on one line stand between the buttons. Longer ones get the bar's whole width, and the buttons a row
  * below them (Jon, 2026-12-27: "kinda cramped").
@@ -136,6 +136,7 @@ internal fun ComposeBar(
     onSendSuggestion: ((String) -> Unit)? = null,
     speech: Link? = null,
     dictating: Dictating? = null,
+    onRecord: (() -> Unit)? = null,
     attachMenu: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -208,7 +209,7 @@ internal fun ComposeBar(
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", style = TextStyle(color = muted, fontSize = 14.sp)) }
     }
-    val start: () -> Unit = { dictating?.start() }
+    val start: () -> Unit = onRecord ?: { dictating?.start() }
     val askMicrophone = if (dictating != null && LocalActivityResultRegistryOwner.current != null) {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) start() else dictating.notice = MICROPHONE_REFUSED
@@ -268,9 +269,10 @@ internal fun ComposeBar(
                 }
             },
         )
-        if (dictating != null && !canSend && value.text.isEmpty()) Box(
+        Row(Modifier.layoutId("after")) {
+        val microphone = dictating != null && value.text.isEmpty()
+        if (microphone) Box(
             Modifier
-                .layoutId("after")
                 .size(SLOT)
                 .background(action, CircleShape)
                 .clickable(onClickLabel = "Record a message", role = Role.Button) {
@@ -282,15 +284,15 @@ internal fun ComposeBar(
                 },
             contentAlignment = Alignment.Center,
         ) { Icon(MicrophoneIcon, "Record a message", Modifier.size(20.dp), tint = actionInk) }
-        else Box(
+        if (!microphone || canSend) Box(
             Modifier
-                .layoutId("after")
                 .size(SLOT)
                 .background(if (canSend) action else pillBg, CircleShape)
                 .clickable(enabled = canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() },
             contentAlignment = Alignment.Center,
         ) {
             Icon(UpArrowIcon, "Send", Modifier.size(20.dp), tint = if (canSend) actionInk else muted)
+        }
         }
     }
     }
