@@ -27,38 +27,27 @@ internal interface Turn {
     fun leave()
 }
 
-/** What is known of him and of the room from one message to the next: how loud each is. */
+/** Background noise measured in the pause after a message. */
 internal class Room {
     @Volatile var noise = 0f
-    /** His own measure: how loud the message was that he last held an earbud for. */
-    @Volatile var his = 0.0
 }
 
 /**
  * Deals SOUND, everything from the moment the microphone opened until it closed, out to the messages in it, without
  * losing or repeating any of it. A message ends a little after its last word, and the next one begins right there, with
  * the pause in front: a word he began before the pause was long enough is in it from its start. WAIT is the time he has
- * for a first word. If he HELD an earbud for it, the first message is his, and the measure of what is.
+ * for a first word.
  */
-internal class Dealer(private val sound: Recording, private val pauses: Pauses, private val wait: Long, private val room: Room, private val told: Told, private val held: Boolean = false) {
+internal class Dealer(private val sound: Recording, private val pauses: Pauses, private val wait: Long, private val room: Room, private val told: Told) {
     companion object {
         /** What follows the last word at once still belongs to it. */
         const val AFTER = 600L
-        /** Sound that never becomes speech of his keeps the microphone open no longer than this. */
+        /** Intermittent sounds must not extend the wait for a first word indefinitely. */
         const val MOST = 12_000L
-        /**
-         * What is 11.5 decibels below his own measure is taken for somebody else: it neither keeps the microphone open for
-         * him nor goes. In a quiet room and in steady noise a voice 15 below him never went in 320 trials, also when it
-         * spoke all through his first message, and his own "yes" always did once the detector heard it, also with somebody
-         * talking on after it. Of short words 6 below, five in six went, and half of those 8 below (measured 2026-12-27).
-         */
-        const val SOFTER = 0.266
         /** What the detector needs to be sure of a word, in bytes. */
         private const val SURE = 12 * Pauses.STEP * 2
         private const val PIECE = Pauses.STEP * 2
     }
-
-    init { if (!held) pauses.limit = room.his * SOFTER }
 
     val first = Recording().also { it.noise = room.noise }
     private var message = first
@@ -90,7 +79,6 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
             throw e
         } finally {
             keep()
-            judge()
             // Nobody need look for words in what will be thrown away.
             if (message.voiced || !message.silent) message.end() else message.drop()
         }
@@ -104,9 +92,8 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
     private fun hear(part: ByteArray, at: Int) {
         pause += part
         pauses.add(part)
-        if (pauses.heard) message.voiced = true
         if (pauses.still < AFTER) keep()
-        if (!spoke && pauses.spoke) { spoke = true; message.spoke = true; told.spoke() }
+        if (!spoke && pauses.spoke) { spoke = true; message.voiced = true; told.spoke() }
         // What came in meanwhile may show that he went on.
         if (sound.beyond(at)) return
         if (pauses.paused) next() else if (!spoke && !silent && over(at)) { silent = true; told.silent() }
@@ -115,17 +102,10 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
     private fun over(at: Int): Boolean {
         if (!leaving) return message === first && (pauses.silent(wait) || at / 32 >= maxOf(wait, MOST))
         if (left < 0) left = at
-        return pauses.rests(AFTER) || !pauses.heard && at - left >= SURE || (at - left) / 32 >= MOST
-    }
-
-    /** The first message says how loud he is, and every other whether it is his. */
-    private fun judge() {
-        if (pauses.limit > 0) { message.softer = !pauses.spoke; message.beside = pauses.beside(message.millis) }
-        else if (message.voiced || !message.silent) room.his = pauses.own()
+        return pauses.rests(AFTER) || at - left >= SURE
     }
 
     private fun next() {
-        judge()
         room.noise = Loud.room(pause)
         message.end()
         message = Recording().also { it.noise = room.noise }
@@ -133,7 +113,7 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
         spoke = false
         leaving = false
         left = -1
-        pauses.next(message.millis, room.his * SOFTER)
+        pauses.next()
         told.paused(message)
     }
 }

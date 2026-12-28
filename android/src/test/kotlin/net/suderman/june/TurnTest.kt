@@ -5,7 +5,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.Timeout
 import java.util.concurrent.TimeUnit
-import kotlin.math.sqrt
 
 /** One opening of the microphone: how its sound is dealt out, what looks after the recorder, and what is borrowed for it. */
 class TurnTest {
@@ -26,12 +25,12 @@ class TurnTest {
     private fun bytes(recording: Recording): ByteArray { var all = ByteArray(0); while (true) all += recording.read(all.size) ?: return all }
 
     /** SOUND is a list of milliseconds and loudness; louder than 1000 is his voice to the detector. Each sample differs from the next, so a shift would show. */
-    private fun deal(vararg sound: Pair<Int, Int>, room: Room = Room(), wait: Long = 8000, live: Boolean = true, held: Boolean = false, leave: List<Int> = emptyList()): Triple<Heard, ByteArray, List<Recording>> {
+    private fun deal(vararg sound: Pair<Int, Int>, room: Room = Room(), wait: Long = 8000, live: Boolean = true, leave: List<Int> = emptyList()): Triple<Heard, ByteArray, List<Recording>> {
         val whole = sound.fold(ByteArray(0)) { all, (millis, loud) -> all + pcm(millis, loud) }
         for (i in whole.indices step 64) whole[i] = (i / 64).toByte()
         val heard = Heard()
         val recording = Recording()
-        val dealer = Dealer(recording, Pauses { step -> if (step.maxOf { it } > 1000 / 32768f) .9f else 0f }, wait, room, heard, held)
+        val dealer = Dealer(recording, Pauses { step -> if (step.maxOf { it } > 1000 / 32768f) .9f else 0f }, wait, room, heard)
         val worker = Thread { dealer.run() }
         // Live, each piece is dealt before the next comes. Otherwise a slow phone finds it all there.
         if (live) {
@@ -95,12 +94,6 @@ class TurnTest {
         assertEquals(emptyList<String>(), deal(5900 to 20, wait = 6000).first.all)
         assertEquals("he is just beginning", listOf("spoke"), deal(5950 to 20, 1000 to 3000, wait = 6000).first.all)
         assertEquals("he spoke, and is silent now", listOf("spoke", "paused"), deal(1000 to 3000, 13_000 to 20).first.all)
-        // Somebody who is not loud enough to be him is not cut off, but does not keep it open for longer than twelve seconds.
-        val him = Room().apply { his = 9000 / 32768.0 }
-        assertEquals(emptyList<String>(), deal(6100 to 2000, wait = 6000, room = him).first.all)
-        assertEquals(emptyList<String>(), deal(5000 to 2000, 2300 to 20, wait = 6000, room = him).first.all)
-        assertEquals(listOf("silent"), deal(5000 to 2000, 2800 to 20, wait = 6000, room = him).first.all)
-        assertEquals(listOf("silent"), deal(12_100 to 2000, wait = 6000, room = him).first.all)
         // What keeps beginning and never becomes speech does, though no longer than twelve seconds.
         fun flicker(seconds: Double) = Array((seconds * 1000 / 360).toInt() * 2) { if (it % 2 == 0) 100 to 3000 else 260 to 20 }
         assertEquals(emptyList<String>(), deal(*flicker(11.9), wait = 6000).first.all)
@@ -108,107 +101,20 @@ class TurnTest {
     }
 
     @Test fun whoSpeaksQuietlyIsHeardToTheEnd() {
-        // Quieter from the middle of a sentence on: his message ends, and the rest is whole in the next one.
-        val (heard, whole, messages) = deal(1000 to 9000, 6000 to 1500, 1500 to 20)
-        assertEquals(listOf("spoke", "paused"), heard.all)
-        assertArrayEquals(whole, messages.map(::bytes).reduce(ByteArray::plus))
-        assertTrue(messages[1].voiced)
-        assertTrue(messages[1].softer)
-    }
-
-    @Test fun whatWouldGoIsNotCutOff() {
-        // Between the two loudnesses that once were: it went, and it did not keep the microphone open.
-        val him = { Room().apply { his = 9000 / 32768.0 } }
-        val (heard, whole, messages) = deal(1000 to 20, 14_000 to 3500, 1000 to 20, 1000 to 3500, 3000 to 20, room = him(), wait = 6000)
-        assertEquals("reopened", listOf("spoke", "paused"), heard.all)
-        assertFalse(messages[0].softer)
-        assertArrayEquals(whole.copyOf(messages[0].millis.toInt() * 32), bytes(messages[0]))
-        assertTrue("whole", messages[0].millis > 17_000)
-        // After the tone for Sent, with a breath in it.
-        val (tail, _, two) = deal(1000 to 9000, 2700 to 20, 1500 to 3500, 900 to 20, 1500 to 3500, 3000 to 20, leave = listOf(4500))
+        val (heard, whole, messages) = deal(1000 to 9000, 6000 to 1500, 1500 to 20, wait = Talking.AGAIN)
+        assertEquals(listOf("spoke"), heard.all)
+        assertArrayEquals(whole, bytes(messages.single()))
+        // A soft word before, between or after louder ones belongs to the same message.
+        for (levels in listOf(listOf(1500, 9000, 9000), listOf(9000, 1500, 9000), listOf(9000, 9000, 1500))) {
+            val (events, audio, parts) = deal(1000 to levels[0], 900 to 20, 1000 to levels[1], 900 to 20,
+                1000 to levels[2], 3000 to 20, wait = Talking.AGAIN)
+            assertEquals(listOf("spoke", "paused"), events.all)
+            assertTrue(parts.first().millis > 4800)
+            assertArrayEquals(audio.copyOf(parts.first().millis.toInt() * 32), bytes(parts.first()))
+        }
+        val (tail, _, two) = deal(1000 to 9000, 2700 to 20, 1500 to 1500, 900 to 20, 1500 to 1500, 3000 to 20, leave = listOf(4500))
         assertEquals(listOf("spoke", "paused", "spoke", "paused"), tail.all)
-        assertFalse(two[1].softer)
-        assertTrue(two[1].spoke)
-        // And whatever loudness: it goes just when it keeps the microphone open.
-        for (loud in 1500..4500 step 250) {
-            val (all, _, one) = deal(1000 to 20, 2000 to loud, 3000 to 20, room = him(), wait = 60_000)
-            assertEquals("$loud", "spoke" in all.all, !one[0].softer)
-        }
-    }
-
-    @Test fun oneWordOfHisOutweighsWhatOthersSay() {
-        val room = Room().apply { his = 9000 / 32768.0 }
-        val yes = deal(500 to 20, 300 to 9000, 300 to 20, 6000 to 1500, 1000 to 20, room = room, wait = 60_000).third[0]
-        assertFalse("they talk on after his yes", yes.softer)
-        val claps = Array(12) { if (it % 2 == 0) 500 to 1500 else 100 to 30_000 }
-        assertTrue("claps are no word of his", deal(500 to 20, *claps, 1000 to 20, room = room, wait = 60_000).third[0].softer)
-    }
-
-    @Test fun aQuietVoiceDoesNotGoAlongWithHis() {
-        val him = { Room().apply { his = 9000 / 32768.0 } }
-        fun first(vararg sound: Pair<Int, Int>) = deal(500 to 20, *sound, 3000 to 20, room = him(), wait = 60_000).third[0]
-        // Alone it does not go, and beside his words it is marked: before them, between them, and as short as a word.
-        assertTrue(first(3000 to 1500).softer)
-        for (gap in 0..2300 step 100) {
-            val before = first(3000 to 1500, gap to 20, 1700 to 9000)
-            assertTrue("$gap ms before", before.beside)
-            assertFalse("he spoke in it", before.softer)
-            assertTrue(before.spoke)
-        }
-        assertTrue(first(1000 to 9000, 700 to 20, 700 to 1500, 700 to 20, 1000 to 9000).beside)
-        assertTrue(first(320 to 1500, 1000 to 20, 1000 to 9000).beside)
-        // Near a word of his it is his: people drop their voice, at the beginning of a sentence too.
-        assertFalse(first(320 to 1500, 200 to 20, 1000 to 9000).beside)
-        assertFalse(first(1000 to 9000, 400 to 1500, 1000 to 9000).beside)
-        // His own softer words are no other voice, nor is what is no speech.
-        assertFalse(first(1000 to 3500, 1000 to 20, 1000 to 9000).beside)
-        assertFalse(first(3000 to 900, 1000 to 20, 1000 to 9000).beside)
-        assertFalse(first(1700 to 9000).beside)
-        // Somebody who talks on after his answer is in the next message, or is marked when a hold cuts that short.
-        val (_, _, two) = deal(500 to 20, 1000 to 9000, 300 to 20, 4000 to 1500, 3000 to 20, room = him(), wait = 60_000)
-        assertFalse(two[0].beside)
-        assertTrue(two[1].softer)
-        assertTrue(deal(500 to 20, 1000 to 9000, 300 to 20, 2200 to 1500, room = him(), wait = 60_000).third[0].beside)
-        assertTrue("without a breath between", deal(500 to 20, 1000 to 9000, 4000 to 1500, 3000 to 20, room = him(), wait = 60_000).third[0].beside)
-        // The message he holds for is his, whatever is in it, and what follows it is judged by it.
-        val held = deal(3000 to 1500, 1000 to 20, 1000 to 9000, 3000 to 20, 1500 to 1500, 1000 to 20, 1000 to 9000, 3000 to 20, held = true).third
-        assertEquals(listOf(false, true), held.take(2).map { it.beside })
-        // The next message is not blamed for it.
-        val after = deal(500 to 20, 1000 to 1500, 1000 to 20, 1000 to 9000, 3000 to 20, 1000 to 9000, 3000 to 20, room = him(), wait = 60_000).third
-        assertEquals(listOf(true, false), after.take(2).map { it.beside })
-        // Nor does his voice in the one before make the beginning of it his.
-        assertTrue(deal(100 to 20, 2500 to 9000, 1000 to 20, 700 to 1500, 1300 to 20, 1000 to 9000, 3000 to 20, room = him(), wait = 60_000).third[1].beside)
-    }
-
-    @Test fun whoseVoiceItIsShowsBesideHisFirstMessage() {
-        fun softer(second: Int, room: Room = Room()) = deal(1000 to 9000, 3000 to 20, 1000 to second, 3000 to 20, room = room).third[1]
-        assertFalse("half as loud, he is still himself", softer(4500).softer)
-        assertFalse("eleven decibels", softer(2550).softer)
-        assertTrue("thirteen", softer(2000).softer)
-        assertTrue("and yet somebody spoke", softer(1500).voiced)
-        // A later opening knows him, and a loud one in between is no new measure.
-        val room = Room()
-        softer(20_000, room)
-        assertEquals(9000 / 32768.0, room.his, .01)
-        assertTrue(deal(1000 to 1500, 3000 to 20, room = room, wait = 6000).third[0].softer)
-        assertFalse(deal(1000 to 4500, 3000 to 20, room = room, wait = 6000).third[0].softer)
-        // Unless he holds an earbud: that is he, however softly.
-        val anew = deal(1000 to 1500, 3000 to 20, 1000 to 1500, 3000 to 20, room = room, held = true).third
-        assertEquals(listOf(false, false), anew.take(2).map { it.softer })
-        assertEquals(1500 / 32768.0, room.his, .01)
-        assertTrue("not all he says after it", deal(1000 to 9000, 3000 to 20, 1000 to 1500, 3000 to 20, held = true).third[1].softer)
-        // A door that falls shut among their words does not make them his.
-        assertTrue(deal(1000 to 9000, 3000 to 20, 2000 to 1500, 100 to 9000, 1000 to 1500, 3000 to 20).third[1].softer)
-        // Somebody talks all through his first message: his own loudness is what counts.
-        val among = deal(9000 to 1600, 1000 to 9000, 3000 to 1600, 3000 to 20, 1000 to 1600, 3000 to 20, held = true).third
-        assertFalse(among[0].softer)
-        assertTrue(among[1].softer)
-        // Noise beside his words does not count for either.
-        val loud = Room()
-        deal(3000 to 800, 1000 to 4000, 3000 to 800, room = loud)
-        assertEquals(sqrt(4000.0 * 4000 - 800 * 800) / 32768, loud.his, .001)
-        // A word of one kind of loudness has a loud beginning, before the detector is sure of it.
-        assertEquals("silence is no measure", 0.0, Room().also { deal(3000 to 20, room = it) }.his, 0.0)
+        assertTrue(two[1].voiced)
     }
 
     @Test fun nobodyIsCutOffInAWord() {
@@ -219,14 +125,7 @@ class TurnTest {
         // It was a knock.
         assertEquals(emptyList<String>(), left(100 to 20, 100 to 3000, 250 to 20, leave = 3850))
         assertEquals(listOf("silent"), left(100 to 20, 100 to 3000, 600 to 20, leave = 3850))
-        // Somebody else: until they pause.
-        val him = { Room().apply { his = 9000 / 32768.0 } }
-        fun others(rest: Int) = deal(1000 to 9000, 2700 to 20, 2000 to 1500, rest to 20, room = him(), leave = listOf(4500)).first.all.drop(2)
-        assertEquals(emptyList<String>(), others(500))
-        assertEquals(listOf("silent"), others(800))
-        // And no longer than twelve seconds.
-        assertEquals(emptyList<String>(), deal(1000 to 9000, 2700 to 20, 11_000 to 1500, room = him(), leave = listOf(3900)).first.all.drop(2))
-        assertEquals(listOf("silent"), deal(1000 to 9000, 2700 to 20, 13_000 to 1500, room = him(), leave = listOf(3900)).first.all.drop(2))
+        assertEquals(listOf("spoke"), left(100 to 20, 13_000 to 1500, leave = 3900))
         // Noise that keeps beginning is none either.
         val flicker = Array(10) { if (it % 2 == 0) 100 to 3000 else 260 to 20 }
         assertEquals(listOf("silent"), left(*flicker, leave = 3850))

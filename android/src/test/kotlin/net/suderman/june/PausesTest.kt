@@ -14,7 +14,7 @@ class PausesTest {
         repeat(length / 20) { add(pcm(20, loud)); if (first == null && until()) first = it * 20 + 20 }
         return first
     }
-    private fun pauses(limit: Double = 0.0) = Pauses { likely }.also { it.limit = limit }
+    private fun pauses() = Pauses { likely }
 
     @Test fun aPauseToThinkIsNoEnd() {
         val pauses = pauses()
@@ -76,87 +76,17 @@ class PausesTest {
         assertNull(pauses().run { hear(4000, 3000, .4f) { spoke } })
     }
 
-    @Test fun aQuieterVoiceIsSomebodyElse() {
+    @Test fun aChangeInVolumeIsNoPause() {
         val pauses = pauses()
-        pauses.hear(1000, 4000, .9f)
-        pauses.hear(3000, 700, .9f)
+        pauses.hear(1000, 9000, .9f)
+        pauses.hear(4000, 300, .9f)
+        assertFalse(pauses.paused)
+        pauses.hear(3000, 20, 0f)
         assertTrue(pauses.paused)
-        // He may go on at half his loudness.
-        val again = pauses()
-        again.hear(1000, 4000, .9f)
-        again.hear(4000, 1600, .9f)
-        assertFalse(again.paused)
-    }
-
-    @Test fun aFollowUpKnowsHowLoudHeIs() {
-        val pauses = pauses(1000 / 32768.0)
-        pauses.hear(3000, 900, .9f)
-        assertFalse("a voice beside him opens nothing", pauses.spoke)
-        pauses.hear(500, 1100, .9f)
-        assertTrue(pauses.spoke)
-        pauses.hear(4000, 1100, .9f)
-        assertFalse("what begins it keeps it open", pauses.paused)
-        pauses.hear(3000, 900, .9f)
-        assertTrue("nobody else does", pauses.paused)
-        // The next message, from a measure taken meanwhile.
-        pauses.next(500, 2000 / 32768.0)
-        pauses.hear(1000, 1100, .9f)
+        pauses.next()
         assertFalse(pauses.spoke)
-    }
-
-    @Test fun oneShortWordIsEnough() {
-        val pauses = pauses(1000 / 32768.0)
-        pauses.hear(1000, 20, 0f); pauses.hear(200, 4000, .9f); pauses.hear(100, 300, .9f)
+        pauses.hear(300, 200, .9f)
         assertTrue(pauses.spoke)
-        // The detector calls only the end of it speech.
-        val late = pauses(1000 / 32768.0)
-        late.hear(1000, 20, 0f); late.hear(260, 4000, 0f); late.hear(260, 300, .9f)
-        assertTrue(late.spoke)
-        // A clap is over sooner, whoever speaks meanwhile, and nothing counts where nobody does.
-        val clap = pauses(1000 / 32768.0)
-        repeat(5) { clap.hear(500, 300, .9f); clap.hear(100, 30_000, .9f) }
-        assertFalse(clap.spoke)
-        assertTrue(clap.heard)
-        clap.hear(3000, 30_000, .2f)
-        assertFalse(clap.spoke)
-        // The room is not part of it.
-        val room = pauses(1000 / 32768.0)
-        room.hear(3000, 950, 0f); room.hear(1000, 1200, .9f)
-        assertFalse(room.spoke)
-        room.hear(1000, 1500, .9f)
-        assertTrue(room.spoke)
-    }
-
-    @Test fun hisOwnLoudnessIsNoClankAndNobodyElses() {
-        val pauses = pauses()
-        pauses.hear(5000, 1000, .9f)
-        repeat(8) { pauses.hear(40, 30_000, .9f); pauses.hear(300, 4000, .9f) }
-        pauses.hear(1000, 4000, .9f)
-        assertEquals(4000 / 32768.0, pauses.own(), .002)
-        assertEquals("one word and nothing else", 4000 / 32768.0, pauses().apply { hear(120, 4000, .9f) }.own(), .002)
-        assertEquals("no sound at all", 0.0, pauses().own(), 0.0)
-        // Words the detector did not hear, sent by a hold.
-        assertEquals(700 / 32768.0, pauses().apply { hear(1000, 700, 0f) }.own(), .002)
-        // It calls only the end of a word speech.
-        val late = pauses().apply { hear(1000, 100, 0f); hear(200, 4000, 0f); hear(320, 500, .9f); hear(1000, 100, 0f) }
-        assertEquals(4000 / 32768.0, late.own(), .004)
-        // Another message knows nothing of it, but for the pause it begins with.
-        late.next(500, 0.0)
-        late.hear(500, 1000, .9f)
-        assertEquals(1000 / 32768.0, late.own(), .002)
-    }
-
-    @Test fun nobodyIsForgottenForBeingQuiet() {
-        val pauses = pauses(2250 / 32768.0)
-        pauses.hear(1000, 1500, .9f)
-        assertFalse("not him", pauses.spoke)
-        assertTrue(pauses.heard)
-        assertFalse(pauses.rests(600))
-        pauses.hear(1000, 20, 0f)
-        assertTrue(pauses.rests(600))
-        assertFalse(pauses.rests(2500))
-        pauses.next(500, 0.0)
-        assertFalse(pauses.heard)
     }
 
     @Test fun piecesOfAnySizeAreTheSameSound() {

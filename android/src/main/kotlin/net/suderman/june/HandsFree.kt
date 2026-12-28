@@ -197,9 +197,8 @@ internal object HandsFree {
         }
         // The model is read on the thread that uses it. Its file is small.
         var voice: Silero? = null
-        val held = wait == Talking.FIRST
         val pauses = Pauses { step -> (voice ?: Silero(app.resources.openRawResource(R.raw.silero).use { it.readBytes() }).also { voice = it }).voice(step) }
-        val dealer = Dealer(sound, pauses, wait, room, posted, held)
+        val dealer = Dealer(sound, pauses, wait, room, posted)
         microphone.open(sound, posted::opened) { why -> if (sound.full) told.full() else told.stopped(why) }
         thread(name = "turn") {
             try {

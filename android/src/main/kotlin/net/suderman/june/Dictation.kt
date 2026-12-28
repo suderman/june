@@ -65,13 +65,8 @@ internal class Recording(private val limit: Int = LIMIT) {
     val full get() = synchronized(more) { size >= limit }
     /** The loudness that is only the room's, where that is known ([Loud.room]). */
     @Volatile var noise = 0f
-    /** The voice detector heard somebody in it, and how loud it was says that this was not him (Turn.kt). */
+    /** The voice detector heard speech in this message (Turn.kt). */
     @Volatile var voiced = false
-    @Volatile var softer = false
-    /** He spoke in it, and apart from his words there is a voice much quieter than his. */
-    @Volatile var beside = false
-    /** He spoke in it, loudly enough to be sure of. */
-    @Volatile var spoke = false
     private fun loud() = Loud.of(synchronized(more) { ShortArray(size / 2) { sample(kept, it).toShort() } })
     /** Nothing in it was loud enough, for long enough, to have been speech. */
     val quiet get() = !Loud.speech(loud(), noise)

@@ -63,11 +63,9 @@ internal class Reply(val item: String, val answer: Boolean, val to: String, val 
  * the main thread.
  *
  * A pause may have been a thought. So the microphone stays open after it until he has heard that the message is sent. If
- * he goes on, that is his next message (Turn.kt), and June's words about the one before wait until it is sent. What he
- * said is only ever thrown away when it is no louder than the room, or when he stops it himself. What nobody's voice was
- * heard in, or a voice much quieter than his, is kept and not sent: a recogniser finds words in noise, June would answer
- * them, and that would open the microphone again, with nobody there. A message with such a voice beside his own is kept
- * whole. It may be somebody else's, and it may be his own soft "don't", without which the rest would say the opposite.
+ * he goes on, that is his next message (Turn.kt), and June's words about the one before wait until it is sent.
+ * In the window after an answer even a short word can be his. Let the recogniser try it when the pause detector
+ * missed it. Do not extend that exception to the trailing sound after a message, which can include the sent tone.
  */
 internal class Talking(private val phone: Phone, private val replies: Replies, private val later: Later,
     private val open: (Long, Told) -> Turn, private val make: (String) -> Dictating) {
@@ -138,9 +136,11 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 
         override fun over() { if (ear === this) heard(this) else settle(message) }
 
-        /** It may go without his seeing it: his voice is in it, or he began it with a hold and ended it with another. */
-        fun goes(message: Message) = message.holds && message.text.recording!!.let {
-            it.voiced && !it.softer && !it.beside && !(it.spoke && shut && !ended && message === this.message) || ended && wait == FIRST && message === first
+        /** A hold at both ends also sends the first message without a voice detection. */
+        fun goes(message: Message): Boolean {
+            if (!message.holds) return false
+            if (message.text.recording!!.voiced) return !(shut && !ended && message === this.message)
+            return message === first && (ended || wait == AGAIN && message.round == round && !dropped && why == null)
         }
 
         /** What becomes of it without the exchange. True if there is something in it. */
@@ -150,7 +150,8 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
                 dropped || !holds -> message.text.cancel()
                 why != null -> message.text.stop(why!!)
                 else -> {
-                    if (!goes(message)) message.text.doubt = message.text.recording!!.let { if (!it.voiced) "No voice was heard in it, so it was not sent." else if (it.softer) "It was much quieter than you, so it was not sent." else if (it.beside) "Part of it was much quieter than the rest, so it was not sent." else "It was cut off, so it was not sent." }
+                    if (!goes(message)) message.text.doubt = if (message.text.recording!!.voiced)
+                        "It was cut off, so it was not sent." else "No voice was heard in it, so it was not sent."
                     finish(message)
                 }
             }
