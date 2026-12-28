@@ -882,6 +882,54 @@ class TalkingTest {
         talking.stop(); over()
     }
 
+    @Test fun aTapDiscardsTheAutomaticFollowUpEvenWhileTheMicrophoneDrains() {
+        asks()
+        answer("7"); talking.she(Her.Done); june.said()
+        assertTrue(talking.takesTap)
+        opens(); speaks()
+        ear.slow = true
+        talking.tapped()
+        assertFalse(ear.open)
+        assertFalse(talking.takesTap)
+        assertTrue(android.out.isEmpty())
+        talking.tapped()
+        pauses(); ear.drained()
+        answer("8", 0); talking.she(Her.Done)
+        time.pass(Talking.LONG)
+        assertEquals(listOf("What is next?"), outbox)
+        assertEquals(2, turns.size)
+        over()
+    }
+
+    @Test fun aTapCanCancelBeforeTheAutomaticMicrophoneOpens() {
+        asks()
+        answer("7"); talking.she(Her.Done)
+        android.slow = true
+        june.said()
+        assertTrue(talking.takesTap)
+        talking.tapped()
+        android.ready!!(true)
+        assertEquals(1, turns.size)
+        over()
+    }
+
+    @Test fun aTapLeavesAHoldAndAnAlreadySentMessageAlone() {
+        talking.held(); opens()
+        assertFalse(talking.takesTap)
+        talking.tapped()
+        assertTrue(ear.open)
+        val n = says("First")
+        talking.taken(ids[n]); time.pass(400)
+        answer("7"); talking.she(Her.Done); june.said()
+        opens(); time.pass(Talking.TWICE); speaks()
+        talking.held()
+        assertFalse(talking.takesTap)
+        talking.tapped()
+        words("Second")
+        assertEquals(listOf("First", "Second"), outbox)
+        talking.stop(); over()
+    }
+
     @Test fun aTapWhileSheSpeaksEndsIt() {
         asks()
         talking.tapped()

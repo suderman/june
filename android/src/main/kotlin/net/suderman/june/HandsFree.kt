@@ -32,6 +32,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.service.voice.VoiceInteractionService
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.RemoteViews
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -485,7 +486,7 @@ class Listening : Service() {
         internal fun shows(stage: Talking.Stage, open: Boolean) {
             this.stage = stage
             hears = open
-            if (stage != Talking.Stage.Idle) alive?.show()
+            if (stage != Talking.Stage.Idle) alive?.show() else alive?.session?.isActive = false
             // A look under way goes on: starting it again at every stage would put it off.
             if (!open) { looking?.invoke(); looking = null; watch++ } else if (looking == null) guard()
         }
@@ -518,12 +519,24 @@ class Listening : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // A tap on the headphones comes as a media button, to whoever plays: June while she speaks.
+        // The buds send play/pause to the current player. A touch on the assistant channel could still become a hold.
         session = MediaSession(this, "June").apply {
             setCallback(object : MediaSession.Callback() {
-                override fun onPause() { exchange?.tapped() }
-                override fun onPlay() { exchange?.tapped() }
-                override fun onStop() { exchange?.tapped() }
+                private fun tap() {
+                    if (alive === this@Listening && session.isActive) exchange?.tapped()
+                }
+
+                // The default callback waits for a possible second tap. The message could go meanwhile.
+                override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                    val key = mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                    if (key?.keyCode != KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) return super.onMediaButtonEvent(mediaButtonIntent)
+                    if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) tap()
+                    return true
+                }
+
+                override fun onPause() = tap()
+                override fun onPlay() = tap()
+                override fun onStop() = tap()
             }, main)
             setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP)
                 .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
@@ -579,7 +592,7 @@ class Listening : Service() {
     }
 
     private fun show() {
-        session.isActive = stage == Talking.Stage.Speaking
+        session.isActive = exchange?.takesTap == true
         getSystemService(NotificationManager::class.java).notify(shown, notice())
     }
 

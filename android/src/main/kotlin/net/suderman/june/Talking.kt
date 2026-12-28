@@ -215,8 +215,14 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         }
     }
 
-    /** A tap while June speaks: enough. */
-    fun tapped() { if (stage == Stage.Speaking) end(null) }
+    /** Keep the media button for the automatic question after her answer, until he sends or stops. */
+    private var followUp = false
+    val takesTap get() = stage == Stage.Speaking || stage == Stage.Listening && followUp
+
+    fun tapped() {
+        if (stage == Stage.Speaking) end(null)
+        else if (takesTap) stop()
+    }
 
     /** Stop, on the notification. What he was saying is thrown away. What he had finished is kept, unless it is in the outbox. */
     fun stop() {
@@ -252,6 +258,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         sounding = null
         if (phone.refuses() != null) return end(Tone.Closed)
         settled = false
+        followUp = wait == AGAIN
         stage = Stage.Listening
         phone.begin { up ->
             // It may have rung meanwhile.
@@ -278,6 +285,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     }
 
     private fun send(message: Message) {
+        followUp = false
         mine += message
         resume()
         finish(message)
