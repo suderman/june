@@ -23,6 +23,7 @@ import android.media.AudioTrack
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -31,6 +32,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.service.voice.VoiceInteractionService
 import android.util.Log
+import android.widget.RemoteViews
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -419,19 +421,29 @@ private class Answering(private val context: Context, private val headset: Heads
 class Listening : Service() {
     companion object {
         private const val CHANNEL = "listening"
-        private const val NOTICE = 0x4a554e48
+        private const val NOTICE = 0x4b000000
         private const val STOP = "net.suderman.june.STOP_LISTENING"
+        private const val SWIPED = "net.suderman.june.LISTENING_SWIPED"
         private var alive: Listening? = null
         private var stage = Talking.Stage.Idle
         private var hears = false
         private var exchange: Talking? = null
         private var ready: ((Boolean) -> Unit)? = null
         private var looking: (() -> Unit)? = null
+        private var watch = 0
         /** How often its notification is looked for, and how long Android has to show it. */
         private const val LOOK = 50L
         private const val PATIENCE = 2_000L
-        /** And how often while the microphone is open. */
-        private const val GUARD = 500L
+        /** While the microphone is open: how long after one look the next begins, and how long Android has then. */
+        private const val GUARD = 300L
+        private const val PROOF = 700L
+        /** Android drops updates that come too fast: when to ask again. */
+        private const val AGAIN = 300L
+        private const val ASKED = "june.asked"
+        /** This exchange's notification. Each has its own, so that one he snoozed does not hide the next. */
+        private var shown = NOTICE + (System.currentTimeMillis() / 1000 and 0xffffff).toInt()
+        /** Which showing of it was asked for last. */
+        private var asked = 0
 
         /** Nothing in Android's settings hides it: neither June's notifications nor this kind of them is off, and LOCKED, it shows there. */
         internal fun allowed(context: Context, locked: Boolean = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked): Boolean {
@@ -443,8 +455,16 @@ class Listening : Service() {
                 runCatching { Settings.Secure.getInt(context.contentResolver, "lock_screen_show_notifications", 1) }.getOrDefault(1) != 0
         }
 
-        /** Jon can see it now, and with it Stop. Android runs the service without it too, says nothing, and lets him swipe it away. */
-        private fun seen(context: Context) = allowed(context) && context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == NOTICE }
+        private fun listed(context: Context) = context.getSystemService(NotificationManager::class.java).activeNotifications.find { it.id == shown }?.notification
+
+        private val Notification.asking get() = extras.getInt(ASKED)
+
+        /**
+         * Jon can see it, and with it Stop, as it was asked for with number SINCE or later. Android runs the service without
+         * it too, says nothing, and lets him swipe it away. It lists a snoozed one as if it showed, and what is posted anew
+         * under its ID is snoozed as well. But only what it really shows of a service gets NO_CLEAR.
+         */
+        private fun seen(context: Context, since: Int) = allowed(context) && listed(context)?.let { it.asking >= since && it.flags and Notification.FLAG_NO_CLEAR != 0 } == true
 
         private fun channel(manager: NotificationManager) = manager.getNotificationChannel(CHANNEL) ?: NotificationChannel(CHANNEL, "Hands-free", NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = "Shown while you talk with June through your headphones, to stop it. It makes no sound. Without it on the lock screen hands-free does not listen there."
@@ -456,7 +476,7 @@ class Listening : Service() {
 
         internal fun begin(context: Context, exchange: Talking, ready: (Boolean) -> Unit) {
             this.exchange = exchange
-            alive?.let { it.show(); it.await(ready); return }
+            alive?.let { it.show(); it.await(PATIENCE, ready = ready); return }
             this.ready = ready
             runCatching { context.startForegroundService(Intent(context, Listening::class.java)) }
                 .onFailure { Log.w(TAG, "hands-free: not allowed in the background: ${it.javaClass.simpleName}"); this.ready = null; main.post { ready(false) } }
@@ -466,15 +486,21 @@ class Listening : Service() {
             this.stage = stage
             hears = open
             if (stage != Talking.Stage.Idle) alive?.show()
-            guard()
+            // A look under way goes on: starting it again at every stage would put it off.
+            if (!open) { looking?.invoke(); looking = null; watch++ } else if (looking == null) guard()
         }
 
-        /** The microphone is never open for longer than this without the notification. */
+        /** The microphone is never open for longer than about a second without the notification. */
         private fun guard() {
-            looking?.invoke()
-            looking = if (!hears) null else later.after(GUARD) {
-                if (alive?.let(::seen) == true) guard() else { Log.w(TAG, "hands-free: the notification is gone"); exchange?.interrupted("Recording stopped: its notification was gone.", Tone.Closed) }
+            val mine = watch
+            looking = later.after(GUARD) {
+                alive?.run { show(); await(PROOF, { watch == mine }) { shown -> if (shown) guard() else gone() } } ?: gone()
             }
+        }
+
+        private fun gone() {
+            Log.w(TAG, "hands-free: the notification is gone")
+            exchange?.interrupted("Recording stopped: its notification was gone.", Tone.Closed)
         }
 
         /** Android takes it badly when a service it was asked for never shows itself: one still starting ends itself then. */
@@ -506,23 +532,42 @@ class Listening : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { exchange?.stop() ?: stopSelf(); return START_NOT_STICKY }
+        // The next look would only bring it back.
+        if (intent?.action == SWIPED) { if (exchange == null) stopSelf() else if (hears) gone(); return START_NOT_STICKY }
         // One nobody waits for is on its way out.
         if (exchange != null) alive = this
-        val up = runCatching { startForeground(NOTICE, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
+        shown++
+        val up = runCatching { startForeground(shown, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
             .onFailure { Log.w(TAG, "hands-free: no microphone in the background: ${it.javaClass.simpleName}") }.isSuccess
         val told = ready
         ready = null
         if (exchange == null || !up) stopSelf()
-        if (up) told?.let(::await) else told?.invoke(false)
+        if (up) told?.let { await(PATIENCE, ready = it) } else told?.invoke(false)
         return START_NOT_STICKY
     }
 
-    /** READY once the notification shows, or cannot. It takes Android a moment. */
-    private fun await(ready: (Boolean) -> Unit) {
-        val asked = SystemClock.elapsedRealtime()
+    /** READY once the notification shows as it was just asked for, or has not within LIMIT. It takes Android a moment. */
+    private fun await(limit: Long, wanted: () -> Boolean = { true }, ready: (Boolean) -> Unit) {
+        val began = SystemClock.elapsedRealtime()
+        val since = asked
+        var again = began + AGAIN
         fun look() {
-            val shown = seen(this)
-            if (shown || SystemClock.elapsedRealtime() - asked > PATIENCE) { if (!shown) Log.w(TAG, "hands-free: the notification does not show"); ready(shown) } else main.postDelayed(::look, LOOK)
+            if (!wanted()) return
+            val now = SystemClock.elapsedRealtime()
+            when {
+                seen(this, since) -> ready(true)
+                now - began > limit -> {
+                    Log.w(TAG, "hands-free: the notification does not show")
+                    // He may have snoozed it: a hold from now on gets another.
+                    if (alive === this) { alive = null; stopSelf() }
+                    ready(false)
+                }
+                else -> {
+                    // One still on its way needs no other.
+                    if (now >= again && alive === this && listed(this)?.asking != asked) { again = now + AGAIN; show() }
+                    main.postDelayed(::look, LOOK)
+                }
+            }
         }
         main.post(::look)
     }
@@ -535,31 +580,37 @@ class Listening : Service() {
 
     private fun show() {
         session.isActive = stage == Talking.Stage.Speaking
-        getSystemService(NotificationManager::class.java).notify(NOTICE, notice())
+        getSystemService(NotificationManager::class.java).notify(shown, notice())
     }
 
     private fun notice(): Notification {
         channel(getSystemService(NotificationManager::class.java))
+        asked++
         val stop = PendingIntent.getService(this, 0, Intent(this, Listening::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val swiped = PendingIntent.getService(this, 0, Intent(this, Listening::class.java).setAction(SWIPED), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, NOTICE, Intent(this, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
             .setData(Uri.parse("june://chat")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        fun shown() = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(when (if (hears) null else stage) {
-                null -> if (stage == Talking.Stage.Listening) "June is listening" else "Sending, and still listening"
-                Talking.Stage.Sending -> "Sending your message to June"
-                Talking.Stage.Waiting -> "June is thinking"
-                Talking.Stage.Speaking -> "June is speaking"
-                else -> "June is listening"
-            }).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+        val title = when (if (hears) null else stage) {
+            null -> if (stage == Talking.Stage.Listening) "June is listening" else "Sending, and still listening"
+            Talking.Stage.Sending -> "Sending your message to June"
+            Talking.Stage.Waiting -> "June is thinking"
+            Talking.Stage.Speaking -> "June is speaking"
+            else -> "June is listening"
+        }
+        val view = RemoteViews(packageName, R.layout.listening).apply { setTextViewText(R.id.title, title); setOnClickPendingIntent(R.id.stop, stop) }
+        fun built() = Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle(title).setContentIntent(open).setDeleteIntent(swiped).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .addExtras(Bundle().apply { putInt(ASKED, asked) })
             // On the lock screen too, with Stop. It holds none of his words.
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stop), "Stop", stop).build())
-            // Only this style shows Stop before it is unfolded.
-            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0))
+            // For where Android leaves out its own view. An action shows only unfolded.
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.listening_stop), "Stop", stop).build())
+            // Its own view, with Stop always in sight. MediaStyle would do, but gets NO_CLEAR when it does not show (see seen).
+            .setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(view)
             // Android folds it together with June's other notifications otherwise, and Stop is gone. Only a coloured one is left alone.
             .setGroup(CHANNEL).setColor(getColor(R.color.agenda_accent)).setColorized(true)
         // Where the lock screen hides what notifications say, Android shows the public one, and without that nothing but June's name.
-        return shown().setPublicVersion(shown().build()).build()
+        return built().setPublicVersion(built().build()).build()
     }
 }
