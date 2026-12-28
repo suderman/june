@@ -55,3 +55,47 @@ test("a notification says the reply as plain words, cut short, or its error", ()
 	assert.equal(notificationText(reply(1, "x".repeat(500)) as never).length, 400);
 	assert.equal(notificationText({ ...(reply(1, "") as object), error: "model error: overloaded" } as never), "⚠ model error: overloaded");
 });
+
+test("while the app is closed, intermediate balloons, clanker reports, and patter are pushed to speech without duplicate banners", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const banners: string[] = [];
+	const spoken: string[] = [];
+	const patters: string[] = [];
+	const stateFile = join(tmp.dir, "state", "ntfy.json");
+	const make = () =>
+		createNtfy({
+			url: "https://ntfy.example/june",
+			state: stateFile,
+			viewing: () => false,
+			posted: (item) => spoken.push(item),
+			patter: (item) => patters.push(item),
+			log: createLogger({ sink: () => {} }),
+			post: async (_url, init) => (banners.push(String(init.body)), { ok: true, status: 200 }),
+		});
+	let ntfy = make();
+	ntfy.onView({ type: "view", reset: true, items: [reply(1, "Start.", "app")], state, earlier: false });
+
+	const firstBalloon: ViewItem = { kind: "assistant", id: "2", text: "Let me check that.", streaming: false, answers: "app", surface: "app" };
+	const blankTool: ViewItem = { kind: "assistant", id: "3", text: "", thinking: "checking", streaming: false, answers: "app", surface: "app" };
+	const patterApp: ViewItem = { kind: "patter", id: "4", text: "Still digging.", surface: "app" };
+	const patterGui: ViewItem = { kind: "patter", id: "5", text: "Desk patter.", surface: "gui" };
+	const finalBalloon: ViewItem = reply(6, "All checked.", "app");
+	const workerGui: ViewItem = { kind: "worker", id: "7#w0", text: "Desk worker.", harness: "claude", clanker: "biggs", title: "T", signal: "LOOK", surface: "gui" };
+	const workerApp: ViewItem = { kind: "worker", id: "8#w0", text: "Phone worker.", harness: "claude", clanker: "biggs", title: "T", signal: "LOOK", surface: "app" };
+	const followReply: ViewItem = { kind: "assistant", id: "9", text: "Biggs finished.", streaming: false, answers: "follow", alert: "app" };
+
+	ntfy.onView({
+		type: "view",
+		changes: [firstBalloon, blankTool, patterApp, patterGui, finalBalloon, workerGui, workerApp].map((item, i, all) => ({ op: "put", item, after: i === 0 ? "1" : all[i - 1]!.id })),
+	});
+	assert.deepEqual(banners, ["All checked."], "only final alert=app replies send visible banners");
+	assert.deepEqual(spoken, ["2", "6", "8#w0"], "intermediate balloon, final balloon, and app-routed clanker report are spoken");
+	assert.deepEqual(patters, ["4"], "only app-routed patter is sent via patter channel");
+
+	// Restart right after 8#w0 keeps 8#w0 from replaying while letting 9 play.
+	ntfy = make();
+	ntfy.onView({ type: "view", reset: true, items: [workerApp, followReply], state, earlier: false });
+	assert.deepEqual(spoken, ["2", "6", "8#w0", "9"]);
+	assert.deepEqual(banners, ["All checked.", "Biggs finished."]);
+});

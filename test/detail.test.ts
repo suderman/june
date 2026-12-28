@@ -52,6 +52,23 @@ test("answers names the input a reply follows, and only a finished reply to gui,
 	]);
 	const unanswered = fold(entries.slice(0, 5), { "pi.live": { runFailure: { taskId: 4, inputs: [5], reason: "model_error", detail: "429" } } }).items;
 	assert.deepEqual(unanswered.at(-1), { kind: "assistant", id: "failure:4", text: "", streaming: false, answers: "app", alert: "app", error: "model error: 429" });
+	// Intermediate balloons, worker headlines, and patter carry `surface` without setting `alert`.
+	const routed = fold([
+		input(1, "app", "check"),
+		said(2, [{ type: "text", text: "Checking now." }, { type: "toolCall", id: "c1", name: "bash", arguments: {} }], { stopReason: "toolUse" }),
+		{ id: 3, kind: "june.patter", data: { text: "Still checking." } },
+		result(4, "c1", "bash", "ok"),
+		said(5, [{ type: "text", text: "Done." }]),
+		input(6, "follow", "done", { surface: "app", follow: { title: "Fix", signal: "LOOK", headline: "Fixed it.", agent: "claude", clanker: "biggs" } }),
+	], {}).items;
+	const mid = routed.find((i) => i.id === "2") as Extract<ViewItem, { kind: "assistant" }>;
+	const pat = routed.find((i) => i.id === "3") as Extract<ViewItem, { kind: "patter" }>;
+	const end = routed.find((i) => i.id === "5") as Extract<ViewItem, { kind: "assistant" }>;
+	const wrk = routed.find((i) => i.id === "6#w0") as Extract<ViewItem, { kind: "worker" }>;
+	assert.deepEqual([mid.alert, mid.surface], [undefined, "app"]);
+	assert.equal(pat.surface, "app");
+	assert.deepEqual([end.alert, end.surface], ["app", undefined]);
+	assert.equal(wrk.surface, "app");
 });
 
 test("stored kitty, apk and telegram read as tui, app and tgm, and every reply keeps the markup June wrote", () => {

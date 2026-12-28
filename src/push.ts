@@ -95,9 +95,14 @@ export class Pushes {
 		this.#watch();
 	}
 
-	/** Reply ITEM was just notified: a phone that speaks replies hears its number. */
+	/** Reply or clanker report ITEM arrived: a phone that speaks while closed hears its id. */
 	reply(item: string): void {
 		this.#send(`reply ${item} ${Date.now()}`, this.#replyDevices);
+	}
+
+	/** Patter ITEM arrived: a phone that speaks while closed decides whether to say it based on its patter setting. */
+	patter(item: string): void {
+		this.#send(`patter ${item} ${Date.now()}`, this.#replyDevices);
 	}
 
 	stop(): void {

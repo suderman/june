@@ -14,9 +14,23 @@ import { applyChanges, type ViewItem } from "./transcript.ts";
 export const OPEN_APP = "june://conversation";
 const LIMIT = 400;
 
+/** Order key matching speech.ts: entry number, with worker headlines (12#w0) directly after their notice. */
+function itemOrder(id: string): number {
+	const match = /^(\d+)(?:#w(\d+))?$/.exec(id);
+	return match ? Number(match[1]) + (match[2] ? (Number(match[2]) + 1) / 1000 : 0) : NaN;
+}
+
 /** A finished reply meant for the phone, with words or an error to say. */
 export function pushable(item: ViewItem): item is Extract<ViewItem, { kind: "assistant" }> {
 	return item.kind === "assistant" && !item.streaming && item.alert === "app" && (item.text.trim() !== "" || item.error !== undefined);
+}
+
+/** Whether an item should be spoken while the phone app is closed: June's balloons and clanker reports ("reply"), or patter ("patter"). */
+export function speakable(item: ViewItem): "reply" | "patter" | undefined {
+	if (item.kind === "worker") return item.surface === "app" && item.text.trim() !== "" ? "reply" : undefined;
+	if (item.kind === "patter") return item.surface === "app" && item.text.trim() !== "" ? "patter" : undefined;
+	if (item.kind === "assistant" && speechEligible(item) && item.text.trim() !== "" && (item.alert === "app" || item.surface === "app")) return "reply";
+	return undefined;
 }
 
 /** A reply's words for a notification: her Org as plain text, links as their labels, cut short. */
@@ -37,8 +51,10 @@ export function createNtfy(options: {
 	state: string;
 	/** Whether the June app has the conversation open on a phone, where the reply already shows. */
 	viewing: () => boolean;
-	/** Told the number of each reply posted, so a phone may speak it (push.ts). */
+	/** Told the id of each reply or clanker report to speak while the phone app is closed (push.ts). */
 	posted?: (item: string) => void;
+	/** Told the id of each patter item routed to the phone, spoken only when patter is enabled on the phone (push.ts). */
+	patter?: (item: string) => void;
 	observed?: (ok: boolean) => void;
 	log: Logger;
 	post?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
@@ -66,21 +82,22 @@ export function createNtfy(options: {
 		onView(reply) {
 			if (reply.type !== "view") return;
 			items = "reset" in reply ? reply.items : applyChanges(items, reply.changes);
-			const numbered = items.filter((item) => /^\d+$/.test(item.id));
+			const numbered = items.map((item) => ({ item, order: itemOrder(item.id) })).filter((entry) => Number.isFinite(entry.order));
 			// A first start sends nothing it finds, as the Telegram bridge does.
 			if (seen === undefined) {
-				seen = Math.max(0, ...numbered.map((item) => Number(item.id)));
+				seen = Math.max(0, ...numbered.map((entry) => entry.order));
 				return save();
 			}
-			for (const item of numbered) {
-				const entry = Number(item.id);
-				if (entry <= seen) continue;
+			for (const { item, order } of numbered) {
+				if (order <= seen) continue;
 				// A streaming reply is not past yet: it is looked at again when it finishes.
 				if (item.kind === "assistant" && item.streaming) break;
-				seen = entry;
-				if (!pushable(item) || options.viewing()) continue;
-				void send(item);
-				if (speechEligible(item)) options.posted?.(item.id);
+				seen = order;
+				if (options.viewing()) continue;
+				if (pushable(item)) void send(item);
+				const voice = speakable(item);
+				if (voice === "reply") options.posted?.(item.id);
+				else if (voice === "patter") options.patter?.(item.id);
 			}
 			save();
 		},

@@ -77,8 +77,9 @@ class PushReceiver : BroadcastReceiver() {
                             pending.finish()
                         }
                     }.start()
-                } else if (body.startsWith("reply ")) Arrival.of(body, System.currentTimeMillis())?.let { Speaking.arrived(context, it) }
-                else AgendaJob.now(context)
+                } else if (body.startsWith("reply ") || body.startsWith("patter ")) {
+                    Arrival.parse(body, System.currentTimeMillis())?.let { Speaking.arrived(context, it.item, it.patter) }
+                } else AgendaJob.now(context)
                 intent.getStringExtra("id")?.let { Push.ack(context, it) }
             }
             "org.unifiedpush.android.connector.UNREGISTERED" -> Push.saveEndpoint(context, null)

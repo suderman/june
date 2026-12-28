@@ -47,7 +47,10 @@ internal class Wire(private val context: Context, private val heard: (JSONObject
 
     private fun hear(webSocket: WebSocket, reply: JSONObject, ticket: ReadCache.Stamp) {
         when (reply.optString("type")) {
-            "hello" -> webSocket.send(JSONObject().put("op", "attach").put("requestId", id()).put("client", "speaker").toString())
+            "hello" -> {
+                heard(reply)
+                webSocket.send(JSONObject().put("op", "attach").put("requestId", id()).put("client", "speaker").toString())
+            }
             "error" -> {
                 if (reply.optString("code") == "unauthorized") ReadCache.refuse(context, ticket.session)
                 refused()

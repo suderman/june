@@ -860,7 +860,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // A kept recording says why in its own bar.
         val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""
         val sentBefore = remember(dictation) { dictation.sent }
-        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) link.backToToday() }
+        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) { link.speech.reclaim(); link.backToToday() } }
         LaunchedEffect(Outbox.draft) { sendNotice = ""; if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
         // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
         LaunchedEffect(Unit) { Delivery.refresh(context) }
@@ -893,6 +893,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             deliver(Outbox.draft) { error ->
                 keeping = false
                 if (error == null) {
+                    link.speech.reclaim()
                     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
                     link.backToToday()
                 } else sendNotice = "not saved, so not sent: ${error.message ?: error}"

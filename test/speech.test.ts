@@ -189,19 +189,41 @@ test("a long answer is read whole however long it takes, and the reply after it 
 	s.close();
 });
 
-test("automatic restore cannot steal an active listener", async () => {
+test("automatic restore takes ownership from another device without replaying history", async () => {
 	const hub = speechHub(async text => text);
 	const a: Speech[] = [], b: Speech[] = [];
-	const first = hub.session(collect(a)), second = hub.session(collect(b));
+	const first = hub.session(collect(a), "desk"), second = hub.session(collect(b), "phone");
+	first.observe(put(june("0", "Earlier")));
+	second.observe(put(june("0", "Earlier")));
 	first.control({ op: "speech", mode: "auto", requestId: "a" });
-	second.control({ op: "speech", mode: "all", requestId: "b", restore: true });
+	second.control({ op: "speech", mode: "all", requestId: "b", item: "0", restore: true });
+	assert.ok(a.some(r => r.state === "quiet"), "the previous device yields ownership");
+	assert.ok(!b.some(r => r.state === "audio" || r.state === "loading"), "restore never replays an item");
+	assert.ok(hub.listening("phone") && !hub.listening("desk"));
 	second.observe(put(june("1")));
 	first.observe(put(june("1")));
 	await setImmediate();
-	assert.equal(a.at(-1)?.pcm, "Morning");
-	assert.ok(b.some(r => r.state === "quiet"));
+	assert.equal(b.at(-1)?.pcm, "Morning");
+	assert.ok(!a.some(r => r.state === "audio"));
 	first.close();
 	second.close();
+});
+
+test("a worker report that arrived with the app closed is spoken with cast, without disturbing the foreground owner", () => {
+	const worker: ViewItem = { kind: "worker", id: "12#w0", text: "Fix landed.", title: "", signal: "LOOK", harness: "claude", clanker: "biggs" };
+	const voices = (item: ViewItem) => item.kind === "worker" ? [item.clanker!, "default"] : undefined;
+	const desk: Speech[] = [], phone: Speech[] = [];
+	const hub = speechHub(async () => "AAAA", undefined, voices);
+	const a = hub.session(collect(desk), "desk"), b = hub.session(collect(phone), "phone");
+	for (const s of [a, b]) s.observe({ type: "view", reset: true, items: [worker, june("13", "Ready for review.")], earlier: false, state: {} as never });
+	a.control({ op: "speech", mode: "auto", requestId: "desk" });
+	b.control({ op: "speech", mode: "auto", requestId: "w", item: "12#w0", local: true, cast: true, arrived: true });
+	assert.deepEqual([phone.at(-1)?.text, phone.at(-1)?.voices], ["Fix landed.", ["biggs", "default"]]);
+	assert.ok(hub.listening("desk") && desk.every((r) => r.state !== "quiet"), "arrived playback does not steal foreground ownership");
+	b.control({ op: "speech", mode: "ended", requestId: "e", ticket: phone.at(-1)!.ticket });
+	b.control({ op: "speech", mode: "auto", requestId: "r", item: "13", local: true, cast: true, arrived: true });
+	assert.equal(phone.at(-1)?.text, "Ready for review.");
+	a.close(); b.close();
 });
 
 test("a reply that arrived with the app closed is said once, as its mode filters it, beside whoever listens", async () => {
@@ -282,7 +304,7 @@ test("a listener whose screen closed finishes speaking, takes nothing new, and l
 	phone.close(); sheet.close();
 });
 
-test("the phone's newest screen listens while the one before finishes, and no other device gives way", async () => {
+test("the phone's newest screen listens while the one before finishes, and another device opening takes over", async () => {
 	const one: Speech[] = [], two: Speech[] = [];
 	const hub = speechHub(async () => "AAAA");
 	const first = hub.session(collect(one), "phone"), second = hub.session(collect(two), "phone"), desk = hub.session(() => {}, "desk");
@@ -296,8 +318,8 @@ test("the phone's newest screen listens while the one before finishes, and no ot
 	second.observe(put(june("2", "Two")));
 	assert.equal(two.at(-1)?.text, "Two");
 	desk.control({ ...restore, requestId: "3" });
-	desk.control({ ...restore, requestId: "4" }, true);
-	assert.ok(hub.listening("phone") && !hub.listening("desk"));
+	assert.ok(hub.listening("desk") && !hub.listening("phone"));
+	assert.equal(two.at(-1)?.state, "quiet");
 	second.close(); desk.close();
 });
 

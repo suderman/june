@@ -32,7 +32,7 @@ export type ViewItem =
 	 * the source of the input the reply follows, empty when that input is before the transcript. `alert` names the client
 	 * kind that should interrupt the user, on a finished reply only.
 	 */
-	| { kind: "assistant"; id: string; text: string; parts?: ReplyPart[]; streaming: boolean; answers: string; alert?: Surface; error?: string; thinking?: string; private?: true; expression?: string; pose?: string; side?: "left" | "right"; expressionAt?: number; artVersion?: string; take?: number; takes?: ArtTake[]; artRequests?: string[]; artContext?: ArtContext; at?: number }
+	| { kind: "assistant"; id: string; text: string; parts?: ReplyPart[]; streaming: boolean; answers: string; alert?: Surface; surface?: Surface; error?: string; thinking?: string; private?: true; expression?: string; pose?: string; side?: "left" | "right"; expressionAt?: number; artVersion?: string; take?: number; takes?: ArtTake[]; artRequests?: string[]; artContext?: ArtContext; at?: number }
 	/** `error` is the first line of a failed call's output; `output`, in detail only, is all of what the call kept. */
 	| { kind: "tool"; id: string; name: string; summary: string; status: "running" | "done" | "error"; error?: string; output?: string; private?: true }
 	/** What June showed with her show tool, after the call: each file's name, size and type, served at `<id>/file/<n>`. */
@@ -43,9 +43,9 @@ export type ViewItem =
 	 * check, so the comic can bring the worker's clanker in to say it; `text` is the headline, exactly as the worker wrote
 	 * it. `harness` names the agent from the task's Herdr link (empty when none), `clanker` the one it was, by its folder, `signal` the task's state.
 	 */
-	| { kind: "worker"; id: string; text: string; harness: string; clanker?: string; session?: string; title: string; signal: string; at?: number }
+	| { kind: "worker"; id: string; text: string; harness: string; clanker?: string; session?: string; title: string; signal: string; surface?: Surface; at?: number }
 	| { kind: "note"; id: string; text: string }
-	| { kind: "patter"; id: string; text: string };
+	| { kind: "patter"; id: string; text: string; surface?: Surface };
 
 export type ViewState = {
 	running: boolean;
@@ -149,7 +149,9 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 		const shown = options.shown ?? (!hidden || (words.trim() !== "" && !isQuiet(words)));
 		if (!shown && !detail) return;
 		if (words === "" && thinking === "" && !error && !streaming) return;
-		const notify = shown && !streaming && final && (words.trim() !== "" || error !== undefined) ? alert() : undefined;
+		const routed = shown && !streaming && (words.trim() !== "" || error !== undefined) ? alert() : undefined;
+		const notify = final ? routed : undefined;
+		const intermediate = !final ? routed : undefined;
 		const parts = replyParts(words);
 		items.push({
 			kind: "assistant",
@@ -159,6 +161,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 			streaming,
 			answers: answering,
 			...(notify ? { alert: notify } : {}),
+			...(intermediate ? { surface: intermediate } : {}),
 			...(error ? { error } : {}),
 			...(thinking ? { thinking } : {}),
 			...mark(shown),
@@ -193,14 +196,16 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 				// The workers' own headlines on a follow or watch notice, each as itself, after the notice.
 				const reports = [entry.data?.follow, ...(Array.isArray(entry.data?.watch) ? entry.data.watch : [])];
 				reports.forEach((report, i) => {
-					const worker = workerItem(report, `${id}#w${i}`, at);
+					const worker = workerItem(report, `${id}#w${i}`, at, surface);
 					if (worker) items.push(worker);
 				});
 				break;
 			}
-			case "june.patter":
-				items.push({ kind: "patter", id, text: entry.data?.text ?? "" });
+			case "june.patter": {
+				const routed = alert();
+				items.push({ kind: "patter", id, text: entry.data?.text ?? "", ...(routed ? { surface: routed } : {}) });
 				break;
+			}
 			case "june.expression": {
 				// The face picked for a reply, after it settled; it rides on the reply's item.
 				const reply = items.findLast((item) => item.kind === "assistant" && item.id === String(entry.data?.for));
@@ -368,7 +373,7 @@ function flatten(thinking: string): string {
 }
 
 /** A worker item from a notice's headline: none without the headline's words. */
-function workerItem(report: unknown, id: string, at: { at?: number }): Extract<ViewItem, { kind: "worker" }> | undefined {
+function workerItem(report: unknown, id: string, at: { at?: number }, surface?: Surface): Extract<ViewItem, { kind: "worker" }> | undefined {
 	if (typeof report !== "object" || report === null) return undefined;
 	const r = report as Record<string, unknown>;
 	const text = typeof r.headline === "string" ? r.headline.trim() : "";
@@ -377,7 +382,8 @@ function workerItem(report: unknown, id: string, at: { at?: number }): Extract<V
 		kind: "worker", id, text, harness: typeof r.agent === "string" ? r.agent : "",
 		...(typeof r.clanker === "string" && r.clanker ? { clanker: r.clanker } : {}),
 		...(typeof r.session === "string" && r.session ? { session: r.session } : {}),
-		title: typeof r.title === "string" ? r.title : "", signal: typeof r.signal === "string" ? r.signal : "", ...at,
+		title: typeof r.title === "string" ? r.title : "", signal: typeof r.signal === "string" ? r.signal : "",
+		...(surface ? { surface } : {}), ...at,
 	};
 }
 

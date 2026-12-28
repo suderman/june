@@ -49,12 +49,21 @@ class SpeechTest {
     }
 
     @Test fun anArrivedReplyIsAskedForByNumberWhileItIsNews() {
-        val asked = SpeechMode.Filtered.request("42", local = true, arrived = true)
-        assertEquals("auto 42 true", "${asked.getString("mode")} ${asked.getString("item")} ${asked.getBoolean("arrived")}")
+        val asked = SpeechMode.Filtered.request("42", local = true, arrived = true, cast = true)
+        assertEquals("auto 42 true true", "${asked.getString("mode")} ${asked.getString("item")} ${asked.getBoolean("arrived")} ${asked.getBoolean("cast")}")
         assertFalse(SpeechMode.Filtered.request("42").has("arrived"))
         assertEquals("42", Arrival.of("reply 42 1000000", 1_005_000))
+        assertEquals("42#w0", Arrival.of("reply 42#w0 1000000", 1_005_000))
+        assertEquals(Arrival.Notice("42#w0", patter = false), Arrival.parse("reply 42#w0 1000000", 1_005_000))
+        assertEquals(Arrival.Notice("43", patter = true), Arrival.parse("patter 43 1000000", 1_005_000))
+        assertNull("patter is not a reply", Arrival.of("patter 43 1000000", 1_005_000))
+        assertNull("patter cannot carry worker suffix", Arrival.parse("patter 43#w0 1000000", 1_005_000))
         assertNull("late", Arrival.of("reply 42 1000000", 1_120_000))
-        for (push in listOf("agenda", "floor", "reply 42", "reply x 1000000", "reply 42 1000000 more")) assertNull(push, Arrival.of(push, 1_005_000))
+        assertNull("late patter", Arrival.parse("patter 43 1000000", 1_120_000))
+        for (push in listOf("agenda", "floor", "reply 42", "reply x 1000000", "reply 42#w 1000000", "reply 42 1000000 more")) {
+            assertNull(push, Arrival.of(push, 1_005_000))
+            assertNull(push, Arrival.parse(push, 1_005_000))
+        }
     }
 
     @Test fun patterIsLeftOutUnlessHeChoseIt() {

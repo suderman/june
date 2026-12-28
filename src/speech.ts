@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { orgToMarkdown } from "./org.ts";
 import type { Reply, Request } from "./protocol.ts";
+import type { Logger } from "./runtime.ts";
 import type { ViewItem } from "./transcript.ts";
 
 function sensitive(visible: string): boolean {
@@ -50,7 +51,7 @@ const EXPIRY = 90_000;
 // SAY respells what a voice would misread (glossary.ts), whichever voice it is.
 // VOICES gives the recordings another speaker's words are said with (src/cast.ts), on a listener that can: a clanker's
 // report as it comes in or on Play, the user's own words only on Play. June never says either in her own voice.
-export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>, say = (words: string) => words, voices: (item: ViewItem) => string[] | undefined = () => undefined) {
+export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>, say = (words: string) => words, voices: (item: ViewItem) => string[] | undefined = () => undefined, log?: Pick<Logger, "info">) {
 	let owner: { release(): void; offline(): void; away(on: boolean): void; device?: string; app: boolean; auto: boolean } | undefined;
 	let last = 0;
 	return {
@@ -257,21 +258,29 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						own = req.own === true;
 						const automatic = (own || !req.arrived) && (mode === "auto" || mode === "all");
 						if (automatic && req.restore && app && owner?.app && owner.device === device) owner.away(true);
-						if (automatic && req.restore && owner) {
-							release();
-							send({ type: "speech", requestId, generation: requestId, state: "ack" });
-							return;
-						}
 						listener.auto = automatic;
 						filtered = mode !== "all";
 						local = req.local === true;
 						cast = local && req.cast === true;
 						patter = req.patter !== false;
 						lines = local && req.items !== undefined;
+						let replaced: string | undefined;
 						if (listener.auto || (mode === "manual" && (req.item || lines) && !req.arrived)) {
+							if (owner && owner !== listener) replaced = owner.device ?? "local";
 							owner?.release();
 							owner = listener;
 						}
+						log?.info("speech_control", {
+							device: device ?? "local",
+							mode,
+							restore: req.restore === true,
+							arrived: req.arrived === true,
+							app,
+							auto: listener.auto,
+							...(req.item ? { item: req.item } : {}),
+							...(req.items ? { items: req.items.length } : {}),
+							...(replaced ? { replaced } : {}),
+						});
 					}
 					if (lines && req.items && !req.restore && (mode === "manual" || mode === "auto" || mode === "all")) {
 						const said = req.items.slice(0, 40).filter((item) => line(item, req.arrived === true && filtered));

@@ -17,15 +17,21 @@ import android.os.SystemClock
 import android.util.Log
 import org.json.JSONObject
 
-/** A reply the daemon just notified this phone of (src/push.ts): its number only, since pushes pass through ntfy. */
+/** A reply or patter the daemon just notified this phone of (src/push.ts): its id only, since pushes pass through ntfy. */
 internal object Arrival {
     private const val LATE = 120_000L
 
-    /** The reply's number from "reply ID TIME", unless it was sent too long ago to be news. */
-    fun of(push: String, now: Long): String? {
-        val (id, sent) = Regex("^reply (\\d{1,15}) (\\d{1,15})$").matchEntire(push.trim())?.destructured ?: return null
-        return id.takeIf { now - sent.toLong() < LATE }
+    data class Notice(val item: String, val patter: Boolean)
+
+    /** Parse "reply ID TIME" (including worker reports "ID#wN") or "patter ID TIME", unless sent too long ago. */
+    fun parse(push: String, now: Long): Notice? {
+        val (kind, id, sent) = Regex("^(reply|patter) (\\d{1,15}(?:#w\\d{1,4})?) (\\d{1,15})$").matchEntire(push.trim())?.destructured ?: return null
+        if (kind == "patter" && id.contains("#w")) return null
+        return Notice(id, kind == "patter").takeIf { now - sent.toLong() < LATE }
     }
+
+    /** The reply's number from "reply ID TIME", unless it was sent too long ago to be news. */
+    fun of(push: String, now: Long): String? = parse(push, now)?.takeUnless { it.patter }?.item
 }
 
 /**
@@ -72,10 +78,11 @@ class Speaking : Service() {
             alive?.next()
         }
 
-        /** Reply ITEM arrived while June was closed. */
-        fun arrived(context: Context, item: String) {
+        /** Reply or patter ITEM arrived while June was closed. */
+        fun arrived(context: Context, item: String, patter: Boolean = false) {
             // Hands-free, June answers there (HandsFree.kt), and may just have said this one.
-            if (HandsFree.says(item) || Speech.whileClosed(context) == null) return
+            if (HandsFree.says(item) || (patter && !Speech.patter(context)) || Speech.whileClosed(context) == null) return
+            Log.i(TAG, "speaking: queued item=$item patter=$patter")
             waiting += item
             if (!start(context)) waiting -= item
         }
@@ -203,11 +210,15 @@ class Speaking : Service() {
 
         private fun hear(reply: JSONObject) {
             when (reply.optString("type")) {
+                "hello" -> {
+                    val features = reply.optJSONArray("features")
+                    speech.castSupported = features != null && (0 until features.length()).any { features.optString(it) == "cast" }
+                }
                 "view" -> if (!asked) {
                     asked = true
                     // Asked now, not when the push came: the headphones may be off since, or the phone silenced.
                     val by = Speech.whileClosed(context) ?: return finish()
-                    Log.i(TAG, "speaking: asked for a reply after ${SystemClock.elapsedRealtime() - began} ms")
+                    Log.i(TAG, "speaking: asked for item=$item after ${SystemClock.elapsedRealtime() - began} ms")
                     speech.arrive(item, by)
                     // No output to say it on, or the output just changed.
                     if (!speech.busy) finish()

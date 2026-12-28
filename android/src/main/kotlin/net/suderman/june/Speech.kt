@@ -430,6 +430,15 @@ class Speech(context: Context, private val background: Boolean = false, private 
     /** Say reply ITEM, which arrived while June was closed. */
     internal fun arrive(item: String, by: SpeechMode) = choose(by, item, arrived = true)
 
+    /** Re-take speech ownership if Automatic is saved for the current output and another device took it meanwhile. */
+    internal fun reclaim() {
+        if (background || !active || mode != SpeechMode.Manual) return
+        val next = current() ?: return
+        if (next != route) { refresh(); return }
+        val saved = SpeechMode.saved(next.key?.let { prefs.all[it] })
+        if (saved != SpeechMode.Manual) choose(saved, restore = true)
+    }
+
     internal fun speakWhenClosed(on: Boolean, version: Int) {
         if (!active || version != outputVersion) return
         val key = route?.key ?: return
@@ -520,7 +529,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
         news = staged && arrived
         line = ""
         turn = ""
-        words = local || stage != null && stages
+        words = local || stage != null && stages || (background && localReady && item?.contains("#w") == true)
+        val cast = words && castSupported
         playing = item ?: ""
         state = if (item == null && lines == null) "idle" else "loading"
         mode = next
@@ -528,7 +538,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
         whole = false
         val asked = item != null || lines != null
         if (asked) busy = true
-        if (!send(next.request(item, restore, words, arrived, patter, words && castSupported && !background, lines, own), generation)) cancel()
+        Log.i(TAG, "speech: choose mode=${next.wire} item=${item ?: "-"} lines=${lines?.size ?: 0} restore=$restore arrived=$arrived local=$words cast=$cast own=$own bg=$background")
+        if (!send(next.request(item, restore, words, arrived, patter, cast, lines, own), generation)) cancel()
         else if (!asked) rest(how)
     }
 
@@ -545,7 +556,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
     fun receive(reply: JSONObject) {
         if (!active || generation.isEmpty() || reply.optString("generation") != generation) return
         val next = reply.optString("state")
-        if (next == "ack") { if (staged) reply.strings("said")?.let { stage?.said(it) }; return }
+        if (next == "ack") {
+            if (staged) reply.strings("said")?.let { Log.i(TAG, "speech: ack said=${it.size}"); stage?.said(it) }
+            return
+        }
         if (route != current()) return refresh()
         // A line's own voice may be in the making already.
         stop(keep = staged && (next == "loading" || next == "text"))
@@ -556,6 +570,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (next == "loading") { whole = false; line = reply.optString("item") }
         if (staged && !sound && next != "loading") drop(failed = next == "unavailable")
         if (!sound) playing = reply.optString("item")
+        if (next == "quiet" || next == "unavailable") Log.i(TAG, "speech: state=$next item=${reply.optString("item").ifEmpty { "-" }} bg=$background")
         if (next == "quiet") { generation = ""; cancel() }
         // The daemon also rests when it had to drop what was left.
         if (next == "idle" || next == "unavailable") rest(if (next == "idle" && whole) Ending.Said else Ending.Failed)
@@ -563,7 +578,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         whole = false
         if ((next == "text") != words) return broken()
         // Never into Jon's own recording: the words are on the screen, and he can play them.
-        if (barred) return hush()
+        if (barred) { Log.i(TAG, "speech: barred item=${reply.optString("item").ifEmpty { "-" }}"); return hush() }
         val ticket = reply.optString("ticket")
         if (reply.optBoolean("pausable")) pauseTicket = ticket
         if (staged) tell(reply, ticket)
@@ -590,7 +605,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         // not take June's reply behind it along: Automatic goes on to that.
         val voice = voices?.let { Pocket.holds(context, it) }
         val failed: () -> Unit = if (voices == null || mode == SpeechMode.Manual) ::broken else ({ said(ticket) })
-        if (voices != null && voice == null) return failed()
+        if (voices != null && voice == null) { Log.i(TAG, "speech: no local voice for item=$playing"); return failed() }
         var sound: Sound? = null
         pocket.speak(words, voice, { pcm ->
             val started = sound

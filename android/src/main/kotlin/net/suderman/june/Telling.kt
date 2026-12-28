@@ -1,6 +1,7 @@
 package net.suderman.june
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,6 +132,7 @@ internal class Telling(
         val rest = strings(scene.optJSONArray("rest"))
         val news = scene.optBoolean("news")
         beat = ""
+        Log.i(TAG, "telling: begin line=$id aloud=${scene.optBoolean("aloud")} near=$near rest=${rest.size} news=$news")
         if (scene.optBoolean("aloud") && near) { cues = emptyList(); if (id !in coming) ask(rest, news) } else { quiet(); cues = silent(scene) }
         run = scope.launch {
             delay(lead)
@@ -215,6 +217,7 @@ internal class Telling(
 
     override fun said(items: List<String>) {
         val none = coming - items.toSet()
+        if (none.isNotEmpty()) Log.i(TAG, "telling: daemon skipped=${none.joinToString(",")}")
         coming = coming - none.toSet()
         unsaid += none
         if (beat in none) beat = ""
@@ -249,13 +252,14 @@ internal class Telling(
         coming = coming - item
         val was = beat == item
         if (was) beat = ""
-        if (unsaid) this.unsaid += item
+        if (unsaid) { Log.i(TAG, "telling: unsaid line=$item"); this.unsaid += item }
         else if (was) { run?.cancel(); share = 1f; act("ended") }
     }
 
     override fun dropped(failed: Boolean) {
         val was = beat
         val left = coming
+        if (was.isNotEmpty() || left.isNotEmpty()) Log.i(TAG, "telling: dropped failed=$failed beat=$was left=${left.size}")
         beat = ""; coming = emptyList()
         // A voice that failed leaves the line to be read; anything else ends it, and a replay waits to go on.
         if (failed) { if (was.isNotEmpty()) unsaid += was }

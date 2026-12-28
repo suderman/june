@@ -517,7 +517,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const speech = speechHub(async (text, signal) => {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
-		}, (words) => aloud(words, paths.data), cast.voices);
+		}, (words) => aloud(words, paths.data), cast.voices, log);
 		const scope: Scope = { speech, voice, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
@@ -537,7 +537,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		}
 		log.info("june_started", { pid: process.pid, socket: paths.socket, conversation: root.id, ...(remote ? { remote: remote.port } : {}) });
 		// Replies meant for the phone, pushed through ntfy while its app is closed.
-		const ntfy = config.ntfy ? createNtfy({ observed: services.ntfy, url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, posted: (item) => pushes.reply(item), log }) : undefined;
+		const ntfy = config.ntfy ? createNtfy({ observed: services.ntfy, url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, posted: (item) => pushes.reply(item), patter: (item) => pushes.patter(item), log }) : undefined;
 		const ntfyView = ntfy ? await attachView(root, BG, (reply) => ntfy.onView(reply), "ntfy", { hidden }) : undefined;
 
 		let closing: Promise<void> | undefined;
