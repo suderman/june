@@ -1230,7 +1230,7 @@ test("Qt's actual agents board at 368px shows each host's and clanker's quota, a
 		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
 		hosts: hosts.map((host) => ({ host, ok: true, load: { cpu: 10, mem: 4.2, memTotal: 31.1 }, harnesses: [{ harness: "agy", battery: batteries[host] }] })),
 		roster: hosts.map((host) => ({ card: { slug: `gyro-${host}`, name: `Gyro ${host}`, host, harness: "agy", model: "gemini-4-neon", effort: "high", problems: [] }, status: "idle", running: 0, tasks: 1, battery: batteries[host] })),
-		accounts: [{ harness: "codex", accounts: [4.2, 2.6, 0.75, 3.1].map((fiveHours, i) => ({ account: `codex${i + 1}`, label: ["home", "work", "spare", "lab"][i], usable: false, weekly: 84, hours: 60, five: 0, fiveHours, reason: "5 hour at 0%" })) }],
+		accounts: [{ harness: "codex", accounts: [4.2, 2.6, 0.75, 3.1].map((fiveHours, i) => ({ account: `codex${i + 1}`, label: ["home", "work", "spare", "studio"][i], usable: false, weekly: 84, hours: 60, five: 0, fiveHours, reason: "5 hour at 0%" })) }],
 	};
 	const shots = process.env.JUNE_TEST_SHOTS ?? "";
 	await writeFile(join(dir, "tst_quota_rows.qml"), `
@@ -1282,6 +1282,9 @@ Item {
         const notes = root.shown(board, "accountsNote", []);
         compare(notes.map(n => n.text), ["cooling · 45m until spare resets"]);
         verify(!notes[0].truncated, tag + " wait cut off at " + notes[0].width + "px");
+        const captions = root.shown(board, "accountCaption", []);
+        compare(captions.map(c => c.text.split(" ").pop()), ["4h", "3h", "45m", "3h"], "each cooling account shows its time");
+        for (const c of captions) verify(!c.truncated, tag + " caption cut off: " + c.text + " at " + c.width + "px");
         for (const key of ["lux", "pow"]) {
           board.clankerSlug = "gyro-" + key;
           tryVerify(() => root.shown(board, "detailEnergy", []).length === 1);

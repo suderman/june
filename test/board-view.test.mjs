@@ -287,8 +287,10 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(heatOf({ usable: true, five: 25 }), { heat: 75, heatTone: "warm", cooling: "" });
 	assert.deepEqual(heatOf({ usable: false, five: 0, fiveHours: 1.4, reason: "5 hour at 0%" }), { heat: 100, heatTone: "hot", cooling: "cooling · 1h" }, "overheated: it waits for the five-hour reset");
 	assert.deepEqual(heatOf({ usable: false, five: 40, reason: "weekly at 0%" }).cooling, "", "out of weekly quota is not heat");
-	// A cooling account's caption keeps its name and level when the wait does not fit (Jon, 2026-12-11).
-	assert.deepEqual(accountCaptions("work", 49, "cooling · 1h"), ["work 49% · cooling 1h", "work 49% · 1h", "work 49%"], "the time outlasts the word");
+	// A cooling account's caption gives up its level, then letters of its name, but never a known wait (Jon, 2026-12-27).
+	assert.deepEqual(accountCaptions("work", 49, "cooling · 1h"), ["work 49% · cooling 1h", "work 49% · 1h", "work · 1h", "work 1h", "wo… 1h", "1h"]);
+	assert.deepEqual(accountCaptions("studio", 7, "cooling · 45m").slice(2), ["studio · 45m", "studio 45m", "stud… 45m", "stu… 45m", "st… 45m", "45m"], "a longer name whole, then cut, the time always whole");
+	assert.deepEqual(accountCaptions("me", -1, "cooling · 1h"), ["me ? · cooling 1h", "me ? · 1h", "me · 1h", "me 1h", "1h"]);
 	assert.deepEqual(accountCaptions("work", 49, "cooling"), ["work 49% · cooling", "work 49%"]);
 	assert.deepEqual(accountCaptions("home", -1, ""), ["home ?"]);
 	assert.deepEqual(accountCaptions("home", 90, "", "12 min"), ["home 90% · read 12 min ago", "home 90%"]);

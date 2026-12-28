@@ -1789,14 +1789,18 @@ export function loadTone(level) {
 /**
  * An account's caption under its bar, longest first, for the bar to take the first that fits (Jon, 2026-12-11: rather
  * than "work cooling …", say "work 50%", in red while it cools): its label and weekly level, and while the five-hour
- * window cools it, for how long, by the time alone when the words do not fit. READ is how long ago a level kept over a
- * failed read was read.
+ * window cools it, for how long. The bar shows the level but nothing else shows the wait, so a cooling caption gives up
+ * the level first, then letters of its label, and never a known wait (Jon, 2026-12-27). READ is how long ago a level
+ * kept over a failed read was read.
  */
 export function accountCaptions(label, level, cooling, read = "") {
 	const short = `${label} ${level >= 0 ? `${level}%` : "?"}`;
 	if (!cooling) return read ? [`${short} · read ${read} ago`, short] : [short];
 	const wait = cooling.replace(/^cooling( · )?/, "");
-	return [...(wait ? [`${short} · cooling ${wait}`, `${short} · ${wait}`] : [`${short} · cooling`]), short];
+	if (!wait) return [`${short} · cooling`, short];
+	const out = [`${short} · cooling ${wait}`, `${short} · ${wait}`, `${label} · ${wait}`, `${label} ${wait}`];
+	for (let n = label.length - 2; n >= 2; n--) out.push(`${label.slice(0, n)}… ${wait}`);
+	return out.concat(wait);
 }
 
 /** Whether an account's week is spent, so its five-hour reset alone does not bring it back. */

@@ -251,7 +251,7 @@ internal fun AccountBars(accounts: List<JSONObject>, onPick: ((JSONObject) -> Un
                     val hot = when (a.optString("heatTone")) { "hot" -> p.keyTone("TODO"); "warm" -> p.keyTone("HOLD"); else -> p.keyTone("AUTO") }
                     if (heat > 0) Box(Modifier.fillMaxWidth(heat / 100f).fillMaxSize().background(hot, shape))
                 }
-                // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its name and level.
+                // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its wait.
                 val style = p.type.number.copy(fontSize = 9.sp, color = if (cooling.isNotEmpty() || a.optString("tone") == "low") p.keyTone("TODO") else p.surfaceMuted)
                 val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {

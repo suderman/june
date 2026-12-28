@@ -79,9 +79,10 @@ Row {
             color: bars.heatColor(acct.modelData.heatTone)
           }
         }
-        // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its name and level.
+        // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its wait.
         Words {
           id: caption
+          objectName: "accountCaption"
           width: parent.width
           elide: Text.ElideRight
           role: "number"
@@ -89,7 +90,8 @@ Row {
           FontMetrics { id: captionMetrics; font: caption.font }
           text: {
             const all = acct.modelData.captions ?? [acct.modelData.label + (acct.modelData.level >= 0 ? " " + acct.modelData.level + "%" : " ?")];
-            return all.find(c => captionMetrics.advanceWidth(c) <= width) ?? all[all.length - 1];
+            // The last letter's ink can reach a pixel past its advance, and Text would cut the wait for it.
+            return all.find(c => captionMetrics.advanceWidth(c) + 1 <= width) ?? all[all.length - 1];
           }
           color: (acct.modelData.cooling ?? "") !== "" || acct.modelData.tone === "low" ? Theme.keyTone("TODO") : Theme.surfaceMuted
         }
