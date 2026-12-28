@@ -37,14 +37,15 @@ class PocketService : Service() {
             private set
     }
 
-    private class Request(val id: Int, val text: String?, val client: Messenger)
+    /** VOICE is the recording to say it with, null for June's own. */
+    private class Request(val id: Int, val text: String?, val voice: String?, val client: Messenger)
 
     @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val changed = Object()
     @Volatile private var wanted: Request? = null
     private var over = false
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { message ->
-        val request = Request(message.arg1, message.data.getString("text"), message.replyTo)
+        val request = Request(message.arg1, message.data.getString("text"), message.data.getString("voice"), message.replyTo)
         synchronized(changed) {
             // One window letting go never silences what another has asked for since.
             if (request.text != null || wanted?.client == request.client) { wanted = request; changed.notifyAll() }
@@ -92,7 +93,9 @@ class PocketService : Service() {
             try {
                 var began = 0L
                 var made = 0L
-                val whole = VoiceRoom.use(this, first = true) { voice -> tell(request, LOADED); voice.speak(text) { pcm ->
+                // A recording that came while the model was loaded is encoded before the model is, so load that again.
+                if (request.voice != null && PocketVoice.ready(Pocket.files(this), request.voice) == false) VoiceRoom.close()
+                val whole = VoiceRoom.use(this, first = true) { voice -> tell(request, LOADED); voice.speak(text, `as` = request.voice) { pcm ->
                     if (began == 0L) began = SystemClock.elapsedRealtime()
                     made += pcm.size * 1000L / 2 / PocketVoice.RATE
                     if (wanted === request) tell(request, PIECE, pcm)
@@ -200,13 +203,16 @@ internal class Pocket(context: Context) {
         fun end(context: Context) = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
             .filter { it.processName == context.packageName + ":voice" }.forEach { Process.killProcess(it.pid) }
 
+        /** The first of VOICES whose recording is on this phone. */
+        fun holds(context: Context, voices: List<String>) = voices.firstOrNull { File(PocketVoice.held(files(context)), "$it.wav").isFile }
+
         private const val STALL = 10_000L
         /** A slow or busy phone may take this long to load it. */
         private const val LOAD = 60_000L
         private const val REST = 120_000L
     }
 
-    private class Job(val hear: (ByteArray?) -> Unit, val failed: () -> Unit)
+    private class Job(val june: Boolean, val hear: (ByteArray?) -> Unit, val failed: () -> Unit)
 
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -229,6 +235,8 @@ internal class Pocket(context: Context) {
                 LOADED -> { loaded = true; main.postDelayed(stalled, STALL) }
                 PIECE -> { main.postDelayed(stalled, STALL); now.hear(message.data.getByteArray("pcm")!!) }
                 END -> { job = null; now.hear(null) }
+                // Someone else's voice failed. June's own is still loaded, and may be needed at once.
+                FAILED -> if (now.june) fail() else { job = null; now.failed() }
                 else -> fail()
             }
         }
@@ -263,14 +271,15 @@ internal class Pocket(context: Context) {
         if (bound != null) main.postDelayed(rested, REST)
     }
 
-    /** Hear TEXT piece by piece, then null once it is all made. */
-    fun speak(text: String, hear: (ByteArray?) -> Unit, failed: () -> Unit) {
+    /** Hear TEXT piece by piece, then null once it is all made: in June's voice, or with the recording VOICE. */
+    fun speak(text: String, voice: String?, hear: (ByteArray?) -> Unit, failed: () -> Unit) {
         cancel()
-        job = Job(hear, failed)
+        job = Job(voice == null, hear, failed)
         warm()
         if (bound == null) return fail()
-        main.postDelayed(stalled, if (loaded) STALL else LOAD)
-        post(request(text))
+        // Another voice may have the model loaded again.
+        main.postDelayed(stalled, if (loaded && voice == null) STALL else LOAD)
+        post(request(text, voice))
     }
 
     fun cancel() {
@@ -290,9 +299,9 @@ internal class Pocket(context: Context) {
         bound?.let { bound = null; context.unbindService(it) }
     }
 
-    private fun request(text: String?) = Message.obtain(null, SPEAK, ++id, 0).apply {
+    private fun request(text: String?, voice: String? = null) = Message.obtain(null, SPEAK, ++id, 0).apply {
         replyTo = replies
-        data = Bundle().apply { putString("text", text) }
+        data = Bundle().apply { putString("text", text); putString("voice", voice) }
     }
 
     private fun post(message: Message) {

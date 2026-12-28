@@ -35,10 +35,13 @@ internal enum class SpeechMode(val wire: String, val label: String) {
     Filtered("auto", "Automatic · filtered"),
     Everything("all", "Automatic · read everything");
 
-    /** `local` asks for the words, to speak on this phone, instead of kit's audio. Without `patter`, Automatic leaves it out. */
-    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false, patter: Boolean = false) =
+    /**
+     * `local` asks for the words, to speak on this phone, instead of kit's audio, and `cast` for clankers' reports too, each
+     * in its own voice. Without `patter`, Automatic leaves it out.
+     */
+    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false, patter: Boolean = false, cast: Boolean = false) =
         JSONObject().put("op", "speech").put("mode", wire).put("restore", restore).put("item", if (restore) null else item)
-            .put("local", if (local) true else null).put("arrived", if (arrived) true else null).put("patter", patter)
+            .put("local", if (local) true else null).put("cast", if (local && cast) true else null).put("arrived", if (arrived) true else null).put("patter", patter)
 
     companion object {
         fun saved(value: Any?) = when (value) {
@@ -196,6 +199,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
     }
 
     var supported by mutableStateOf(false)
+    /** June sends who else speaks (the daemon's `cast`). */
+    var castSupported by mutableStateOf(false)
+    /** This phone speaks as others than June too. With the app closed, only she does. */
+    val casting get() = castSupported && local && !background
     internal var mode by mutableStateOf(SpeechMode.Manual)
         private set
     var outputVersion by mutableStateOf(0)
@@ -328,6 +335,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     fun reset() {
         listen(false)
         supported = false
+        castSupported = false
     }
 
     private fun cancel() {
@@ -411,7 +419,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         generation = UUID.randomUUID().toString()
         whole = false
         if (item != null) busy = true
-        if (!send(next.request(item, restore, local, arrived, patter), generation)) cancel()
+        if (!send(next.request(item, restore, local, arrived, patter, casting), generation)) cancel()
         else if (item == null) rest(how)
     }
 
@@ -446,7 +454,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (barred) return hush()
         val ticket = reply.optString("ticket")
         if (reply.optBoolean("pausable")) pauseTicket = ticket
-        if (local) speak(reply.optString("text"), ticket)
+        if (local) speak(reply.optString("text"), ticket, reply.optJSONArray("voices")?.let { ids -> (0 until ids.length()).map(ids::optString) })
         else start(ticket) { Sound(Base64.decode(reply.getString("pcm"), Base64.DEFAULT), ended = true) }
     }
 
@@ -457,17 +465,22 @@ class Speech(context: Context, private val background: Boolean = false, private 
         runCatching { play(sound().also { attention.open(it, generation, playing) }, ticket) }.onFailure { cancel(); state = "unavailable" }
     }
 
-    /** Say WORDS on this phone, playing from the first piece on. */
-    private fun speak(words: String, ticket: String) {
+    /** Say WORDS on this phone, playing from the first piece on: June's, or with the first of VOICES that is here. */
+    private fun speak(words: String, ticket: String, voices: List<String>? = null) {
         state = "loading"
         // What he said is being recognised in the voice's own process: a moment later, then.
-        if (Dictation.listening) { main.postDelayed({ speak(words, ticket) }, 100); return }
+        if (Dictation.listening) { main.postDelayed({ speak(words, ticket, voices) }, 100); return }
         val asked = SystemClock.elapsedRealtime()
+        // Without a recording of theirs nobody says it, never June in their place. That, or a voice of theirs that fails, does
+        // not take June's reply behind it along: Automatic goes on to that.
+        val voice = voices?.let { Pocket.holds(context, it) }
+        val failed: () -> Unit = if (voices == null || mode == SpeechMode.Manual) ::broken else ({ said(ticket) })
+        if (voices != null && voice == null) return failed()
         var sound: Sound? = null
-        pocket.speak(words, { pcm ->
+        pocket.speak(words, voice, { pcm ->
             val started = sound
             when {
-                pcm == null -> if (started == null) broken() else started.ended = true
+                pcm == null -> if (started == null) failed() else started.ended = true
                 started != null -> started.add(pcm)
                 route != current() -> refresh()
                 else -> {
@@ -476,7 +489,15 @@ class Speech(context: Context, private val background: Boolean = false, private 
                     sound = Sound(pcm, ended = false).also { start(ticket) { it } }
                 }
             }
-        }, ::broken)
+        }, failed)
+    }
+
+    /** On to whatever comes after TICKET. */
+    private fun said(ticket: String) {
+        stop()
+        state = "idle"
+        playing = ""
+        send(JSONObject().put("op", "speech").put("mode", "ended").put("ticket", ticket), UUID.randomUUID().toString())
     }
 
     private fun play(sound: Sound, ticket: String) {
@@ -542,11 +563,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 if (state == "paused") { finished = true; return }
                 // Much more time than sound means the voice could not keep up, or something held this thread.
                 if (local) Log.i(TAG, "voice: ${sound.total / 48} ms of sound took ${SystemClock.elapsedRealtime() - began} ms")
-                stop()
-                state = "idle"
-                playing = ""
                 whole = true
-                send(JSONObject().put("op", "speech").put("mode", "ended").put("ticket", ticket), UUID.randomUUID().toString())
+                said(ticket)
             }
         }
         player.setPlaybackPositionUpdateListener(marker, main)

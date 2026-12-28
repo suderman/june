@@ -1,10 +1,14 @@
 package net.suderman.june
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.security.MessageDigest
 
 /** The parts of this phone's voice that need no model. The whole was compared with src/pocket.py sample for sample. */
 class PocketTest {
@@ -82,5 +86,53 @@ class PocketTest {
         assertFalse(SpeechMode.Manual.request("42").has("local"))
         assertTrue(SpeechMode.Everything.request("42", local = true).getBoolean("local"))
         assertTrue(SpeechMode.Filtered.request(restore = true, local = true).getBoolean("local"))
+    }
+
+    @Test fun clankersAreHeardOnlyWhereThisPhoneSpeaks() {
+        assertTrue(SpeechMode.Filtered.request(local = true, cast = true).getBoolean("cast"))
+        assertFalse(SpeechMode.Filtered.request(local = true).has("cast"))
+        assertFalse(SpeechMode.Filtered.request(cast = true).has("cast"))
+    }
+
+    private val low = "1".repeat(64)
+    private val own = "2".repeat(64)
+    private fun voice(id: String, name: String) = JSONObject().put("id", id).put("name", name)
+
+    @Test fun aClankerSpeaksAsItselfThenItsHarnessThenTheDefault() {
+        val cast = JSONObject().put("clanker", voice(low, "low.wav"))
+        fun used() = VoiceSync.of(cast, "ada", "codex")?.let { it.first.getString("name") to it.second }
+        assertEquals("low.wav" to "From the default clanker.", used())
+        cast.put("harness:codex", voice(own, "hum.wav")).put("harness:claude", voice(own, "no.wav")).put("user", voice(own, "me.wav"))
+        assertEquals("hum.wav" to "From codex.", used())
+        cast.put("clanker:ada", voice(own, "ada.wav"))
+        assertEquals("ada.wav" to "", used())
+        assertNull(VoiceSync.of(JSONObject().put("user", voice(own, "me.wav")), "ada", "codex"))
+    }
+
+    @Test fun recordingsAreWantedOnceAndNeverByAnythingButTheirDigest() {
+        val cast = JSONObject().put("clanker", voice(low, "a")).put("harness:pi", voice(low, "a")).put("user", voice(own, "b")).put("clanker:eve", voice("../../reference", "c"))
+        assertEquals(setOf(low, own), VoiceSync.wanted(cast).toSet())
+        assertEquals(2, VoiceSync.wanted(cast).size)
+    }
+
+    @Test fun aRecordingHasTheNameTheDaemonGivesIt() {
+        // identify({ words: "", pcm: Buffer.from([1, 2, 3, 4]) }) in src/voice.ts.
+        assertEquals("08bb5e5d6eaac1049ede0893d30ed022b1a4d9b5b48db414871f51c9cb35283d", VoiceSync.id(byteArrayOf(1, 2, 3, 4)))
+    }
+
+    @Test fun aVoiceIsReadyOnceItsOwnBytesAreEncoded() {
+        val dir = Files.createTempDirectory("voice").toFile()
+        try {
+            assertNull(PocketVoice.ready(dir, low))
+            val wav = File(PocketVoice.held(dir).also { it.mkdirs() }, "$low.wav").also { it.writeBytes(byteArrayOf(1)) }
+            assertEquals(false, PocketVoice.ready(dir, low))
+            val made = File(dir, "latents").also { it.mkdirs() }
+            File(made, MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1)).joinToString("") { "%02x".format(it) }).writeBytes(byteArrayOf(0))
+            assertEquals(true, PocketVoice.ready(dir, low))
+            wav.writeBytes(byteArrayOf(2))
+            assertEquals(false, PocketVoice.ready(dir, low))
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

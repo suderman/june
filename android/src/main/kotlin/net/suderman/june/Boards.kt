@@ -1053,7 +1053,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                             onDischarge = { card?.let { link.editClankerCard(JSONObject().put("action", "delete").put("slug", it.optString("slug"))) } },
                             template = template,
                         ) else if (card == null) Text("That clanker is gone.", style = p.type.lettering.copy(color = p.muted))
-                        else EnlistmentCard(card, colours, directives) { url -> open.openUri(url) }
+                        else EnlistmentCard(card, colours, directives, link.voice.cast?.takeIf { link.voice.castSupported }) { url -> open.openUri(url) }
                     }
                     item { Spacer(Modifier.height(16.dp)) }
                 }

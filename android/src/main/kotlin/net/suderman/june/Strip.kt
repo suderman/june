@@ -1083,11 +1083,12 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             val id = when (e.kind) {
                 "june" -> e.element.optString("replyId")
                 "thought" -> e.element.optString("id")
+                "worker" -> if (link.speech.casting) e.element.optString("id") else ""
                 else -> ""
             }
             val gesture = if (id.isEmpty()) null else speechGesture(link, id)
             val balloon = e.element.optString("id")
-            val label = if (e.kind == "thought") "aside" else "reply"
+            val label = when (e.kind) { "thought" -> "aside"; "worker" -> "report"; else -> "reply" }
             val hold = if (gesture == null || gesture.active) Modifier else Modifier.revealSpeech(balloon, label) { reveal(balloon) }
             Box(Modifier.offset(x, y).size(e.w.dp, e.h.dp).then(hold)) {
                 ElementView(e, box, newest, palette)
@@ -1852,6 +1853,8 @@ private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette)
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
             val id = entry.getString("id")
+            // A clanker's, which only a phone that has voices of its own can say.
+            if (entry.getString("label") == "report" && !voice.casting) continue
             val gesture = speechGesture(link, id, bubble = false) ?: continue
             // Replace the clickable when its meaning changes, cancelling any press still in progress.
             androidx.compose.runtime.key(gesture) {

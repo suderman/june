@@ -49,7 +49,7 @@ export function panels(items, state, holding) {
 	// Tool calls carry their caption line, as the desktop client's chips and cards show them.
 	for (const panel of composed) {
 		panel.takeMenu = compose.takeMenu(panel);
-		panel.speech = strip.speechItems(panel);
+		panel.speech = strip.speechItems(panel, true);
 		for (const e of panel.elements) {
 			if (e.kind === "tools") e.items = e.items.map((item) => Object.assign({}, item, { caption: strip.caption(item) }));
 			if (e.artifact) e.artifact.excerpt = excerpt(e.artifact);

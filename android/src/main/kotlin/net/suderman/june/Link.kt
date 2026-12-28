@@ -861,7 +861,7 @@ class Link(private val context: Context) {
     var links by mutableStateOf(0)
         private set
     private var awaySupported = false
-    private val voice = VoiceSync(context) { request, id -> send(request, id) }
+    internal val voice = VoiceSync(context) { request, id -> send(request, id) }
 
     private fun send(request: JSONObject, id: String = requestId()): Boolean {
         val ws = socket ?: return false
@@ -1134,6 +1134,8 @@ class Link(private val context: Context) {
                             speech.supported = (0 until features.length()).any { features.optString(it) == "speech" }
                             awaySupported = (0 until features.length()).any { features.optString(it) == "away" }
                             voice.supported = (0 until features.length()).any { features.optString(it) == "voice" }
+                            speech.castSupported = (0 until features.length()).any { features.optString(it) == "cast" }
+                            voice.castSupported = speech.castSupported
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }

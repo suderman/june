@@ -230,7 +230,7 @@ internal fun FieldValue(text: String, muted: Boolean = false, mono: Boolean = fa
 
 /** The clanker's full card: portrait, name, host, harness, model, quota, directives, history. */
 @Composable
-internal fun EnlistmentCard(card: JSONObject, colours: Colours, directives: List<JSONObject> = emptyList(), open: (String) -> Unit = {}) {
+internal fun EnlistmentCard(card: JSONObject, colours: Colours, directives: List<JSONObject> = emptyList(), cast: JSONObject? = null, open: (String) -> Unit = {}) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().inked(lift = 4.dp)) {
         Band("Clanker card", card.optString("serviceNo"))
@@ -252,6 +252,14 @@ internal fun EnlistmentCard(card: JSONObject, colours: Colours, directives: List
         }
         FieldRow("Harness") { FieldValue(card.optString("harness").ifEmpty { "none" }) }
         FieldRow("Model") { FieldValue(listOf(card.optString("model").ifEmpty { "harness default" }, card.optString("effort").ifEmpty { "default effort" }).joinToString(" · ")) }
+        // Chosen on the desktop.
+        if (cast != null) FieldRow("Voice") {
+            val voice = VoiceSync.of(cast, card.optString("slug"), card.optString("harness"))
+            Column {
+                FieldValue(voice?.first?.optString("name") ?: "none", muted = voice == null)
+                if (voice != null && voice.second.isNotEmpty()) Text(voice.second, style = p.type.meta.copy(color = p.surfaceMuted))
+            }
+        }
         val energy = card.optString("energyText")
         FieldRow("Quota", last = card.optString("terminal").isEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
