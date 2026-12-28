@@ -60,7 +60,8 @@ class Decisions private constructor(private val js: QuickJs) {
         if (value === current) return current
         val expr = if (value == null) "globalThis.__slot_$name = null;"
         else "globalThis.__slot_$name = JSON.parse(${JSONObject.quote(value.toString())});"
-        js.evaluate<Any?>(expr)
+        // An assignment returns the whole board. End with undefined so QuickJS skips converting it back through JNI.
+        js.evaluate<Any?>("$expr void 0")
         return value
     }
 
@@ -118,7 +119,7 @@ class Decisions private constructor(private val js: QuickJs) {
         suspend fun load(context: Context): Decisions {
             val js = QuickJs.create(Dispatchers.Default)
             val script = context.assets.open("june.js").bufferedReader().use { it.readText() }
-            js.evaluate<Any?>("$script;\nglobalThis.June = June;")
+            js.evaluate<Any?>("$script;\nglobalThis.June = June; void 0")
             return Decisions(js)
         }
     }
