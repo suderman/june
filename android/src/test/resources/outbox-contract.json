@@ -787,7 +787,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     },
     {
@@ -821,7 +822,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": true,
    "outcome": {
@@ -884,7 +886,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     },
     {
@@ -918,7 +921,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": true,
    "outcome": {
@@ -959,7 +963,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     },
     {
@@ -998,7 +1003,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": true,
    "outcome": {
@@ -1056,7 +1062,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     },
     {
@@ -1091,7 +1098,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": true,
    "outcome": {
@@ -1141,7 +1149,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     }
    ],
@@ -1171,7 +1180,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": true,
    "outcome": {
@@ -1231,7 +1241,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     }
    ],
@@ -1260,7 +1271,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": false,
    "outcome": {
@@ -1306,7 +1318,8 @@
       "create",
       "voice",
       "away",
-      "cast"
+      "cast",
+      "lines"
      ]
     },
     {
@@ -1340,7 +1353,8 @@
     "create",
     "voice",
     "away",
-    "cast"
+    "cast",
+    "lines"
    ],
    "sent": true,
    "outcome": {
