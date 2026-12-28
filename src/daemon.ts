@@ -94,6 +94,7 @@ import { states } from "./task-states.ts";
 import { type LiveEdits, LiveTags } from "./live.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
 import { Browser, createBrowserExtension } from "./tools/browser.ts";
+import { createHomeAssistantExtension, homeAssistantFrom } from "./tools/home-assistant.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
@@ -209,9 +210,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The TODOs June created, so she may close them (src/created.ts).
 		const created = new CreatedTasks(paths.database);
 		const watcher: Watcher = options.watcher ?? {};
+		const env = { ...(options.env ?? process.env), ...options.secrets };
+		const hass = homeAssistantFrom(env, { onError: (error) => log.warn("home_assistant_config_invalid", { error }) });
 		const extensions = options.extensions ?? [
 			createPhoneExtension(phones, `${paths.state}/inbox`),
 			createBrowserExtension(browser, `${paths.state}/inbox`),
+			...(hass ? [createHomeAssistantExtension(hass)] : []),
 			createCodingExtension(),
 			createOrgExtension(config, org),
 			createOrgWriteExtension(config, org, instanceId(paths.state), undefined, taskCommands, created),
@@ -219,7 +223,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onStarted: () => void boards?.agents(0).catch(() => {}) }),
 			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created, watcher)] : []),
 		];
-		const situation = createSituation({ config: config.situation, env: { ...(options.env ?? process.env), ...options.secrets }, log });
+		const situation = createSituation({ config: config.situation, env, log });
 		const prompt = createPromptExtension(config, paths, situation);
 		const hidden = new Hidden(`${paths.state}/hidden.json`);
 		let timeline: Timeline | undefined;

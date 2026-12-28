@@ -22,7 +22,7 @@ Last checked against the source at =e7199a3= (2026-11-30). Pi Durable is experim
         prompt: SOUL.org, SELF.org, AGENTS.md, MEMORY.org, skills, team, MOOD.org, now
         tools: bash, read, edit, write, org_*, herdr_*, clanker_*, clankers_status,
                june_improve, work, focus, journal, timeline, show, phone,
-               browser, skill_read, clock
+               browser, home_assistant, skill_read, clock
                                               |
          +-------------------+----------------+-----------------+
     ripgrep over ~/org   org-edit,       resident Emacs      hc (JSON), its
@@ -271,6 +271,13 @@ Added on 2026-12-11, after June could read the signed-in browser's active tab bu
 - Only a run answering the user's own message (an input from a client source) may act. Private checks and the working context may only =list=, =inspect= and =screenshot=; the tool checks this from the run's inputs, not from anything the model says. Sending, submitting, buying, account changes and deleting need the user's explicit approval of that exact action; that rule is June's, in the tool's description and her instructions, not a list of button labels.
 - One action at a time across all her conversations; a stop while one waits sends nothing, and a stop or shutdown during one closes its connection and ends its waits for a page load, a picture or a pause at once, freeing the queue. A failure after input began is =uncertain= and says how far typing got; she inspects before anything else. Like =phone=, the tool is not repeated after a restart.
 - Not yet: anything inside frames (=iframe= contents, same site or not), uploads, downloads, tab closing, and the rest of the Hyprland desktop.
+
+** Home Assistant
+Added on 2026-12-28. The =home_assistant= tool (=src/tools/home-assistant.ts=) controls Home Assistant directly over its REST API, reusing the =HASS_URL= and =HASS_TOKEN= environment/secret values that =src/situation.ts= already polls; it is registered only when both are configured. Jon chose unrestricted household access (lights, switches, garage door/covers, scripts, scenes, vacuum, and anything else in Home Assistant).
+
+- Actions: =find= (overview of areas and domains with no filters, or filtered entity list by =query=, =domain=, =area=, =state=, =limit= with controllable domains sorted first and friendly names beside =entity_id=), =state= (full state, timestamps, area, and bounded attributes for one entity), =services= (available domains or a domain's services and fields), =history= (deduplicated recent state transitions), and =call= (any =domain.service= or inferred domain service on =entity=, =entities=, and/or =area=, with optional JSON object =data=).
+- Areas come best-effort from =/api/template= (cached briefly), so =find= shows area names and =call= resolves area display names to =area_id= and rejects unknown areas instead of letting Home Assistant silently ignore them. Single-entity calls that return no immediate state delta follow up with =/api/states/<entity>= so current state or a mistyped entity ID (404) is reported.
+- Requests refuse redirects, honour abort signals with a 15 s timeout, and never include the token in errors. Like =phone= and =browser=, the tool runs sequentially and is not replayed after a daemon restart.
 
 ** Serving the pictures and files a message brought
 Added on 2026-11-04, so clients can show the pictures the user sent with a message (a phone screenshot, a terminal paste) as polaroids on the note, and open one full size. Nothing new is kept: a picture is already part of the message June received. The hello's =attached= is this device's path, =/attached/KEY/=, with the same per-device key as the avatar route; =GET= or =HEAD /attached/KEY/<message id>/<n>= answers the message's =n=th picture as the model received it, with =Cache-Control: private, max-age=31536000, immutable=, since a message never changes. Only the user's own messages (=june.input=), never one from a private source (heartbeat, watch, work, follow), never anything June or a tool made; 404 for anything else. Files a message brought live in the inbox, which expires.
