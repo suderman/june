@@ -8,6 +8,7 @@ import { fauxProvider } from "@earendil-works/pi-ai";
 import { Boards, loadAgenda, type Task } from "../src/board.ts";
 import { headingOf, type TaskEdit, TaskEdits } from "../src/board-edit.ts";
 import { Client } from "../src/protocol.ts";
+import { RunnerUnavailable } from "../src/runners.ts";
 import { fromHome } from "../src/document.ts";
 import { createLogger } from "../src/runtime.ts";
 import { Herdr, runProcess } from "../src/tools/herdr.ts";
@@ -675,4 +676,48 @@ test("Boards infers an owned-file task's host and watch follows it on that host"
 	await client.request({ op: "watch", requestId: randomUUID(), key: "id:owned1", on: true });
 	await client.request({ op: "watch", requestId: randomUUID(), key: "id:tagged1", on: true });
 	assert.deepEqual(followed, [{ id: "owned1", host: "bot" }, { id: "tagged1", host: "kit" }]);
+});
+
+test("TaskEdits routes queued AUTO reschedules to a remote runner and keeps local ones local", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir, {
+		herdr: { host: "bot", hosts: { kit: {}, cog: {} }, allowPrompt: false },
+		dispatch: { hosts: ["bot", "kit", "cog"], host: "bot", agent: "pi", agents: ["pi", "claude"] },
+	});
+	const localCalls: string[][] = [];
+	const routed: unknown[] = [];
+	let unavailable = false;
+	const runners = {
+		async command(host: string, op: string, request: Record<string, unknown>) {
+			if (unavailable) throw new RunnerUnavailable(`${host}'s runner is not connected.`);
+			routed.push({ host, op, request });
+			return { id: "t1", state: "AUTO", scheduled: "<2026-12-30 Wed 09:00>", written: true };
+		},
+	};
+	const edits = new TaskEdits(config, async (argv) => { localCalls.push(argv.slice(5)); return "ok\n"; }, undefined, undefined, undefined, runners);
+	const rev = "a".repeat(64);
+
+	// Remote AUTO task (kit) routes via runners instead of running org-edit locally on bot.
+	const remoteRes = await edits.apply(task({ state: "AUTO", host: "kit", revision: rev }), { action: "schedule", when: "2026-12-30 09:00" }, "r-remote");
+	assert.equal(localCalls.length, 0);
+	assert.deepEqual(routed, [{
+		host: "kit",
+		op: "reschedule-task",
+		request: { file: "projects/demo/demo.org", heading: "id:t1", revision: rev, scheduled: "2026-12-30 09:00", note: "Moved from June's board.", key: "r-remote" },
+	}]);
+	assert.match(remoteRes.text, /"written":true/);
+
+	// Local AUTO task (bot) still uses local org-edit reschedule-task.
+	await edits.apply(task({ state: "AUTO", host: "bot", revision: rev }), { action: "schedule", when: "2026-12-30 10:00" }, "r-local");
+	assert.equal(localCalls.length, 1);
+	assert.equal(localCalls[0]![0], "reschedule-task");
+
+	// Offline runner is refused without touching bot's synced copy.
+	unavailable = true;
+	await assert.rejects(
+		edits.apply(task({ state: "AUTO", host: "cog", revision: rev }), { action: "schedule", when: "2026-12-30 11:00" }, "r-down"),
+		/cog's runner is not connected.*awake and connected/,
+	);
+	assert.equal(localCalls.length, 1);
 });

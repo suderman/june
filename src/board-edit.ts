@@ -15,6 +15,7 @@ import { OrgEditError, type OrgEngine } from "./org-worker.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { type Card, findCard, impliedHost, ownersOf, readClankers } from "./clankers.ts";
+import { type RunnerHub, RunnerLost, RunnerUnavailable } from "./runners.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskCreate = {
@@ -88,12 +89,21 @@ export class TaskEdits {
 	readonly #config: Config;
 	readonly #commands: TaskCommands;
 	readonly #dataDir: string | undefined;
+	readonly #runners: Pick<RunnerHub, "command"> | undefined;
 
 	/** ORG, June's long-running Emacs, makes the edits when it is up; RUN runs the org-edit wrapper otherwise. */
-	constructor(config: Config, run: Run = runProcess, org?: OrgEngine, dataDir?: string, commands = new TaskCommands(run, org)) {
+	constructor(
+		config: Config,
+		run: Run = runProcess,
+		org?: OrgEngine,
+		dataDir?: string,
+		commands = new TaskCommands(run, org),
+		runners?: Pick<RunnerHub, "command">,
+	) {
 		this.#config = config;
 		this.#commands = commands;
 		this.#dataDir = dataDir;
+		this.#runners = runners;
 	}
 
 	#okHost(host: string | undefined): string | undefined {
@@ -218,6 +228,26 @@ export class TaskEdits {
 					if (edit.action === "schedule" && task.state === "AUTO") {
 						if (!task.id || !task.revision) throw new Error("A queued task's start moves once the board has its ID and revision; wait for it to refresh");
 						if (!/^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/.test(when)) throw new Error("Pick a date and time for a queued task's new start");
+						const owner = this.hostOf(task);
+						if (this.#runners && owner !== this.#config.herdr.host && this.#config.dispatch.hosts.includes(owner)) {
+							try {
+								const moved = await this.#runners.command(owner, "reschedule-task", {
+									file: task.file,
+									heading,
+									revision: task.revision,
+									scheduled: when,
+									note: "Moved from June's board.",
+									key: request,
+								});
+								return JSON.stringify(moved);
+							} catch (error) {
+								if (error instanceof RunnerUnavailable)
+									throw new Error(`${error.message} That queued task runs on ${owner}; ${owner} needs to be awake and connected to reschedule it.`, { cause: error });
+								if (error instanceof RunnerLost)
+									throw new Error(`${error.message}. Wait for ${owner}'s copy to sync before trying again.`, { cause: error });
+								throw error;
+							}
+						}
 						return this.#edit("reschedule-task", file, heading, when, JSON.stringify({ revision: task.revision, request, note: "Moved from June's board.", who: user }));
 					}
 					return this.#edit(edit.action, file, heading, this.#when(when));
