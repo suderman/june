@@ -6,7 +6,7 @@
 // folder (june for ~/src/suderman/june), else the host's main space, made then if the host has none, so the app shows
 // it; a terminal hc starts with no space stays hidden there.
 import { homedir } from "node:os";
-import { HARNESSES, isHarness } from "./accounts.ts";
+import { HARNESSES, isHarness, USE_RESERVED } from "./accounts.ts";
 import { findCard, readClankers } from "./clankers.ts";
 import type { AgentSummary, Herdr } from "./tools/herdr.ts";
 
@@ -50,7 +50,9 @@ export async function startAgent(herdr: Herdr, dataDir: string, request: StartRe
 	const host = String(request.host ?? "");
 	if (!herdr.hosts().includes(host)) throw new Error(`Host must be one of ${herdr.hosts().join(", ")}`);
 	const command = account || harness;
-	const terminal = await herdr.start(host, [command], { name: `${command}-${stamp(now)}`, ...(dir ? { dir } : {}), labels: { "june.deploy": harness, ...(await spaceFor(herdr, host, dir, options.home)) } });
+	// Naming the account is the user's word for this run, which the wrapper of the one reserved for June asks for.
+	const argv = account ? ["env", `${USE_RESERVED}=${account}`, account] : [harness];
+	const terminal = await herdr.start(host, argv, { name: `${command}-${stamp(now)}`, ...(dir ? { dir } : {}), labels: { "june.deploy": harness, ...(await spaceFor(herdr, host, dir, options.home)) } });
 	return { host, terminal, listed: await listed(herdr, host, terminal, options.waitMs) };
 }
 

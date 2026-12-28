@@ -634,3 +634,15 @@ test("Crew keeps agy's Gemini windows together even when another pool wins routi
 	const rows = accountBatteries([slot, second], [quota, { ...quota, number: 2, windows: pool("Gemini Models", 89, 24, 90, 2) }], now);
 	assert.deepEqual(rows[0]!.accounts.map((a) => [a.weekly, a.next]), [[71, true], [89, undefined]]);
 });
+
+test("June's reserved account gives no clanker a battery, and the crew sheet still shows its level", () => {
+	const now = Date.UTC(2026, 11, 27);
+	const login = (n: number) => ({ name: `codex${n}`, harness: "codex" as const, provider: "openai" as const, number: n, loggedIn: true, problems: [], ...(n === 1 ? { reserved: true as const } : {}) });
+	const quota = (n: number, five: number, weekly: number) => ({ provider: "openai" as const, number: n, fetched: now / 1000, windows: [{ name: "5 hour", remaining: five, seconds: 18000, resetAt: now / 1000 + 7200 }, { name: "Weekly", remaining: weekly, seconds: 604800, resetAt: now / 1000 + 86400 }] });
+	assert.equal((batteryOf("codex", [login(1), login(2)], [quota(1, 90, 90), quota(2, 90, 20)], now) as any).account, "codex2");
+	const out = batteryOf("codex", [login(1), login(2)], [quota(1, 90, 90), quota(2, 0, 20)], now) as any;
+	assert.deepEqual([out.account, out.weekly, out.reason], ["codex2", 20, "codex2: 5 hour at 0%"], "the level shown is not June's");
+	assert.deepEqual(batteryOf("codex", [login(1)], [quota(1, 90, 90)], now), { reason: "codex1 is reserved for June" });
+	const [mine, other] = accountBatteries([login(1), login(2)], [quota(1, 90, 90), quota(2, 90, 20)], now)[0]!.accounts;
+	assert.deepEqual([mine!.usable, mine!.reason, mine!.weekly, mine!.next, other!.next], [false, "reserved for June", 90, undefined, true]);
+});

@@ -53,6 +53,15 @@ Sign in to each account in a private browser window. Use =june accounts login NA
 
 =june accounts apply= creates folders under =~/.local/state/june/accounts= and links wrappers into =~/.local/bin=. A plain name asks =june accounts pick= which login has quota to spare. A numbered name runs that login through =~/.local/libexec/june/<harness>= or the matching command on PATH.
 
+** Reserve an account for June
+Name any configured ChatGPT login in =accounts.reserved=, such as ={"accounts": {"codex": 4, "pi": 4, "reserved": "codex3"}}=, to keep its account for June. Without it no account is reserved. The reservation covers every login of that number, so =codex3=, =pi3= and =opencode3= together, since they spend the same quota. June signs in through Pi, so =accounts.pi= must reach that number. Only ChatGPT accounts can be reserved.
+
+June's own requests use the reserved account while it has quota, and another account when it runs out. Plain names, clankers, the dispatcher and its account switches never use it, even when every other account is spent. They then report how long until the first one is back.
+
+To use it yourself for one run, pick that account on the agents board, or type =JUNE_USE_RESERVED=codex3 codex3=. The value must be the login's own name. The run does not pass it on, and reopening the session later goes back to an ordinary account. A numbered login typed without it refuses to start, and so does a =dispatch.commands= entry naming one. Do not export the variable from a shell profile, and agents must not set it. It guards against accidents and defaults: a program running as you can still read the account's files.
+
+Run =june accounts apply= on every host after changing =accounts.reserved=, since the wrappers carry the check. Update June on every host first: an older June refuses a config with this setting.
+
 ** Sessions and trust
 Each folder keeps its own sign-in files. Sessions normally link to the harness's usual home so another login can resume them. OpenCode points =OPENCODE_DB= at =~/.local/share/opencode/opencode.db= so SQLite keeps its WAL files beside the database.
 

@@ -292,8 +292,9 @@ function overSsh(host: string, command: string, argv: readonly string[]): Promis
 }
 
 /**
- * June's models. With openai-codex she signs in through a Pi account login (pi1, pi2, ...): the one with most quota to
- * spare, kept while it lasts, so no proxy stands between her and ChatGPT. Other providers come from Pi's models.json.
+ * June's models. With openai-codex she signs in through a Pi account login (pi1, pi2, ...): the one reserved for her, else
+ * the one with most quota to spare (accounts.ts juneLogin), kept while it lasts, so no proxy stands between her and
+ * ChatGPT. Other providers come from Pi's models.json.
  */
 async function juneModels(p: ReturnType<typeof paths>, config: ReturnType<typeof loadConfig>, secrets: Record<string, string>) {
 	const direct = [config.model.chat, config.model.focus, config.model.patter, config.model.expression].some((m) => m?.provider === DIRECT_PROVIDER);
@@ -305,9 +306,7 @@ async function juneModels(p: ReturnType<typeof paths>, config: ReturnType<typeof
 			const logins = (await a.status(accounts, people(p, a.parseAccountsOrg))).filter((r) => r.harness === "pi" && r.loggedIn && !r.problems.length && !aside.has(r.name));
 			if (!logins.length) return undefined;
 			const quotas = await a.sharedQuotas(accounts, people(p, a.parseAccountsOrg), `${p.state}/quota.json`, { maxAge: 600 });
-			const ranked = a.rank(logins.map((slot) => ({ slot, quota: quotas!.find((q) => q.provider === slot.provider && q.number === slot.number) })));
-			const best = ranked.find((r) => r.usable)?.slot ?? logins[0]!.name;
-			return logins.find((s) => s.name === best);
+			return a.juneLogin(logins, quotas!);
 		});
 	}
 	const models = createJuneModels(secrets, credentials as never);
@@ -898,7 +897,7 @@ async function accountsCommand(p: ReturnType<typeof paths>, args: string[], json
 	const labelWidth = Math.max(...rows.map((x) => (x.label ?? "").length)) + 1;
 	for (const r of rows) {
 		const who = r.email ?? (r.loggedIn ? "logged in" : "not logged in");
-		console.log(`${r.name.padEnd(nameWidth)} ${(r.label ?? "").padEnd(labelWidth)} ${who}${r.expected && r.email !== r.expected ? `  (expects ${r.expected})` : ""}`);
+		console.log(`${r.name.padEnd(nameWidth)} ${(r.label ?? "").padEnd(labelWidth)} ${who}${r.expected && r.email !== r.expected ? `  (expects ${r.expected})` : ""}${r.reserved ? `  (${a.RESERVED})` : ""}`);
 		for (const problem of r.problems) console.log(`${"".padEnd(nameWidth)} ${problem}`);
 	}
 	return rows.some((r) => r.problems.length) ? 1 : 0;
@@ -1031,7 +1030,8 @@ async function currentQuotas(a: typeof import("./accounts.ts"), config: import("
 
 /**
  * `june accounts pick HARNESS [--explain]`: the login the plain-name wrapper runs, printed alone. Without fresh quota
- * for any account it falls back to the lowest-numbered login, so a session still starts.
+ * for any account it falls back to the lowest-numbered login, so a session still starts. The account reserved for June is
+ * never picked, nor fallen back to.
  */
 async function accountsPick(
 	a: typeof import("./accounts.ts"),
@@ -1051,6 +1051,11 @@ async function accountsPick(
 		console.error(`june accounts pick: no ${harness} login here is signed in as ACCOUNTS.org expects; run june accounts login`);
 		return 1;
 	}
+	const open = rows.filter((r) => !r.reserved);
+	if (!open.length) {
+		console.error(`june accounts pick: ${rows.map((r) => r.name).join(", ")} is ${a.RESERVED}, and no other ${harness} login here can work; run june accounts login`);
+		return 1;
+	}
 	const quotas = await currentQuotas(a, config, p);
 	const ranked = a.rank(
 		rows.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })),
@@ -1058,11 +1063,12 @@ async function accountsPick(
 		model,
 	);
 	const chosen = ranked.find((r) => r.usable)?.slot;
-	const fallback = chosen ? undefined : rows[0]!.name;
+	const back = a.soonestBack(ranked);
+	const fallback = chosen ? undefined : open[0]!.name;
 	if (trustHere) await accountsTrust(a, config, chosen ?? fallback!, here());
 	if (explain) console.log(JSON.stringify({ selected: chosen ?? fallback, fallback: !!fallback, accounts: ranked }));
 	else {
-		if (fallback) console.error(`june accounts pick: no account has fresh quota to spare (${ranked.map((r) => `${r.slot}: ${r.reason}`).join("; ")}); using ${fallback}`);
+		if (fallback) console.error(`june accounts pick: no account has fresh quota to spare (${ranked.map((r) => `${r.slot}: ${r.reason}`).join("; ")})${back && `; ${back}`}; using ${fallback}`);
 		console.log(chosen ?? fallback);
 	}
 	return 0;
@@ -1095,10 +1101,15 @@ async function accountsCheck(
 		undefined,
 		model,
 	);
-	const own = ranked.find((r) => r.slot === name);
+	// A run the user put on the reserved account is judged by what that account has left; it is never the next one.
+	const own = slot.reserved ? a.rank([{ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) }], undefined, model, true)[0] : ranked.find((r) => r.slot === name);
 	// Another account of the same provider number shares this one's quota, so it cannot take over.
 	const next = ranked.find((r) => r.usable && r.slot !== name && mine.find((s) => s.name === r.slot)?.number !== slot.number)?.slot;
-	const result = { name, usable: own?.usable ?? false, reason: own?.reason ?? "not signed in here", ...(next ? { next } : {}) };
+	const usable = own?.usable ?? false;
+	// With nothing to take over, say what the wait is, and which account was left alone.
+	const kept = mine.find((s) => s.reserved && s.name !== name)?.name;
+	const wait = usable || next ? [] : [a.soonestBack(ranked), kept ? `${kept} is ${a.RESERVED}` : ""].filter(Boolean);
+	const result = { name, usable, reason: [own?.reason ?? "not signed in here", ...wait].join("; "), ...(next ? { next } : {}) };
 	if (json) console.log(JSON.stringify(result));
 	else console.log(`${name}: ${result.usable ? "can work" : `out (${result.reason})`}${next ? `; ${next} would take over` : ""}`);
 	return 0;

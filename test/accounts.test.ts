@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, codexWindows, googleWindows, inUse, loginCommand, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
+import { juneLogin, soonestBack, AccountCredentials, accountsConfig, BACKOFF_S, due, keepGood, sharedQuotas, savedQuotas, sinceReset, anthropicWindows, apply, withAuthLock, autoWrapper, budget, codexWindows, googleWindows, inUse, loginCommand, openaiWindows, parseAccountsOrg, places, projectRoots, quotas, rank, readQuota, refresh, resolveGroup, slots, status, trust } from "../src/accounts.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { failOver, retryAt } from "../src/models.ts";
 import { tempDir } from "./helpers.ts";
@@ -1053,4 +1053,133 @@ test("a usage limit before any output sets the login aside and sends the request
 	assert.deepEqual(sent, ["pi1"]);
 	assert.equal(retryAt("You have hit your ChatGPT usage limit (plus plan). Try again in ~7 min.", 0), 8 * 60_000);
 	assert.equal(retryAt("Codex error: The usage limit has been reached", 0), 15 * 60_000);
+});
+
+const reservedNow = Date.parse("2026-12-27T20:00:00Z");
+const openaiQuota = (number: number, five: number, weekly: number, now = reservedNow, age = 0) => ({
+	provider: "openai" as const,
+	number,
+	fetched: now / 1000 - age,
+	windows: [
+		{ name: "5 hour", remaining: five, seconds: 18000, resetAt: now / 1000 + number * 3600 },
+		{ name: "Weekly", remaining: weekly, seconds: 604800, resetAt: now / 1000 + 86400 },
+	],
+});
+const withQuotas = (harness: string, reserved: string | undefined, quotas: ReturnType<typeof openaiQuota>[]) =>
+	slots(accountsConfig({ codex: 4, pi: 4, ...(reserved ? { reserved } : {}) }), places("/h"))
+		.filter((s) => s.harness === harness)
+		.map((slot) => ({ slot, quota: quotas.find((q) => q.number === slot.number)! }));
+
+test("any ChatGPT login can name June's account, which covers all its logins; none is reserved without one", () => {
+	const reserved = (raw: object) => slots(accountsConfig(raw), places("/h")).filter((s) => s.reserved).map((s) => s.name);
+	const all = { claude: 2, codex: 4, pi: 4, opencode: 4, agy: 1 };
+	assert.deepEqual(reserved(all), []);
+	for (const n of [1, 2, 3, 4]) for (const h of ["codex", "pi", "opencode"]) assert.deepEqual(reserved({ ...all, reserved: `${h}${n}` }), [`codex${n}`, `pi${n}`, `opencode${n}`]);
+	for (const bad of ["claude2", "agy1", "codex5", "codex", "nobody1", "", 2, null]) assert.throws(() => accountsConfig({ ...all, reserved: bad }), /accounts\.reserved must name/, String(bad));
+	assert.throws(() => accountsConfig({ codex: 4, pi: 2, reserved: "codex3" }), /needs accounts\.pi of at least 3/);
+});
+
+test("the reserved account is never ranked for others, while June prefers it and moves on when it is spent", () => {
+	const full = [1, 2, 3, 4].map((n) => openaiQuota(n, 90, n === 3 ? 100 : 50));
+	for (const harness of ["codex", "pi"]) {
+		assert.equal(rank(withQuotas(harness, undefined, full), reservedNow)[0]!.slot, `${harness}3`, "the best without a reservation");
+		const ranked = rank(withQuotas(harness, "codex3", full), reservedNow);
+		assert.deepEqual(ranked.map((r) => [r.slot, r.usable]), [[`${harness}1`, true], [`${harness}2`, true], [`${harness}4`, true], [`${harness}3`, false]]);
+		assert.deepEqual([ranked[3]!.reason, ranked[3]!.budget!.weekly], ["reserved for June", 100], "its level still shows");
+	}
+	// Only June's has quota: nobody else gets it, and the wait names the first of the others back.
+	const spent = [openaiQuota(1, 0, 50), openaiQuota(2, 0, 50), openaiQuota(3, 90, 90), openaiQuota(4, 0, 0)];
+	const none = rank(withQuotas("codex", "codex3", spent), reservedNow);
+	assert.equal(none.some((r) => r.usable), false);
+	assert.equal(soonestBack(none), "codex1 is back in 1h");
+	assert.equal(soonestBack(none.filter((r) => r.slot === "codex4")), "codex4 is back in 24h", "out of both windows it waits for the later");
+	const june = (reserved: string | undefined, quotas: ReturnType<typeof openaiQuota>[], aside: string[] = []) =>
+		juneLogin(withQuotas("pi", reserved, quotas).map((r) => r.slot).filter((s) => !aside.includes(s.name)), quotas, reservedNow)?.name;
+	assert.equal(june("codex3", spent), "pi3");
+	assert.equal(june("codex2", full), "pi2", "hers, though another has more to spare");
+	assert.equal(june(undefined, full), "pi3", "without a reservation, the most to spare, as before");
+	assert.equal(june("codex2", full, ["pi2"]), "pi3", "set aside at its limit, she goes on elsewhere");
+	assert.equal(june("codex2", [full[0]!, openaiQuota(2, 0, 50), full[2]!, full[3]!]), "pi3", "spent");
+	assert.equal(june("codex1", full), "pi1", "and back once it can work");
+	// Stale readings: no account is usable, others' ranking still leaves hers out, and June stays on hers.
+	const stale = full.map((q) => ({ ...q, fetched: q.fetched - 3600 }));
+	assert.equal(rank(withQuotas("codex", "codex2", stale), reservedNow).at(-1)!.reason, "reserved for June");
+	assert.equal(june("codex2", stale), "pi2");
+	assert.equal(june(undefined, stale), "pi1");
+	assert.equal(june("codex2", [stale[0]!, stale[1]!, full[2]!, stale[3]!]), "pi3", "a login known to work before a guess");
+});
+
+test("the reserved account's wrappers start only on the user's word for that run, which no child inherits", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const p = places(home);
+	for (const base of [".codex", ".pi/agent"]) mkdirSync(join(home, base), { recursive: true });
+	mkdirSync(join(home, "real"));
+	for (const f of ["codex", "pi"]) writeFileSync(join(home, "real", f), '#!/bin/sh\necho "$JUNE_ACCOUNT|${JUNE_USE_RESERVED-unset}|$*"\n');
+	writeFileSync(join(home, "real", "june"), "#!/bin/sh\n[ \"$2\" = pick ] && echo codex1\nexit 0\n");
+	for (const f of ["codex", "pi", "june"]) chmodSync(join(home, "real", f), 0o755);
+	const config = { codex: 3, pi: 3 };
+	apply(accountsConfig({ ...config, reserved: "codex2" }), p);
+	const env = { HOME: home, PATH: `${p.links}:${join(home, "real")}:${SYSTEM_PATH}` };
+	const go = (name: string, args: string[], extra = {}) => execFileSync(name, args, { env: { ...env, ...extra }, stdio: "pipe" }).toString().trim();
+	const refused = (name: string, args: string[], extra = {}) => assert.throws(() => go(name, args, extra), (e: any) => e.status === 3 && /is reserved for June/.test(String(e.stderr)));
+	for (const args of [[], ["resume", "abc"], ["exec", "hi"]]) refused("codex2", args);
+	refused("pi2", ["--session", "f"]);
+	refused("codex2", [], { JUNE_USE_RESERVED: "1" });
+	refused("pi2", [], { JUNE_USE_RESERVED: "codex2" });
+	refused("codex2", [], { JUNE_TRUSTED: "1" });
+	const mine = { JUNE_USE_RESERVED: "codex2" };
+	assert.equal(go("codex2", ["exec", "hi"], mine), "codex2|unset|--no-daemon exec hi");
+	assert.equal(go("codex", ["exec", "hi"], mine), "codex1|unset|--no-daemon exec hi", "a plain name drops it");
+	refused("codex2", []);
+	assert.equal(go("codex2", ["login"]), "codex2|unset|--no-daemon login", "signing in needs no word");
+	assert.equal(go("codex3", ["hi"]), "codex3|unset|--no-daemon hi", "other numbered logins are untouched");
+	// Another account can be June's, or none: the next apply moves the check.
+	apply(accountsConfig({ ...config, reserved: "codex3" }), p);
+	refused("codex3", []);
+	assert.equal(go("codex2", ["hi"]), "codex2|unset|--no-daemon hi");
+	apply(accountsConfig(config), p);
+	assert.equal(go("codex3", ["hi"]), "codex3|unset|--no-daemon hi");
+});
+
+test("pick and check leave June's account out, say the wait, and judge a run the user put on it by its own quota", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const home = tmp.dir;
+	const p = places(home);
+	for (const base of [".codex", ".pi/agent"]) mkdirSync(join(home, base), { recursive: true });
+	const raw = { codex: 3, pi: 3 };
+	const now = Date.now();
+	apply(accountsConfig(raw), p);
+	const jwt = (body: object) => `x.${Buffer.from(JSON.stringify(body)).toString("base64url")}.x`;
+	const signIn = (n: number) => writeFileSync(join(p.root, `codex${n}/auth.json`), JSON.stringify({ tokens: { access_token: jwt({ exp: now / 1000 + 86400 }), id_token: jwt({ email: `${n}@x` }) } }));
+	signIn(2);
+	writeFileSync(join(home, "ACCOUNTS.org"), "| Number | OpenAI |\n|---+---|\n| 1 | 1@x |\n| 2 | 2@x |\n| 3 | 3@x |\n");
+	const set = (reserved: string | undefined, quotas: object[]) => {
+		writeFileSync(join(home, "config.json"), JSON.stringify({ accounts: { ...raw, ...(reserved ? { reserved } : {}) } }));
+		writeFileSync(join(home, "quota.json"), JSON.stringify({ at: Math.floor(now / 1000), quotas }));
+	};
+	const { JUNE_DAEMON_HOST: _, ...rest } = process.env;
+	const june = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "../src/cli.ts"), "accounts", ...args], { encoding: "utf8", env: { ...rest, HOME: home, JUNE_LOCAL: "1", JUNE_CONFIG_DIR: home, JUNE_DATA_DIR: home, JUNE_STATE_DIR: home, XDG_RUNTIME_DIR: home } });
+	const spent = [openaiQuota(1, 0, 50, now), openaiQuota(2, 90, 90, now), openaiQuota(3, 0, 50, now)];
+	set("codex2", spent);
+	const alone = june("pick", "codex");
+	assert.deepEqual([alone.status, alone.stdout], [1, ""], alone.stderr);
+	assert.match(alone.stderr, /codex2 is reserved for June, and no other codex login/);
+	signIn(1);
+	signIn(3);
+	const waiting = june("pick", "codex");
+	assert.equal(waiting.stdout.trim(), "codex1", waiting.stderr);
+	assert.match(waiting.stderr, /codex2: reserved for June.*codex1 is back in 1h/);
+	assert.deepEqual(JSON.parse(june("check", "codex1", "--json").stdout), { name: "codex1", usable: false, reason: "5 hour at 0%; codex1 is back in 1h; codex2 is reserved for June" });
+	assert.equal(JSON.parse(june("check", "codex2", "--json").stdout).usable, true);
+	set("codex2", [spent[0]!, spent[1]!, openaiQuota(3, 90, 10, now)]);
+	assert.equal(june("pick", "codex").stdout.trim(), "codex3");
+	assert.equal(JSON.parse(june("check", "codex1", "--json").stdout).next, "codex3");
+	// The lowest number may be June's too: the fallback passes over it.
+	set("codex1", [openaiQuota(1, 90, 90, now), openaiQuota(2, 0, 50, now), openaiQuota(3, 0, 50, now)]);
+	assert.equal(june("pick", "codex").stdout.trim(), "codex2");
+	set(undefined, spent);
+	assert.equal(june("pick", "codex").stdout.trim(), "codex2", "nothing is reserved without the setting");
 });

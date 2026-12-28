@@ -87,13 +87,15 @@ const hasFolders = (spec: Harness) => !!(spec.env || spec.folderFlag);
 
 export const PROVIDERS: Record<Provider, string> = { openai: "ChatGPT", anthropic: "Claude", google: "Antigravity" };
 
-export type AccountsConfig = { harnesses: Partial<Record<HarnessName, number>>; commands: Partial<Record<HarnessName, string>> };
+/** RESERVED is the provider account kept for June herself, named by any of its logins: they are all hers. */
+export type AccountsConfig = { harnesses: Partial<Record<HarnessName, number>>; commands: Partial<Record<HarnessName, string>>; reserved?: { provider: Provider; number: number } };
 
-/** config.json's `accounts`: {"claude": 2, "codex": 4, ...}, with optional "commands": {"codex": "codex"}. */
+/** config.json's `accounts`: {"claude": 2, "codex": 4, ...}, with optional "commands": {"codex": "codex"} and
+ * "reserved": the ChatGPT login (codex1, codex2, ...) whose account is June's own; without it none is. */
 export function accountsConfig(raw: unknown): AccountsConfig {
 	if (raw === undefined) return { harnesses: {}, commands: {} };
 	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("accounts must be an object of harness counts");
-	const { commands = {}, ...counts } = raw as Record<string, unknown>;
+	const { commands = {}, reserved, ...counts } = raw as Record<string, unknown>;
 	const harnesses: AccountsConfig["harnesses"] = {};
 	for (const [name, count] of Object.entries(counts)) {
 		if (!isHarness(name)) throw new Error(`accounts.${name}: unknown harness; known are ${Object.keys(HARNESSES).join(", ")}`);
@@ -107,7 +109,13 @@ export function accountsConfig(raw: unknown): AccountsConfig {
 		if (!isHarness(name)) throw new Error(`accounts.commands.${name}: unknown harness`);
 		if (!(typeof command === "string" && /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(command))) throw new Error(`accounts.commands.${name} must be a command name`);
 	}
-	return { harnesses, commands: commands as AccountsConfig["commands"] };
+	if (reserved === undefined) return { harnesses, commands: commands as AccountsConfig["commands"] };
+	const m = typeof reserved === "string" ? /^([a-z]+)([1-9])$/.exec(reserved) : null;
+	// June signs in through ChatGPT accounts alone, so no other provider's can be hers.
+	if (!m || !isHarness(m[1]!) || HARNESSES[m[1]!].provider !== "openai" || Number(m[2]) > (harnesses[m[1]!] ?? 0))
+		throw new Error("accounts.reserved must name one configured ChatGPT login, codex1 or any other");
+	if (Number(m[2]) > (harnesses.pi ?? 0)) throw new Error(`accounts.reserved: June signs in through Pi, so ${reserved} needs accounts.pi of at least ${m[2]}`);
+	return { harnesses, commands: commands as AccountsConfig["commands"], reserved: { provider: "openai", number: Number(m[2]) } };
 }
 
 export type People = { labels: Map<number, string>; emails: Map<Provider, Map<number, string>> };
@@ -153,16 +161,31 @@ export function places(home = homedir()): Places {
 	};
 }
 
-export type Slot = { name: string; harness: HarnessName; number: number; provider: Provider; dir?: string };
+/** RESERVED marks a login of the account kept for June: nothing else is given it unless the user names it for one run. */
+export type Slot = { name: string; harness: HarnessName; number: number; provider: Provider; dir?: string; reserved?: true };
 
 export function slots(config: AccountsConfig, p: Places = places()): Slot[] {
 	return (Object.entries(config.harnesses) as [HarnessName, number][]).flatMap(([harness, count]) =>
 		Array.from({ length: count }, (_, i) => {
 			const name = `${harness}${i + 1}`;
 			const spec = HARNESSES[harness];
-			return { name, harness, number: i + 1, provider: spec.provider, ...(hasFolders(spec) ? { dir: join(p.root, name) } : {}) };
+			const reserved = config.reserved?.provider === spec.provider && config.reserved.number === i + 1;
+			return { name, harness, number: i + 1, provider: spec.provider, ...(hasFolders(spec) ? { dir: join(p.root, name) } : {}), ...(reserved ? { reserved: true as const } : {}) };
 		}),
 	);
+}
+
+/** The variable that lets one run use the reserved account: the user sets it to that login's name. Every wrapper drops it,
+ * so nothing the run starts inherits it. */
+export const USE_RESERVED = "JUNE_USE_RESERVED";
+
+/** What a wrapper of the reserved account runs first: signing in is free, anything else needs the user's word for this run. */
+function reservedGuard(slot: Slot): string[] {
+	const signIn = SIGN_IN[slot.harness].join("|");
+	return [
+		"# Kept for June's own conversation (config.json accounts.reserved), whoever or whatever names it.",
+		`case "\${1-}" in ${signIn}) ;; *) [ "\${${USE_RESERVED}-}" = ${slot.name} ] || { echo "${slot.name} is reserved for June; use plain ${slot.harness}. Only the user may override this, for one run: ${USE_RESERVED}=${slot.name} ${slot.name}" >&2; exit 3; } ;; esac`,
+	];
 }
 
 /** The wrapper script for `slot`: the harness launcher handed over in libexec, else `command` from PATH. A configured
@@ -173,6 +196,8 @@ export function wrapper(slot: Slot, command: string, p: Places = places(), hando
 	return [
 		"#!/bin/sh",
 		`# ${slot.name}: ${slot.harness} on ${PROVIDERS[slot.provider]} account ${slot.number}. Written by \`june accounts apply\`; changes are overwritten.`,
+		...(slot.reserved ? reservedGuard(slot) : []),
+		`unset ${USE_RESERVED}`,
 		`export JUNE_ACCOUNT=${slot.name}`,
 		"# Trust the folder this starts in, as the harness would after asking; the plain name has done it already.",
 		`[ -n "\${JUNE_TRUSTED-}" ] || june accounts trust ${slot.name} >/dev/null 2>&1 || true`,
@@ -651,7 +676,7 @@ export function codexWindows(result: any): { windows: Window[]; plan?: string; r
  */
 function codexRead(source: string, p: Places, timeoutMs: number): Promise<any> {
 	return new Promise((resolve, reject) => {
-		const child = spawn(join(p.bin, source), ["app-server"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, HOME: p.home, JUNE_TRUSTED: "1" } });
+		const child = spawn(join(p.bin, source), ["app-server"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, HOME: p.home, JUNE_TRUSTED: "1", [USE_RESERVED]: source } });
 		const finish = (error: Error | undefined, result?: any) => {
 			clearTimeout(timer);
 			child.stdin.end();
@@ -1368,6 +1393,9 @@ const passing = (error: string) => /rate limited|timed out|deadline exceeded|una
 
 export type Ranked = { slot: string; usable: boolean; score: number; reason: string; budget?: Budget };
 
+/** Why the account kept for June cannot be spent by anything else. */
+export const RESERVED = "reserved for June";
+
 /**
  * Rank a harness's logged-in accounts so no allowance goes to waste. The score is the budget's rate: weekly quota left
  * over hours until it resets, the pace needed to spend it all. A little left with the reset hours away outranks a lot
@@ -1375,10 +1403,13 @@ export type Ranked = { slot: string; usable: boolean; score: number; reason: str
  * for it, unless it resets within a quarter hour; at 0% it always waits, since every request would fail until then. An
  * account with no weekly quota left waits for its reset. A read that failed in passing leaves the last good one in use
  * while it is fresh; past that, or when the login itself may be at fault, the budget is only for showing, marked stale.
+ * The account reserved for June is never usable here, whatever it has left, and comes last; juneLogin alone ranks it, FORJUNE.
  */
-export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = Date.now(), target?: BudgetTarget): Ranked[] {
+export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = Date.now(), target?: BudgetTarget, forJune = false): Ranked[] {
 	const out = accounts.map(({ slot, quota }): Ranked & { number: number } => {
-		const base = { slot: slot.name, number: slot.number, usable: false, score: 0 };
+		const kept = slot.reserved === true && !forJune;
+		const base = { slot: slot.name, number: kept ? Infinity : slot.number, usable: false, score: 0 };
+		if (kept) return { ...base, reason: RESERVED, ...(quota?.fetched && quota.windows.length ? { budget: budget(quota, now, target) } : {}) };
 		if (!quota?.fetched || !quota.windows.length) return { ...base, reason: quota?.error ?? "no fresh quota" };
 		const b = budget(quota, now, target);
 		if (now / 1000 - quota.fetched > (quota.probe ? PROBE_FRESH_S : 600) || (quota.error && !passing(quota.error))) return { ...base, reason: quota.error ?? "no fresh quota", ...(quota.stale ? { budget: b } : {}) };
@@ -1392,6 +1423,31 @@ export function rank(accounts: readonly { slot: Slot; quota?: Quota }[], now = D
 	return out
 		.sort((x, y) => Number(y.usable) - Number(x.usable) || y.score - x.score || x.number - y.number)
 		.map(({ number: _, ...r }) => r);
+}
+
+/** How long until the first of RANKED's spent accounts can work again, as "codex3 is back in 2h"; "" when none says. */
+export function soonestBack(ranked: readonly Ranked[]): string {
+	let first: { slot: string; hours: number } | undefined;
+	for (const { slot, usable, reason, budget: b } of ranked) {
+		if (usable || !b || reason !== budgetBlock(b)) continue;
+		// Out of both windows, an account waits for the later reset.
+		const hours = Math.max(/^5 hour/.test(reason) ? (b.fiveHours ?? 0) : 0, b.weekly !== undefined && b.weekly < 1 ? (b.hours ?? 0) : 0);
+		if (hours > 0 && (!first || hours < first.hours)) first = { slot, hours };
+	}
+	if (!first) return "";
+	const { slot, hours } = first;
+	return `${slot} is back in ${Math.ceil(hours * 60) < 60 ? `${Math.ceil(hours * 60)}m` : hours < 48 ? `${Math.round(hours)}h` : `${Math.round(hours / 24)}d`}`;
+}
+
+/**
+ * The Pi login June's own requests use, among LOGINS: the reserved account's while it can work, else the one with most
+ * quota to spare. With no fresh quota to judge by, still the reserved one, then the first.
+ */
+export function juneLogin<S extends Slot>(logins: readonly S[], quotas: readonly Quota[], now = Date.now()): S | undefined {
+	const ranked = rank(logins.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, undefined, true);
+	const kept = logins.find((s) => s.reserved);
+	const best = ranked.find((r) => r.usable && r.slot === kept?.name) ?? ranked.find((r) => r.usable);
+	return logins.find((s) => s.name === best?.slot) ?? kept ?? logins[0];
 }
 
 /**
@@ -1490,7 +1546,7 @@ type Credential = Record<string, unknown> & { type: string };
 
 /**
  * A pi-ai credential store for June's own ChatGPT requests, served from the auth.json of one Pi account login. It
- * starts on the login with the most quota to spare (`rank`), stays on it so the provider's prompt cache keeps working,
+ * starts on the login `juneLogin` gives, stays on it so the provider's prompt cache keeps working,
  * and moves to the next when `choose` finds it unusable, which June checks at most every ten minutes, or at once when a
  * request finds it `exhausted`. Writes, such as pi-ai's token refresh, go through Pi's own lock.
  */

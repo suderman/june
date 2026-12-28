@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
-import { HARNESSES, type HarnessName, isHarness, type Quota, rank, resolveGroup, type SlotStatus } from "./accounts.ts";
+import { HARNESSES, type HarnessName, isHarness, type Quota, rank, RESERVED, resolveGroup, type SlotStatus } from "./accounts.ts";
 import { expandHome } from "./config.ts";
 import type { AgentSummary } from "./tools/herdr.ts";
 
@@ -469,7 +469,9 @@ export function computeStanding(
 export function batteryOf(harness: string, logins: readonly SlotStatus[], quotas: readonly Quota[], now = Date.now(), model?: string): ClankerBattery {
 	const mine = logins.filter((r) => r.harness === harness && r.loggedIn && !r.problems.length);
 	if (!mine.length) return { reason: `no ${harness} login here` };
-	const ranked = rank(mine.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, model);
+	const open = mine.filter((r) => !r.reserved);
+	if (!open.length) return { reason: `${mine[0]!.name} is ${RESERVED}` };
+	const ranked = rank(open.map((slot) => ({ slot, quota: quotas.find((q) => q.provider === slot.provider && q.number === slot.number) })), now, model);
 	const level = (r: (typeof ranked)[number]): BatteryLevel => {
 		const { weekly, hours, rate, resetAt, group, weeklyMissing } = r.budget!;
 		const login = mine.find((s) => s.name === r.slot);

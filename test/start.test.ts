@@ -79,7 +79,7 @@ test("a raw harness on a named account runs that account's wrapper", async (t) =
 	const { herdr, runs } = fakeHc();
 	const now = new Date(2026, 10, 26, 17, 5, 9);
 	await startAgent(herdr, tmp.dir, { host: "cog", harness: "claude", account: "claude2", dir: "~/src/x" }, { now, home: "/home/j", waitMs: 0 });
-	assert.deepEqual(runs[0], ["hc", "run", "--json", "--bg", "--no-parent", "--name", "claude2-170509", "--on", "cog", "--cwd", "/home/j/src/x", "--label", "june.deploy=claude", "--", "claude2"]);
+	assert.deepEqual(runs[0], ["hc", "run", "--json", "--bg", "--no-parent", "--name", "claude2-170509", "--on", "cog", "--cwd", "/home/j/src/x", "--label", "june.deploy=claude", "--", "env", "JUNE_USE_RESERVED=claude2", "claude2"], "naming the account is the user's word for that run");
 	await assert.rejects(startAgent(herdr, tmp.dir, { host: "cog", harness: "claude", account: "codex2" }, { waitMs: 0 }), /Account must be one of claude's/);
 	await assert.rejects(startAgent(herdr, tmp.dir, { host: "cog", harness: "claude", account: "claude2; rm -rf ~" }, { waitMs: 0 }), /Account must be one of claude's/);
 	await assert.rejects(startAgent(herdr, tmp.dir, { host: "cog", harness: "claude", account: "claude0" }, { waitMs: 0 }), /Account must be one of claude's/);
