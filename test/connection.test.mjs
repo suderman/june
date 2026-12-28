@@ -1969,7 +1969,11 @@ Item {
     wait(50);
     compare(w.current,a)
     const number=findChild(a,"taskNumber");
-    verify(number.mapToItem(grip,0,0).x >= grip.width)
+    // Even without a stable ID for the pop-out, keep the grip centred and Dismiss before the number.
+    compare(grip.x + grip.width / 2, handle.width / 2)
+    const dismiss = handle.childAt(grip.x + grip.width + 1, handle.height / 2)
+    compare(dismiss.label, "Dismiss")
+    verify(number.mapToItem(dismiss,0,0).x >= dismiss.width)
     wait(160)
     mouseClick(grip,28,15)
     compare(taskbar.count,2)

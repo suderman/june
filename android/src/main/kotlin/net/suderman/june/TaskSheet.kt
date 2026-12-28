@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
@@ -915,22 +916,25 @@ internal fun TaskSheet(
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
                                 Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                            if (context !is FrameActivity) {
+                                // Keep the grip centred even before the task has a stable ID.
+                                Box(Modifier.width(48.dp)) { WindowButton(key, view = view) }
+                                Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                            }
+                            TaskbarButton("Dismiss", "×") {
+                                if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
+                            }
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
                                     if (p.console) number else "№ $number",
-                                    Modifier.weight(1f, fill = false).heightIn(min = 44.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
+                                    Modifier.weight(1f, fill = false).sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
                                         .clickable {
                                             if (id.isNotEmpty()) copy(context, "ID", id)
                                             else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
-                                        }.padding(horizontal = 3.dp, vertical = 14.dp),
-                                    style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
+                                        }.padding(start = 3.dp, end = 10.dp, top = 16.dp, bottom = 16.dp),
+                                    style = t.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                WindowButton(key, p.surfaceInk, view)
-                                TaskbarButton("Dismiss", "×") {
-                                    if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
-                                }
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))

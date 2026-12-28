@@ -181,6 +181,7 @@ internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachmen
  * A media preview managed inside the upper taskbar alongside task sheets: draggable header bar for split-height
  * resizing and minimize/expand, zoomable pictures and PDF pages, native video/audio playback, and set stepping.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MediaSheet(
     window: MediaWindow,
@@ -264,14 +265,9 @@ internal fun MediaSheet(
                         overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
-                Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    if (shown.kind == "pdf" && pages > 1) {
-                        TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
-                        TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
-                    }
+                Box(Modifier.width(48.dp)) {
                     if (shown.kind != "evidence" && shown.path.isNotEmpty()) {
-                        TaskbarButton("Open in browser", "↗") {
+                        SheetOpenButton("Open in browser") {
                             val address = attachments?.url(shown.path)
                             val opened = address != null && runCatching {
                                 context.startActivity(
@@ -283,7 +279,14 @@ internal fun MediaSheet(
                             else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
-                    TaskbarButton("Dismiss", "×", onDismiss)
+                }
+                Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                TaskbarButton("Dismiss", "×", onDismiss)
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                    if (shown.kind == "pdf" && pages > 1) {
+                        TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
+                        TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))

@@ -189,9 +189,8 @@ Item {
         onDoubleClicked: if (page.sheet) page.sheet.toggleSize()
       }
       Band {
-        id: mediaBand
         height: parent.height
-        middle: grip.width
+        middle: grip.width + 2 * dismiss.width
         radius: page.corner
         label: page.kindLabel + " · " + page.title
         number: page.paging ? page.pageNo + "/" + page.pages
@@ -200,14 +199,27 @@ Item {
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
         TaskTool { visible: page.zoom > 1.01; width: 32; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
-        TaskTool { visible: page.kind !== "evidence" && page.kind !== "artifact" && (page.what?.url ?? "") !== ""; width: 32; symbol: "↗"; label: "Open in browser"; onClicked: page.external(page.what.url) }
-        TaskTool { label: "Dismiss"; symbol: "×"; onClicked: if (page.sheet) page.sheet.dismissed() }
+      }
+      TaskTool {
+        anchors.right: grip.left
+        anchors.verticalCenter: parent.verticalCenter
+        visible: page.kind !== "evidence" && page.kind !== "artifact" && (page.what?.url ?? "") !== ""
+        symbol: "↗"
+        label: "Open in browser"
+        onClicked: page.external(page.what.url)
+      }
+      TaskTool {
+        id: dismiss
+        anchors.left: grip.right
+        anchors.verticalCenter: parent.verticalCenter
+        label: "Dismiss"
+        symbol: "×"
+        onClicked: if (page.sheet) page.sheet.dismissed()
       }
       TaskTool {
         id: grip
         objectName: "mediaGrip"
-        x: mediaBand.middleX
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.centerIn: parent
         width: 56
         label: "Minimize"
         symbol: ""

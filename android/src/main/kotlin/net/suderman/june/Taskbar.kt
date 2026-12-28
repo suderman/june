@@ -50,6 +50,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -500,7 +501,7 @@ internal fun Modifier.sheetOrigin(taskbar: Taskbar) = pointerInput(taskbar) {
 
 @Composable
 internal fun TaskbarButton(label: String, glyph: String, action: () -> Unit) {
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }.clickable(onClick = action), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).semantics { contentDescription = label }.clickable(role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
         Text(glyph, style = LocalPalette.current.type.button.copy(color = LocalPalette.current.pageInk))
     }
 }

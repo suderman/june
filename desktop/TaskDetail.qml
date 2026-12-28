@@ -1365,13 +1365,15 @@ Item {
         Band {
           id: ticketBand
           height: parent.height
-          middle: grip.width
+          middle: page.sheet ? grip.width + 2 * dismiss.width : dismiss.width
           radius: ticket.corner
           label: ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + ((page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : "")
           // The short number copies the whole ID, for links and Emacs.
           Words {
             anchors.verticalCenter: parent.verticalCenter
-            rightPadding: 4
+            rightPadding: 6
+            width: Math.min(implicitWidth, Math.max(0, ticketBand.middleX - 10))
+            elide: Text.ElideRight
             objectName: "taskNumber"
             role: "number"
             text: (Theme.consoleStyle ? "" : "№ ") + (page.detail?.ticketNo ?? "")
@@ -1386,20 +1388,28 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
-          TaskTool {
-            label: "Open in new window or switch to it"
-            symbol: "↗"
-            visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
-            onClicked: page.threads.openFrame(page.detail.key, page.view)
-          }
-          TaskTool { label: "Dismiss"; symbol: "×"; onClicked: if (page.sheet) page.sheet.dismissed(); else page.back() }
+        }
+        TaskTool {
+          anchors.right: grip.left
+          anchors.verticalCenter: parent.verticalCenter
+          label: "Open in new window or switch to it"
+          symbol: "↗"
+          visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
+          onClicked: page.threads.openFrame(page.detail.key, page.view)
+        }
+        TaskTool {
+          id: dismiss
+          x: page.sheet ? grip.x + grip.width : ticketBand.middleX
+          anchors.verticalCenter: parent.verticalCenter
+          label: "Dismiss"
+          symbol: "×"
+          onClicked: if (page.sheet) page.sheet.dismissed(); else page.back()
         }
         TaskTool {
           id: grip
           visible: page.sheet !== null
           objectName: "taskGrip"
-          x: ticketBand.middleX
-          anchors.verticalCenter: parent.verticalCenter
+          anchors.centerIn: parent
           width: 56
           label: "Minimize"
           symbol: ""

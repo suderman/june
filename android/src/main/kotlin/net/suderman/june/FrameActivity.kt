@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 
 // Only a document's component and data identify it to Android. Strip Herdr's volatile location hint.
 internal fun frameIdentity(key: String): String? = when {
@@ -28,12 +29,20 @@ internal fun frameIdentity(key: String): String? = when {
 }
 
 @Composable
-internal fun WindowButton(key: String, ink: Color, view: String = "task") {
+internal fun SheetOpenButton(label: String, action: () -> Unit) {
+    IconButton(onClick = action, modifier = Modifier.size(48.dp)) {
+        Icon(OpenIcon, label, Modifier.size(14.dp), tint = LocalPalette.current.pageInk)
+    }
+}
+
+@Composable
+internal fun WindowButton(key: String, terminalInk: Color? = null, view: String = "task") {
     val context = LocalContext.current
     if (context is FrameActivity) return
     val target = frameIdentity(key) ?: return
-    IconButton(onClick = {
-        val owner = ReadCache.stamp(context)?.session?.key ?: return@IconButton
+    val label = "Open in new window or switch to it"
+    val open = open@{
+        val owner = ReadCache.stamp(context)?.session?.key ?: return@open
         val uri = Uri.Builder().scheme("june-frame").authority("view").appendPath(owner).appendPath(target).build()
         val intent = Intent(context, FrameActivity::class.java).setData(uri).putExtra("view", view).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         // Bringing a live document forward preserves its pickers, selection and scroll position.
@@ -42,7 +51,9 @@ internal fun WindowButton(key: String, ink: Color, view: String = "task") {
             runCatching { task.taskInfo?.baseIntent?.data == uri }.getOrDefault(false)
         }
         if (existing == null || runCatching { existing.moveToFront() }.isFailure) context.startActivity(intent)
-    }) { Icon(OpenIcon, "Open in new window or switch to it", tint = ink) }
+    }
+    if (terminalInk == null) SheetOpenButton(label, open)
+    else IconButton(onClick = open) { Icon(OpenIcon, label, tint = terminalInk) }
 }
 
 class FrameActivity : ComponentActivity() {

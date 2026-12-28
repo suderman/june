@@ -7,9 +7,9 @@ Item {
   property string label: ""
   property string number: ""
   default property alias trailing: trail.data
-  // Room kept clear in the middle (a sheet's grabber), and round top corners (a sheet's top).
+  // Room kept clear in the middle (a sheet's controls), and round top corners (a sheet's top).
   property real middle: 0
-  readonly property real middleX: Math.min(num.x - middle - 6, (width - middle) / 2)
+  readonly property real middleX: (width - middle) / 2
   property real radius: 0
   width: parent ? parent.width : 0
   height: 32
@@ -19,7 +19,7 @@ Item {
   Words {
     anchors.left: parent.left
     anchors.leftMargin: 10
-    width: Math.max(0, (band.middle > 0 ? band.middleX : num.x - 6) - 10)
+    width: Math.max(0, Math.min(band.middle > 0 ? band.middleX : band.width, num.x) - 16)
     anchors.verticalCenter: parent.verticalCenter
     role: "label"
     elide: Text.ElideRight
@@ -28,8 +28,9 @@ Item {
   }
   Words {
     id: num
-    anchors.right: trail.left
-    anchors.rightMargin: band.number !== "" ? 6 : 0
+    // On a narrow PDF the page count fits beside the title instead of beside the paging tools.
+    readonly property real endX: trail.x - (band.number !== "" ? 6 : 0)
+    x: band.middle > 0 && endX - width < band.middleX + band.middle ? band.middleX - width - 6 : endX - width
     anchors.verticalCenter: parent.verticalCenter
     role: "number"
     text: band.number === "" ? "" : (Theme.consoleStyle ? band.number : "№ " + band.number)
