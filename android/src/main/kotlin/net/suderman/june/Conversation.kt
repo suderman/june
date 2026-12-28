@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -546,8 +547,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     androidx.compose.runtime.SideEffect { if (boardsAvailable && !hadBoards) hadBoards = true }
     val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
     boardsShown[0] = boards
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val landscape = !fromSheet && isCompactLandscape(cfg.screenWidthDp, cfg.screenHeightDp)
     val taskbarSpace by androidx.compose.animation.core.animateDpAsState(
-        if (boards && taskbar.tickets.isNotEmpty()) TaskbarHeight else 0.dp,
+        if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarHeight else 0.dp,
         androidx.compose.animation.core.tween(120), label = "Taskbar",
     )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
@@ -564,55 +567,73 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         LocalTaskbar provides taskbar,
         LocalOpenMedia provides openMedia,
         LocalAgentsView provides SharedAgentsView(sharedAgentsView),
+        LocalLandscape provides landscape,
     ) {
     val chatMenu = remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().sheetOrigin(taskbar).padding(horizontal = 16.dp).navigationBarsPadding()) {
-        // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
-        if (boards) {
+    val hMargin = if (landscape) 12.dp else 16.dp
+    val railStart = if (boards && landscape) RailWidth else 0.dp
+    val onTabLens: (String, String) -> Unit = { page, lens ->
+        taskbar.leavePage()
+        val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
+        when {
+            page == "agents" -> floorLens = lens
+            page == "projects" -> deskLens = lens
+            lens == "chat" -> { juneSheet = ""; juneToChat() }
+            lens == "search" -> { juneSheet = ""; juneLens = "days"; juneAsk++ }
+            lens == "page" -> juneSheet = "1"
+            lens == "settings" -> juneSheet = "settings"
+        }
+        if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
+    }
+    val onTabPage: (Int) -> Unit = { page ->
+        taskbar.leavePage()
+        if (board == page) {
+            val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
+            when (page) {
+                chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
+                chatPage -> if (pageOpen) juneSheet = "" else if (onDays) juneToChat() else link.backToToday()
+                chatPage + 1 -> projectsReset++
+            }
+        } else pages.launch { pager.animateScrollToPage(first + page) }
+    }
+    Box(Modifier.fillMaxSize().sheetOrigin(taskbar).navigationBarsPadding()) {
+        if (boards && landscape) {
+            val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
+            Box(Modifier.align(Alignment.CenterStart).fillMaxHeight()) {
+                TabsRail(
+                    board, needs, palette, terminal = board < 0,
+                    onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
+                    editor = board == editorRel,
+                    onEditor = { taskbar.leavePage(); link.openEditor() },
+                    ticketCount = taskbar.tickets.size,
+                    taskbarOpen = taskbar.overview,
+                    onTaskbar = { taskbar.overview = !taskbar.overview },
+                    onLens = onTabLens,
+                    onPage = onTabPage,
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize().padding(start = railStart).padding(horizontal = hMargin)) {
+        // The tab bar stays anchored at the bottom in portrait so the keyboard slides over it going up and reveals it going down.
+        if (boards && !landscape) {
             val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 Tabs(
                     board, needs, palette, terminal = board < 0,
                     canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() }, note = { places.crossing(it) },
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
-                    // A page's lens from its tab's long-press list: the page, and there that lens, June's calendar and
-                    // search, Plans, or Settings.
-                    onLens = { page, lens ->
-                        taskbar.leavePage()
-                        val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
-                        when {
-                            page == "agents" -> floorLens = lens
-                            page == "projects" -> deskLens = lens
-                            lens == "chat" -> { juneSheet = ""; juneToChat() }
-                            lens == "search" -> { juneSheet = ""; juneLens = "days"; juneAsk++ }
-                            lens == "page" -> juneSheet = "1"
-                            lens == "settings" -> juneSheet = "settings"
-                        }
-                        if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
-                    },
-                    // The Terminal tab, when terminals open in June: its page, left of the agents board.
+                    onLens = onTabLens,
                     onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
-                    // The Editor tab: June's terminal Emacs, right of the projects board.
                     editor = board == editorRel,
                     onEditor = { taskbar.leavePage(); link.openEditor() },
-                ) { page ->
-                    taskbar.leavePage()
-                    if (board == page) {
-                        // The tab of the page on show: a sheet up on it goes away (Jon, 2026-12-11), as the desktop's
-                        // icons do; with none, the page goes home as before.
-                        val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
-                        when (page) {
-                            chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
-                            chatPage -> if (pageOpen) juneSheet = "" else if (onDays) juneToChat() else link.backToToday()
-                            chatPage + 1 -> projectsReset++
-                        }
-                    } else pages.launch { pager.animateScrollToPage(first + page) }
-                }
+                    onPage = onTabPage,
+                )
             }
         }
         Column(
             Modifier.fillMaxWidth().layout { measurable, constraints ->
-                val pad = maxOf(if (boards) TabsHeight.roundToPx() else 0, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)) +
+                val tabPad = if (boards && !landscape) TabsHeight.roundToPx() else 0
+                val pad = maxOf(tabPad, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)) +
                     taskbarSpace.roundToPx()
                 val h = (constraints.maxHeight - pad).coerceAtLeast(0)
                 val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
@@ -631,7 +652,56 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             }
         }
         val juneHead: @Composable () -> Unit = {
-            Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
+            if (landscape) {
+                Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.weight(1f).padding(end = 8.dp).clickable(enabled = linked && ready != null) { juneSheet = "1" },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text((if (palette.console) "$ " else "") + "june", style = palette.type.title.copy(color = palette.pageInk), maxLines = 1)
+                            val you = presence?.optBoolean("you") == true
+                            val shownDay = link.past?.date ?: link.today
+                            val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
+                            if (onDays) Text(
+                                (if (link.past != null) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
+                                style = palette.type.meta.copy(color = palette.accent), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            ) else Text(
+                                presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
+                                style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (linked && (link.state.running || link.state.compacting)) Box(
+                            Modifier.padding(end = 6.dp).size(36.dp)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = link::stop),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.material3.Icon(
+                                StopSquareIcon, "Stop June", Modifier.size(30.dp)
+                                    .background(palette.accent, androidx.compose.foundation.shape.CircleShape).padding(8.dp),
+                                tint = if (palette.dark) palette.page else Color.White,
+                            )
+                        }
+                        androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+                            LensSwitch(JuneLenses, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
+                                when {
+                                    i == 0 -> juneToChat()
+                                    onDays -> { juneQuery = ""; juneFilter = ""; link.backToToday(); juneLens = "days" }
+                                    else -> juneLens = "days"
+                                }
+                            }
+                        }
+                    }
+                    if (onDays && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
+                        JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter) { date ->
+                            if (juneSearching) juneFilter = if (juneFilter == date) "" else date
+                            else if (date == link.today) link.backToToday() else link.openDay(date)
+                        }
+                    }
+                }
+            } else Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
                 if (header != null) Box(
                     Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(width = 36.dp, height = 4.dp)
                         .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
@@ -971,7 +1041,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             // The pager spans the screen's full width, so the Terminal page has every column; the boards keep the
             // conversation's margins and status-header / bottom-bar room inside their pages.
             val edgeToEdge = Modifier.layout { measurable, constraints ->
-                val margin = 16.dp.roundToPx()
+                val margin = hMargin.roundToPx()
                 val w = constraints.maxWidth + 2 * margin
                 val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                 layout(constraints.maxWidth, placeable.height) { placeable.place(-margin, 0) }
@@ -1019,7 +1089,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val sheetOpen = coverOf(pager.currentPage).open.isNotEmpty()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize().then(edgeToEdge), beyondViewportPageCount = 1, userScrollEnabled = !sheetOpen) { page ->
-                    val inset = Modifier.fillMaxSize().padding(bottom = barDp, start = 16.dp, end = 16.dp)
+                    val inset = Modifier.fillMaxSize().padding(bottom = barDp, start = hMargin, end = hMargin)
                     // The boards span their page, keeping the margins inside, so a sheet over them reaches both edges.
                     val full = with(density) { bottomBarPx.toDp() }
                     val boardArea = Modifier.fillMaxSize().padding(bottom = if (page == pager.currentPage) full * (1f - covered) else barDp)
@@ -1078,7 +1148,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 // and Projects sub-nav in 1:1 lockstep with the pager (and sliding in from the right past Terminal).
                 if (showBottomBar) {
                     val capsuleShape = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(23.dp)
-                    val minBarPx = with(density) { 46.dp.roundToPx() }
+                    val minBarDp = if (landscape) 40.dp else 46.dp
+                    val minBarPx = with(density) { minBarDp.roundToPx() }
                     Column(
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -1092,7 +1163,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             // terminal's own background shows in the margins beside its compose bar, which only the
                             // light schemes make visible.
                             .drawBehind {
-                                val margin = 16.dp.toPx()
+                                val margin = hMargin.toPx()
                                 drawRect(palette.page, androidx.compose.ui.geometry.Offset(-margin, 0f), androidx.compose.ui.geometry.Size(size.width + 2 * margin, size.height))
                             },
                     ) {
@@ -1113,12 +1184,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             ) { chatAttachments() }
                         }
                         Row(
-                            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+                            Modifier.fillMaxWidth().padding(top = if (landscape) 4.dp else 10.dp, bottom = if (landscape) 2.dp else 4.dp),
                             verticalAlignment = Alignment.Bottom,
                         ) {
                             Box(
                                 Modifier.weight(1f)
-                                    .heightIn(min = 46.dp)
+                                    .heightIn(min = minBarDp)
                                     .clip(capsuleShape)
                                     .background(palette.field, capsuleShape)
                                     .border(1.dp, palette.rule, capsuleShape),
@@ -1203,14 +1274,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     if (boards && ready != null && terminalColours != null) {
         androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
             Box(Modifier.fillMaxSize().layout { measurable, constraints ->
-                val pad = maxOf(TabsHeight.roundToPx(), ime.getBottom(this) - nav.getBottom(this))
+                val tabPad = if (!landscape) TabsHeight.roundToPx() else 0
+                val pad = maxOf(tabPad, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0))
                 val h = (constraints.maxHeight - pad).coerceAtLeast(0)
-                val margin = 16.dp.roundToPx()
+                val margin = hMargin.roundToPx()
                 val w = constraints.maxWidth + margin * 2
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace)
+                TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace, landscape = landscape)
             }
         }
     }
@@ -1222,6 +1294,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             onClickLabel = "Dismiss attachments",
         ) { chatMenu.value = false })
     }
+        }
     }
     }
 }

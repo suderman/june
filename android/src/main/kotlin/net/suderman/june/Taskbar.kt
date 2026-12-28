@@ -709,7 +709,7 @@ internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chi
 }
 
 @Composable
-internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp) {
+internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp, landscape: Boolean = false) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val attachments = remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.evidencePath, link.keepPictures) {
@@ -888,7 +888,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                 }
             }
         }
-        if (taskbar.tickets.isNotEmpty()) {
+        if (taskbar.tickets.isNotEmpty() && (!landscape || taskbar.overview)) {
             BackHandler(enabled = taskbar.overview) { taskbar.overview = false }
             Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 AnimatedContent(

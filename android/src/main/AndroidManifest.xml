@@ -53,12 +53,14 @@
 
         <!-- Settings: pairing, role status, a way into Default apps, and the last invocation's report. The system opens it
              from the assistant's settings too, so it is exported. -->
-        <activity android:name=".MainActivity" android:exported="true" android:label="June settings" />
+        <activity android:name=".MainActivity" android:exported="true" android:label="June settings"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
 
         <!-- June's conversation full screen, the launcher entry. From the lock screen it covers it and asks Android to
              unlock. -->
         <activity android:name=".ConversationActivity" android:exported="true"
             android:showWhenLocked="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter>

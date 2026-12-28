@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -270,6 +271,91 @@ fun Tabs(
             }
         }
     }
+    }
+}
+
+/**
+ * Slim vertical left rail for compact phone landscape: holds the optional taskbar drawer trigger at the top and all
+ * five pages stacked vertically so landscape reclaims both the top taskbar strip and bottom tab bar.
+ */
+@Composable
+fun TabsRail(
+    page: Int, needs: Int, palette: Style.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null,
+    editor: Boolean = false, onEditor: (() -> Unit)? = null,
+    ticketCount: Int = 0, taskbarOpen: Boolean = false, onTaskbar: (() -> Unit)? = null,
+    onLens: ((String, String) -> Unit)? = null,
+    onPage: (Int) -> Unit,
+) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var lensTab by remember { mutableStateOf<Tab?>(null) }
+    Row(Modifier.width(RailWidth).fillMaxHeight().background(palette.page)) {
+        Column(
+            Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (ticketCount > 0 && onTaskbar != null) {
+                val shape = RoundedCornerShape(if (palette.console) 0.dp else 10.dp)
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).height(38.dp)
+                        .clip(shape)
+                        .background(if (taskbarOpen) palette.accent.copy(alpha = 0.22f) else palette.surface, shape)
+                        .border(1.dp, if (taskbarOpen) palette.accent else palette.rule, shape)
+                        .clickable(onClickLabel = if (taskbarOpen) "Collapse open tasks" else "Open tasks", onClick = onTaskbar)
+                        .semantics { contentDescription = "Open tasks ($ticketCount)" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "≡$ticketCount",
+                        style = palette.type.meta.copy(
+                            color = if (taskbarOpen) palette.accent else palette.surfaceInk,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            for (tab in Tab.entries) {
+                val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
+                    (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
+                Box(
+                    Modifier.fillMaxWidth().weight(1f)
+                        .combinedClickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                            onLongClick = if (onLens != null && tab in TabLenses) ({
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                lensTab = tab
+                            }) else null,
+                        ) {
+                            tab.page?.let(onPage)
+                            if (tab == Tab.Terminal) onTerminal?.invoke()
+                            else if (tab == Tab.Editor) onEditor?.invoke()
+                        }
+                        .semantics {
+                            contentDescription = tab.label
+                            role = if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) Role.Tab else Role.Button
+                            if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) selected = on
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ink = if (on) palette.pageInk else palette.muted
+                    Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(tab, on, ink, palette.page) } }
+                    TabLenses[tab]?.let { lenses ->
+                        LensList(lensTab == tab, lenses, palette, onDismiss = { lensTab = null }) { lens ->
+                            lensTab = null
+                            onLens?.invoke(when (tab) { Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
+                        }
+                    }
+                    if (tab == Tab.Agents && needs > 0) Text(
+                        "$needs", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page,
+                        modifier = Modifier.padding(start = 24.dp, bottom = 20.dp)
+                            .background(palette.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 4.dp),
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxHeight().width(1.dp).background(palette.rule.copy(alpha = 0.5f)))
     }
 }
 
@@ -895,24 +981,41 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
         if (found.size == 1) openFound(found[0])
         if (found.isNotEmpty()) { keyboard?.hide(); focus.clearFocus() }
     }
+    val landscape = LocalLandscape.current
     Box(modifier.clipToBounds()) {
         Column(Modifier.fillMaxSize().padding(horizontal = BoardMargin)) {
-            // The masthead: the floor's name and summary, and its lenses.
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk))
-                    val summary = v?.optString("summary") ?: ""
-                    if (summary.isNotEmpty()) Text(summary, style = p.type.meta.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // The masthead: the floor's name and summary, and its lenses. Compact single-row in landscape.
+            if (landscape) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text((if (p.console) "$ " else "") + "floor", style = p.type.title.copy(color = p.pageInk), maxLines = 1)
+                        val summary = v?.optString("summary") ?: ""
+                        if (summary.isNotEmpty()) Text(summary, style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size), swipe = swipe) { i ->
+                        if (FloorLenses[i] == lens) closeAll() else { closeAll(); lens = FloorLenses[i] }
+                    }
                 }
-                LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size), swipe = swipe) { i ->
-                    if (FloorLenses[i] == lens) closeAll() else { closeAll(); lens = FloorLenses[i] }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk))
+                        val summary = v?.optString("summary") ?: ""
+                        if (summary.isNotEmpty()) Text(summary, style = p.type.meta.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size), swipe = swipe) { i ->
+                        if (FloorLenses[i] == lens) closeAll() else { closeAll(); lens = FloorLenses[i] }
+                    }
                 }
             }
             AgentsWaiting(link, v)
-            if (v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active) }
+            if (!landscape && v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active) }
             LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
             LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
+                if (landscape && v != null && colours != null && !searching) item(key = "rail") {
+                    FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active)
+                }
                 if (v != null && colours != null && searching) {
                     if (found.isEmpty()) item { Text("Nothing on the floor answers to that.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
                     for ((group, name) in listOf("sessions" to "TERMINALS", "clankers" to "CLANKERS", "hosts" to "HOSTS", "tasks" to "TODAY'S TASKS")) {
@@ -1372,21 +1475,39 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             "needs" -> needsAll = !needsAll
         }
     }
+    val landscape = LocalLandscape.current
     Box(modifier.clipToBounds()) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
-                val s = v?.optJSONObject("summary")
-                if (s != null) Text(
-                    androidx.compose.ui.text.buildAnnotatedString {
-                        append("${s.optInt("open")} open")
-                        if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
-                    },
-                    style = p.type.meta.copy(color = p.muted),
-                )
+        if (landscape) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text((if (p.console) "$ " else "") + "desk", style = p.type.title.copy(color = p.pageInk), maxLines = 1)
+                    val s = v?.optJSONObject("summary")
+                    if (s != null) Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append("${s.optInt("open")} open")
+                            if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
+                        },
+                        style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
             }
-            LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
+                    val s = v?.optJSONObject("summary")
+                    if (s != null) Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append("${s.optInt("open")} open")
+                            if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
+                        },
+                        style = p.type.meta.copy(color = p.muted),
+                    )
+                }
+                LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
+            }
         }
         val label = when {
             link.status is LinkStatus.Linked -> if (v == null) "asking Emacs…" else ""
@@ -1394,7 +1515,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             else -> "No agenda saved"
         }
         if (label.isNotEmpty()) Text(label, Modifier.padding(horizontal = BoardMargin).padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
-        LensPages(ProjectsSections, lens, swipe, Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp)) { shown, layer ->
+        LensPages(ProjectsSections, lens, swipe, Modifier.weight(1f).fillMaxWidth().padding(top = if (landscape) 2.dp else 10.dp)) { shown, layer ->
             val v = viewFor(shown)
             if (shown == lens && (v != null || link.agenda == null)) androidx.compose.runtime.SideEffect { currentView = v }
             LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {

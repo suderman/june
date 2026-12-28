@@ -409,12 +409,15 @@ internal fun TerminalPage(
     var found by remember(target) { mutableStateOf(0 to -1) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(view) { view.onTap = { focus.clearFocus(true); stream.focus(true) } }
+    val landscape = LocalLandscape.current
+    val shownHead = if (!editor) heads.firstOrNull { headIs(it, target) } else null
+    val shownTask = shownHead?.optString("task").orEmpty()
     // A pointer target over its whole area, so no tap falls through to the board beneath.
     Box(modifier) {
     Column(Modifier.fillMaxSize().background(termBg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
         // The line, as the desktop's (Jon, 2026-12-10): what is on show at the left, a tap listing the others (the sessions,
         // or the editor's buffers); at the right, the editor's save and step out to Emacs, or the session's Close pane.
-        Row(Modifier.fillMaxWidth().background(barBg).padding(horizontal = 10.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(barBg).padding(horizontal = 10.dp, vertical = if (landscape) 1.dp else 3.dp), verticalAlignment = Alignment.CenterVertically) {
             val buffers = if (editor) (0 until link.editorBuffers.length()).mapNotNull { link.editorBuffers.optJSONObject(it) } else emptyList()
             val shownBuffer = buffers.firstOrNull { it.optBoolean("current") }
             Box(Modifier.weight(1f)) {
@@ -525,6 +528,9 @@ internal fun TerminalPage(
             } else {
                 // What the session said when its latest turn ended (the daemon reads it from its session file), whole
                 // and without tool calls, onto the clipboard: easier on a phone than selecting it from the screen.
+                if (landscape && onTask != null && shownTask.isNotEmpty() && link.task(shownTask) != null) {
+                    TerminalTaskChip(palette) { view.hideKeyboard(); onTask(shownTask) }
+                }
                 val said = here?.worker?.optJSONObject("said")?.optString("text").orEmpty()
                 if (said.isNotEmpty()) BarIcon(CopyIcon, "Copy the last reply", ink) {
                     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
@@ -578,10 +584,8 @@ internal fun TerminalPage(
             val at = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == shown }
             if (at == null || at.offset < 0 || at.offset + at.size > strip.layoutInfo.viewportEndOffset) strip.animateScrollToItem(maxOf(0, shown - 1))
         }
-        if (!editor && heads.isNotEmpty() && colours != null) TerminalHeads(link, target, heads, colours, palette, strip)
-        val shownHead = heads.firstOrNull { headIs(it, target) }
-        val shownTask = shownHead?.optString("task").orEmpty()
-        if (!editor && onTask != null && shownHead != null && shownTask.isNotEmpty() && link.task(shownTask) != null)
+        if (!editor && !landscape && heads.isNotEmpty() && colours != null) TerminalHeads(link, target, heads, colours, palette, strip)
+        if (!editor && !landscape && onTask != null && shownHead != null && shownTask.isNotEmpty() && link.task(shownTask) != null)
             TerminalTask(shownHead, palette) { view.hideKeyboard(); onTask(shownTask) }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
         // Files another app shared, waiting for Jon to send them here or switch first; and how sending is going.
@@ -947,15 +951,31 @@ private fun CopySheet(
  * terminal; the buffer commands run in June's terminal frame by name (june-terminal-commands).
  */
 @Composable
+private fun TerminalTaskChip(palette: Style.Palette, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(if (palette.console) 0.dp else 10.dp)
+    Box(
+        Modifier.padding(end = 4.dp).clip(shape)
+            .background(palette.pill, shape)
+            .border(1.dp, palette.rule, shape)
+            .clickable(onClickLabel = "Open task", onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("task ›", color = palette.accent, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
 private fun EditorTools(
     view: TerminalView, ink: Color, lit: Color, ctrl: Boolean, alt: Boolean,
     setCtrl: (Boolean) -> Unit, setAlt: (Boolean) -> Unit, command: (String) -> Unit, modifier: Modifier,
 ) {
+    val barHeight = if (LocalLandscape.current) 40.dp else 46.dp
     // One group in the middle, spaced as the task sheet's desk bar is (TaskSheet.kt DeskTools).
-    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = barHeight).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         @Composable
         fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean = false, act: () -> Unit) = Box(
-            Modifier.weight(1f, fill = false).width(62.dp).heightIn(min = 46.dp).clickable(onClick = act), contentAlignment = Alignment.Center,
+            Modifier.weight(1f, fill = false).width(62.dp).heightIn(min = barHeight).clickable(onClick = act), contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(34.dp).then(if (on) Modifier.background(lit.copy(alpha = 0.28f), CircleShape) else Modifier), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(icon, label, Modifier.size(21.dp), tint = if (on) lit else ink)

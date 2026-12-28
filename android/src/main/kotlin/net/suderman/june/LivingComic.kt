@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -556,6 +557,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
 
     var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     val openMedia = LocalOpenMedia.current
+    val landscape = LocalLandscape.current
     CompositionLocalProvider(
         LocalPictures provides Pictures(attachments) { set, at ->
             val item = set.getOrNull(at)
@@ -564,8 +566,44 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         LocalArtifactPreview provides { viewing = listOf(it) to 0 },
         LocalPalette provides palette,
     ) {
-        Column(modifier) {
-            Bar(filter, atFoot && !sorting, { decisions.callOrNull("living.hours", screen) }, palette, onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; atFoot = true },
+        if (landscape && !sorting) {
+            BoxWithConstraints(modifier) {
+                val width = maxWidth.value
+                val tall = maxHeight.value.coerceAtLeast(150f)
+                val stageW = landscapeStageWidth(width)
+                val chatW = (width - stageW - 10f).coerceAtLeast(220f)
+                val minute by produceState(System.currentTimeMillis()) { while (true) { delay(60_000); value = System.currentTimeMillis() } }
+                val stand by produceState<JSONObject?>(null, art, screen, stageW, tall, minute, palette.neon, past?.date) {
+                    if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, stageW.toDouble(), tall.toDouble(), minute.toDouble(), if (past != null) 12 else -1, link.state.raw.optJSONObject("sky"), palette.neon)?.let { value = JSONObject(it) }
+                }
+                Row(Modifier.fillMaxSize()) {
+                    val s = scene
+                    val at = stand
+                    Box(Modifier.width(stageW.dp).fillMaxHeight().padding(end = 10.dp)) {
+                        if (s != null && at != null) Stage(s, working, at, acting, avatar, art, palette, moving, Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)))
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        Bar(filter, atFoot && !sorting, { decisions.callOrNull("living.hours", screen) }, palette, compact = true,
+                            onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; atFoot = true },
+                            onHour = { whole(); goingTo = it })
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            LazyColumn(Modifier.fillMaxSize().onSizeChanged { if (atFoot) list.requestScrollToItem(ids.size) }, state = list) {
+                                items(ids, key = { it }) { id ->
+                                    rows[id]?.let { row ->
+                                        Entering(coming[id], row.optString("who"), moving, done = { coming.remove(id) }, grown = { if (atFoot) list.requestScrollToItem(ids.size) }) {
+                                            Line(row, link, decisions, avatar, palette, lit == id, chatW)
+                                        }
+                                    }
+                                }
+                            }
+                            if (!atFoot) Key("Now", strong = true, palette, Modifier.align(Alignment.BottomEnd).padding(8.dp)) { atFoot = true; scope.launch { list.scrollToItem(ids.size) } }
+                        }
+                    }
+                }
+            }
+        } else Column(modifier) {
+            Bar(filter, atFoot && !sorting, { decisions.callOrNull("living.hours", screen) }, palette, compact = landscape,
+                onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; atFoot = true },
                 onHour = { whole(); goingTo = it })
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val width = maxWidth.value
@@ -638,14 +676,14 @@ private fun Key(label: String, strong: Boolean, palette: Style.Palette, modifier
 
 /** Above the scroll: the hours to go to, and what to show. */
 @Composable
-private fun Bar(filter: String, present: Boolean, hoursOf: suspend () -> String?, palette: Style.Palette, onFilter: (String) -> Unit, onHour: (String) -> Unit) {
+private fun Bar(filter: String, present: Boolean, hoursOf: suspend () -> String?, palette: Style.Palette, compact: Boolean = false, onFilter: (String) -> Unit, onHour: (String) -> Unit) {
     var hours by remember { mutableStateOf<JSONArray?>(null) }
     val scope = rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 34.dp else 44.dp).padding(bottom = if (compact) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.weight(1f)) {
             Text(
-                (if (present) "Now" else "Hours") + " ▾", Modifier.clickable(role = Role.Button) { scope.launch { hours = hoursOf()?.let { JSONArray(it) } } }.padding(vertical = 8.dp),
-                style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.pageInk),
+                (if (present) "Now" else "Hours") + " ▾", Modifier.clickable(role = Role.Button) { scope.launch { hours = hoursOf()?.let { JSONArray(it) } } }.padding(vertical = if (compact) 4.dp else 8.dp),
+                style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (compact) 14.sp else 16.sp, color = palette.pageInk),
             )
             androidx.compose.material3.DropdownMenu(hours != null, { hours = null }) {
                 val all = hours ?: JSONArray()
