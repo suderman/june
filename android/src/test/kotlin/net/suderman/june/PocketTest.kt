@@ -8,7 +8,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
-import java.security.MessageDigest
 
 /** The parts of this phone's voice that need no model. The whole was compared with src/pocket.py sample for sample. */
 class PocketTest {
@@ -120,19 +119,26 @@ class PocketTest {
         assertEquals("08bb5e5d6eaac1049ede0893d30ed022b1a4d9b5b48db414871f51c9cb35283d", VoiceSync.id(byteArrayOf(1, 2, 3, 4)))
     }
 
-    @Test fun aVoiceIsReadyOnceItsOwnBytesAreEncoded() {
+    @Test fun aRecordingIsEncodedOnlyWhileItLacksItsOwn() {
         val dir = Files.createTempDirectory("voice").toFile()
         try {
-            assertNull(PocketVoice.ready(dir, low))
-            val wav = File(PocketVoice.held(dir).also { it.mkdirs() }, "$low.wav").also { it.writeBytes(byteArrayOf(1)) }
-            assertEquals(false, PocketVoice.ready(dir, low))
-            val made = File(dir, "latents").also { it.mkdirs() }
-            File(made, MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1)).joinToString("") { "%02x".format(it) }).writeBytes(byteArrayOf(0))
-            assertEquals(true, PocketVoice.ready(dir, low))
-            wav.writeBytes(byteArrayOf(2))
-            assertEquals(false, PocketVoice.ready(dir, low))
+            assertEquals(emptyList<String>(), Encoder.missing(dir))
+            val held = PocketVoice.held(dir).also { it.mkdirs() }
+            for (id in listOf(low, own)) File(held, "$id.wav").writeBytes(byteArrayOf(1))
+            PocketVoice.keep(PocketVoice.latents(dir, own), floatArrayOf(1f))
+            assertEquals(listOf(low), Encoder.missing(dir))
+            assertEquals(setOf("$low.wav", "$own.wav", "$own.latents"), held.list()!!.toSet())
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test fun aLongRecordingIsCutWhereItIsQuiet() {
+        val short = FloatArray(PocketVoice.RATE * 8) { 0.5f }
+        assertSame(short, PocketVoice.beginning(short))
+        val quiet = PocketVoice.RATE * 7
+        val cut = PocketVoice.beginning(FloatArray(PocketVoice.RATE * 15) { if (it in quiet until quiet + 4800) 0f else 0.5f })
+        assertTrue("${cut.size}", cut.size in quiet until quiet + 4800)
+        assertTrue(PocketVoice.beginning(FloatArray(PocketVoice.RATE * 15) { 0.5f }).size in PocketVoice.RATE * 6..PocketVoice.RATE * 8)
     }
 }

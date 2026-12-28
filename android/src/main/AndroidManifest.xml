@@ -154,6 +154,8 @@
         <!-- The phone's own voice, in a process of its own (PocketService.kt), and the way in for its files, which refuses
              every caller but the adb shell (VoiceFiles.kt). -->
         <service android:name=".PocketService" android:exported="false" android:process=":voice" />
+        <!-- Makes the clankers' recordings ready for it, apart from it and only while there are any to do (EncoderService.kt). -->
+        <service android:name=".EncoderService" android:exported="false" android:process=":encoder" />
         <!-- Speech to words for the microphone button, beside the voice (HearingService.kt). -->
         <service android:name=".HearingService" android:exported="false" android:process=":voice" />
         <!-- June as the phone's text-to-speech engine, in the same process (JuneTts.kt). Android's settings offer her. -->

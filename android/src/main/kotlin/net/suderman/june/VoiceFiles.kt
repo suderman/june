@@ -48,8 +48,10 @@ class VoiceFiles : ContentProvider() {
             val coming = coming(root)
             val good = digests == files.map { digest(File(coming, it)) ?: if (it == lacking) "" else null } && fit(coming)
             if (!good) { coming.deleteRecursively(); return false }
-            home(root).deleteRecursively()
-            return coming.renameTo(home(root))
+            // Out of the way in one step, since the clankers' recordings may be written there at this moment (VoiceSync.kt).
+            val old = File(root, "$folder.old").also { it.deleteRecursively() }
+            home(root).renameTo(old)
+            return coming.renameTo(home(root)).also { old.deleteRecursively() }
         }
 
         private fun digest(file: File): String? {

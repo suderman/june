@@ -201,7 +201,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     var supported by mutableStateOf(false)
     /** June sends who else speaks (the daemon's `cast`). */
     var castSupported by mutableStateOf(false)
-    /** This phone speaks as others than June too. With the app closed, only she does. */
+    /** This phone speaks as others than June too. For replies that come while the app is closed, only she does. */
     val casting get() = castSupported && local && !background
     internal var mode by mutableStateOf(SpeechMode.Manual)
         private set

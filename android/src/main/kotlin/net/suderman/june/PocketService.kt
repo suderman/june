@@ -93,8 +93,6 @@ class PocketService : Service() {
             try {
                 var began = 0L
                 var made = 0L
-                // A recording that came while the model was loaded is encoded before the model is, so load that again.
-                if (request.voice != null && PocketVoice.ready(Pocket.files(this), request.voice) == false) VoiceRoom.close()
                 val whole = VoiceRoom.use(this, first = true) { voice -> tell(request, LOADED); voice.speak(text, `as` = request.voice) { pcm ->
                     if (began == 0L) began = SystemClock.elapsedRealtime()
                     made += pcm.size * 1000L / 2 / PocketVoice.RATE
@@ -203,12 +201,14 @@ internal class Pocket(context: Context) {
         fun end(context: Context) = context.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty()
             .filter { it.processName == context.packageName + ":voice" }.forEach { Process.killProcess(it.pid) }
 
-        /** The first of VOICES whose recording is on this phone. */
-        fun holds(context: Context, voices: List<String>) = voices.firstOrNull { File(PocketVoice.held(files(context)), "$it.wav").isFile }
+        /** The first of VOICES this phone can speak with. */
+        fun holds(context: Context, voices: List<String>) = voices.firstOrNull { PocketVoice.latents(files(context), it).isFile }
 
         private const val STALL = 10_000L
         /** A slow or busy phone may take this long to load it. */
         private const val LOAD = 60_000L
+        /** For anyone but June: the daemon drops everything it has queued once a part takes 36 seconds. */
+        private const val OTHERS = 25_000L
         private const val REST = 120_000L
     }
 
@@ -277,8 +277,7 @@ internal class Pocket(context: Context) {
         job = Job(voice == null, hear, failed)
         warm()
         if (bound == null) return fail()
-        // Another voice may have the model loaded again.
-        main.postDelayed(stalled, if (loaded && voice == null) STALL else LOAD)
+        main.postDelayed(stalled, if (loaded) STALL else if (voice == null) LOAD else OTHERS)
         post(request(text, voice))
     }
 

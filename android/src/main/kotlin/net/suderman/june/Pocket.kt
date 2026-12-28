@@ -114,9 +114,8 @@ internal class Pieces(model: ByteArray) {
 }
 
 /**
- * The loaded model and June's voice, and at most one other: the user's or a clanker's, from the recordings in `held`
- * (VoiceSync.kt). One thread at a time. The words and each voice's conditioning stay in memory; what the encoder makes of a
- * recording is kept in `latents`, so that it runs once for each.
+ * The loaded model and June's voice, and at most one other: the user's or a clanker's, from what EncoderService.kt made of
+ * its recording. One thread at a time. The words and each voice's conditioning stay in memory.
  */
 internal class PocketVoice(private val dir: File) : AutoCloseable {
     companion object {
@@ -136,19 +135,51 @@ internal class PocketVoice(private val dir: File) : AutoCloseable {
         // Speech longer than June's 30-second limit for one part is a runaway.
         private const val LONGEST = 30 * RATE * 2
 
-        /** The recordings of everyone but June, each ID.wav. */
+        /** The recordings of everyone but June, each ID.wav, and beside each what the encoder made of it. */
         fun held(dir: File) = File(dir, "held")
-        private fun ids(dir: File) = held(dir).list().orEmpty().filter { it.endsWith(".wav") }.map { it.removeSuffix(".wav") }
+        fun latents(dir: File, id: String) = File(held(dir), "$id.latents")
 
-        /** Whether the voice ID can be spoken with as it is, or only once the model is loaded again: null if it is not here. */
-        fun ready(dir: File, id: String): Boolean? =
-            if (File(held(dir), "$id.wav").isFile) latents(dir, File(held(dir), "$id.wav")).isFile else null
-
-        /** Named by the recording's own bytes, so another under the same name has its own. */
-        private fun latents(dir: File, wav: File): File {
-            val digest = MessageDigest.getInstance("SHA-256").digest(wav.readBytes())
-            return File(File(dir, "latents"), digest.joinToString("") { "%02x".format(it) })
+        // Only the first part of a longer one: the encoder's memory grows with the square of the length, to 2 GB for 15 seconds.
+        private const val HEARD = 8 * RATE
+        /** AUDIO, or as much of its beginning as is heard, cut where it is quietest and so not inside a word. */
+        fun beginning(audio: FloatArray): FloatArray {
+            if (audio.size <= HEARD) return audio
+            val step = RATE / 10
+            val at = (HEARD * 3 / 4..HEARD - step step step).minBy { from -> (from until from + step).sumOf { (audio[it] * audio[it]).toDouble() } }
+            return audio.copyOf(at + step / 2)
         }
+
+        /** Make AUDIO into what the model hears a voice from. It needs as much memory as everything else here together. */
+        fun encode(dir: File, audio: FloatArray): FloatArray {
+            val env = OrtEnvironment.getEnvironment()
+            return session(env, dir, "mimi_encoder").use { encoder ->
+                OnnxTensor.createTensor(env, FloatBuffer.wrap(audio), longArrayOf(1, 1, audio.size.toLong())).use { input ->
+                    encoder.run(mapOf("audio" to input)).use { values(it[0]) }
+                }
+            }
+        }
+
+        fun keep(file: File, latents: FloatArray) {
+            val next = File(file.path + ".new")
+            next.writeBytes(ByteBuffer.allocate(latents.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(latents) }.array())
+            check(next.renameTo(file))
+        }
+
+        private fun kept(file: File): FloatArray {
+            val data = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+            require(data.hasRemaining()) { "latents" }
+            return FloatArray(data.remaining()).also(data::get)
+        }
+
+        private fun session(env: OrtEnvironment, dir: File, name: String) = OrtSession.SessionOptions().use {
+            // More threads are slower on a phone, whose cores differ: on a Pixel 10 Pro one makes speech twice as fast as it plays, four barely keep up.
+            it.setIntraOpNumThreads(1)
+            it.setInterOpNumThreads(1)
+            it.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL)
+            env.createSession(File(dir, "$name.onnx").path, it)
+        }
+
+        private fun values(value: Any) = (value as OnnxTensor).floatBuffer.let { buffer -> FloatArray(buffer.remaining()).also(buffer::get) }
 
         fun sentences(text: String) = text.trim().split(Regex("(?<=[.!?])\\s+")).filter { it.isNotEmpty() }
 
@@ -182,18 +213,26 @@ internal class PocketVoice(private val dir: File) : AutoCloseable {
     private val size = bundle.getInt("latent_dim")
     private val pieces = Pieces(File(dir, "tokenizer.model").readBytes())
 
-    // Before the rest is loaded: the encoder needs as much memory as everything after it.
-    init { prepare() }
-
-    private val text = session(dir, "text_conditioner")
-    private val main = session(dir, "flow_lm_main_int8")
-    private val flow = session(dir, "flow_lm_flow_int8")
-    private val decoder = session(dir, "mimi_decoder_int8")
+    /** June herself, before the rest is loaded. Her recording is read once, since another may take its place meanwhile. */
+    private val latents = run {
+        val wav = File(dir, "reference.wav").readBytes()
+        val file = File(dir, "june-" + MessageDigest.getInstance("SHA-256").digest(wav).joinToString("") { "%02x".format(it) })
+        if (file.isFile) kept(file) else encode(dir, reference(wav)).also { made ->
+            runCatching {
+                dir.listFiles().orEmpty().filter { it.name.startsWith("june-") }.forEach(File::delete)
+                keep(file, made)
+            }
+        }
+    }
+    private val text = session(env, dir, "text_conditioner")
+    private val main = session(env, dir, "flow_lm_main_int8")
+    private val flow = session(env, dir, "flow_lm_flow_int8")
+    private val decoder = session(env, dir, "mimi_decoder_int8")
     private val silent = floats(FloatArray(0), 1, 0, bundle.getLong("conditioning_dim"))
     private val nothing = floats(FloatArray(0), 1, 0, size.toLong())
     private val decoding = fresh("mimi_state_manifest")
     /** The model's state after hearing June, which every sentence of hers starts from. */
-    private val june = hear(File(dir, "reference.wav"))
+    private val june = hear(latents)
     /** And after hearing whoever else spoke last. */
     private var other: Pair<String, Map<String, OnnxTensor>>? = null
 
@@ -202,33 +241,7 @@ internal class PocketVoice(private val dir: File) : AutoCloseable {
         for (tensor in june.values + other?.second?.values.orEmpty() + decoding.values + silent + nothing) tensor.close()
     }
 
-    /** Have the latents of every recording here, and no others. One that cannot be read costs only its own voice. */
-    private fun prepare() {
-        val june = File(dir, "reference.wav")
-        val wanted = (listOf(june) + ids(dir).map { File(held(dir), "$it.wav") }).associateBy { latents(dir, it) }
-        File(dir, "latents").listFiles().orEmpty().filter { it !in wanted }.forEach(File::delete)
-        val missing = wanted.filterKeys { !it.isFile }.ifEmpty { return }
-        for ((file, wav) in missing) runCatching {
-            val audio = reference(wav.readBytes())
-            // A session for each: one that hears several keeps the memory of them all.
-            val made = session(dir, "mimi_encoder").use { encoder ->
-                floats(audio, 1, 1, audio.size.toLong()).use { input -> encoder.run(mapOf("audio" to input)).use { values(it[0]) } }
-            }
-            val next = File(file.path + ".new")
-            next.parentFile!!.mkdirs()
-            next.writeBytes(ByteBuffer.allocate(made.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(made) }.array())
-            check(next.renameTo(file))
-        }.onFailure {
-            if (wav == june) throw it
-            // Left empty, so that asking for this voice fails at once from now on, and does not load the model each time.
-            runCatching { file.parentFile!!.mkdirs(); file.writeBytes(ByteArray(0)) }
-        }
-    }
-
-    private fun hear(wav: File): Map<String, OnnxTensor> {
-        val kept = ByteBuffer.wrap(latents(dir, wav).readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-        require(kept.hasRemaining()) { "recording" }
-        val made = FloatArray(kept.remaining()).also(kept::get)
+    private fun hear(made: FloatArray): Map<String, OnnxTensor> {
         val latents = if (bundle.optBoolean("insert_bos_before_voice")) start(File(dir, "bos_before_voice.npy")) + made else made
         val width = bundle.getLong("conditioning_dim")
         val empty = fresh("flow_lm_state_manifest")
@@ -250,19 +263,10 @@ internal class PocketVoice(private val dir: File) : AutoCloseable {
         // Only one: each takes as much memory as June's.
         other?.second?.values?.forEach(OnnxTensor::close)
         other = null
-        return hear(File(held(dir), "$id.wav")).also { other = id to it }
-    }
-
-    private fun session(dir: File, name: String) = OrtSession.SessionOptions().use {
-        // More threads are slower on a phone, whose cores differ: on a Pixel 10 Pro one makes speech twice as fast as it plays, four barely keep up.
-        it.setIntraOpNumThreads(1)
-        it.setInterOpNumThreads(1)
-        it.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL)
-        env.createSession(File(dir, "$name.onnx").path, it)
+        return hear(kept(latents(dir, id))).also { other = id to it }
     }
 
     private fun floats(values: FloatArray, vararg shape: Long) = OnnxTensor.createTensor(env, FloatBuffer.wrap(values), shape)
-    private fun values(value: Any) = (value as OnnxTensor).floatBuffer.let { buffer -> FloatArray(buffer.remaining()).also(buffer::get) }
 
     /** A little-endian float32 .npy file's values. */
     private fun start(file: File): FloatArray {

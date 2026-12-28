@@ -16,7 +16,7 @@ import kotlin.concurrent.thread
 /**
  * The voice chosen on June's desktop (src/voice.ts), on a phone that speaks for itself: June's app asks which it is
  * whenever it connects, and fetches a new one into its own storage. The model stays as `nix run .#android-voice` left it.
- * So do the voices of everyone else (src/cast.ts), each once; PocketVoice makes them ready when it is next loaded.
+ * So do the voices of everyone else (src/cast.ts), each once, and Encoder makes them ready.
  */
 internal class VoiceSync(context: Context, private val send: (JSONObject, String) -> Boolean) {
     companion object {
@@ -95,22 +95,25 @@ internal class VoiceSync(context: Context, private val send: (JSONObject, String
 
     /** Keep the recordings CAST names and no others: PCM is that of ID, if one came, and the next one missing is asked for. */
     private fun others(cast: JSONObject, id: String, pcm: String) {
-        if (!Pocket.files(context).isDirectory) return
         thread(name = "voice-file") {
             val next = runCatching {
                 val wanted = wanted(cast)
                 synchronized(VoiceSync) {
-                    val dir = PocketVoice.held(Pocket.files(context)).also { it.mkdirs() }
+                    // Not made where there is no voice to go with them.
+                    val dir = PocketVoice.held(Pocket.files(context)).also { it.mkdir() }
+                    if (!dir.isDirectory) return@thread
                     if (pcm.isNotEmpty() && id in wanted) {
                         val samples = Base64.decode(pcm, Base64.DEFAULT)
                         if (id(samples) == id) put("held/$id.wav", wav(samples))
                     }
-                    val names = wanted.map { "$it.wav" }
-                    dir.listFiles().orEmpty().filter { it.name !in names }.forEach(File::delete)
+                    dir.listFiles().orEmpty().filter { it.name.substringBefore('.') !in wanted }.forEach(File::delete)
                     wanted.filter { !File(dir, "$it.wav").isFile }
                 }
             }.getOrDefault(emptyList())
-            main.post { next.firstOrNull { it !in asked }?.let { asked += it; ask("recording") { put("id", it) } } }
+            main.post {
+                val more = next.firstOrNull { it !in asked }
+                if (more == null) Encoder.run(context) else { asked += more; ask("recording") { put("id", more) } }
+            }
         }
     }
 
