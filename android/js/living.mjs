@@ -15,8 +15,6 @@ const CELS = "daemon:cels/";
 /** `art()` gives the avatar sets as june.mjs merged them: { poses, rooms, companions }. */
 export function living(art) {
 	let cels = {}, cast = {}, castOf = null;
-	// Whole days by date, which the live view, holding only the newest items, goes on the end of.
-	let days = {};
 	// The sheet and the app can both have the conversation up, so each screen has its own: T its place in the talk (stage-talk.mjs)
 	// on DAY, SENT each line as it last had it, ABOUT how it last asked, MOST the letters its subtitles have room for, and TURN,
 	// which counts the times a line has begun.
@@ -108,18 +106,19 @@ export function living(art) {
 	return {
 		/** June's moving drawings (cels.json), or null without any. */
 		setCels(made) { cels = made ?? {}; castOf = null; return Object.keys(cels).length; },
-		/** A whole day fetched from the daemon; null for ITEMS forgets every day. */
-		day(date, items) { if (items) days[date] = items; else days = {}; return Object.keys(days).length; },
 		/** A screen of its own, by the number it asks with; it has none of the lines yet. */
-		open() { screens[++opened] = { t: null, day: null, sent: {}, about: {}, most: 72, turn: 0 }; return opened; },
+		open() { screens[++opened] = { t: null, day: null, days: {}, sent: {}, about: {}, most: 72, turn: 0 }; return opened; },
 		close(id) { return delete screens[id]; },
 		/**
 		 * For screen ID, the conversation as ITEMS (the live view, or a past day's) have it: every line's id in order, the lines that
 		 * changed since the last read, and the stage. HOW: { past, today, attached, now, dark, filter }, and with a voice
 		 * (`voiced`) also `auto`, `away` and `fresh`: false when what is new was there before anyone looked.
 		 */
-		read(id, items, how) {
+		read(id, items, how, snapshot) {
 			const my = screens[id];
+			// Replace both days in the same call that reads them. Live updates omit the unchanged snapshot.
+			if (snapshot != null) my.days = snapshot;
+			const days = my.days;
 			my.about = how;
 			const list = [];
 			if (how.past) list.push({ date: how.past, items });

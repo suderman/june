@@ -41,13 +41,32 @@ test("a new reply is acted out in subtitles, and one being written keeps its las
 
 test("whole days stand in front of the live view once, and a past day stands alone", () => {
 	const comic = living(() => art), me = comic.open();
-	comic.day("2026-05-01", [june("a", "Yesterday.", at(9, 0) - 864e5)]);
-	comic.day("2026-05-02", [user("1", "One.", at(8, 0)), june("2", "Two.", at(8, 0))]);
+	const days = {
+		"2026-05-01": [june("a", "Yesterday.", at(9, 0) - 864e5)],
+		"2026-05-02": [user("1", "One.", at(8, 0)), june("2", "Two.", at(8, 0))],
+	};
 	const live = [june("2", "Two.", at(8, 0)), june("3", "Three.", at(9, 0))];
-	assert.deepEqual(comic.read(me, live, HOW).ids, ["a", "1", "2", "3"]);
+	assert.deepEqual(comic.read(me, live, HOW, days).ids, ["a", "1", "2", "3"]);
 	assert.deepEqual(comic.read(me, [june("p", "Then.", at(9, 0) - 5 * 864e5)], { ...HOW, past: "2026-04-27" }).ids, ["p"]);
 	assert.deepEqual(comic.read(me, live, HOW).ids, ["a", "1", "2", "3"]);
 	assert.deepEqual(comic.read(me, live, { ...HOW, filter: "yours" }).ids, ["1"]);
+});
+
+test("reconnect replaces a screen's history with its read and live updates keep it", () => {
+	const comic = living(() => art), me = comic.open(), other = comic.open();
+	const how = { ...HOW, away: true, fresh: false };
+	const day = Array.from({ length: 280 }, (_, i) => user(String(1000 + i), "Line " + i, at(6, i * 2)));
+	const live = day.slice(-40), days = { [HOW.today]: day };
+	const ids = day.map((item) => item.id);
+	assert.deepEqual(comic.read(me, live, how, days).ids, ids);
+	assert.deepEqual(comic.read(other, live, how).ids, ids.slice(-40));
+	const again = comic.read(me, live, how, structuredClone(days));
+	assert.deepEqual(again.ids, ids);
+	assert.deepEqual(again.rows, {});
+	const longer = { ...days, "2026-05-01": [user("999", "Before", at(9, 0) - 864e5)] };
+	assert.deepEqual(comic.read(me, live, how, longer).ids, ["999", ...ids]);
+	assert.deepEqual(comic.read(me, [...live, user("1280", "New", at(16, 0))], how, null).ids, ["999", ...ids, "1280"]);
+	assert.deepEqual(comic.read(me, live, how, {}).ids, ids.slice(-40));
 });
 
 test("her drawings come with their cels, and files with where the daemon serves them", () => {

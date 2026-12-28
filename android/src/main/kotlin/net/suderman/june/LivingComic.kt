@@ -532,7 +532,6 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // The reader is in the present: the page stays with its end whatever grows. A hand on the page decides, nothing else.
     var atFoot by remember { mutableStateOf(true) }
     var lit by remember { mutableStateOf("") }
-    var reading by remember { mutableStateOf(false) }
     val sorting = filter.isNotEmpty()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // The whole talk again. Focus lets go first, or the hours give it back to a line, which scrolls itself into view.
@@ -541,11 +540,6 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     LaunchedEffect(art) { if (art > 0) avatar.cels()?.let { decisions.callOrNull("living.setCels", it) } }
     androidx.compose.runtime.DisposableEffect(link) { link.scrollWanted = true; onDispose { link.scrollWanted = false } }
     val days = link.scrollDays
-    LaunchedEffect(decisions, days, art) {
-        decisions.callOrNull("living.day", "", null)
-        for ((date, items) in days) decisions.callOrNull("living.day", date, items)
-        reading = true
-    }
     val pictures = remember(avatar, art) { androidx.compose.runtime.mutableStateMapOf<String, ImageBitmap>() }
     // This screen's own place in the engine, 0 until it has one.
     var screen by remember(decisions) { mutableIntStateOf(0) }
@@ -593,12 +587,21 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     var looked by remember { mutableStateOf(-1 to -1) }
     val how = JSONObject().put("past", past?.date ?: "").put("today", link.today).put("attached", "").put("dark", palette.neon)
         .put("filter", filter)
-    LaunchedEffect(art, stage, reading, days, link.shownItems, link.shownState, stage.near, auto, scene?.optInt("met"), how.toString()) {
+    var sentDays by remember(decisions, screen) { mutableStateOf<Map<String, JSONArray>?>(null) }
+    val items = link.shownItems
+    val state = link.shownState
+    val landing = link.landing
+    var displayed by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(art, stage, days, items, state, landing, stage.near, auto, scene?.optInt("met"), how.toString()) {
         // What a read hands over it does not hand over again, so one begun is seen through though a newer one waits.
-        if (art > 0 && screen > 0 && reading) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { order.withLock read@{
+        if (art > 0 && screen > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { order.withLock read@{
             val look = link.resets to stage.arrivals
             how.put("voiced", stage.near).put("auto", auto).put("away", nowAway).put("fresh", look == looked)
-            val text = decisions.callOrNull("living.read", screen, JSONArray(link.shownItems.map { it.raw }), how.put("now", System.currentTimeMillis()).put("state", link.shownState.raw)) ?: return@read
+            // A read between clearing and refilling the days would shrink the list to the live tail.
+            val snapshot = if (sentDays == days) null else JSONObject(days)
+            how.put("now", System.currentTimeMillis()).put("state", state.raw)
+            val text = decisions.callOrNull("living.read", screen, JSONArray(items.map { it.raw }), how, snapshot) ?: return@read
+            sentDays = days
             looked = look
             val read = JSONObject(text)
             val changed = read.getJSONObject("rows")
@@ -608,6 +611,16 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             // A few new lines at the end come in one after another; a whole stretch of talk is simply there.
             val added = if (had.isEmpty() || sorting) emptyList() else lines.takeLastWhile { it != had.last() }
             if (moving && atFoot && added.size in 1..6 && had.last() in lines) added.forEachIndexed { i, id -> coming[id] = i }
+            // LazyColumn only tracks keys near the viewport. A whole day can appear before the reader.
+            if (!atFoot && !band && displayed == landing && had != lines) {
+                for (seat in list.layoutInfo.visibleItemsInfo) {
+                    val index = lines.indexOf(seat.key as? String ?: continue)
+                    if (index < 0) continue
+                    if (index != seat.index || seat.index != list.firstVisibleItemIndex) list.requestScrollToItem(index, -seat.offset)
+                    break
+                }
+            }
+            displayed = landing
             ids = lines
             rows.keys.toList().forEach { if (it !in changed.keys().asSequence().toSet() && it !in lines.toHashSet()) rows.remove(it) }
             stage.take(read.optJSONObject("stage"))
@@ -648,11 +661,11 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // From a list of finds or the hours: once the whole talk is back.
     LaunchedEffect(goingTo, ids, sorting) { if (goingTo.isNotEmpty() && !sorting && goingTo in ids && ids.size > 1) { val to = goingTo; goingTo = ""; land(to) } }
     // Land once on each day the link opens: on its end, or on the moment that was asked for.
-    LaunchedEffect(link.landing, ids) {
-        if (landed == link.landing || ids.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(landing, displayed, ids) {
+        if (displayed != landing || landed == landing || ids.isEmpty()) return@LaunchedEffect
         val moment = past?.at.orEmpty()
         if (moment.isNotEmpty() && moment !in ids) return@LaunchedEffect
-        landed = link.landing
+        landed = landing
         if (moment.isEmpty()) { atFoot = true; list.scrollToItem(ids.size) } else land(moment)
     }
 
