@@ -1204,7 +1204,7 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
-test("Qt's actual agents board at 368px shows each host's and clanker's quota whole, in both looks", { skip: !qml, timeout: 60000 }, async (t) => {
+test("Qt's actual agents board at 368px shows each host's and clanker's quota, and four cooling accounts' wait, whole, in both looks", { skip: !qml, timeout: 60000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-quota-rows-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
@@ -1230,6 +1230,7 @@ test("Qt's actual agents board at 368px shows each host's and clanker's quota wh
 		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
 		hosts: hosts.map((host) => ({ host, ok: true, load: { cpu: 10, mem: 4.2, memTotal: 31.1 }, harnesses: [{ harness: "agy", battery: batteries[host] }] })),
 		roster: hosts.map((host) => ({ card: { slug: `gyro-${host}`, name: `Gyro ${host}`, host, harness: "agy", model: "gemini-4-neon", effort: "high", problems: [] }, status: "idle", running: 0, tasks: 1, battery: batteries[host] })),
+		accounts: [{ harness: "codex", accounts: [4.2, 2.6, 0.75, 3.1].map((fiveHours, i) => ({ account: `codex${i + 1}`, label: ["home", "work", "spare", "lab"][i], usable: false, weekly: 84, hours: 60, five: 0, fiveHours, reason: "5 hour at 0%" })) }],
 	};
 	const shots = process.env.JUNE_TEST_SHOTS ?? "";
 	await writeFile(join(dir, "tst_quota_rows.qml"), `
@@ -1278,6 +1279,9 @@ Item {
         // clanker's sheet still does.
         wait(350);
         tc.save(tag + "-crew");
+        const notes = root.shown(board, "accountsNote", []);
+        compare(notes.map(n => n.text), ["cooling · 45m until spare resets"]);
+        verify(!notes[0].truncated, tag + " wait cut off at " + notes[0].width + "px");
         for (const key of ["lux", "pow"]) {
           board.clankerSlug = "gyro-" + key;
           tryVerify(() => root.shown(board, "detailEnergy", []).length === 1);

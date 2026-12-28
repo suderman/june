@@ -275,7 +275,7 @@ internal fun AccountsCard(rows: List<JSONObject>, colours: Colours, onPick: ((St
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(r.optString("harness"), style = p.type.number.copy(fontWeight = FontWeight.Bold, color = if (p.console) p.surfaceInk else colours.frame(r.optString("clanker"), p)))
-                Text(r.optString("note"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
+                Text(r.optString("note"), Modifier.weight(1f).padding(start = 10.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
             }
             AccountBars(r.optJSONArray("accounts").objects(), onPick?.let { pick -> { a: JSONObject -> pick(r.optString("harness"), a) } })
         }

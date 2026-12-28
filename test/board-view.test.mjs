@@ -288,7 +288,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(heatOf({ usable: false, five: 0, fiveHours: 1.4, reason: "5 hour at 0%" }), { heat: 100, heatTone: "hot", cooling: "cooling · 1h" }, "overheated: it waits for the five-hour reset");
 	assert.deepEqual(heatOf({ usable: false, five: 40, reason: "weekly at 0%" }).cooling, "", "out of weekly quota is not heat");
 	// A cooling account's caption keeps its name and level when the wait does not fit (Jon, 2026-12-11).
-	assert.deepEqual(accountCaptions("work", 49, "cooling · 1h"), ["work 49% · cooling 1h", "work 49% · cooling", "work 49%"]);
+	assert.deepEqual(accountCaptions("work", 49, "cooling · 1h"), ["work 49% · cooling 1h", "work 49% · 1h", "work 49%"], "the time outlasts the word");
 	assert.deepEqual(accountCaptions("work", 49, "cooling"), ["work 49% · cooling", "work 49%"]);
 	assert.deepEqual(accountCaptions("home", -1, ""), ["home ?"]);
 	assert.deepEqual(accountCaptions("home", 90, "", "12 min"), ["home 90% · read 12 min ago", "home 90%"]);
@@ -860,6 +860,37 @@ test("the accounts card keeps an account's last good level, greyed with its age,
 	assert.deepEqual(row({ usable: true, next: true, fetched: now / 1000 - 300 }), ["home resets 5d", 90, "stale", "home 90% · read 5 min ago", ""]);
 	assert.deepEqual(row({ usable: false, fetched: now / 1000 - 1800, reason: "agy1: agy usage failed 3 times: timed out after 8 s" }), ["quota unread", 90, "stale", "home 90% · read 30 min ago", "quota unread"]);
 	assert.equal(row({ usable: false, five: 3, fetched: now / 1000 - 300, reason: "5 hour at 3%" })[4], "5 hour at 3%", "its own limit is still why it waits");
+});
+
+test("with no account to spend, a harness's row says how long until the soonest is back", () => {
+	const now = Date.UTC(2026, 11, 27, 15);
+	const names = ["home", "work", "spare", "studio"];
+	const cooling = (fiveHours, more) => ({ usable: false, weekly: 84, hours: 60, five: 0, fiveHours, reason: "5 hour at 0%", ...more });
+	const spent = (hours, more) => ({ usable: false, weekly: 0, hours, five: 60, fiveHours: 3, reason: "weekly at 0%", ...more });
+	const row = (...accounts) => {
+		const agents = { workers: [], hosts: [], tasks: {}, needs: [], queued: [], recent: [], reviewing: [], roster: [], accounts: [{ harness: "codex", accounts: accounts.map((a, i) => ({ account: `codex${i + 1}`, label: names[i], ...a })) }] };
+		return agentsView(agents, now, "2026-12-27", "Alex").crew.accounts[0];
+	};
+	const note = (...accounts) => row(...accounts).note;
+	assert.equal(note(cooling(4.2), cooling(2.6), cooling(0.75), cooling(3.1)), "cooling · 45m until spare resets", "four cooling: the soonest wins");
+	assert.equal(note(cooling(1.4), cooling(3)), "cooling · 1h until home resets");
+	assert.equal(note(cooling(1.4)), "cooling · 1h until home resets");
+	assert.equal(note(cooling(1.4), { usable: true, next: true, weekly: 40, hours: 50, five: 70, fiveHours: 2 }), "work resets 2d", "one to spend: its own reset, as before");
+	assert.notEqual(note(cooling(1.4), { usable: true, weekly: 40, hours: 50 }).slice(0, 7), "cooling", "one usable though none is picked: no wait to claim");
+	// A week that is spent, alone, beside cooling accounts, and on an account out of both windows.
+	assert.equal(note(spent(50), spent(20)), "weekly at 0% · 20h until work resets");
+	assert.equal(note(spent(50), cooling(2)), "cooling · 2h until work resets");
+	assert.equal(note(spent(0.5), cooling(2)), "weekly at 0% · 30m until home resets");
+	assert.equal(note(cooling(1, { weekly: 0, hours: 60 }), cooling(4)), "cooling · 4h until work resets", "home's week is spent, so its five-hour reset does not bring it back");
+	assert.deepEqual(row(cooling(1, { weekly: 0, hours: 60 })).accounts[0].captions, ["home 0%"], "nor does its caption say 1h");
+	assert.equal(note(cooling(2, { weekly: 0, hours: 2, weeklyUnread: true })), "cooling · 2h until home resets", "five-hour figures standing in for an unread week");
+	// A reset time missing or already past is never given as a wait.
+	assert.equal(note(cooling(undefined), cooling(0)), "5 hour at 0%");
+	assert.equal(note(cooling(undefined), cooling(3)), "cooling · 3h until work resets");
+	assert.deepEqual(row(cooling(0)).accounts[0].captions, ["home 84% · cooling", "home 84%"]);
+	assert.equal(note(spent(168, { resetUnknown: true })), "weekly at 0%");
+	assert.equal(note({ usable: false, reason: "no fresh quota" }), "quota unread");
+	assert.equal(note({ usable: false, reason: "no fresh quota" }, cooling(3)), "cooling · 3h until work resets");
 });
 
 test("the crew rail fans its sides together when crowded so walkers keep a lane, and walkers without one stand", () => {

@@ -84,7 +84,7 @@ Column {
         Item {
           width: parent.width; height: harnessName.implicitHeight
           Words { id: harnessName; role: "number"; font.bold: true; text: harnessRow.modelData.harness; color: Theme.harnessTone(harnessRow.modelData.clanker) }
-          Words { anchors.right: parent.right; role: "number"; text: harnessRow.modelData.note; color: Theme.surfaceMuted }
+          Words { objectName: "accountsNote"; anchors.right: parent.right; width: Math.min(implicitWidth, parent.width - harnessName.width - 10); horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; role: "number"; text: harnessRow.modelData.note; color: Theme.surfaceMuted }
         }
         AccountBars { width: parent.width; accounts: harnessRow.modelData.accounts; pickable: true; onPicked: a => crew.account(harnessRow.modelData.harness, a) }
       }

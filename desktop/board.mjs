@@ -1789,14 +1789,18 @@ export function loadTone(level) {
 /**
  * An account's caption under its bar, longest first, for the bar to take the first that fits (Jon, 2026-12-11: rather
  * than "work cooling …", say "work 50%", in red while it cools): its label and weekly level, and while the five-hour
- * window cools it, for how long. READ is how long ago a level kept over a failed read was read.
+ * window cools it, for how long, by the time alone when the words do not fit. READ is how long ago a level kept over a
+ * failed read was read.
  */
 export function accountCaptions(label, level, cooling, read = "") {
 	const short = `${label} ${level >= 0 ? `${level}%` : "?"}`;
 	if (!cooling) return read ? [`${short} · read ${read} ago`, short] : [short];
 	const wait = cooling.replace(/^cooling( · )?/, "");
-	return [...(wait ? [`${short} · cooling ${wait}`] : []), `${short} · cooling`, short];
+	return [...(wait ? [`${short} · cooling ${wait}`, `${short} · ${wait}`] : [`${short} · cooling`]), short];
 }
+
+/** Whether an account's week is spent, so its five-hour reset alone does not bring it back. */
+const weekSpent = (a) => typeof a.weekly === "number" && a.weekly < 1 && a.weeklyUnread !== true;
 
 /**
  * An account's five-hour window as heat (Jon, 2026-12-10): `heat` 0 to 100 as the window is used (-1 unread), its
@@ -1806,14 +1810,37 @@ export function accountCaptions(label, level, cooling, read = "") {
 export function heatOf(a) {
 	if (typeof a?.five !== "number") return { heat: -1, heatTone: "", cooling: "" };
 	const heat = Math.max(0, Math.min(100, Math.round(100 - a.five)));
-	const over = a.usable === false && /^5 hour at /.test(String(a.reason ?? ""));
-	return { heat, heatTone: over || heat >= 90 ? "hot" : heat >= 60 ? "warm" : "cool", cooling: over ? `cooling${resetIn(a.fiveHours) ? " · " + resetIn(a.fiveHours) : ""}` : "" };
+	const over = a.usable === false && !weekSpent(a) && /^5 hour at /.test(String(a.reason ?? ""));
+	// A reset already past has no wait to name; the next reading settles it.
+	const wait = a.fiveHours > 0 ? resetIn(a.fiveHours) : "";
+	return { heat, heatTone: over || heat >= 90 ? "hot" : heat >= 60 ? "warm" : "cool", cooling: over ? `cooling${wait ? " · " + wait : ""}` : "" };
+}
+
+/**
+ * With none of ACCOUNTS to spend, the one back soonest and how long that is: "cooling · 1h until home resets", or for an
+ * empty week "weekly at 0% · 2d until home resets". An account out of both windows waits for the later. "" while one is
+ * usable, or when no wait is known. The time comes before the name, so a row that cuts it short keeps the time.
+ */
+export function soonestBack(accounts) {
+	if (accounts.some((a) => a.usable)) return "";
+	let soonest = null;
+	for (const a of accounts) {
+		const five = /^5 hour at /.test(String(a.reason ?? ""));
+		if (!five && !/^weekly at /.test(String(a.reason ?? ""))) continue;
+		const week = weekSpent(a);
+		const waits = [...(five ? [a.fiveHours] : []), ...(week ? [a.resetUnknown ? 0 : a.hours] : [])];
+		if (waits.length === 0 || !waits.every((h) => h > 0)) continue;
+		const hours = Math.max(...waits);
+		if (!soonest || hours < soonest.hours) soonest = { hours, why: week ? `weekly at ${a.weekly}%` : "cooling", name: a.label ?? a.account };
+	}
+	return soonest ? `${soonest.why} · ${resetIn(soonest.hours)} until ${soonest.name} resets` : "";
 }
 
 /**
  * The floor's hosts and clankers views (CrewView.qml): each host with its state ("online", "asleep · 3 h" since it last answered), its sessions in words and
  * the clankers that live there; each harness's signed-in accounts with their weekly level, the next one a session
- * would spend ringed, and a note on the next one's reset or why none can be spent; and every clanker with its mood.
+ * would spend ringed, and a note on the next one's reset, or why none can be spent and how soon one can; and every
+ * clanker with its mood.
  */
 /**
  * The floor's find (Jon, 2026-12-10): what on the floor answers to every word of QUERY, ignoring case, grouped as the
@@ -1888,7 +1915,7 @@ function crewView(agents, cards, hostRows, needs, now) {
 		const name = next ? next.label ?? next.account : "";
 		const note = next
 			? (typeof next.hours === "number" && next.resetUnknown !== true ? `${name} resets ${resetIn(next.hours)}` : next.weeklyUnread ? `${name} weekly unread` : name)
-			: known.length === 0 ? "quota unread" : accts.find((a) => a.why !== "")?.why ?? "none to spend";
+			: soonestBack(row.accounts) || (known.length === 0 ? "quota unread" : accts.find((a) => a.why !== "")?.why ?? "none to spend");
 		// What waits behind the account being spent: the others that could take over, and how much they hold, so a
 		// low ringed bar does not read as the whole harness running dry.
 		const rest = accts.filter((a) => !a.next && a.usable && a.level > 0).map((a) => a.level);
