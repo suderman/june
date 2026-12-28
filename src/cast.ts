@@ -15,12 +15,12 @@ import type { ChosenVoice } from "./protocol.ts";
 import type { RunnerHub } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 import type { ViewItem } from "./transcript.ts";
-import { give, given, hold, keep, recording } from "./voice.ts";
+import { give, given, hold, identify, keep, recording } from "./voice.ts";
 
 export type CastKeeper = ReturnType<typeof castKeeper>;
 
 /** DIR is the daemon's voice directory, DATADIR June's own. */
-export function castKeeper({ dir, dataDir, runners, log }: { dir: string; dataDir: string; runners?: () => RunnerHub | undefined; log: Logger }) {
+export function castKeeper({ dir, dataDir, runners, log, retryMs = 60_000 }: { dir: string; dataDir: string; runners?: () => RunnerHub | undefined; log: Logger; retryMs?: number }) {
 	/** Everyone who can have a voice, and the folder it is kept in. */
 	function places(): Map<string, string> {
 		return new Map([
@@ -46,6 +46,17 @@ export function castKeeper({ dir, dataDir, runners, log }: { dir: string; dataDi
 		if (!found) throw new Error("That recording is no longer in use");
 		return readFileSync(found.voice.reference).subarray(44);
 	}
+	/** Have TAKE keep each recording of IDS. A damaged one is left out, and never holds the others up. */
+	async function each(ids: readonly string[], take: (id: string, pcm: Buffer) => unknown) {
+		for (const id of ids) {
+			const pcm = samples(id);
+			if (identify({ words: "", pcm }) === id) await take(id, pcm);
+			else log.warn("voice_damaged");
+		}
+	}
+	let retry: NodeJS.Timeout | undefined;
+	/** What could not be kept or sent is tried again in a while. */
+	const later = () => { retry ??= setTimeout(() => { retry = undefined; spread(); }, retryMs).unref(); };
 
 	/** Hosts being sent the voices, and whether they changed meanwhile. */
 	const sending = new Map<string, boolean>();
@@ -58,11 +69,12 @@ export function castKeeper({ dir, dataDir, runners, log }: { dir: string; dataDi
 				const ids = [...new Set(Object.values(list()).map(({ id }) => id))];
 				const missing = await runners!()!.command(host, "cast", { ids });
 				// Only what was offered, whatever the runner says it misses.
-				for (const id of ids) if (Array.isArray(missing) && missing.includes(id) && !sending.get(host)) await runners!()!.command(host, "cast", { id, pcm: samples(id).toString("base64") });
+				await each(ids.filter((id) => Array.isArray(missing) && missing.includes(id)), (id, pcm) => sending.get(host) || runners!()!.command(host, "cast", { id, pcm: pcm.toString("base64") }));
 			} while (sending.get(host));
 		} catch {
 			// Unnamed: a runner's words could carry a path.
 			log.warn("voices_not_sent", { host });
+			if (runners?.()?.connected(host)) later();
 		} finally {
 			const again = sending.get(host);
 			sending.delete(host);
@@ -72,8 +84,10 @@ export function castKeeper({ dir, dataDir, runners, log }: { dir: string; dataDi
 	}
 	function spread() {
 		// This host too, whose own desktop may speak.
-		try { for (const id of hold(dir, Object.values(list()).map((voice) => voice.id))) keep(dir, id, samples(id)); }
-		catch { log.warn("voices_not_held"); }
+		void (async () => each(hold(dir, [...new Set(Object.values(list()).map((voice) => voice.id))]), (id, pcm) => keep(dir, id, pcm)))().catch(() => {
+			log.warn("voices_not_held");
+			later();
+		});
 		for (const { host, capabilities } of runners?.()?.status() ?? []) if (capabilities.includes("cast")) void send(host);
 	}
 

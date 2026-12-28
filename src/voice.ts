@@ -57,7 +57,7 @@ export function wav(pcm: Buffer): Buffer {
 	return Buffer.concat([head, pcm]);
 }
 
-const identify = ({ words, pcm }: Pick<Recording, "words" | "pcm">) => createHash("sha256").update(words).update("\0").update(pcm).digest("hex");
+export const identify = ({ words, pcm }: Pick<Recording, "words" | "pcm">) => createHash("sha256").update(words).update("\0").update(pcm).digest("hex");
 
 export const voiceDir = () => join(homedir(), ".local/state/june/voice");
 

@@ -6,22 +6,27 @@ import { given, heldFile, write } from "./voice.ts";
 
 /** A piece of audio, or undefined once the whole text has been made. */
 type Hear = (pcm: Buffer | undefined) => void;
+/** The id a worker that speaks as others than June opens with. */
+const CASTS = 0xffffffff;
 /** Someone other than June: a recording this computer holds (src/voice.ts), or one being tried, as base64 samples. */
 export type As = { voice: string } | { pcm: string };
 
 // This computer's own voice: runs src/pocket.py, which keeps the model and the voice's conditioning in its memory.
 // Only the newest request is ever heard. Errors stay unnamed, since they could carry private paths.
-export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.json"), { stallMs = 10000, restMs = 600000 } = {}) {
+export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.json"), { stallMs = 10000, restMs = 600000, doubtMs = 3000 } = {}) {
 	const voices = join(dirname(config), "voice");
 	let worker: ChildProcess | undefined;
 	/** The voice it was started with. */
 	let loaded: string | undefined;
 	let job: { hear: Hear; failed: () => void } | undefined;
 	let id = 0;
-	let stall: NodeJS.Timeout | undefined, resting: NodeJS.Timeout | undefined;
+	let stall: NodeJS.Timeout | undefined, resting: NodeJS.Timeout | undefined, doubt: NodeJS.Timeout | undefined;
+	/** Whether this worker speaks as others than June. It says so as it starts; one built before that never does. */
+	let casts: boolean | undefined;
 	function close() {
 		clearTimeout(resting);
 		clearTimeout(stall);
+		clearTimeout(doubt);
 		job = undefined;
 		worker?.kill("SIGKILL");
 		worker = undefined;
@@ -42,6 +47,7 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 		if (worker && loaded === chosen?.id) return;
 		worker?.kill("SIGKILL");
 		loaded = chosen?.id;
+		casts = undefined;
 		const own = JSON.parse(readFileSync(config, "utf8")), used = chosen ? join(voices, "pocket.json") : config;
 		if (chosen) write(used, JSON.stringify({ ...own, reference: chosen.reference }));
 		const child = worker = spawn(own.worker, [used], { stdio: ["pipe", "pipe", "ignore"] });
@@ -56,6 +62,7 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 				if (data.length < 8 + length) return;
 				const pcm = data.subarray(8, 8 + Math.max(0, length));
 				data = data.subarray(8 + pcm.length);
+				if (from === CASTS) { casts = true; clearTimeout(doubt); continue; }
 				if (!job || from !== id) continue;
 				const { hear, failed } = job;
 				if (length > 0) watch();
@@ -68,6 +75,7 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 	function cancel() {
 		if (!job) return;
 		clearTimeout(stall);
+		clearTimeout(doubt);
 		job = undefined;
 		worker?.stdin!.write(JSON.stringify({ id: ++id }) + "\n");
 	}
@@ -87,6 +95,10 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 			cancel();
 			job = { hear, failed };
 			try { start(); } catch { return fail(); }
+			// Without ending it: June's own words need it next.
+			const cannot = () => { casts = false; clearTimeout(stall); job = undefined; failed(); };
+			if (as && casts === false) return cannot();
+			if (as && !casts) doubt = setTimeout(cannot, doubtMs);
 			watch();
 			worker!.stdin!.write(JSON.stringify({ id: ++id, ...(as ? { as: { text, ...as } } : { text }) }) + "\n");
 		},

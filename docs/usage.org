@@ -152,7 +152,7 @@ A clanker speaks with its own recording if it has one, else its harness's, else 
 
 These take the same kind of recording as June's, without the words, and a quiet one is made as loud as she is. *Hear a sample* makes one on this computer. Any number of voices can be set: only June's is loaded with the model, another is made ready when it first speaks (about half a second), and the last four heard stay ready, at about 50 MB each.
 
-A clanker's recording is in its folder, =clankers/NAME/voice=, so it stays when the clanker is renamed and is archived with it. A clone starts with the inherited voice. The others are under =~/.local/state/june/voice/cast= on the daemon's host. Every device that makes voices gets a copy of all of them, readable by you alone; one that is away gets them when it next connects.
+A clanker's recording is in its folder, =clankers/NAME/voice=, so it stays when the clanker is renamed and is archived with it. A clone starts with the inherited voice. The others are under =~/.local/state/june/voice/cast= on the daemon's host. A worker built before this can only speak as June: build it again as in "A voice on this computer". Every device that makes voices gets a copy of all of them, readable by you alone; one that is away gets them when it next connects.
 
 ** Local voice worker
 On =kit=, prepare a private =~/.local/state/june/speech.json= outside the source tree before starting =june host=. The file is optional. Use absolute paths and owner-only permissions for the directory, file, reference and transcript.

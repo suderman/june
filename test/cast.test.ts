@@ -2,7 +2,7 @@
 // clanker keeps its own. Real runner links over a real listener on loopback, with invented recordings.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { speechItems } from "../desktop/strip.mjs";
@@ -34,7 +34,7 @@ async function house(t: { after(fn: () => unknown): void }) {
 	const card = { action: "save" as const, host: "kit", harness: "claude", instructions: "Build it." };
 	for (const name of ["Ada", "Bo"]) editClanker(dataDir, { ...card, name });
 	const hub = createRunnerHub({ host: "bot", hosts: ["kit", "cog"], state: join(tmp.dir, "bot"), log, pingMs: 1000, voiceConnected: (host, id) => keeper.connected(host, id), castConnected: host => cast.connected(host) });
-	const cast = castKeeper({ dir, dataDir, runners: () => hub, log });
+	const cast = castKeeper({ dir, dataDir, runners: () => hub, log, retryMs: 150 });
 	const keeper = voiceKeeper({ dir, runners: () => hub, log, cast });
 	const remote = await startRemote({ port: 0, devices, log, session: () => ({ handle() {}, close() {} }), runner: (hello, device, socket) => hub.accept(hello, device, socket), helloMs: 2000, pingMs: 60000 });
 	const home = (host: string) => join(tmp.dir, host);
@@ -172,6 +172,26 @@ test("a phone fetches a recording by its name, one that is gone is refused, and 
 	await assert.rejects(desk.ask("give", { who: "user", ...sound(1, 1) }), /2 to 15/);
 	await assert.rejects(desk.ask("give", { who: "user" }), /2 to 15/);
 	assert.deepEqual(h.cast.list(), {});
+});
+
+test("a damaged recording holds no other up, and one that could not be kept is sent again without a new connection", async t => {
+	const h = await house(t), desk = h.client();
+	await desk.ask("give", { who: "clanker:ada", ...sound(4) });
+	const folder = join(h.dataDir, "clankers", "ada", "voice"), file = readdirSync(folder).find(f => f.endsWith(".wav"))!;
+	await writeFile(join(folder, file), (await readFile(join(folder, file))).subarray(0, 5000));
+	await rm(join(h.dir, "held"), { recursive: true });
+	await h.start("cog");
+	await desk.ask("give", { who: "clanker:bo", ...sound(5) });
+	await desk.ask("give", { who: "clanker", ...sound(1) });
+	await until(() => String(h.holds("cog")) === "1,5");
+	assert.equal(readdirSync(join(h.dir, "held")).length, 2, "nor on this host");
+	const held = join(h.home("cog"), "voice", "held");
+	await chmod(held, 0o500);
+	await desk.ask("give", { who: "user", ...sound(3) });
+	await until(() => h.lines.some(line => line.startsWith("voices_not_sent")));
+	assert.deepEqual(h.holds("cog"), [1, 5]);
+	await chmod(held, 0o700);
+	await until(() => String(h.holds("cog")) === "1,3,5");
 });
 
 test("a folder whose recording has not arrived is passed over", async t => {

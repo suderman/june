@@ -3,7 +3,7 @@
 # In: a JSON line {"id": N, "text": "..."} per request. A newer request, or one with no text, cancels the one before.
 # {"id": N, "as": {"text": "...", "voice": "/path/to/ID.wav"}} speaks in another voice, and "pcm" (24 kHz mono s16 in
 # base64) in place of "voice" in one that is only being tried. An older worker finds no text there, and never says those
-# words in June's voice.
+# words in June's voice. This one opens with an empty frame of id 0xffffffff, to tell the two apart.
 # Out: 8-byte headers (id, length) with 24 kHz mono s16 audio, 80 ms each; length 0 ends a reply, -1 is a failure.
 # The words, the voice and the voice's conditioning stay in this process's memory. Nothing is written or logged.
 # Pocket TTS is by Kyutai, CC BY 4.0; its ONNX export is KevinAHM's.
@@ -143,6 +143,7 @@ def main():
                 changed.notify()
         os._exit(0)
 
+    send({"id": 0xFFFFFFFF})
     threading.Thread(target=read, daemon=True).start()
     with open(sys.argv[1]) as f:
         config = json.load(f)

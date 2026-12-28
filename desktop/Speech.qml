@@ -19,10 +19,12 @@ Item {
   readonly property bool casting: status.engine === "pocket" && cast
   property bool cast: false
   signal sampled(string id, string pcm)
+  property string making: ""
   // Have REQUEST ({ id, text, pcm or voices }) made here. False when nothing here can.
   function sample(request) {
     if (!active || !helper.running || !local) return false;
     helper.write(JSON.stringify({ sample: request }) + "\n");
+    making = request.id;
     return true;
   }
   function act(action, item, version = status.version, ticket = undefined) {
@@ -58,6 +60,7 @@ Item {
     }
     onExited: {
       voice.status = {};
+      if (voice.making !== "") { const id = voice.making; voice.making = ""; voice.sampled(id, ""); }
       if (voice.active) voice.link.send({ op: "speech", requestId: voice.link.rid(), mode: "quiet" });
     }
   }

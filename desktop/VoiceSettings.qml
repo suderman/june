@@ -10,8 +10,7 @@ Column {
   property var voice: null
   property var shell: null
   signal escaped()
-  // One for a clanker or the user is CastVoice.qml's.
-  readonly property var draft: voice?.draft && !voice.draft.who ? voice.draft : null
+  readonly property var draft: voice?.draft ?? null
   readonly property bool free: (voice?.busy ?? "") === "" && (shell?.linked ?? false)
   spacing: 10
 

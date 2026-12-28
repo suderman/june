@@ -59,9 +59,10 @@ ShellRoot {
     function active(on: bool): void { speech.active = on; }
     function words(text: string): void { voice.words = text; }
     function act(name: string): void { voice[name](); }
+    function actFor(name: string, who: string): void { voice[name](who); }
     function play(pcm: string): void { voice.play(pcm); }
     function linked(on: bool): void { link.linked = on; }
-    function state(): string { return JSON.stringify({ supported: voice.supported, current: voice.current?.name, draft: voice.draft?.name, seconds: voice.draft?.seconds, words: voice.words, about: voice.about, who: voice.draft?.who, cast: voice.cast, busy: voice.busy, notice: voice.notice, playing: voice.playing }); }
+    function state(): string { return JSON.stringify({ supported: voice.supported, current: voice.current?.name, draft: voice.draft?.name, seconds: voice.draft?.seconds, words: voice.words, about: voice.about, other: voice.other?.name, who: voice.other?.who, cast: voice.cast, busy: voice.busy, notice: voice.notice, playing: voice.playing }); }
   }
 }
 `);
@@ -154,27 +155,30 @@ ShellRoot {
 	await call("receive", JSON.stringify({ type: "hello", features: ["voice", "cast"] }));
 	await answer({ cast: {} });
 	assert.deepEqual((await state()).cast, {});
+	await call("read", "/recordings/june.wav");
+	await until(s => s.draft, "June's");
+	await call("words", "Half typed");
 	await call("pick", "file:///recordings/my%20own.wav", "clanker:ada");
-	assert.deepEqual(await until(s => s.draft, "picked").then(s => [s.draft, s.who, s.about]), ["my own.wav", "clanker:ada", "clanker:ada"]);
+	assert.deepEqual(await until(s => s.other, "picked").then(s => [s.other, s.who, s.about]), ["my own.wav", "clanker:ada", "clanker:ada"]);
 	assert.match(readFileSync(join(dir, "args"), "utf8"), /loudnorm/, "made about as loud as June");
 	const before = sent().length;
-	await call("act", "hear");
+	await call("actFor", "hear", "clanker:ada");
 	assert.deepEqual([make().at(-1).pcm, (await state()).busy, sent().length], [192000, "trying", before], "tried here, not on kit");
 	await call("made", "another", "QUJD");
 	assert.equal((await state()).busy, "trying");
 	await writeFile(join(dir, "played"), "");
 	await call("made", make().at(-1).id, "QUJD");
 	await until(s => !s.playing && readFileSync(join(dir, "played"), "utf8") === "ABC", "its sample plays");
-	await call("act", "hear");
+	await call("actFor", "hear", "clanker:ada");
 	await call("active", "false");
-	assert.deepEqual(await state().then(s => [s.busy, s.draft]), ["", "my own.wav"], "a sample that will never come is not waited for");
+	assert.deepEqual(await state().then(s => [s.busy, s.other]), ["", "my own.wav"], "a sample that will never come is not waited for");
 	await call("active", "true");
-	await call("act", "use");
+	await call("actFor", "use", "clanker:ada");
 	const giving = sent().at(-1);
 	assert.deepEqual([giving.action, giving.who, giving.name, giving.pcm, giving.words], ["give", "clanker:ada", "my own.wav", 192000, undefined]);
 	const cast = { "clanker:ada": { id: "a", name: "my own.wav", at: 1, seconds: 3 } };
 	await answer({ requestId: giving.requestId, cast });
-	assert.deepEqual(await state().then(s => [s.cast, s.draft, s.notice]), [cast, undefined, "Chosen."]);
+	assert.deepEqual(await state().then(s => [s.cast, s.other, s.notice, s.draft, s.words]), [cast, undefined, "Chosen.", "june.wav", "Half typed"], "June's waits as it was");
 	await call("hearAs", "clanker:ada", "a");
 	assert.deepEqual(make().at(-1).voices, ["a"]);
 	await call("made", make().at(-1).id, "");
@@ -182,9 +186,14 @@ ShellRoot {
 	await call("take", "clanker:ada");
 	assert.deepEqual([sent().at(-1).action, sent().at(-1).who], ["take", "clanker:ada"]);
 	await answer({ requestId: sent().at(-1).requestId, cast: {} });
-	assert.deepEqual(await state().then(s => [s.cast, s.busy, s.notice]), [{}, "", ""]);
-	await call("read", "/recordings/june.wav");
-	assert.deepEqual(await until(s => s.draft, "June's again").then(s => [s.who, s.about]), ["", ""]);
+	assert.deepEqual(await state().then(s => [s.cast, s.busy, s.notice, s.draft, s.words]), [{}, "", "", "june.wav", "Half typed"]);
+	await call("pick", "file:///recordings/b.wav", "user");
+	await until(s => s.other, "another");
+	await call("act", "back");
+	await answer({ requestId: sent().at(-1).requestId, cast: {} });
+	assert.deepEqual(await state().then(s => [s.other, s.draft]), ["b.wav", "june.wav"], "nor does going back lose either");
+	await call("act", "put");
+	assert.deepEqual(await state().then(s => [s.other, s.draft]), ["b.wav", undefined]);
 });
 
 test("the settings page offers a voice only where the daemon can change it, and only with its words", { skip: !process.env.JUNE_TEST_QML, timeout: 60000 }, async t => {
@@ -216,13 +225,14 @@ Item {
     property var cast: null
     property bool local: true
     property string about: ""
+    property var other: null
     property var link: ({ linked: true })
     property var calls: []
     function take(who) { called("take " + who); }
     function hearAs(who, voices) { called("hear " + who + " " + voices.join(",")); }
     function called(name) { calls = calls.concat([name]); }
-    function hear() { called("hear"); }
-    function use() { called("use"); }
+    function hear(who) { called(who ? "try " + who : "hear"); }
+    function use(who) { called(who ? "use " + who : "use"); }
     function back() { called("back"); }
     function put() { called("put"); }
     function stop() { called("stop"); }
@@ -317,14 +327,14 @@ Item {
       verify(!at("castHear").visible, "a computer without a voice of its own cannot try them");
       voice.local = true;
       voice.calls = [];
-      voice.draft = { who: "clanker:ada", name: "new.wav", pcm: "AAAA", seconds: 5 };
+      voice.other = { who: "clanker:ada", name: "new.wav", pcm: "AAAA", seconds: 5 };
       voice.about = "clanker:ada";
       click("castTry"); click("castUse");
-      compare(voice.calls, ["hear", "use"]);
+      compare(voice.calls, ["try clanker:ada", "use clanker:ada"]);
       detail.visible = false; sheet.visible = true;
       verify(!part("voiceWords").visible, "June's own section does not take it for hers");
       verify(sheet.navItems.some(x => x.id === "cast"));
-      voice.draft = null;
+      voice.other = null;
       wait(50);
       const row = part("castRow-harness:claude");
       mouseClick(row);
@@ -344,4 +354,33 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await once(child, "close");
 	assert.equal(code, 0, output);
+});
+
+test("a sample ends when the helper that makes it does", { skip: !process.env.JUNE_TEST_QS, timeout: 30000 }, async t => {
+	const dir = await folder(t);
+	await copyFile(new URL("../desktop/Speech.qml", import.meta.url), join(dir, "Speech.qml"));
+	await writeFile(join(dir, "node"), `#!${bash}
+echo '{"state":{"local":true,"engine":"pocket","version":"1"}}'
+while read -r line; do case $line in *sample*) exit 1;; esac; done`, { mode: 0o755 });
+	await writeFile(join(dir, "shell.qml"), `
+import QtQuick
+import Quickshell
+ShellRoot {
+  QtObject { id: link; property bool linked: true; function rid() { return "r"; } function send(request) { return true; } }
+  Speech {
+    id: speech
+    link: link; listening: true; items: []
+    onLocalChanged: if (local) console.log("ASKED " + sample({ id: "s1", text: "Hm" }))
+    onSampled: (id, pcm) => console.log("SAMPLED " + id + "." + pcm + ".")
+  }
+  Component.onCompleted: speech.receive({ type: "hello", features: ["speech"] })
+}
+`);
+	const child = spawn(process.env.JUNE_TEST_QS, ["-p", join(dir, "shell.qml")], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, XDG_RUNTIME_DIR: dir, WAYLAND_DISPLAY: "", QS_DISABLE_CRASH_HANDLER: "1", ...offscreen }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output += data; });
+	const closed = once(child, "close");
+	t.after(async () => { child.kill(); await closed; });
+	for (let i = 0; i < 100 && !output.includes("SAMPLED"); i++) await new Promise(done => setTimeout(done, 50));
+	assert.match(output, /ASKED true[^]*SAMPLED s1\.\./);
 });

@@ -20,7 +20,7 @@ Column {
     : Clankers.clankerVoices(cast, who.startsWith("clanker:") ? who.slice(8) : "", who.startsWith("harness:") ? who.slice(8) : harness)
   readonly property var used: choices[0] ?? null
   readonly property bool mine: voice?.about === who
-  readonly property var draft: voice?.draft && voice.draft.who === who ? voice.draft : null
+  readonly property var draft: voice?.other && voice.other.who === who ? voice.other : null
   readonly property bool idle: (voice?.busy ?? "") === ""
   readonly property bool free: idle && (voice?.link?.linked ?? false)
   spacing: 6
@@ -65,9 +65,9 @@ Column {
       width: parent.width
       spacing: 8
       PressTab { objectName: "castPlay"; small: true; text: page.voice?.playing ? "Stop" : "Play it"; onClicked: page.voice.playing ? page.voice.stop() : page.voice.play(page.draft.pcm) }
-      PressTab { objectName: "castTry"; visible: page.voice?.local === true; small: true; text: page.voice?.busy === "trying" ? "Making a sample…" : "Hear a sample"; enabled: page.idle; onClicked: page.voice.hear() }
-      PressTab { objectName: "castUse"; small: true; kind: "primary"; text: page.voice?.busy === "saving" ? "Saving…" : "Use this voice"; enabled: page.free; onClicked: page.voice.use() }
-      PressTab { objectName: "castCancel"; small: true; kind: "quiet"; text: "Cancel"; enabled: page.voice?.busy !== "saving"; onClicked: page.voice.put() }
+      PressTab { objectName: "castTry"; visible: page.voice?.local === true; small: true; text: page.voice?.busy === "trying" ? "Making a sample…" : "Hear a sample"; enabled: page.idle; onClicked: page.voice.hear(page.who) }
+      PressTab { objectName: "castUse"; small: true; kind: "primary"; text: page.voice?.busy === "saving" ? "Saving…" : "Use this voice"; enabled: page.free; onClicked: page.voice.use(page.who) }
+      PressTab { objectName: "castCancel"; small: true; kind: "quiet"; text: "Cancel"; enabled: page.voice?.busy !== "saving"; onClicked: page.voice.put(page.who) }
     }
   }
   Words { objectName: "castNotice"; visible: text !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; color: page.ink; text: page.mine ? (page.voice?.notice ?? "") : "" }

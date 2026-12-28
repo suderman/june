@@ -245,7 +245,13 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		if (!reply.text) return broken();
 		// Someone other than June speaks. Without a recording of theirs here yet, nobody says it: never June in their place.
 		const as = reply.voices && pocket!.holds(reply.voices);
-		if (reply.voices && !as) return mode === "manual" ? broken() : ended(ticket);
+		// Nor does one that fails take June's reply behind it along: Automatic goes on to that.
+		const failed = !reply.voices ? broken : () => {
+			if (mode === "manual") return broken();
+			player?.kill("SIGKILL");
+			ended(ticket);
+		};
+		if (reply.voices && !as) return failed();
 		// Start playing on the first piece. Whatever is made during the route check waits here.
 		let out: Writable | undefined;
 		let waiting: Buffer[] | undefined;
@@ -254,7 +260,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			if (out) return void (pcm ? out.write(pcm) : out.end());
 			if (!pcm) {
 				made = true;
-				if (!waiting) broken();
+				if (!waiting) failed();
 				return;
 			}
 			if (waiting) return void waiting.push(pcm);
@@ -262,7 +268,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			out = await open(ticket, reply.pausable);
 			for (const piece of waiting) out?.write(piece);
 			if (made) out?.end();
-		}, broken, as);
+		}, failed, as);
 	}
 	/** TEXT in a voice being tried, as PCM, or in the first of VOICES that is here. Undefined if it could not be made. */
 	async function sample({ text, pcm, voices }: { text: string; pcm?: string; voices?: string[] }): Promise<Buffer | undefined> {
@@ -270,11 +276,13 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		const as = pcm ? { pcm } : pocket?.holds(voices ?? []);
 		if (!pocket?.configured() || !as) return;
 		const pieces: Buffer[] = [];
+		let cut: (() => void) | undefined;
 		const made = await new Promise<boolean>(done => {
-			sampling = () => done(false);
+			sampling = cut = () => done(false);
 			pocket.speak(text, piece => piece ? void pieces.push(piece) : done(true), () => done(false), as);
 		});
-		sampling = undefined;
+		// A newer sample may have begun.
+		if (sampling === cut) sampling = undefined;
 		if (engine !== "pocket") pocket.rest();
 		return made ? Buffer.concat(pieces) : undefined;
 	}

@@ -188,9 +188,12 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	script("pocket-worker", `
 		fs.appendFileSync(file + "workers", process.pid + " " + process.argv[2] + "\\n");
 		const send = (id, body, length = body.length) => { const h = Buffer.alloc(8); h.writeUInt32LE(id); h.writeInt32LE(length, 4); process.stdout.write(Buffer.concat([h, Buffer.from(body)])); };
+		const old = fs.existsSync(file + "old");
+		if (!old) send(0xffffffff, "");
 		require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
 			const { id, as, text = as?.text } = JSON.parse(line);
 			fs.appendFileSync(file + "asked", (text ?? "cancel") + "\\n");
+			if (as && old) return;
 			if (as) fs.appendFileSync(file + "as", (as.pcm ?? as.voice.slice(-68)) + "\\n");
 			for (const word of text ? text.split(" ") : []) {
 				if (word === "wait") return;
@@ -206,7 +209,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	select("a");
 	const sent: Extract<Request, { op: "speech" }>[] = [];
 	let state = { version: "", ready: false, mode: "", playing: "", state: "", engine: "", local: false };
-	const make = () => listener("desktop", r => sent.push(r), s => { state = s; }, "machine", pocketVoice(config, { stallMs: 500 }));
+	const make = () => listener("desktop", r => sent.push(r), s => { state = s; }, "machine", pocketVoice(config, { stallMs: 500, doubtMs: 200 }));
 	let voice = make();
 	t.after(() => voice.close());
 	const alive = (list: string) => read(list).split("\n").filter(l => l && existsSync("/proc/" + l.split(" ")[0])).length;
@@ -284,7 +287,37 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	await voice.action("stop");
 	assert.equal(await cut, undefined, "June speaking, or the window going, ends a sample");
 	assert.equal(await voice.sample({ text: "bad fail", pcm: "CCCC" }), undefined);
+	// One that takes another's place is ended in its turn.
+	const [replaced, next] = [voice.sample({ text: "x wait", pcm: "DDDD" }), voice.sample({ text: "y wait", pcm: "EEEE" })];
+	assert.equal(await replaced, undefined);
+	await voice.action("stop");
+	assert.equal(await next, undefined);
+	// A clanker's voice that fails, before its first piece or after, is passed over: June's reply behind it still comes.
+	for (const text of ["fail", "some fail"]) {
+		await voice.action("auto");
+		await speakAs(text, [here], sent.at(-1)!.requestId);
+		await until(() => ended().at(-1) === text);
+		assert.deepEqual([state.mode, state.state === "unavailable" as string], ["auto", false], text);
+	}
+	// So does a worker from before there were other voices, which stays for June's own words.
+	const count = () => read("workers").split("\n").length;
+	writeFileSync(file("old"), "");
+	voice.close();
+	voice = make();
+	await watched(voice, tmp.dir);
+	await until(() => state.mode === "auto" && alive("workers") === 1);
+	const workers = count(), auto = sent.at(-1)!.requestId;
+	for (const text of ["unknown", "again"]) {
+		await speakAs(text, [here], auto);
+		await until(() => ended().at(-1) === text);
+	}
+	await voice.receive({ type: "speech", generation: auto, state: "loading", item: "8" });
+	await voice.receive({ type: "speech", generation: auto, state: "text", ticket: "hers", text: "hers" });
+	await until(() => ended().at(-1) === "hers");
+	assert.equal(count(), workers, "the same worker all along");
+	unlinkSync(file("old"));
 
+	const heard = ended().length;
 	// Failures stay on this voice, in this mode: a reported one, a crash, a stall, a voice that says nothing, and kit's audio.
 	for (const text of ["six fail", "crash", "seven wait", "stale"]) {
 		await play(text);
@@ -297,7 +330,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	await voice.receive({ type: "speech", generation, state: "audio", ticket: "kit", pcm: "AAAA" });
 	assert.equal(state.state, "unavailable");
 	assert.equal(read("players"), players);
-	assert.equal(ended().length, 3, "none of those counts as heard");
+	assert.equal(ended().length, heard, "none of those counts as heard");
 
 	// The choice lasts. Closing the desktop, or going back to kit, leaves no worker behind.
 	voice.close();

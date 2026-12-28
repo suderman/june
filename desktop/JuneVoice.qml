@@ -23,9 +23,11 @@ Item {
   property var current: null
   property var previous: null
   property var devices: []
-  // The recording being considered: { who, name, pcm, seconds }. Its words are kept apart, as they are typed.
+  // The recording being considered for June: { name, pcm, seconds }. Its words are kept apart, as they are typed.
   property var draft: null
   property string words: ""
+  // And the one for someone else, which has a WHO and needs no words. Neither is lost to the other.
+  property var other: null
   // What is under way: "reading", "trying" or "saving"; the request it waits for; and what to tell the user.
   property string busy: ""
   property string pending: ""
@@ -46,8 +48,9 @@ Item {
       if (casts) cast = reply.cast ?? {};
       if (reply.requestId === undefined || reply.requestId !== pending) return;
       const saved = busy === "saving";
-      settle(saved ? (taking ? "" : "Chosen.") : "");
-      if (saved) put();
+      const using = saved && spends;
+      settle(saved && !taking ? "Chosen." : "");
+      if (using) put(about);
       else if (reply.sample) play(reply.sample);
     } else if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === pending) settle(reply.message);
   }
@@ -79,22 +82,29 @@ Item {
     reader.command = ["bash", script, who === "" ? "read" : "level", path];
     reader.running = true;
   }
-  function put() { stop(); if (busy === "trying") settle(""); draft = null; words = ""; }
+  function put(who = "") {
+    stop();
+    if (busy === "trying" && about === who) settle("");
+    if (who === "") { draft = null; words = ""; } else other = null;
+  }
   function offered() { return { name: draft.name, words: words, pcm: draft.pcm }; }
-  function hear() {
-    about = draft.who;
-    if (draft.who !== "") return sample({ pcm: draft.pcm });
+  function hear(who = "") {
+    if (busy !== "") return;
+    about = who;
+    if (who !== "") return sample({ pcm: other.pcm });
     stop(); hush(); ask("trying", Object.assign({ action: "try" }, offered()));
   }
-  function use() {
-    about = draft.who;
-    taking = false;
-    stop(); ask("saving", draft.who === "" ? Object.assign({ action: "use" }, offered()) : { action: "give", who: draft.who, name: draft.name, pcm: draft.pcm });
+  function use(who = "") {
+    if (busy !== "") return;
+    about = who; taking = false; spends = true;
+    stop(); ask("saving", who === "" ? Object.assign({ action: "use" }, offered()) : { action: "give", who: who, name: other.name, pcm: other.pcm });
   }
-  function back() { about = ""; taking = false; ask("saving", { action: "back" }); }
+  function back() { if (busy !== "") return; about = ""; taking = false; spends = false; ask("saving", { action: "back" }); }
+  // What is being saved is the recording being considered, which is then done with.
+  property bool spends: false
   // Go back to what WHO inherits.
   property bool taking: false
-  function take(who) { if (busy !== "") return; about = who; taking = true; stop(); ask("saving", { action: "take", who: who }); }
+  function take(who) { if (busy !== "") return; about = who; taking = true; spends = false; stop(); ask("saving", { action: "take", who: who }); }
   // Hear WHO with the first of the recordings VOICES that is on this computer.
   function hearAs(who, voices) { if (busy !== "") return; about = who; sample({ voices: voices }); }
   // The sample being made on this computer.
@@ -147,7 +157,7 @@ Item {
       // Four characters of base64 hold three bytes, and a second holds 48000.
       const seconds = pcm.length * 3 / 4 / 48000;
       voice.settle(code !== 0 ? "There is no sound June can read in that file." : seconds < 2 || seconds > 15 ? "Pick a recording of 2 to 15 seconds." : "");
-      if (voice.notice === "") { voice.draft = { who: who, name: name, pcm: pcm, seconds: seconds }; voice.words = ""; }
+      if (voice.notice === "") { if (who !== "") voice.other = { who: who, name: name, pcm: pcm, seconds: seconds }; else { voice.draft = { name: name, pcm: pcm, seconds: seconds }; voice.words = ""; } }
     }
   }
   Process {
