@@ -226,7 +226,7 @@ Item {
                 width: parent.width
                 Words { width: parent.width; role: "value"; text: (page.card?.unit ?? "") !== "" ? page.card.unit : "none"; color: (page.card?.unit ?? "") !== "" ? Theme.surfaceInk : Theme.surfaceMuted }
                 // Its host's load, as the hosts tab shows it.
-                Words { visible: (page.card?.hostLoad ?? "") !== ""; width: parent.width; role: "meta"; text: page.card?.hostLoad ?? ""; color: Theme.surfaceMuted }
+                Words { visible: (page.card?.hostLoad ?? "") !== ""; width: parent.width; wrapMode: Text.Wrap; role: "meta"; text: page.card?.hostLoad ?? ""; color: Theme.surfaceMuted }
               }
             }
             FieldRow { label: "Harness"; Words { width: parent.width; role: "value"; text: (page.card?.harness ?? "") !== "" ? page.card.harness : "none" } }

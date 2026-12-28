@@ -7,7 +7,7 @@ import QtQuick
 
 Column {
   id: crew
-  // A host's cpu and memory meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
+  // A host's cpu, memory, gpu and vram meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
   function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("WORK"); }
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
@@ -27,6 +27,19 @@ Column {
     height: 6; radius: Theme.consoleStyle ? 0 : 3
     color: Qt.alpha(Theme.surfaceInk, 0.12)
     Rectangle { width: parent.width * Math.max(0, Math.min(100, parent.level)) / 100; height: parent.height; radius: parent.radius; color: parent.fill }
+  }
+
+  component MeterRow: Row {
+    id: meterRow
+    property string label: ""
+    property real level: -1
+    property string valueText: ""
+    property string tone: ""
+    visible: level >= 0
+    spacing: 8
+    Words { objectName: "meterLabel"; width: 36; anchors.verticalCenter: parent.verticalCenter; role: "number"; text: meterRow.label; color: Theme.surfaceMuted }
+    Meter { width: Math.max(0, meterRow.width - 36 - 96 - 16); anchors.verticalCenter: parent.verticalCenter; level: meterRow.level; fill: crew.loadColor(meterRow.tone) }
+    Words { objectName: "meterValue"; width: 96; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; role: "number"; text: meterRow.valueText; color: Theme.surfaceMuted }
   }
 
   component Card: Item {
@@ -121,16 +134,19 @@ Column {
         }
         Words { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, parent.width - hostHead.width - 10); horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; role: "number"; text: hostCard.modelData.sessions; color: Theme.surfaceMuted }
       }
-      Grid {
-        visible: hostCard.modelData.ok && hostCard.modelData.cpu >= 0
-        columns: 3; columnSpacing: 8; rowSpacing: 5
-        verticalItemAlignment: Grid.AlignVCenter
-        Words { width: 30; role: "number"; text: "cpu"; color: Theme.surfaceMuted }
-        Meter { width: hostCard.width - 24 - 30 - 92 - 16; level: hostCard.modelData.cpu; fill: crew.loadColor(hostCard.modelData.cpuTone) }
-        Words { width: 92; role: "number"; text: hostCard.modelData.cpu + "%"; color: Theme.surfaceMuted }
-        Words { width: 30; role: "number"; text: "mem"; color: Theme.surfaceMuted; visible: hostCard.modelData.memLevel >= 0 }
-        Meter { width: hostCard.width - 24 - 30 - 92 - 16; level: hostCard.modelData.memLevel; fill: crew.loadColor(hostCard.modelData.memTone); visible: hostCard.modelData.memLevel >= 0 }
-        Words { width: 92; role: "number"; text: hostCard.modelData.memText; color: Theme.surfaceMuted; visible: hostCard.modelData.memLevel >= 0 }
+      Column {
+        id: hostMeters
+        width: parent.width
+        spacing: 5
+        readonly property real cpuVal: typeof hostCard.modelData.cpu === "number" ? hostCard.modelData.cpu : -1
+        readonly property real memVal: typeof hostCard.modelData.memLevel === "number" ? hostCard.modelData.memLevel : -1
+        readonly property real gpuVal: typeof hostCard.modelData.gpu === "number" ? hostCard.modelData.gpu : -1
+        readonly property real vramVal: typeof hostCard.modelData.vramLevel === "number" ? hostCard.modelData.vramLevel : -1
+        visible: hostCard.modelData.ok && (cpuVal >= 0 || memVal >= 0 || gpuVal >= 0 || vramVal >= 0)
+        MeterRow { width: hostMeters.width; label: "cpu"; level: hostMeters.cpuVal; valueText: hostMeters.cpuVal + "%"; tone: hostCard.modelData.cpuTone ?? "" }
+        MeterRow { width: hostMeters.width; label: "mem"; level: hostMeters.memVal; valueText: hostCard.modelData.memText ?? ""; tone: hostCard.modelData.memTone ?? "" }
+        MeterRow { width: hostMeters.width; label: "gpu"; level: hostMeters.gpuVal; valueText: hostMeters.gpuVal + "%"; tone: hostCard.modelData.gpuTone ?? "" }
+        MeterRow { width: hostMeters.width; label: "vram"; level: hostMeters.vramVal; valueText: hostCard.modelData.vramText ?? ""; tone: hostCard.modelData.vramTone ?? "" }
       }
       Flow {
         visible: hostCard.modelData.crew.length > 0

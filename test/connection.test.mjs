@@ -1404,6 +1404,78 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
+test("Qt's crew host cards show GPU and VRAM meters when available, show zero, and omit unavailable ones without truncation", { skip: !qml, timeout: 60000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-host-gpu-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	const now = Date.UTC(2026, 11, 28, 3);
+	const agents = {
+		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
+		hosts: [
+			{ host: "kit", ok: true, load: { cpu: 25, mem: 18.4, memTotal: 62.5, gpu: 95, vram: 14.1, vramTotal: 16 } },
+			{ host: "idle", ok: true, load: { cpu: 5, mem: 4.2, memTotal: 31.1, gpu: 0, vram: 0, vramTotal: 16 } },
+			{ host: "partial", ok: true, load: { mem: 8.0, memTotal: 31.1, vram: 8.3, vramTotal: 16 } },
+			{ host: "cog", ok: true, load: { cpu: 15, mem: 10.7, memTotal: 31.1 } },
+			{ host: "bot", ok: false, error: "down", seenAt: now - 600_000 },
+		],
+	};
+	const shots = process.env.JUNE_TEST_SHOTS ?? "";
+	await writeFile(join(dir, "tst_host_gpu.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+import "ui/board.mjs" as Board
+Item {
+  id: root
+  width: 368; height: 760
+  readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-28", "Jon")
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "crew" }
+  function shown(item, name, out) {
+    if (!item.visible) return out;
+    if (item.objectName === name && out.indexOf(item) < 0) out.push(item);
+    for (let i = 0; i < item.children.length; i++) root.shown(item.children[i], name, out);
+    return out;
+  }
+  TestCase {
+    name: "HostGpu"
+    when: windowShown
+    function save(name) { if (${JSON.stringify(shots)} !== "") grabImage(board).save(${JSON.stringify(shots)} + "/host-gpu-" + name + ".png"); }
+    function test_host_meters() {
+      for (const look of [false, true]) {
+        Theme.consoleStyle = look;
+        const tag = look ? "console" : "comic";
+        wait(100);
+        const labels = root.shown(board, "meterLabel", []);
+        const values = root.shown(board, "meterValue", []);
+        compare(labels.map(x => x.text), ["cpu", "mem", "gpu", "vram", "cpu", "mem", "gpu", "vram", "mem", "vram", "cpu", "mem"]);
+        compare(values.map(x => x.text), ["25%", "18.4/62.5 GB", "95%", "14.1/16 GB", "5%", "4.2/31.1 GB", "0%", "0/16 GB", "8/31.1 GB", "8.3/16 GB", "15%", "10.7/31.1 GB"]);
+        for (const item of labels.concat(values)) {
+          verify(!item.truncated && item.implicitWidth <= item.width, tag + " overflow: " + item.text + " (" + item.implicitWidth + "px > " + item.width + "px)");
+          compare(item.lineCount, 1, tag + " wrapped: " + item.text + " at " + item.width + "px");
+        }
+        save(tag);
+      }
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.match(output, /Totals: 3 passed, 0 failed/);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Qt draws a worker's clanker beside June, saying its own headline, at desktop and phone widths", { skip: !qml, timeout: 60000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-clanker-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));

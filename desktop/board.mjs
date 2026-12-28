@@ -1432,11 +1432,15 @@ function hostLoadOf(agents, host) {
 	return h && h.ok ? h.load : undefined;
 }
 
-/** A host's load in a few words, "cpu 15% · 10.7 of 31.1 GB"; "" when unread. */
+/** A host's load in a few words, "cpu 15% · 10.7 of 31.1 GB · gpu 30% · vram 8.3 of 16 GB"; "" when unread. */
 export function loadText(load) {
-	if (!load || typeof load.mem !== "number") return "";
-	const cpu = typeof load.cpu === "number" ? `cpu ${load.cpu}% · ` : "";
-	return `${cpu}${load.mem} of ${load.memTotal} GB`;
+	if (!load) return "";
+	const parts = [];
+	if (typeof load.cpu === "number") parts.push(`cpu ${load.cpu}%`);
+	if (typeof load.mem === "number" && typeof load.memTotal === "number" && load.memTotal > 0) parts.push(`${load.mem} of ${load.memTotal} GB`);
+	if (typeof load.gpu === "number") parts.push(`gpu ${load.gpu}%`);
+	if (typeof load.vram === "number" && typeof load.vramTotal === "number" && load.vramTotal > 0) parts.push(`vram ${load.vram} of ${load.vramTotal} GB`);
+	return parts.join(" · ");
 }
 
 export function clankersView(agents, now) {
@@ -1724,14 +1728,25 @@ export function agentsView(agents, now, today, user, pending) {
 		const clankers = rv.cards.filter((c) => c.host === h.host).map((c) => c.name);
 		const load = h.ok ? h.load : undefined;
 		const meta = h.ok
-			? [`${busy} working`, `${sessions.length} terminal${sessions.length === 1 ? "" : "s"}`, ...(typeof load?.cpu === "number" ? [`cpu ${load.cpu}%`] : [])].join(" · ")
+			? [
+				`${busy} working`,
+				`${sessions.length} terminal${sessions.length === 1 ? "" : "s"}`,
+				...(typeof load?.cpu === "number" ? [`cpu ${load.cpu}%`] : []),
+				...(typeof load?.gpu === "number" ? [`gpu ${load.gpu}%`] : []),
+			].join(" · ")
 			: "offline";
 		// The harnesses a raw session there could run, each with the quota it would spend: the same accounts on every host,
 		// but the host's own launch model (agy's pinned default) where the daemon read one.
 		const harnesses = h.ok ? (h.harnesses ?? agents.harnesses ?? []).map((x) => Object.assign({ key: `${h.host}|${x.harness}`, harness: x.harness, clanker: harnessOf(x.harness) }, batteryView(x.battery, now))) : [];
 		return {
 			key: h.host, host: h.host, ok: h.ok, error: h.ok ? "" : String(h.error ?? ""), working: busy, sessions, clankers, meta, harnesses,
-			cpu: typeof load?.cpu === "number" ? load.cpu : -1, mem: load ? load.mem : -1, memTotal: load ? load.memTotal : -1, loadText: loadText(load),
+			cpu: typeof load?.cpu === "number" ? load.cpu : -1,
+			mem: typeof load?.mem === "number" ? load.mem : -1,
+			memTotal: typeof load?.memTotal === "number" ? load.memTotal : -1,
+			gpu: typeof load?.gpu === "number" ? load.gpu : -1,
+			vram: typeof load?.vram === "number" ? load.vram : -1,
+			vramTotal: typeof load?.vramTotal === "number" ? load.vramTotal : -1,
+			loadText: loadText(load),
 		};
 	});
 	for (const list of [needs, working, idle, snoozed, queued, reviewing, recent]) uniqueKeys(list);
@@ -1898,13 +1913,20 @@ function crewView(agents, cards, hostRows, needs, now) {
 		const wait = waiting(h.host);
 		const raw = (agents.hosts || []).find((x) => x.host === h.host) || {};
 		const words = h.ok ? [...(h.working ? [`${h.working} working`] : []), ...(wait ? [`${wait} waiting`] : []), `${h.sessions.length + wait} live`].join(" · ") : "no answer";
+		const memLevel = h.mem >= 0 && h.memTotal > 0 ? Math.max(0, Math.min(100, Math.round((100 * h.mem) / h.memTotal))) : -1;
+		const vramLevel = h.vram >= 0 && h.vramTotal > 0 ? Math.max(0, Math.min(100, Math.round((100 * h.vram) / h.vramTotal))) : -1;
 		return {
 			key: h.host, host: h.host, ok: h.ok,
 			state: h.ok ? "online" : typeof raw.seenAt === "number" ? `asleep · ${since(raw.seenAt, now)}` : "out of reach",
-			sessions: words, cpu: h.cpu, cpuTone: loadTone(h.cpu), mem: h.mem, memTotal: h.memTotal,
-			memText: h.mem >= 0 && h.memTotal > 0 ? `${h.mem}/${h.memTotal} GB` : "",
-			memLevel: h.mem >= 0 && h.memTotal > 0 ? Math.round((100 * h.mem) / h.memTotal) : -1,
-			memTone: loadTone(h.mem >= 0 && h.memTotal > 0 ? Math.round((100 * h.mem) / h.memTotal) : -1),
+			sessions: words,
+			cpu: h.cpu, cpuTone: loadTone(h.cpu),
+			mem: h.mem, memTotal: h.memTotal,
+			memText: memLevel >= 0 ? `${h.mem}/${h.memTotal} GB` : "",
+			memLevel, memTone: loadTone(memLevel),
+			gpu: h.gpu, gpuTone: loadTone(h.gpu),
+			vram: h.vram, vramTotal: h.vramTotal,
+			vramText: vramLevel >= 0 ? `${h.vram}/${h.vramTotal} GB` : "",
+			vramLevel, vramTone: loadTone(vramLevel),
 			crew: cards.filter((c) => c.host === h.host).map((c) => ({ key: c.slug, slug: c.slug, name: c.name, harness: c.clanker })),
 		};
 	});

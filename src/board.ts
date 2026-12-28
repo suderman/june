@@ -191,14 +191,17 @@ export function startPlaces(workers: readonly { cwd?: string }[], home = homedir
  */
 export type Host = { host: string; ok: boolean; error?: string; load?: Load; /** For a host out of reach, when it last answered while the daemon ran. */ seenAt?: number; harnesses?: { harness: string; battery: ClankerBattery }[] };
 
-/** CPU busy since the last look, in percent (none on the first); memory in use and in all, in GiB. Rounded, so a board
- * does not change for every flicker: CPU to 5%, memory to a tenth. */
-export type Load = { cpu?: number; mem: number; memTotal: number };
+/**
+ * CPU busy since the last look, in percent (none on the first); system memory in use and in all, in GiB; and any
+ * available GPU utilisation (percent) and VRAM in use and in all (GiB). Rounded, so a board does not change for every
+ * flicker: CPU and GPU to 5%, memory and VRAM to a tenth. Unavailable readings are omitted rather than zero.
+ */
+export type Load = { cpu?: number; mem: number; memTotal: number; gpu?: number; vram?: number; vramTotal?: number };
 
 /** The CPU counters of /proc/stat's first line: all time, and idle time (idle and iowait). */
 export type CpuSample = { total: number; idle: number };
 
-/** A host's load from its /proc/stat and /proc/meminfo, CPU against PREV, its earlier sample. */
+/** A host's load from its /proc/stat, /proc/meminfo, and any GPU probe lines, CPU against PREV, its earlier sample. */
 export function parseLoad(text: string, prev?: CpuSample): { sample?: CpuSample; load?: Load } {
 	const cpu = /^cpu\s+(.+)$/m.exec(text)?.[1]?.trim().split(/\s+/).map(Number);
 	const kb = (name: string) => Number(new RegExp(`^${name}:\\s+(\\d+)`, "m").exec(text)?.[1]);
@@ -207,8 +210,40 @@ export function parseLoad(text: string, prev?: CpuSample): { sample?: CpuSample;
 	const sample = cpu && cpu.length >= 4 && cpu.every(Number.isFinite) ? { total: cpu.slice(0, 8).reduce((a, b) => a + b, 0), idle: cpu[3]! + (cpu[4] ?? 0) } : undefined;
 	if (!Number.isFinite(total) || !Number.isFinite(available) || total <= 0) return { ...(sample ? { sample } : {}) };
 	const gib = (k: number) => Math.round(k / 1024 / 1024 * 10) / 10;
+	const nonNeg = (raw: string | undefined): number | undefined => {
+		const s = raw?.trim() ?? "";
+		if (!/^\d+(?:\.\d+)?$/.test(s)) return undefined;
+		const n = Number(s);
+		return Number.isFinite(n) ? n : undefined;
+	};
+	let gpuMax: number | undefined;
+	let vramUsedBytes = 0;
+	let vramTotalBytes = 0;
+	for (const line of text.split("\n")) {
+		const m = /^(GpuNvidia|GpuDrm):\s*(.*)$/.exec(line);
+		if (!m) continue;
+		const parts = m[2]!.split(",");
+		if (parts.length !== 3) continue;
+		const u = nonNeg(parts[0]);
+		if (u !== undefined && u <= 100) gpuMax = gpuMax === undefined ? u : Math.max(gpuMax, u);
+		const used = nonNeg(parts[1]);
+		const cap = nonNeg(parts[2]);
+		if (used !== undefined && cap !== undefined && cap > 0) {
+			const scale = m[1] === "GpuNvidia" ? 1024 * 1024 : 1;
+			vramUsedBytes += used * scale;
+			vramTotalBytes += cap * scale;
+		}
+	}
+	const vramTotal = vramTotalBytes > 0 ? Math.round(vramTotalBytes / 1024 / 1024 / 1024 * 10) / 10 : 0;
+	const vram = vramTotal > 0 ? Math.round(vramUsedBytes / 1024 / 1024 / 1024 * 10) / 10 : undefined;
 	const spent = sample && prev && sample.total > prev.total ? 1 - (sample.idle - prev.idle) / (sample.total - prev.total) : undefined;
-	const load: Load = { ...(spent !== undefined ? { cpu: Math.max(0, Math.min(100, Math.round(spent * 20) * 5)) } : {}), mem: gib(total - available), memTotal: gib(total) };
+	const load: Load = {
+		...(spent !== undefined ? { cpu: Math.max(0, Math.min(100, Math.round(spent * 20) * 5)) } : {}),
+		mem: gib(total - available),
+		memTotal: gib(total),
+		...(gpuMax !== undefined ? { gpu: Math.max(0, Math.min(100, Math.round(gpuMax / 5) * 5)) } : {}),
+		...(vram !== undefined && vramTotal > 0 ? { vram, vramTotal } : {}),
+	};
 	return { ...(sample ? { sample } : {}), load };
 }
 

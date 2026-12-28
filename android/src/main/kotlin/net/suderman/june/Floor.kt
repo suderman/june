@@ -301,11 +301,15 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
             Text(h.optString("state"), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1)
             Text(h.optString("sessions"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
         }
-        val cpu = h.optInt("cpu", -1)
-        if (h.optBoolean("ok") && cpu >= 0) {
-            Meter("cpu", cpu, "$cpu%", h.optString("cpuTone"))
+        if (h.optBoolean("ok")) {
+            val cpu = h.optInt("cpu", -1)
+            if (cpu >= 0) Meter("cpu", cpu, "$cpu%", h.optString("cpuTone"))
             val mem = h.optInt("memLevel", -1)
             if (mem >= 0) Meter("mem", mem, h.optString("memText"), h.optString("memTone"))
+            val gpu = h.optInt("gpu", -1)
+            if (gpu >= 0) Meter("gpu", gpu, "$gpu%", h.optString("gpuTone"))
+            val vram = h.optInt("vramLevel", -1)
+            if (vram >= 0) Meter("vram", vram, h.optString("vramText"), h.optString("vramTone"))
         }
         val crew = h.optJSONArray("crew").objects()
         if (crew.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -326,7 +330,7 @@ private fun Meter(label: String, level: Int, text: String, tone: String) {
     // By how full it is (board.mjs loadTone): green, then yellow, red near full.
     val fill = p.keyTone(when (tone) { "full" -> "TODO"; "busy" -> "HOLD"; else -> "WORK" })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.width(30.dp), style = p.type.number.copy(color = p.surfaceMuted))
+        Text(label, Modifier.width(36.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1)
         Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 3.dp)).background(p.surfaceInk.copy(alpha = 0.12f))) {
             if (level > 0) Box(Modifier.fillMaxWidth(level.coerceAtMost(100) / 100f).fillMaxSize().background(fill))
         }

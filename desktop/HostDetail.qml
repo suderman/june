@@ -91,7 +91,7 @@ Item {
           text: page.ok ? "online · " + (page.host?.working ?? 0) + " working" : "offline"
           color: page.ok ? Theme.muted : Theme.tone("TODO")
         }
-        Words { visible: (page.host?.loadText ?? "") !== ""; role: "number"; text: page.host?.loadText ?? ""; color: Theme.pageInk }
+        Words { visible: (page.host?.loadText ?? "") !== ""; width: parent.width; wrapMode: Text.Wrap; role: "number"; text: page.host?.loadText ?? ""; color: Theme.pageInk }
         Words {
           visible: (page.host?.error ?? "") !== ""
           width: parent.width

@@ -878,12 +878,79 @@ test("a host's agy settings are read here, through hc, or over SSH, and the scri
 });
 
 test("a host's load is the CPU it spent since the last look and the memory in use, rounded", () => {
-	const text = (user: number, idle: number) => `cpu  ${user} 0 100 ${idle} 50 0 0 0 0 0\ncpu0 1 2 3 4\nMemTotal:       32000000 kB\nMemFree:  1 kB\nMemAvailable:   20000000 kB\n`;
+	const text = (user: number, idle: number, extra = "") => `cpu  ${user} 0 100 ${idle} 50 0 0 0 0 0\ncpu0 1 2 3 4\nMemTotal:       32000000 kB\nMemFree:  1 kB\nMemAvailable:   20000000 kB\n${extra}`;
 	const first = parseLoad(text(1000, 8000));
 	assert.deepEqual(first.load, { mem: 11.4, memTotal: 30.5 }, "no CPU on the first look");
 	const second = parseLoad(text(1300, 8600), first.sample);
 	assert.deepEqual(second.load, { cpu: 35, mem: 11.4, memTotal: 30.5 }, "300 of 900 ticks busy is 33%, shown as 35");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuNvidia: 29, 8469, 16376\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, gpu: 30, vram: 8.3, vramTotal: 16,
+	}, "NVIDIA GPU utilisation rounds to 5% and VRAM converts MiB to tenths of GiB");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuNvidia: 0, 0, 16376\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, gpu: 0, vram: 0, vramTotal: 16,
+	}, "explicit zero GPU utilisation and zero used VRAM are preserved, not omitted");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuNvidia: [N/A], 8469, 16376\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, vram: 8.3, vramTotal: 16,
+	}, "unavailable GPU utilisation is omitted rather than zero");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuNvidia: 45, [Not Supported], [Not Supported]\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, gpu: 45,
+	}, "unavailable VRAM is omitted rather than zero");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuNvidia: 50, 4096, 0\nGpuNvidia: 105, , 16376\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, gpu: 50,
+	}, "zero VRAM capacity, missing used VRAM, and out-of-range GPU % are ignored");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuDrm: 42, 2147483648, 8589934592\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, gpu: 40, vram: 2, vramTotal: 8,
+	}, "DRM/amdgpu sysfs bytes convert to GiB");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuDrm: , 1073741824, 8589934592\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, vram: 1, vramTotal: 8,
+	}, "empty DRM gpu_busy_percent is unavailable, not zero");
+	assert.deepEqual(parseLoad(text(1300, 8600, "GpuNvidia: 10, 2048, 8192\nGpuNvidia: 90, 6144, 16384\n"), first.sample).load, {
+		cpu: 35, mem: 11.4, memTotal: 30.5, gpu: 90, vram: 8, vramTotal: 24,
+	}, "multi-GPU keeps peak utilisation and sums VRAM");
 	assert.deepEqual(parseLoad("nonsense"), {});
+});
+
+test("a host's load script runs here, through hc, or over SSH, and handles nvidia-smi present, zero, partial, and failing", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const calls: string[][] = [];
+	const herdr = new Herdr({ host: "kit", hosts: { cog: {}, lux: { ssh: "lux.lan" } }, allowPrompt: false }, async (argv) => {
+		calls.push([...argv]);
+		if (argv[0] === "hc" && argv[1] === "machine") return JSON.stringify({ machines: [{ name: "cog", state: "connected" }] });
+		return "";
+	});
+	await herdr.load("kit");
+	await herdr.load("cog");
+	await herdr.load("lux");
+	const [local, hc, ssh] = calls.filter((c) => !(c[0] === "hc" && c[1] === "machine"));
+	assert.deepEqual(local!.slice(0, 2), ["sh", "-c"]);
+	assert.deepEqual(hc!.slice(0, 7), ["hc", "exec", "--on", "cog", "--timeout", "5", "sh"]);
+	assert.deepEqual(ssh!.slice(0, 6), ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "lux.lan"]);
+	const script = local![2]!;
+	assert.equal(hc![8], script);
+	assert.equal(ssh![6], `sh -c '${script}'`, "one quoted word for the remote shell");
+
+	const bin = join(tmp.dir, "bin");
+	await mkdir(bin, { recursive: true });
+	const smi = join(bin, "nvidia-smi");
+	const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` };
+
+	await writeFile(smi, '#!/bin/sh\necho "0, 0, 16376"\n');
+	await chmod(smi, 0o755);
+	const zeroOut = execFileSync("sh", ["-c", script], { encoding: "utf8", env });
+	const zero = parseLoad(zeroOut).load;
+	assert.ok(zero && zero.memTotal > 0, "reads host /proc/meminfo alongside stub nvidia-smi");
+	assert.deepEqual([zero.gpu, zero.vram, zero.vramTotal], [0, 0, 16], "zero GPU load and VRAM survive the shell probe");
+
+	await writeFile(smi, '#!/bin/sh\necho "[N/A], 8469, 16376"\n');
+	const partial = parseLoad(execFileSync("sh", ["-c", ssh![6]!], { encoding: "utf8", env })).load;
+	assert.deepEqual([partial?.gpu, partial?.vram, partial?.vramTotal], [undefined, 8.3, 16], "same through SSH shell, omitting N/A GPU %");
+
+	await writeFile(smi, '#!/bin/sh\necho "NVIDIA-SMI has failed" >&2\nexit 9\n');
+	const failedOut = execFileSync("sh", ["-c", script], { encoding: "utf8", env });
+	const failed = parseLoad(failedOut).load;
+	assert.ok(failed && failed.memTotal > 0, "failing nvidia-smi leaves CPU and memory intact");
+	assert.deepEqual([failed.gpu, failed.vram, failed.vramTotal], [undefined, undefined, undefined], "failing nvidia-smi leaves GPU unavailable, not zero");
 });
 
 test("start places are where sessions work now, the busiest first, then each checkout under ~/src", async (t) => {

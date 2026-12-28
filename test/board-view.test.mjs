@@ -299,6 +299,46 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(heatOf({ usable: true }), { heat: -1, heatTone: "", cooling: "" });
 });
 
+test("crew host cards carry GPU utilisation and VRAM when available, keeping zero distinct from unavailable", () => {
+	const now = Date.UTC(2026, 11, 28, 3);
+	const agents = {
+		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
+		hosts: [
+			{ host: "kit", ok: true, load: { cpu: 20, mem: 18.4, memTotal: 62.5, gpu: 95, vram: 14.1, vramTotal: 16 } },
+			{ host: "idle", ok: true, load: { cpu: 5, mem: 4.2, memTotal: 31.1, gpu: 0, vram: 0, vramTotal: 16 } },
+			{ host: "partial", ok: true, load: { cpu: 10, mem: 8.0, memTotal: 31.1, vram: 8.3, vramTotal: 16 } },
+			{ host: "gpuonly", ok: true, load: { cpu: 10, mem: 8.0, memTotal: 31.1, gpu: 45 } },
+			{ host: "cog", ok: true, load: { cpu: 15, mem: 10.7, memTotal: 31.1 } },
+			{ host: "bot", ok: false, error: "down", seenAt: now - 600_000 },
+		],
+		roster: [
+			{ card: { slug: "neon", name: "Neon", host: "kit", harness: "agy", problems: [] }, status: "idle" },
+			{ card: { slug: "pax", name: "Pax", host: "idle", harness: "claude", problems: [] }, status: "idle" },
+		],
+	};
+	const v = agentsView(agents, now, "2026-12-28", "Jon");
+	assert.deepEqual(v.crew.hosts.map((h) => [h.host, h.gpu, h.gpuTone, h.vramLevel, h.vramText, h.vramTone]), [
+		["kit", 95, "full", 88, "14.1/16 GB", "busy"],
+		["idle", 0, "light", 0, "0/16 GB", "light"],
+		["partial", -1, "", 52, "8.3/16 GB", "light"],
+		["gpuonly", 45, "light", -1, "", ""],
+		["cog", -1, "", -1, "", ""],
+		["bot", -1, "", -1, "", ""],
+	], "zero GPU/VRAM gets 0/light while unavailable readings stay -1/empty");
+	assert.deepEqual(v.hosts.map((h) => [h.host, h.meta, h.loadText]), [
+		["kit", "0 working · 0 terminals · cpu 20% · gpu 95%", "cpu 20% · 18.4 of 62.5 GB · gpu 95% · vram 14.1 of 16 GB"],
+		["idle", "0 working · 0 terminals · cpu 5% · gpu 0%", "cpu 5% · 4.2 of 31.1 GB · gpu 0% · vram 0 of 16 GB"],
+		["partial", "0 working · 0 terminals · cpu 10%", "cpu 10% · 8 of 31.1 GB · vram 8.3 of 16 GB"],
+		["gpuonly", "0 working · 0 terminals · cpu 10% · gpu 45%", "cpu 10% · 8 of 31.1 GB · gpu 45%"],
+		["cog", "0 working · 0 terminals · cpu 15%", "cpu 15% · 10.7 of 31.1 GB"],
+		["bot", "offline", ""],
+	]);
+	assert.deepEqual(v.roster.map((c) => [c.slug, c.hostLoad]), [
+		["neon", "cpu 20% · 18.4 of 62.5 GB · gpu 95% · vram 14.1 of 16 GB"],
+		["pax", "cpu 5% · 4.2 of 31.1 GB · gpu 0% · vram 0 of 16 GB"],
+	]);
+});
+
 test("a host's own harness batteries replace the shared ones; a pool shown without a known launch model is named, and a missing reset is unknown", () => {
 	const now = Date.UTC(2026, 10, 30, 12);
 	const shared = [{ harness: "agy", battery: { account: "agy1", weekly: 100, hours: 168, rate: 0.6, resetUnknown: true, pool: "Claude and GPT models" } }];

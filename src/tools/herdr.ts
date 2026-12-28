@@ -234,14 +234,33 @@ export class Herdr {
 		return id ? id.replace(`${host}/`, "") : undefined;
 	}
 
-	/** HOST's /proc/stat and /proc/meminfo, for its load: read here, through hc on a machine it has added, else over SSH. */
+	/**
+	 * HOST's /proc/stat, /proc/meminfo, and any available GPU utilisation and VRAM: read here, through hc on a machine
+	 * it has added, else over SSH. NVIDIA comes from nvidia-smi (percent, MiB used, MiB total); DRM cards exposing
+	 * amdgpu sysfs counters come as percent and bytes. Missing or failing GPU probes leave CPU and memory intact. No
+	 * single quotes, for SSH's shell.
+	 */
 	async load(host: string): Promise<string> {
-		const files = ["/proc/stat", "/proc/meminfo"];
-		if (host === this.#config.host) return this.#run(["cat", ...files], 5_000);
-		if (await this.#native(host)) return this.#run(["hc", "exec", "--on", host, "--timeout", "5", "cat", ...files], 10_000);
+		const script =
+			'cat /proc/stat /proc/meminfo || exit 1; ' +
+			'if command -v nvidia-smi >/dev/null 2>&1; then ' +
+			'out=$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null) && ' +
+			'printf "%s\\n" "$out" | while IFS= read -r l; do if [ -n "$l" ]; then printf "GpuNvidia: %s\\n" "$l"; fi; done; ' +
+			'fi; ' +
+			'for c in /sys/class/drm/card*; do ' +
+			'case "${c##*/}" in card[0-9]|card[0-9][0-9]) ;; *) continue ;; esac; ' +
+			'd="$c/device"; ' +
+			'[ -r "$d/gpu_busy_percent" ] || [ -r "$d/mem_info_vram_total" ] || continue; ' +
+			'u=$(cat "$d/gpu_busy_percent" 2>/dev/null); ' +
+			'mu=$(cat "$d/mem_info_vram_used" 2>/dev/null); ' +
+			'mt=$(cat "$d/mem_info_vram_total" 2>/dev/null); ' +
+			'printf "GpuDrm: %s, %s, %s\\n" "$u" "$mu" "$mt"; ' +
+			'done; :';
+		if (host === this.#config.host) return this.#run(["sh", "-c", script], 5_000);
+		if (await this.#native(host)) return this.#run(["hc", "exec", "--on", host, "--timeout", "5", "sh", "-c", script], 10_000);
 		const remote = this.#config.hosts[host];
 		if (remote === undefined) throw new Error(`Unknown host ${host}; known: ${this.hosts().join(", ")}`);
-		return this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, "cat", ...files], 10_000);
+		return this.#run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", remote.ssh ?? host, `sh -c '${script}'`], 10_000);
 	}
 
 	/**
