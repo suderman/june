@@ -180,6 +180,14 @@ class Avatar internal constructor(private val context: Context, private val tick
         }.getOrNull()?.asImageBitmap()
     }?.also { cache.put(url, it) }
 
+    /** June's moving drawings in the daemon's set (cels/cels.json), or null without any. */
+    suspend fun cels(): JSONObject? = withContext(Dispatchers.IO) { fetch("cels/cels.json")?.let { runCatching { JSONObject(String(it)) }.getOrNull() } }
+
+    /** A small picture of the daemon's at its own size: a cel laid over a pose has to be as sharp as it is. */
+    internal suspend fun whole(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        runCatching { fetch(url.removePrefix(DAEMON))?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()?.asImageBitmap()
+    }
+
     /** A panel pose may need the full source when its half-size decode would be enlarged about 2× or more. */
     internal suspend fun pose(url: String, destination: IntSize): ImageBitmap? {
         poses.get(url)?.forSize(destination)?.let { return it }
@@ -402,7 +410,7 @@ private fun brought(item: JSONObject, el: JSONObject): List<Previewing> {
 }
 
 internal val LocalPictures = androidx.compose.runtime.staticCompositionLocalOf<Pictures?> { null }
-private val LocalArtifactPreview = androidx.compose.runtime.staticCompositionLocalOf<(Previewing) -> Unit> { {} }
+internal val LocalArtifactPreview = androidx.compose.runtime.staticCompositionLocalOf<(Previewing) -> Unit> { {} }
 
 /** What to do once another app is opening over June: the assistant sheet hides, so the app is not behind it. */
 val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
@@ -575,7 +583,7 @@ private fun ArtifactIcon(name: String, ink: Color = Style.cardInk) {
 
 /** The same bounded card in comic and console looks; the modal reuses the attachment preview. */
 @Composable
-private fun ArtifactBalloon(artifact: JSONObject, modifier: Modifier = Modifier) {
+internal fun ArtifactBalloon(artifact: JSONObject, modifier: Modifier = Modifier) {
     val source = artifact.optString("text")
     val language = artifact.optString("language", "text")
     val excerpt = artifact.getJSONObject("excerpt")
@@ -816,7 +824,7 @@ private val burstStyle = TextStyle(fontFamily = Style.lettering, fontWeight = Fo
 
 private fun kindOf(e: JSONObject) = if (e.optString("kind") == "tools") (if (e.getJSONArray("items").length() > 1) "card" else "chip") else e.optString("kind")
 
-private fun juneText(e: JSONObject, palette: Style.Palette = Style.palette(console = false, dark = false)): AnnotatedString = buildAnnotatedString {
+internal fun juneText(e: JSONObject, palette: Style.Palette = Style.palette(console = false, dark = false)): AnnotatedString = buildAnnotatedString {
     // Paths and commands read as a terminal, as the tool card does: smaller, light on dark.
     append(orgText(e.optString("text"), code = palette.chipInk, stress = SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, background = palette.balloonHighlight), link = palette.noteLine, terminal = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.8.em, color = Style.cardInk, background = palette.codeFill)))
     if (e.optBoolean("streaming") && !awaitingWords(e)) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
@@ -1140,6 +1148,12 @@ private fun CompanionView(at: JSONObject, avatar: Avatar, scene: JSONObject?) {
     }
 }
 
+/** How the hour lights her in a scene (the glue's `scene`), for anything drawn standing in it. */
+internal fun figureFilter(scene: JSONObject): ColorFilter {
+    val figure = scene.getJSONObject("figure")
+    return comicGrade(Style.color(scene.getString("grade")), figure.optDouble("grade", 0.0).toFloat(), figure.optDouble("brightness", 1.0).toFloat() - 1f, figure.optDouble("saturation", 1.0).toFloat())
+}
+
 /** Qt MultiEffect's brightness offset, luminance tint and saturation, in that order. */
 private fun comicGrade(grade: Color, amount: Float, brightness: Float = 0f, saturation: Float = 1f): ColorFilter {
     val tint = floatArrayOf(grade.red, grade.green, grade.blue)
@@ -1202,7 +1216,7 @@ private val STARS = listOf(0.12f to 0.2f, 0.44f to 0.1f, 0.7f to 0.26f, 0.3f to 
  * of focus behind a close framing; then the mounted lights and the lamp's warm pool after dark.
  */
 @Composable
-private fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
+internal fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
     val density = LocalDensity.current.density
     val backdrop = scene.optJSONObject("backdropArt")
     val backdropUrl = backdrop?.getString("url")
@@ -1392,7 +1406,7 @@ private fun MarksView(marks: JSONArray, shapes: JSONObject?, faceMarks: JSONObje
 }
 
 @Composable
-private fun Outline(d: String, fill: Color, stroke: Float, line: Color = Style.ink) {
+internal fun Outline(d: String, fill: Color, stroke: Float, line: Color = Style.ink) {
     val shape = remember(d) { path(d) }
     Canvas(Modifier.fillMaxSize()) {
         scale(density, density, pivot = Offset.Zero) {
@@ -1404,7 +1418,7 @@ private fun Outline(d: String, fill: Color, stroke: Float, line: Color = Style.i
 
 /** A clanker's printout in the light look: green-bar stripes, dashed perforations and tractor-feed holes (compose.mjs clankerPaper). */
 @Composable
-private fun Printout(paper: JSONObject, look: JSONObject) {
+internal fun Printout(paper: JSONObject, look: JSONObject) {
     val stripe = Style.color(look.optString("stripe"))
     val hole = Style.color(look.optString("hole"))
     val ring = Style.color(look.optString("ring"))
@@ -1783,7 +1797,7 @@ private fun followNewest(newest: String?): androidx.compose.foundation.lazy.Lazy
  * once the hello names where it is, the base set alone until then or without one.
  */
 @Composable
-private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
+internal fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     var art by remember { mutableStateOf(0) }
     LaunchedEffect(decisions, avatar, link.avatarPath) {
         val daemon = avatar.daemonManifest(link.avatarPath)
@@ -1794,7 +1808,7 @@ private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     return art
 }
 
-private fun speechGesture(link: Link, id: String, bubble: Boolean = true): SpeechGesture? {
+internal fun speechGesture(link: Link, id: String, bubble: Boolean = true): SpeechGesture? {
     val voice = link.speech
     if (!voice.supported || link.status !is LinkStatus.Linked) return null
     val item = link.shownItems.firstOrNull { it.id == id } ?: return null

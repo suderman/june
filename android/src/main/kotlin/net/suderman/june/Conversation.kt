@@ -94,6 +94,9 @@ object StyleChoice {
     /** Dark or light held, or "" to follow Android's dark mode: Settings' system, paper and neon, as the desktop's. */
     var scheme by mutableStateOf("")
         private set
+    /** The living comic in the strip's place, a trial: off unless turned on in Settings. */
+    var living by mutableStateOf(false)
+        private set
     private var loaded = false
 
     fun load(context: android.content.Context) {
@@ -102,11 +105,17 @@ object StyleChoice {
         val prefs = context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE)
         console = prefs.getBoolean("console", false)
         scheme = prefs.getString("scheme", "") ?: ""
+        living = prefs.getBoolean("living", false)
     }
 
     fun set(context: android.content.Context, on: Boolean) {
         console = on
         context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putBoolean("console", on).apply()
+    }
+
+    fun live(context: android.content.Context, on: Boolean) {
+        living = on
+        context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putBoolean("living", on).apply()
     }
 
     /** Settings' appearance (Jon, 2026-12-15): "" to follow Android, "light" (paper) or "dark" (neon); the console style is its own switch. */
@@ -738,7 +747,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         } else if (ready != null && StyleChoice.console) {
                             ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
                         } else if (ready != null && avatar != null) {
-                            Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
+                            if (StyleChoice.living) LivingComic(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
+                            else Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
                         } else {
                             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(shown, key = { it.id }) { ItemRow(it) }

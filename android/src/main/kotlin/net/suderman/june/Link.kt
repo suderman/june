@@ -791,6 +791,30 @@ class Link(private val context: Context) {
         if (send(JSONObject().put("op", "days"), id)) daysRequest = id
     }
 
+    /**
+     * The living comic's days, today and the last one before it, whole: the live view holds only the newest items. Asked for
+     * with each fresh list of days while a scroll shows them. They leave with the rest of the history when what is hidden moves.
+     */
+    var scrollDays: Map<String, JSONArray> by mutableStateOf(emptyMap())
+        private set
+    private val scrollAsks = mutableSetOf<String>()
+    var scrollWanted = false
+        set(on) {
+            if (field == on) return
+            field = on
+            if (on) wantScrollDays() else scrollDays = emptyMap()
+        }
+
+    private fun wantScrollDays() {
+        if (!scrollWanted || today.isEmpty() || status !is LinkStatus.Linked) return
+        val before = days.filter { it.first < today && it.second > 0 }.maxOfOrNull { it.first }
+        // A day that is over does not change.
+        for (date in listOfNotNull(today, before?.takeIf { it !in scrollDays })) {
+            val id = requestId()
+            if (send(JSONObject().put("op", "day").put("date", date), id)) scrollAsks.add(id)
+        }
+    }
+
     fun openDay(date: String) = openDay(date, refresh = false)
 
     private fun openDay(date: String, refresh: Boolean) {
@@ -928,6 +952,8 @@ class Link(private val context: Context) {
     }
 
     private fun clearHistory(discard: Boolean = true) {
+        scrollDays = emptyMap()
+        scrollAsks.clear()
         if (discard) presentation++
         items = emptyList()
         state = ViewState()
@@ -1239,11 +1265,15 @@ class Link(private val context: Context) {
                             daysRequest = ""
                             val list = reply.optJSONArray("days") ?: JSONArray()
                             readDays(list, reply.optString("today"))
+                            wantScrollDays()
                             if (hidden.isNotEmpty()) ticket?.let {
                                 ReadCache.keep(context, it, "days", JSONObject().put("days", list).put("today", today), hidden)
                             }
                         }
-                        "day" -> if (id.isNotEmpty() && id == dayRequest) {
+                        "day" -> if (scrollAsks.remove(id)) {
+                            val date = reply.optString("date").ifEmpty { today }
+                            if (scrollWanted) scrollDays = (scrollDays + (date to (reply.optJSONArray("items") ?: JSONArray()))).toSortedMap().entries.toList().takeLast(2).associate { it.key to it.value }
+                        } else if (id.isNotEmpty() && id == dayRequest) {
                             dayRequest = ""
                             notice = ""
                             if (reply.optBoolean("today") && !reply.has("at")) backToToday()

@@ -1,0 +1,760 @@
+package net.suderman.june
+
+import android.graphics.BitmapShader
+import android.graphics.Matrix
+import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+
+/** The living comic's subtitles and dusk, the same in both schemes, as desktop/Stage.qml has them. */
+private val Dusk = Color(0xFF100C18)
+
+private fun JSONArray?.floats(): FloatArray = FloatArray(this?.length() ?: 0) { this!!.getDouble(it).toFloat() }
+
+/** A drawing of June's: its file and size, her face in it (fractions), and the cels laid over her eyes and mouth. */
+private class Drawing(spec: JSONObject) {
+    val url: String = spec.optString("url")
+    val size = spec.optJSONArray("size").floats()
+    val face = spec.optJSONArray("face").floats()
+    val cels: String = spec.optString("cels")
+    val eyes = spec.optJSONObject("eyes")
+    val mouth = spec.optJSONObject("mouth")
+    override fun equals(other: Any?) = other is Drawing && other.url == url && other.cels == cels
+    override fun hashCode() = url.hashCode()
+
+    /** A cel's file and box: `eyes` half or shut, or a mouth level from 1 to 4. */
+    fun cel(part: JSONObject?, frame: String): Pair<String, FloatArray>? {
+        val file = part?.optJSONObject("frames")?.optString(frame).orEmpty()
+        return if (cels.isEmpty() || file.isEmpty()) null else cels + file to part!!.optJSONArray("box").floats()
+    }
+}
+
+private val Mouths = listOf("", "small", "teeth", "mid", "wide")
+
+/** A damped spring toward 0, as desktop/stage.mjs `spring`. */
+private class Spring(var x: Float = 0f, var v: Float = 0f) {
+    fun step(to: Float, stiffness: Float, damping: Float, dt: Float) {
+        v += ((to - x) * stiffness - v * damping) * dt
+        x += v * dt
+    }
+}
+
+/**
+ * June acting on the phone's stage: what desktop/Stage.qml does with a line, on twos and apart from drawing. The drawing
+ * changes behind a blink, her mouth goes with each subtitle, and she breathes and sways between.
+ */
+private class Acting {
+    var tick by mutableIntStateOf(0)
+    var drawing by mutableStateOf<Drawing?>(null)
+    /** The subtitle up now: an index into the line's cues, -1 for none. */
+    var cue by mutableIntStateOf(-1)
+    var eyes = ""
+    var mouth = 0
+    var breath = 0f
+    var sway = 0f
+    var drift = 0f
+    var headAngle = 0f
+    var headX = 0f
+    var headY = 0f
+    var hopY = 0f
+    var stretch = 1f
+    var crewX = 0f
+    var crewY = 0f
+    var time = 0f
+    private var pending: Drawing? = null
+    private var lids = ArrayDeque<Pair<String, Float>>()
+    private var blinkAt = 2.5f
+    private val hop = Spring()
+    private val tall = Spring()
+    private val hair = Spring()
+    private val nod = Spring()
+    private val flight = Spring()
+
+    /** Change to a drawing: behind a blink when something is acted, else at once. */
+    fun turn(to: Drawing?, act: Boolean) {
+        if (to == null || to == (pending ?: drawing)) return
+        if (!act || drawing == null) { drawing = to; pending = null; lids.clear(); eyes = ""; return }
+        pending = to
+        lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.13f, "swap" to time + 0.13f, "shut" to time + 0.2f, "half" to time + 0.27f))
+    }
+    fun fly() { flight.x = 1f; flight.v = 0f }
+    fun rest() {
+        pending?.let { drawing = it }
+        pending = null; lids.clear(); eyes = ""; mouth = 0; breath = 0f; sway = 0f; drift = 0f; headAngle = 0f; headX = 0f; headY = 0f; hopY = 0f; stretch = 1f; crewX = 0f; crewY = 0f
+        for (s in listOf(hop, tall, hair, nod, flight)) { s.x = 0f; s.v = 0f }
+        tick++
+    }
+
+    /** One drawing of the clock: DT seconds on, her mouth at LEVEL, FACE her face's height; READY says a drawing can be cut to. */
+    fun play(dt: Float, level: Int, face: Float, ready: (Drawing) -> Boolean) {
+        time += dt
+        if (lids.isEmpty() && time > blinkAt) {
+            lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.14f, "half" to time + 0.2f))
+            blinkAt = time + if (Math.random() < 0.15) 0.45f else (2.4 + Math.random() * 3.6).toFloat()
+        }
+        while (lids.isNotEmpty() && time >= lids.first().second) {
+            if (lids.first().first == "swap") {
+                val to = pending
+                if (to != null) {
+                    if (!ready(to)) break
+                    drawing = to; pending = null
+                    hop.x = 0.05f; hop.v = -0.3f; hair.v = 3.5f; tall.x = -0.018f
+                }
+            }
+            lids.removeFirst()
+        }
+        eyes = lids.firstOrNull()?.first?.let { if (it == "swap") "shut" else it } ?: ""
+        mouth = if (pending == null) level else 0
+        // A phone too busy to draw every step still gets there on time.
+        val steps = max(2, kotlin.math.ceil(dt / 0.02f).toInt())
+        val d = dt / steps
+        repeat(steps) {
+            hop.step(0f, 260f, 17f, d); tall.step(0f, 330f, 15f, d)
+            nod.step(if (level >= 3) 0.018f else 0f, 190f, 15f, d)
+            hair.step(-hop.v * 0.5f - nod.v * 1.6f, 60f, 6.5f, d)
+            flight.step(0f, 90f, 13f, d)
+        }
+        val air = 0.5f - 0.5f * cos(time * 2 * PI.toFloat() / 4.4f)
+        breath = face * 0.011f * air
+        // A still with no cels has no chest of its own to move, so the whole of her rises, a very little.
+        stretch = 1 + tall.x + if (drawing?.cels.isNullOrEmpty()) 0.005f * air else 0f
+        hopY = face * hop.x
+        headAngle = 0.007f * sin(time * 0.83f) + nod.x * 0.35f
+        headY = face * nod.x
+        headX = face * 0.004f * sin(time * 0.61f + 1)
+        sway = face * 0.02f * hair.x
+        drift = face * 0.012f * sin(time * 1.35f)
+        crewX = -flight.x
+        crewY = 0.035f * sin(time * 2.3f)
+        tick++
+    }
+}
+
+/**
+ * desktop/stage-figure.frag in Android's shading language, over the whole stage: `motion` says how much of each spot
+ * follows her head (red), sways as hair (green) and rises with a breath (blue). All in the stage's own pixels.
+ */
+private const val BEND = """
+uniform shader source;
+uniform shader motion;
+uniform float2 origin; uniform float2 size; uniform float2 pivot; uniform float2 headShift; uniform float2 bounds;
+uniform float headAngle; uniform float breath; uniform float sway; uniform float drift;
+half4 main(float2 at) {
+    float2 p = at - origin;
+    float2 uv = p / size;
+    float3 m = motion.eval(p).rgb;
+    p.x -= m.g * (sway + drift * sin(6.2831853 * (uv.y * 1.7 - 0.15 * uv.x) + drift));
+    p.y += breath * m.b;
+    p -= headShift * m.r;
+    float a = -headAngle * m.r;
+    float2 q = p - pivot;
+    p = pivot + float2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
+    return source.eval(clamp(p + origin, float2(0.5), bounds - 0.5));
+}
+"""
+
+/** June in her room, acting out the line in SCENE (living.mjs scene), with its words under her as subtitles. */
+@Composable
+private fun Stage(scene: JSONObject, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, modifier: Modifier) {
+    val density = LocalDensity.current.density
+    val place = stand.getJSONObject("place")
+    val room = stand.getJSONObject("scene")
+    val face = place.getDouble("face").toFloat() * density
+    val faceX = place.getDouble("faceX").toFloat() * density
+    val faceY = place.getDouble("faceY").toFloat() * density
+    val listening = remember(scene.optJSONObject("listening")?.toString()) { scene.optJSONObject("listening")?.let(::Drawing) }
+    val wanted = remember(scene.optJSONObject("pose")?.toString()) { scene.optJSONObject("pose")?.let(::Drawing) }
+    // Her pictures by url: the stills of the drawings in use, and the cels and motion map of those that have them.
+    val art = remember(avatar, artVersion) { androidx.compose.runtime.mutableStateMapOf<String, ImageBitmap>() }
+    val want = listOfNotNull(listening, wanted, acting.drawing).distinct()
+    LaunchedEffect(want, face, artVersion) {
+        for (d in want) {
+            val unit = face / (d.face[3] * d.size[1])
+            if (d.url !in art) avatar.pose(d.url, IntSize((d.size[0] * unit).toInt(), (d.size[1] * unit).toInt()))?.let { art[d.url] = it }
+            if (d.cels.isEmpty()) continue
+            val files = listOf(d.eyes, d.mouth).flatMap { part -> part?.optJSONObject("frames")?.let { f -> f.keys().asSequence().map { d.cels + f.getString(it) }.toList() } ?: emptyList() } + "${d.cels}motion.png"
+            for (file in files) if (file !in art) avatar.whole(file)?.let { art[file] = it }
+        }
+        // Those no longer in use are let go.
+        val keep = want.flatMap { d -> listOf(d.url, d.cels) }.filter { it.isNotEmpty() }
+        art.keys.toList().forEach { key -> if (keep.none { key == it || key.startsWith(it) }) art.remove(key) }
+    }
+    val ready: (Drawing) -> Boolean = { it.url in art }
+    val line = scene.optString("line")
+    val playing = scene.optBoolean("play")
+    var acted by remember { mutableStateOf("") }
+    var crewed by remember { mutableStateOf("") }
+    LaunchedEffect(line, wanted) {
+        val act = playing && moving && acted.isNotEmpty()
+        acted = line
+        acting.turn(wanted, act)
+        val crew = scene.optJSONObject("crew")?.optString("name").orEmpty() + scene.optJSONObject("crew")?.optString("harness").orEmpty()
+        if (act && crew.isNotEmpty() && crew != crewed) acting.fly()
+        crewed = crew
+    }
+    val cues = scene.optJSONArray("cues") ?: JSONArray()
+    val cue = cues.optJSONObject(acting.cue)
+    val dots by remember { androidx.compose.runtime.derivedStateOf { 1 + (acting.tick / 8) % 3 } }
+    val june = scene.optString("who") == "june"
+    val level = androidx.compose.runtime.rememberUpdatedState { since: Float ->
+        val murmur = if (june) cue?.optJSONArray("murmur") else null
+        murmur?.optInt((since * 12).toInt(), 0) ?: 0
+    }
+    var since by remember { mutableStateOf(0f) }
+    LaunchedEffect(acting.cue, line) { since = acting.time }
+    LaunchedEffect(moving, face) {
+        if (!moving) { acting.rest(); return@LaunchedEffect }
+        var was = 0L
+        while (true) {
+            // Twenty-four drawings a second, however fast the screen is, and none while it is off.
+            delay(38)
+            withFrameNanos { now ->
+                val dt = if (was == 0L) 0.041f else ((now - was) / 1e9f).coerceIn(0f, 0.5f)
+                was = now
+                acting.play(dt, level.value(acting.time - since), face, ready)
+            }
+        }
+    }
+    Box(modifier.clipToBounds().background(Style.color(room.getString("ground")))) {
+        SceneView(room, avatar, artVersion)
+        val figure = room.getJSONObject("figure")
+        val filter = remember(room.getString("grade"), figure.toString()) { figureFilter(room) }
+        val shader = remember { RuntimeShader(BEND) }
+        val drawing = acting.drawing ?: wanted
+        val still = drawing?.let { art[it.url] }
+        val map = drawing?.takeIf { it.cels.isNotEmpty() }?.let { art["${it.cels}motion.png"] }
+        if (drawing != null && still != null) {
+            val unit = face / (drawing.face[3] * drawing.size[1])
+            val w = drawing.size[0] * unit
+            val h = drawing.size[1] * unit
+            val x = faceX - (drawing.face[0] + drawing.face[2] / 2) * w
+            val y = faceY - (drawing.face[1] + drawing.face[3] / 2) * h
+            if (map != null) remember(map, w, h) {
+                shader.setInputBuffer("motion", BitmapShader(map.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                    filterMode = BitmapShader.FILTER_MODE_LINEAR
+                    setLocalMatrix(Matrix().apply { setScale(w / map.width, h / map.height) })
+                })
+            }
+            Canvas(
+                Modifier.fillMaxSize().graphicsLayer {
+                    acting.tick
+                    clip = true
+                    transformOrigin = TransformOrigin(faceX / size.width, 1f)
+                    scaleX = 2 - acting.stretch; scaleY = acting.stretch; translationY = acting.hopY
+                    renderEffect = if (map == null || !moving) null else {
+                        shader.setFloatUniform("origin", x, y)
+                        shader.setFloatUniform("size", w, h)
+                        shader.setFloatUniform("bounds", size.width, size.height)
+                        // The base of her neck, where her head turns.
+                        shader.setFloatUniform("pivot", (drawing.face[0] + drawing.face[2] / 2) * w, (drawing.face[1] + drawing.face[3] * 1.25f) * h)
+                        shader.setFloatUniform("headShift", acting.headX, acting.headY)
+                        shader.setFloatUniform("headAngle", acting.headAngle)
+                        shader.setFloatUniform("breath", acting.breath)
+                        shader.setFloatUniform("sway", acting.sway)
+                        shader.setFloatUniform("drift", acting.drift)
+                        RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
+                    }
+                },
+            ) {
+                acting.tick
+                drawImage(still, dstOffset = IntOffset(x.toInt(), y.toInt()), dstSize = IntSize(w.toInt(), h.toInt()), colorFilter = filter)
+                for (cel in listOf(drawing.cel(drawing.eyes, acting.eyes), drawing.cel(drawing.mouth, Mouths[acting.mouth]))) {
+                    val (file, box) = cel ?: continue
+                    art[file]?.let { drawImage(it, dstOffset = IntOffset((x + box[0] * unit).toInt(), (y + box[1] * unit).toInt()), dstSize = IntSize((box[2] * unit).toInt(), (box[3] * unit).toInt()), colorFilter = filter) }
+                }
+            }
+        }
+        scene.optJSONObject("crew")?.let { crew ->
+            val size = place.getDouble("crew").toFloat()
+            // Hovering where it was put, by its middle, or flying in from the left.
+            Box(Modifier.offset((place.getDouble("crewX") - size * 0.75).dp, (place.getDouble("crewY") - size * 0.7).dp).graphicsLayer {
+                acting.tick
+                translationX = acting.crewX * size * 2.2f * density; translationY = (acting.crewY * size + acting.crewX * 40) * density
+            }) { Clanker(crew, size, scene.optBoolean("crewSpeaks"), avatar, palette, filter) }
+        }
+        val slot = place.getJSONObject("slot")
+        val size = place.getDouble("size").toFloat()
+        val words = cue?.optString("words").orEmpty()
+        if (words.isNotEmpty() || working.isNotEmpty()) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((place.getDouble("size") + slot.getDouble("h") + 12).dp)
+                    .background(Brush.verticalGradient(0f to Dusk.copy(alpha = 0f), 0.4f to Dusk.copy(alpha = 0.35f), 1f to Dusk.copy(alpha = 0.65f))),
+            )
+            val at = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = slot.getDouble("w").dp)
+            if (words.isNotEmpty()) {
+                val style = when (scene.optString("who")) {
+                    "clanker" -> TextStyle(fontFamily = Style.robot, fontSize = (size * 1.28f).sp, color = Style.color(scene.getJSONObject("crew").getString("subtitle")))
+                    "user" -> TextStyle(fontFamily = Style.caption, fontSize = size.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB4CCFF))
+                    else -> TextStyle(fontFamily = Style.lettering, fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFFF6E4))
+                }
+                Lettered(words, style, at)
+            } else Lettered(working + " " + ".".repeat(dots), TextStyle(fontFamily = Style.lettering, fontSize = (size * 0.86f).sp, fontStyle = FontStyle.Italic, color = Color(0xFFD6CFDC)), at)
+        }
+        Box(Modifier.fillMaxSize().border(3.dp, if (palette.neon) palette.balloonLine else Style.ink))
+    }
+}
+
+/** Words outlined in dusk, so they read over anything, on lines of about the same length. */
+@Composable
+private fun Lettered(words: String, style: TextStyle, modifier: Modifier) {
+    val even = style.copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Heading, lineHeight = style.fontSize * 1.32f)
+    Box(modifier) {
+        Text(words, style = even.copy(color = Dusk, drawStyle = Stroke(width = 5f, join = androidx.compose.ui.graphics.StrokeJoin.Round)), maxLines = 2, modifier = Modifier.clearAndSetSemantics { })
+        Text(words, style = even, maxLines = 2)
+    }
+}
+
+/** A clanker's drawing SIZE dp wide in the body, mirrored to face June, over its name; live, with its noise. */
+@Composable
+private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avatar, palette: Style.Palette, filter: ColorFilter? = null) {
+    val density = LocalDensity.current.density
+    val url = crew.optString("url")
+    val full = crew.optJSONArray("size").floats()
+    val body = crew.optJSONArray("body").floats()
+    val unit = size / body[2]
+    val tall = unit * full[1] / full[0]
+    val image by produceState<ImageBitmap?>(null, avatar, url) { value = if (url.isEmpty()) null else avatar.pose(url, IntSize((unit * density).toInt(), (tall * density).toInt())) }
+    val turned = crew.optBoolean("turned")
+    // Its arms and rotor reach past its body, by a quarter each side and a fifth above.
+    Column(Modifier.width((size * 1.5f).dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size((size * 1.5f).dp, (size * 0.18f + tall * body[3]).dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val picture = image ?: return@Canvas
+                val left = (size * 0.25f - (if (turned) 1 - body[0] - body[2] else body[0]) * unit) * density
+                val top = (size * 0.18f - body[1] * tall) * density
+                val dst = IntSize((unit * density).toInt(), (tall * density).toInt())
+                drawContext.transform.scale(if (turned) -1f else 1f, 1f, Offset(left + dst.width / 2f, 0f))
+                drawImage(picture, dstOffset = IntOffset(left.toInt(), top.toInt()), dstSize = dst, colorFilter = filter)
+            }
+            val sound = crew.optString("sound")
+            if (noisy && sound.isNotEmpty()) Text(
+                sound, Modifier.align(Alignment.BottomCenter).graphicsLayer(rotationZ = -5f), maxLines = 1, softWrap = false,
+                style = TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(18f, size * 0.3f).sp, color = Style.color(crew.getJSONObject("look").optString("sound", "#555555")),
+                    shadow = androidx.compose.ui.graphics.Shadow(if (palette.neon) Color(0xFF0E0B18) else Color(0xFFFFFCF5), blurRadius = 4f)),
+            )
+        }
+        Text(
+            crew.optString("name"), Modifier.padding(top = 2.dp).background(palette.surface, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp),
+            style = TextStyle(fontFamily = Style.robot, fontSize = 15.sp, color = palette.surfaceInk), maxLines = 1,
+        )
+    }
+}
+
+/**
+ * June's conversation as the living comic, in the strip's place while this phone's setting is on: yesterday and today as one
+ * scroll of messages, and her live scene at its foot. The rules are the desktop's (android/js/living.mjs); it makes no sound
+ * of its own, and a line's Play is the strip's.
+ */
+@Composable
+internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, modifier: Modifier = Modifier) {
+    val stamp = link.pictureStamp
+    val base = link.attachedPath
+    val attachments = remember(avatar, stamp, base, link.keepPictures) { stamp?.let { avatar.attachments(it, base, link.keepPictures) } }
+    val art = rememberArt(link, decisions, avatar)
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val acting = remember { Acting() }
+    var filter by remember { mutableStateOf("") }
+    var finding by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var ids by remember { mutableStateOf(listOf<String>()) }
+    val rows = remember { androidx.compose.runtime.mutableStateMapOf<String, JSONObject>() }
+    var scene by remember { mutableStateOf<JSONObject?>(null) }
+    var working by remember { mutableStateOf("") }
+    // Lines that have just been said, each with its turn among those that came together.
+    val coming = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+    // The reader is in the present: the page stays with its end whatever grows. A hand on the page decides, nothing else.
+    var atFoot by remember { mutableStateOf(true) }
+    var lit by remember { mutableStateOf("") }
+    var reading by remember { mutableStateOf(false) }
+    val sorting = filter.isNotEmpty() || query.isNotBlank()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    // The whole talk again. The field lets go first: taken away with the focus on it, it would pass that to the next page's.
+    fun whole() { focus.clearFocus(); filter = ""; finding = false; query = "" }
+
+    LaunchedEffect(art) { if (art > 0) avatar.cels()?.let { decisions.callOrNull("living.setCels", it) } }
+    androidx.compose.runtime.DisposableEffect(link) { link.scrollWanted = true; onDispose { link.scrollWanted = false } }
+    val days = link.scrollDays
+    LaunchedEffect(decisions, days, art) {
+        decisions.callOrNull("living.day", "", null)
+        for ((date, items) in days) decisions.callOrNull("living.day", date, items)
+        reading = true
+    }
+    // This screen's own place in the engine, 0 until it has one.
+    var screen by remember(decisions) { mutableIntStateOf(0) }
+    LaunchedEffect(decisions) {
+        try { screen = decisions.callOrNull("living.open")?.toIntOrNull() ?: 0; kotlinx.coroutines.awaitCancellation() }
+        finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { if (screen > 0) decisions.callOrNull("living.close", screen) } }
+    }
+    val past = link.past
+    val how = JSONObject().put("past", past?.date ?: "").put("today", link.today).put("attached", "").put("dark", palette.neon)
+        .put("filter", filter).put("finding", finding).put("query", query)
+    LaunchedEffect(art, screen, reading, days, link.shownItems, link.shownState, how.toString()) {
+        // What a read hands over it does not hand over again, so one begun is seen through though a newer one waits.
+        if (art > 0 && screen > 0 && reading) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) read@{
+            val text = decisions.callOrNull("living.read", screen, JSONArray(link.shownItems.map { it.raw }), how.put("now", System.currentTimeMillis()).put("state", link.shownState.raw)) ?: return@read
+            val read = JSONObject(text)
+            val changed = read.getJSONObject("rows")
+            val order = read.getJSONArray("ids").let { a -> List(a.length()) { a.getString(it) } }
+            val had = ids
+            for (id in changed.keys()) rows[id] = changed.getJSONObject(id)
+            // A few new lines at the end come in one after another; a whole stretch of talk is simply there.
+            val added = if (had.isEmpty() || sorting) emptyList() else order.takeLastWhile { it != had.last() }
+            if (moving && atFoot && added.size in 1..6 && had.last() in order) added.forEachIndexed { i, id -> coming[id] = i }
+            ids = order
+            rows.keys.toList().forEach { if (it !in changed.keys().asSequence().toSet() && it !in order.toHashSet()) rows.remove(it) }
+            scene = read.optJSONObject("stage")
+            working = read.optString("working")
+            if (atFoot || had.isEmpty()) list.requestScrollToItem(order.size)
+        }
+    }
+    // What she says goes by at reading speed, whether or not her picture is in sight.
+    val line = scene?.takeIf { it.optBoolean("play") }?.optString("line").orEmpty()
+    LaunchedEffect(line) {
+        acting.cue = -1
+        if (line.isEmpty()) return@LaunchedEffect
+        delay(if (moving) 380 else 60)
+        val from = withFrameNanos { it }
+        while (true) {
+            val said = (withFrameNanos { it } - from) / 1e9
+            val now = scene ?: break
+            val cues = now.optJSONArray("cues") ?: JSONArray()
+            var at = -1
+            for (i in 0 until cues.length()) if (cues.getJSONObject(i).getDouble("at") <= said + 0.05) at = i
+            acting.cue = at
+            val end = if (cues.length() > 0) cues.getJSONObject(cues.length() - 1).getDouble("until") else 0.0
+            if (!now.optBoolean("writing") && said >= max(end, 0.9)) {
+                acting.cue = -1
+                decisions.callOrNull("living.ended", screen)?.let { if (it != "null") scene = JSONObject(it) }
+                break
+            }
+            delay(60)
+        }
+    }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollForward }.collect { (hand, more) -> if (hand) atFoot = !more }
+    }
+    // Back leaves a list of finds before it leaves June, and a day opens whole.
+    if (sorting || finding) androidx.activity.compose.BackHandler { whole(); atFoot = true }
+    LaunchedEffect(link.landing) { whole() }
+    var landed by remember { mutableIntStateOf(-1) }
+    var goingTo by remember { mutableStateOf("") }
+    fun land(id: String) {
+        val at = ids.indexOf(id)
+        if (at < 0) return
+        atFoot = false; lit = id
+        scope.launch { list.scrollToItem(at, -120); atFoot = !list.canScrollForward; delay(2600); if (lit == id) lit = "" }
+    }
+    // From a list of finds or the hours: once the whole talk is back.
+    LaunchedEffect(goingTo, ids, sorting) { if (goingTo.isNotEmpty() && !sorting && goingTo in ids && ids.size > 1) { val to = goingTo; goingTo = ""; land(to) } }
+    // Land once on each day the link opens: on its end, or on the moment that was asked for.
+    LaunchedEffect(link.landing, ids) {
+        if (landed == link.landing || ids.isEmpty()) return@LaunchedEffect
+        val moment = past?.at.orEmpty()
+        if (moment.isNotEmpty() && moment !in ids) return@LaunchedEffect
+        landed = link.landing
+        if (moment.isEmpty()) { atFoot = true; list.scrollToItem(ids.size) } else land(moment)
+    }
+
+    var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
+    val openMedia = LocalOpenMedia.current
+    CompositionLocalProvider(
+        LocalPictures provides Pictures(attachments) { set, at ->
+            val item = set.getOrNull(at)
+            if (openMedia != null && item != null && item.note == null && item.kind in setOf("picture", "pdf", "video", "audio", "file")) openMedia(set, at) else viewing = set to at
+        },
+        LocalArtifactPreview provides { viewing = listOf(it) to 0 },
+        LocalPalette provides palette,
+    ) {
+        Column(modifier) {
+            Bar(filter, finding, query, atFoot && !sorting && !finding, { decisions.callOrNull("living.hours", screen) }, palette, onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; atFoot = true },
+                onFind = { whole(); finding = it; atFoot = true }, onQuery = { query = it }, onHour = { whole(); goingTo = it })
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val width = maxWidth.value
+                val tall = maxHeight.value
+                // Near square where there is height for it; the last words peek over it, and the rest are a short swipe away.
+                val picture = minOf(width * 0.95f, tall * 0.78f).coerceAtLeast(150f)
+                val minute by produceState(System.currentTimeMillis()) { while (true) { delay(60_000); value = System.currentTimeMillis() } }
+                val stand by produceState<JSONObject?>(null, art, screen, width, picture, minute, palette.neon, past?.date) {
+                    if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, width.toDouble(), picture.toDouble(), minute.toDouble(), if (past != null) 12 else -1, link.state.raw.optJSONObject("sky"), palette.neon)?.let { value = JSONObject(it) }
+                }
+                LazyColumn(Modifier.fillMaxSize().onSizeChanged { if (atFoot) list.requestScrollToItem(ids.size) }, state = list) {
+                    items(ids, key = { it }) { id ->
+                        rows[id]?.let { row ->
+                            Entering(coming[id], row.optString("who"), moving, done = { coming.remove(id) }, grown = { if (atFoot) list.requestScrollToItem(ids.size) }) {
+                                Box {
+                                    Line(row, link, decisions, avatar, palette, lit == id, width)
+                                    // In a list of finds, a line goes to where it was said.
+                                    if (sorting) Box(Modifier.matchParentSize().semantics { contentDescription = row.optString("text") }.clickable(onClickLabel = "Go to where this was said") { goingTo = id; whole() })
+                                }
+                            }
+                        }
+                    }
+                    item(key = "stage") {
+                        val s = scene
+                        val at = stand
+                        if (!sorting && s != null && at != null) Stage(s, working, at, acting, avatar, art, palette, moving, Modifier.fillMaxWidth().height(picture.dp))
+                        else Box(Modifier.fillMaxWidth().height(1.dp))
+                    }
+                }
+                if (sorting && ids.isEmpty()) Text("Nothing here.", Modifier.align(Alignment.Center), color = palette.muted, style = palette.type.body)
+                if (!atFoot && !sorting) Key("Now", strong = true, palette, Modifier.align(Alignment.BottomEnd).padding(12.dp)) { atFoot = true; scope.launch { list.scrollToItem(ids.size) } }
+            }
+        }
+    }
+    viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
+}
+
+/** A new line makes its own room, so the page slides up for it, and pops out of its speaker's own corner. TURN is null for one already there. */
+@Composable
+private fun Entering(turn: Int?, who: String, moving: Boolean, done: () -> Unit, grown: () -> Unit, content: @Composable () -> Unit) {
+    val room = remember { Animatable(if (turn != null && moving) 0f else 1f) }
+    val pop = remember { Animatable(if (turn != null && moving) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (room.value == 1f) return@LaunchedEffect
+        delay(turn!! * 160L)
+        launch { pop.animateTo(1f, tween(380, easing = androidx.compose.animation.core.CubicBezierEasing(0.34f, 1.7f, 0.64f, 1f))) }
+        room.animateTo(1f, tween(if (who == "clanker") 460 else 260)) { grown() }
+        grown(); done()
+    }
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, (placeable.height * room.value).toInt()) { placeable.place(0, 0) }
+        }.then(if (who == "clanker" && room.value < 1f) Modifier.clipToBounds() else Modifier).graphicsLayer {
+            val v = pop.value
+            if (who != "clanker" && who != "note") { transformOrigin = TransformOrigin(if (who == "user") 1f else 0f, 1f); scaleX = 0.7f + 0.3f * v; scaleY = scaleX }
+            alpha = (v * 2.4f).coerceIn(0f, 1f)
+        },
+    ) { content() }
+}
+
+@Composable
+private fun Key(label: String, strong: Boolean, palette: Style.Palette, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    Text(
+        label, modifier.clip(shape).background(if (strong) palette.pageInk else palette.surface).border(1.5.dp, palette.line, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 11.dp, vertical = 7.dp),
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (strong) palette.page else palette.surfaceInk), maxLines = 1,
+    )
+}
+
+/** Above the scroll: the hours to go to, and what to show. */
+@Composable
+private fun Bar(filter: String, finding: Boolean, query: String, present: Boolean, hoursOf: suspend () -> String?, palette: Style.Palette, onFilter: (String) -> Unit, onFind: (Boolean) -> Unit, onQuery: (String) -> Unit, onHour: (String) -> Unit) {
+    var hours by remember { mutableStateOf<JSONArray?>(null) }
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (finding) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            Box(Modifier.weight(1f).background(palette.surface, RoundedCornerShape(18.dp)).border(1.5.dp, palette.line, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                if (query.isEmpty()) Text("find words", style = palette.type.body.copy(color = palette.muted))
+                BasicTextField(query, onQuery, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, textStyle = palette.type.body.copy(color = palette.surfaceInk), cursorBrush = SolidColor(palette.surfaceInk))
+            }
+            Key("Close", false, palette) { onFind(false) }
+        } else {
+            Box(Modifier.weight(1f)) {
+                Text(
+                    (if (present) "Now" else "Hours") + " ▾", Modifier.clickable(role = Role.Button) { scope.launch { hours = hoursOf()?.let { JSONArray(it) } } }.padding(vertical = 8.dp),
+                    style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.pageInk),
+                )
+                androidx.compose.material3.DropdownMenu(hours != null, { hours = null }) {
+                    val all = hours ?: JSONArray()
+                    for (i in all.length() - 1 downTo 0) {
+                        val h = all.getJSONObject(i)
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Column { Text("${h.optString("day")}, ${h.optString("hour")} · ${h.optInt("count")}", fontWeight = FontWeight.Bold); Text(h.optString("text"), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                            onClick = { hours = null; onHour(h.getString("id")) },
+                        )
+                    }
+                }
+            }
+            for ((name, kind) in listOf("Files" to "files", "Yours" to "yours", "Crew" to "crew")) Key(name, filter == kind, palette) { onFilter(kind) }
+            Key("Find", false, palette) { onFind(true) }
+        }
+    }
+}
+
+/** One line of the scroll: the user's note, June's words or a clanker's printout, with its files and its time. */
+@Composable
+private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, lit: Boolean, width: Float) {
+    val who = row.optString("who")
+    val his = who == "user"
+    val text = row.optString("text")
+    val most = minOf(560f, width * if (his) 0.76f else 0.86f)
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        row.optString("day").takeIf { it.isNotEmpty() }?.let { day ->
+            Row(Modifier.fillMaxWidth().height(38.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f).height(1.5.dp).background(palette.rule))
+                Text(day, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.pageInk))
+                Box(Modifier.weight(1f).height(1.5.dp).background(palette.rule))
+            }
+        }
+        if (who == "note") {
+            Text((if (row.optBoolean("failed")) "June's reply failed: " else "") + text, Modifier.fillMaxWidth().padding(horizontal = 20.dp), textAlign = TextAlign.Center,
+                style = TextStyle(fontFamily = Style.caption, fontSize = 13.sp, color = if (row.optBoolean("failed")) palette.accent else palette.muted))
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth().then(if (lit) Modifier.border(3.dp, palette.noteLine, RoundedCornerShape(16.dp)) else Modifier), horizontalArrangement = if (his) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+            if (his) Time(row, link, palette)
+            val artifact = row.optJSONObject("artifact")
+            when {
+                artifact != null -> Box(Modifier.widthIn(max = most.dp).heightIn(max = 300.dp)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth()) }
+                who == "clanker" -> {
+                    Clanker(row.getJSONObject("crew"), 40f, false, avatar, palette)
+                    Printed(text, row.getJSONObject("crew").getJSONObject("look"), decisions, Modifier.padding(start = 2.dp).weight(1f, fill = false))
+                }
+                else -> Column(
+                    Modifier.widthIn(max = most.dp).background(if (his) palette.noteFill else palette.balloon, RoundedCornerShape(16.dp))
+                        .border(if (his) 1.5.dp else 2.5.dp, if (his) palette.noteLine else palette.balloonLine, RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (text.isNotEmpty()) androidx.compose.foundation.text.selection.SelectionContainer {
+                        if (his) Text(text, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = palette.noteInk))
+                        else Text(juneText(row, palette), style = TextStyle(fontFamily = Style.lettering, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = palette.balloonInk))
+                    }
+                    row.optJSONArray("files")?.let { Files(it, palette) }
+                }
+            }
+            if (!his) Time(row, link, palette)
+        }
+    }
+}
+
+/** A clanker's report as it prints it, on torn paper sized to its words. */
+@Composable
+private fun Printed(text: String, look: JSONObject, decisions: Decisions, modifier: Modifier) {
+    val density = LocalDensity.current.density
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var line by remember { mutableStateOf(0f) }
+    val sheet by produceState<JSONObject?>(null, size, line, look.toString()) {
+        if (size.width > 0) decisions.callOrNull("living.printout", (size.width / density).toDouble(), (size.height / density).toDouble(), line.toDouble(), look.optString("stripe").isNotEmpty())?.let { value = JSONObject(it) }
+    }
+    Box(modifier.onSizeChanged { size = it }) {
+        val at = sheet
+        Box(Modifier.matchParentSize()) {
+            if (at == null) Box(Modifier.fillMaxSize().background(Style.color(look.optString("fill")), RoundedCornerShape(6.dp)))
+            else { Outline(at.getString("path"), Style.color(look.optString("fill")), 2.5f, Style.color(look.optString("line"))); at.optJSONObject("paper")?.let { Printout(it, look) } }
+        }
+        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.padding(horizontal = 24.dp, vertical = 15.dp)) {
+            Text(text, style = TextStyle(fontFamily = Style.robot, fontSize = 20.sp, color = Style.color(look.optString("ink"))), onTextLayout = { line = (it.getLineBottom(0) - it.getLineTop(0)) / density })
+        }
+    }
+}
+
+/** A line's time; where this phone can say the line, the button that does, and stops it. */
+@Composable
+private fun Time(row: JSONObject, link: Link, palette: Style.Palette) {
+    val gesture = if (row.optString("who") == "user") null else speechGesture(link, row.optString("id"))
+    val sounding = gesture != null && gesture.active
+    Text(
+        (if (gesture == null) "" else if (gesture.action == "Pause") "❚❚ " else if (gesture.action == "Stop") "■ " else "▸ ") + row.optString("time"),
+        Modifier.then(if (gesture == null) Modifier else Modifier.semantics { contentDescription = "${gesture.action} reply" }.clickable(role = Role.Button) { link.speech.replay(gesture) }).padding(horizontal = 6.dp, vertical = 8.dp),
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (sounding) palette.accent else palette.muted), maxLines = 1, softWrap = false,
+    )
+}
+
+/** What came with a message: its pictures side by side, and a card for each other file. */
+@Composable
+private fun Files(files: JSONArray, palette: Style.Palette) {
+    val pictures = LocalPictures.current
+    val all = (0 until files.length()).map { files.getJSONObject(it) }
+    val set = all.map { Previewing(it.optString("preview", "file"), it.getString("path"), it.optString("name").ifEmpty { "picture" }) }
+    val shots = all.indices.filter { all[it].optString("preview") == "picture" }
+    if (shots.isNotEmpty()) @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (i in shots) {
+            val image by produceState<ImageBitmap?>(null, set[i].path, pictures?.attachments) { value = pictures?.attachments?.image(set[i].path) }
+            Box(Modifier.size(if (shots.size == 1) 180.dp else 96.dp).clip(RoundedCornerShape(8.dp)).background(palette.field).clickable(onClickLabel = "Open the picture") { pictures?.open?.invoke(set, i) }) {
+                image?.let { androidx.compose.foundation.Image(it, all[i].optString("name").ifEmpty { "picture" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
+        }
+    }
+    for (i in all.indices) if (i !in shots) Row(
+        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).background(palette.fileCardFill).border(1.5.dp, palette.fileCardLine, RoundedCornerShape(8.dp))
+            .clickable(enabled = !all[i].optBoolean("expired"), onClickLabel = "Open the file") { pictures?.open?.invoke(set, i) }.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Text(all[i].optString("name") + if (all[i].optBoolean("expired")) " · no longer kept" else "", style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = palette.balloonInk), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+}

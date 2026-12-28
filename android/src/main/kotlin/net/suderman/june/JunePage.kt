@@ -106,6 +106,13 @@ fun JunePage(link: Link, decisions: Decisions, palette: Style.Palette, tab: Stri
                             }
                             LensSwitch(listOf("off", "on"), if (StyleChoice.console) 1 else 0) { i -> StyleChoice.set(context, i == 1) }
                         }
+                        if (!p.console) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("living comic (trial)", style = p.type.row.copy(color = p.pageInk))
+                                Text("one scroll, with June acting at its foot", style = p.type.meta.copy(color = p.muted))
+                            }
+                            LensSwitch(listOf("off", "on"), if (StyleChoice.living) 1 else 0) { i -> StyleChoice.live(context, i == 1) }
+                        }
                     }
                 }
             }

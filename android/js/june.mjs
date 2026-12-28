@@ -16,6 +16,7 @@ import * as scenery from "../../desktop/scenery.mjs";
 import * as page from "../../desktop/june-page.mjs";
 import * as terminal from "../../desktop/terminal.mjs";
 import * as strip from "../../desktop/strip.mjs";
+import { living as livingComic } from "./living.mjs";
 
 export { board, clankers, compose, evidence, heading, light, live, looks, page, scenery, strip, terminal };
 
@@ -25,6 +26,9 @@ let poses = [];
 let rooms = { rooms: [], plates: [], props: [] };
 // The workers' clankers from every set, merged as the desktop client merges them.
 let companions = null;
+
+/** The living comic (living.mjs), from the same art. */
+export const living = livingComic(() => ({ poses, rooms, companions }));
 
 /**
  * Read the avatar sets: the app's base set, and the daemon's (Jon's art) when it has one, which wins where both name a
