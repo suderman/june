@@ -684,7 +684,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 }
             }
         }
-        if (!fromSheet) PowerMicrophone {
+        if (!fromSheet) MicrophoneKeys {
             juneSheet = ""
             if (onDays) juneToChat()
             if (boards && board != chatPage) link.requested = "chat" to ""

@@ -386,7 +386,7 @@ internal class PhoneMicrophone(context: Context, private val headset: Headset? =
 
     private val manager = context.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
-    private var end: (() -> Unit)? = null
+    @Volatile private var end: (() -> Unit)? = null
 
     // Dictating is started only once Jon has allowed the microphone (ComposeBar.kt); without that it does not open.
     @SuppressLint("MissingPermission")
@@ -444,6 +444,7 @@ internal class PhoneMicrophone(context: Context, private val headset: Headset? =
                 now.recorder = made
                 if (made.state != AudioRecord.STATE_INITIALIZED) return@thread stop("The microphone did not open.")
                 silenced.session = made.audioSessionId
+                if (end !== mine) return@thread
                 made.startRecording()
                 if (headset != null) {
                     val began = SystemClock.elapsedRealtime()

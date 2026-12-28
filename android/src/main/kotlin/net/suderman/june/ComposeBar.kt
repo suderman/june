@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -329,16 +330,18 @@ private fun BarLayout(text: String, content: @Composable () -> Unit) {
     }
 }
 
-/** A power hold over the full screen acts immediately, even if the chat bar has yet to scroll into view. */
+/** Only the resumed full screen owns these shortcuts. A volume hold never waits for a permission answer. */
 @Composable
-internal fun PowerMicrophone(showChat: () -> Unit) {
+internal fun MicrophoneKeys(showChat: () -> Unit) {
+    val activity = androidx.activity.compose.LocalActivity.current as ConversationActivity
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val show by androidx.compose.runtime.rememberUpdatedState(showChat)
     val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
     val screen = context.getSystemService(android.os.PowerManager::class.java)
     fun unlocked() = screen.isInteractive && !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked
-    fun ready() = Outbox.draft.isEmpty() && Outbox.items.isEmpty() && Ear.installed(context) && !Dictation.recording
+    fun empty() = Outbox.draft.isEmpty() && Outbox.items.isEmpty()
+    fun ready() = empty() && Ear.installed(context) && !Dictation.recording
 
     // A permission answer can arrive before resume, or after leaving the screen. It can only start, never send.
     var asking by remember { mutableStateOf(false) }
@@ -353,7 +356,18 @@ internal fun PowerMicrophone(showChat: () -> Unit) {
         onStopOrDispose { asking = false }
     }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val audio = context.getSystemService(AudioManager::class.java)
+        val volume = VolumeTalk(Dictation.of(context), allowed = {
+            !asking && !activity.isFinishing && view.hasWindowFocus() && unlocked() && empty() && audio.mode == AudioManager.MODE_NORMAL &&
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }, ready = {
+            Ear.installed(context) && !Dictation.recording && Dictation.shown(context) === Dictation.of(context)
+        }, show = { show() })
+        val calls = AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) volume.interrupt() }
+        audio.addOnModeChangedListener(context.mainExecutor, calls)
+        activity.volume = volume
         val handle: () -> Unit = handle@{
+            if (volume.pressed) return@handle
             if (asking || !view.hasWindowFocus() || !unlocked()) return@handle
             val message = Dictation.shown(context)
             message.power {
@@ -367,7 +381,12 @@ internal fun PowerMicrophone(showChat: () -> Unit) {
             }
         }
         ConversationActivity.power = handle
-        onPauseOrDispose { if (ConversationActivity.power === handle) ConversationActivity.power = null }
+        onPauseOrDispose {
+            volume.interrupt()
+            activity.volume = null
+            audio.removeOnModeChangedListener(calls)
+            if (ConversationActivity.power === handle) ConversationActivity.power = null
+        }
     }
 }
 
@@ -406,7 +425,8 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", Modifier.clearAndSetSemantics {}, style = style.copy(color = palette.muted)) }
         BasicText("%d:%02d".format(seconds / 60, seconds % 60), Modifier.padding(horizontal = 6.dp), style = style.copy(fontFeatureSettings = "tnum"))
-        if (recording) Canvas(Modifier.weight(1f).height(24.dp).padding(horizontal = 6.dp)) {
+        if (recording) Canvas(Modifier.weight(1f).height(24.dp).padding(horizontal = 6.dp)
+            .semantics { contentDescription = "Listening"; liveRegion = LiveRegionMode.Polite }) {
             val step = size.width / BARS
             for ((i, level) in levels.withIndex()) {
                 val tall = maxOf(step / 2, size.height * level)

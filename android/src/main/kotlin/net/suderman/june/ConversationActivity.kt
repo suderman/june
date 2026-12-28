@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import android.widget.Toast
@@ -111,11 +112,17 @@ class ConversationActivity : ComponentActivity() {
         }
     }
 
+    internal var volume: VolumeTalk? = null
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        volume?.dispatch(event) { window.decorView.dispatchKeyEvent(it) } == true || super.dispatchKeyEvent(event)
+
     private var asked = false
 
     // Asked only once this screen has focus over the lock screen: a request made earlier is cancelled when Android
     // marks the lock screen as covered by it.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) volume?.interrupt()
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || !locked || asked) return
         asked = true
