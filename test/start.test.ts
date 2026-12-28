@@ -158,6 +158,22 @@ test("a host without a main space gets one made through the Herdr app when a sta
 		return "{}";
 	});
 	assert.equal((await startAgent(none, tmp.dir, { host: "kit", harness: "pi" }, { waitMs: 0 })).terminal, "t5");
+
+	// Headless daemon host (bot) with no local herdr-app falls back to hc exec on the desktop host (kit).
+	const remoteAsked: string[][] = [];
+	const remoteStarted: string[][] = [];
+	const remoteLive: any[] = [];
+	const headless = new Herdr({ host: "bot", hosts: { kit: {} }, allowPrompt: false }, async (argv) => {
+		if (argv[0] === "herdr-app") throw new Error("herdr-app: ENOENT");
+		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "kit", state: "connected" }] });
+		if (argv[1] === "exec") { remoteAsked.push([...argv]); return JSON.stringify({ space: "spRemote", tab: "tb1" }); }
+		if (argv[1] === "run") { remoteStarted.push([...argv]); remoteLive.push({ address: "kit/t8", state: "live", agent: "pi" }); return JSON.stringify({ address: "kit/t8" }); }
+		if (argv[1] === "ls") return JSON.stringify({ terminals: remoteLive });
+		return "{}";
+	});
+	await startAgent(headless, tmp.dir, { host: "kit", harness: "pi", dir: "~" }, { home: "/home/j", waitMs: 0 });
+	assert.deepEqual(remoteAsked, [["hc", "exec", "--on", "kit", "--timeout", "15", "herdr-app", "do", "space.new", "--name", "main", "--folder", "/home/j", "--machine", "", "--focus", "false"]]);
+	assert.ok(remoteStarted[0]!.includes("herdr.space=spRemote"), "headless daemon falls back to hc exec on the target host");
 });
 
 test("a closed session reopens on its own host through herdr-link, once however many ask, and says why when it cannot", async () => {

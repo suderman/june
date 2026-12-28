@@ -224,14 +224,19 @@ export class Herdr {
 
 	/**
 	 * Make a herdr-app space on HOST named NAME, its terminals starting in FOLDER, through the Herdr app open here (it
-	 * reaches the machines this core has added), without changing what the app shows; it opens with a shell. Returns its
-	 * id as a terminal's herdr.space label carries it, or undefined when no app is open to ask.
+	 * reaches the machines this core has added), or on HOST via hc exec when this host has no Herdr app open (such as a
+	 * headless daemon host), without changing what the app shows; it opens with a shell. Returns its id as a terminal's
+	 * herdr.space label carries it, or undefined when no app is open to ask.
 	 */
 	async newSpace(host: string, name: string, folder: string): Promise<string | undefined> {
+		const parse = (out: string) => {
+			const id = (() => { try { return String(JSON.parse(out).space ?? ""); } catch { return ""; } })();
+			return id ? id.replace(`${host}/`, "") : undefined;
+		};
 		const machine = host === this.#config.host ? "" : host;
-		const out = await this.#run(["herdr-app", "do", "space.new", "--name", name, "--folder", folder, "--machine", machine, "--focus", "false"], 15_000).catch(() => "");
-		const id = (() => { try { return String(JSON.parse(out).space ?? ""); } catch { return ""; } })();
-		return id ? id.replace(`${host}/`, "") : undefined;
+		const local = parse(await this.#run(["herdr-app", "do", "space.new", "--name", name, "--folder", folder, "--machine", machine, "--focus", "false"], 15_000).catch(() => ""));
+		if (local || host === this.#config.host || !(await this.#native(host))) return local;
+		return parse(await this.#run(["hc", "exec", "--on", host, "--timeout", "15", "herdr-app", "do", "space.new", "--name", name, "--folder", folder, "--machine", "", "--focus", "false"], 20_000).catch(() => ""));
 	}
 
 	/**
@@ -487,9 +492,9 @@ export function createHerdrExtension(config: Config, herdr = new Herdr(config.he
 		tools.push(
 			defineTool({
 				name: "herdr_prompt_agent",
-				description: `Send a follow-up prompt to an existing agent on ${config.herdr.host}, only when the user explicitly asks. First inspect the agent and its recent output to confirm the target and that it is ready for normal input. Never answer an approval or question dialog with this tool; blocked agents need the user, and hc refuses to type into them. Success means submitted, not started or finished; read the agent again before reporting its response. An error or restart may follow delivery, so inspect before any retry. The call is not repeated after a restart.`,
-				parameters: obj({ target: str(), text: str({ minLength: 1, maxLength: 4000 }) }),
-				execute: async (args) => json((await herdr.prompt(args.target, args.text)) ?? { sent: true }),
+				description: `Send a follow-up prompt to an existing agent on a machine on hc's network (default ${config.herdr.host}; known: ${herdr.hosts().join(", ")}), only when the user explicitly asks. First inspect the agent and its recent output to confirm the target and that it is ready for normal input. Never answer an approval or question dialog with this tool; blocked agents need the user, and hc refuses to type into them. Success means submitted, not started or finished; read the agent again before reporting its response. An error or restart may follow delivery, so inspect before any retry. The call is not repeated after a restart.`,
+				parameters: obj({ target: str(), text: str({ minLength: 1, maxLength: 4000 }), host }),
+				execute: async (args) => json((await herdr.say(args.host ?? config.herdr.host, args.target, args.text)) ?? { sent: true }),
 			}) as never,
 		);
 	}

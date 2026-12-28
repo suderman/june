@@ -332,6 +332,32 @@ test("the follow-up tool is optional, returns submission only, and lets June rea
 	assert.equal(calls.filter((argv) => argv.includes("read")).length, 1);
 });
 
+test("herdr_prompt_agent reaches remote machines on hc's network when host is given", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const cfg = testConfig(tmp.dir, { herdr: { host: "bot", hosts: { kit: {} }, allowPrompt: true } });
+	const calls: string[][] = [];
+	const herdr = new Herdr(cfg.herdr, async (argv) => {
+		calls.push([...argv]);
+		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "kit", state: "connected" }] });
+		if (argv[1] === "get") return JSON.stringify({ address: argv[2], state: "live", status: { state: "idle", app: "claude" }, labels: {} });
+		return JSON.stringify({ started: true });
+	});
+	const extension = createHerdrExtension(cfg, herdr);
+	const faux = fauxProvider();
+	faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("herdr_prompt_agent", { host: "kit", target: "t7", text: "Go ahead." })], { stopReason: "toolUse" }),
+		fauxAssistantMessage("Sent to kit/t7."),
+	]);
+	const daemon = await openTestDaemon({ ...tmp, faux, config: cfg, extensions: [extension] });
+	t.after(() => daemon.close());
+	assert.equal((await ask(tmp.paths.socket, "Tell kit t7 to go ahead.")).text, "Sent to kit/t7.");
+	assert.deepEqual(
+		calls.filter((argv) => argv[1] === "get" || argv[1] === "send"),
+		[["hc", "get", "kit/t7", "--json"], ["hc", "send", "kit/t7", "Go ahead.", "--json"]],
+	);
+});
+
 test("reading an agent says how its terminal stands, and where a finished one's work went", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);
