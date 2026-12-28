@@ -301,27 +301,6 @@ test("the phone's newest screen listens while the one before finishes, and no ot
 	second.close(); desk.close();
 });
 
-test("spoken input changes only the model hint, text settles without a runner, older mirrors receive no speech", async t => {
-	const tmp = await tempDir();
-	t.after(tmp.cleanup);
-	const faux = fauxProvider();
-	let prompt = "";
-	faux.setResponses([ctx => { prompt = JSON.stringify(ctx.messages); return fauxAssistantMessage("Morning."); }]);
-	await openTestDaemon({ ...tmp, faux });
-	const client = await Client.open(tmp.paths.socket), mirror = await Client.open(tmp.paths.socket);
-	t.after(() => { client.close(); mirror.close(); });
-	const replies: Reply[] = [], other: Reply[] = [];
-	client.on(r => replies.push(r));
-	mirror.on(r => other.push(r));
-	for (const c of [client, mirror]) await c.request({ op: "attach", requestId: "a" });
-	await client.request({ op: "speech", mode: "auto", requestId: "listen" });
-	await client.request({ op: "submit", requestId: "say", text: "Hi", source: "tui", wait: true });
-	await until(() => replies.some(r => r.type === "speech" && r.state === "unavailable"));
-	assert.match(prompt, /spoken reply: keep it short and conversational, no lists/);
-	assert.ok(replies.some(r => r.type === "settled" && r.text === "Morning."));
-	assert.ok(!other.some(r => r.type === "speech"));
-});
-
 test("a device with its own voice gets June's words, one part at a time, and never kit's audio", async t => {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
 	const rendered: string[] = [];
@@ -424,4 +403,27 @@ test("clankers read their own reports, in turn before June's answer, only where 
 		assert.equal(older.out.at(-1)!.state, "unavailable");
 		older.s.close();
 	}
+});
+
+// Last: a real timer its daemon leaves could not be cancelled once another test has replaced the clock, and would hold the
+// file open for a minute.
+test("spoken input changes only the model hint, text settles without a runner, older mirrors receive no speech", async t => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const faux = fauxProvider();
+	let prompt = "";
+	faux.setResponses([ctx => { prompt = JSON.stringify(ctx.messages); return fauxAssistantMessage("Morning."); }]);
+	await openTestDaemon({ ...tmp, faux });
+	const client = await Client.open(tmp.paths.socket), mirror = await Client.open(tmp.paths.socket);
+	t.after(() => { client.close(); mirror.close(); });
+	const replies: Reply[] = [], other: Reply[] = [];
+	client.on(r => replies.push(r));
+	mirror.on(r => other.push(r));
+	for (const c of [client, mirror]) await c.request({ op: "attach", requestId: "a" });
+	await client.request({ op: "speech", mode: "auto", requestId: "listen" });
+	await client.request({ op: "submit", requestId: "say", text: "Hi", source: "tui", wait: true });
+	await until(() => replies.some(r => r.type === "speech" && r.state === "unavailable"));
+	assert.match(prompt, /spoken reply: keep it short and conversational, no lists/);
+	assert.ok(replies.some(r => r.type === "settled" && r.text === "Morning."));
+	assert.ok(!other.some(r => r.type === "speech"));
 });
