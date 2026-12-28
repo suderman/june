@@ -100,7 +100,7 @@ object RecentGallery {
 
 /**
  * Shared Muse-style rounded compose bar used on both June's chat page and the embedded Terminal page:
- * plus button + one-tap recent-image button on the left, multi-line text field (onscreen Return inserts a newline)
+ * plus button (recent image inside it in chat, beside it elsewhere) on the left, multi-line text field (onscreen Return inserts a newline)
  * in the middle, and a circular up-arrow send button on the right, all enclosed in one rounded bar.
  *
  * SUGGESTION is what the agent will likely hear next (src/suggest.ts), offered on a line above the words while the box is
@@ -126,6 +126,7 @@ internal fun ComposeBar(
     framed: Boolean = true,
     onFocusChange: ((Boolean) -> Unit)? = null,
     attach: Boolean = true,
+    chatMenu: androidx.compose.runtime.MutableState<Boolean>? = null,
     suggestion: String = "",
     onSendSuggestion: ((String) -> Unit)? = null,
     speech: Link? = null,
@@ -139,7 +140,7 @@ internal fun ComposeBar(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
-    var menuOpen by remember { mutableStateOf(false) }
+    val menuOpen = chatMenu ?: remember { mutableStateOf(false) }
     // The assistant sheet (JuneSession) is a VoiceInteractionSession, not a ComponentActivity, so it has no
     // ActivityResultRegistryOwner; route a missing permission through AttachActivity instead of crashing composition.
     val askPermission = if (LocalActivityResultRegistryOwner.current != null) {
@@ -147,6 +148,16 @@ internal fun ComposeBar(
             if (granted) onRecentImage()
         }
     } else null
+    val recent: () -> Unit = {
+        if (RecentGallery.hasPermission(context) || RecentGallery.nextImage(context, emptySet()) != null) {
+            onRecentImage()
+        } else if (askPermission != null) {
+            askPermission.launch(Manifest.permission.READ_MEDIA_IMAGES)
+        } else {
+            AttachActivity.open(context, "gallery", fromSheet = true)
+            leave()
+        }
+    }
     val ink = palette.pageInk
     val muted = palette.muted
     val pillBg = palette.pill
@@ -203,24 +214,23 @@ internal fun ComposeBar(
         // ATTACH false: words only, without the attach and recent-image buttons.
         if (attach) Box {
             Box(
-                Modifier.size(SLOT).clickable { menuOpen = true },
+                Modifier.size(SLOT).clickable { menuOpen.value = true },
                 contentAlignment = Alignment.Center,
             ) { Icon(PlusIcon, "Attach", Modifier.size(22.dp), tint = ink) }
-            DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                attachMenu { menuOpen = false }
+            DropdownMenu(
+                menuOpen.value, onDismissRequest = { menuOpen.value = false },
+                // Keep the chat field and keyboard up while adding several pictures.
+                properties = androidx.compose.ui.window.PopupProperties(focusable = chatMenu == null),
+            ) {
+                if (chatMenu != null) androidx.compose.material3.DropdownMenuItem(
+                    text = { androidx.compose.material3.Text("Screenshot") },
+                    onClick = recent,
+                )
+                attachMenu { menuOpen.value = false }
             }
         }
-        if (attach) Box(
-            Modifier.size(SLOT).clickable {
-                if (RecentGallery.hasPermission(context) || RecentGallery.nextImage(context, emptySet()) != null) {
-                    onRecentImage()
-                } else if (askPermission != null) {
-                    askPermission.launch(Manifest.permission.READ_MEDIA_IMAGES)
-                } else {
-                    AttachActivity.open(context, "gallery", fromSheet = true)
-                    leave()
-                }
-            },
+        if (attach && chatMenu == null) Box(
+            Modifier.size(SLOT).clickable(onClick = recent),
             contentAlignment = Alignment.Center,
         ) { Icon(RecentImageIcon, "Attach recent image", Modifier.size(20.dp), tint = muted) }
         if (speech != null && speech.speech.supported && speech.status is LinkStatus.Linked) SpeechMenu(speech, muted, action)

@@ -556,6 +556,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         LocalOpenMedia provides openMedia,
         LocalAgentsView provides SharedAgentsView(sharedAgentsView),
     ) {
+    val chatMenu = remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().sheetOrigin(taskbar).padding(horizontal = 16.dp).navigationBarsPadding()) {
         // The tab bar stays anchored at the bottom so the keyboard slides over it going up and reveals it going down.
         if (boards) {
@@ -640,6 +641,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
                             style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (linked && (link.state.running || link.state.compacting)) Box(
+                        Modifier.padding(end = 8.dp).size(48.dp)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = link::stop),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.material3.Icon(
+                            StopSquareIcon, "Stop June", Modifier.size(SLOT)
+                                .background(palette.accent, androidx.compose.foundation.shape.CircleShape).padding(10.dp),
+                            tint = if (palette.dark) palette.page else Color.White,
                         )
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
@@ -742,7 +754,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
-        LaunchedEffect(typing) { if (!typing) focus.clearFocus() }
+        LaunchedEffect(typing) { if (!typing) { chatMenu.value = false; focus.clearFocus() } }
         LaunchedEffect(chat) { if (!chat) { focus.clearFocus(); keyboard?.hide() } }
 
         // Chat composer state lives above the pager's bottom-bar morph so swiping away and back keeps draft/cursor/attachments.
@@ -823,14 +835,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 Outbox.notice = "at most ${Outbox.MAX_PICTURES} pictures a message"
             } else {
                 pendingRecent.add(next.id)
-                val base64 = Outbox.base64()
                 Thread {
                     val item = runCatching { Outbox.picture(context, next.uri, "recent-${next.id}.jpg", mediaId = next.id) }.getOrNull()
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         pendingRecent.remove(next.id)
                         when {
                             item == null -> Outbox.notice = "recent image could not be read"
-                            base64 + item.data.length > Outbox.MAX_BASE64 -> Outbox.notice = "one message carries at most 30 MiB of attachments"
+                            // Other taps can finish while this image is being read.
+                            Outbox.pictures.size >= Outbox.MAX_PICTURES -> Outbox.notice = "at most ${Outbox.MAX_PICTURES} pictures a message"
+                            Outbox.base64() + item.data.length > Outbox.MAX_BASE64 -> Outbox.notice = "one message carries at most 30 MiB of attachments"
                             else -> { Outbox.notice = ""; Outbox.add(item) }
                         }
                     }
@@ -902,6 +915,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 speech = link,
                 dictating = dictation.takeIf { (hears && !anything) || it.stage != Dictating.Stage.Idle },
                 onRecentImage = addRecent,
+                chatMenu = chatMenu,
                 modifier = mod,
                 fieldModifier = Modifier.focusRequester(words),
                 framed = framed,
@@ -1055,7 +1069,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 if (showBottomBar) {
                     val capsuleShape = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(23.dp)
                     val minBarPx = with(density) { 46.dp.roundToPx() }
-                    val showStop = (link.state.running || link.state.compacting) && chatWeight > 0.001f
                     Column(
                         Modifier.align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -1166,24 +1179,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                     ) { if (projectsWeight > 0.5f) deskEnter++ }
                                 }
                             }
-                            if (showStop) Box(
-                                Modifier
-                                    .layout { measurable, constraints ->
-                                        val placeable = measurable.measure(constraints)
-                                        val gap = (8.dp.toPx() * chatWeight).roundToInt()
-                                        val w = (placeable.width * chatWeight).roundToInt()
-                                        layout(gap + w, placeable.height) { placeable.place(gap, 0) }
-                                    }
-                                    .graphicsLayer {
-                                        alpha = kotlin.math.sqrt(chatWeight)
-                                        val s = 0.7f + 0.3f * chatWeight
-                                        scaleX = s; scaleY = s
-                                    }
-                                    .padding(bottom = 3.dp).size(SLOT)
-                                    .background(palette.accent, androidx.compose.foundation.shape.CircleShape)
-                                    .clickable(enabled = chatWeight > 0.5f, onClick = link::stop),
-                                contentAlignment = Alignment.Center,
-                            ) { androidx.compose.material3.Icon(StopSquareIcon, "Stop", Modifier.size(18.dp), tint = if (palette.dark) palette.page else Color.White) }
                         }
                     }
                 }
@@ -1192,13 +1187,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (link.notice.isNotEmpty()) Text(link.notice, color = Color(0xFFFFD36B), fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
         if (!boards) {
             chatAttachments()
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                juneBar(Modifier.weight(1f), true)
-                if (link.state.running || link.state.compacting) Box(
-                    Modifier.padding(bottom = 3.dp).size(SLOT).background(palette.accent, androidx.compose.foundation.shape.CircleShape).clickable(onClick = link::stop),
-                    contentAlignment = Alignment.Center,
-                ) { androidx.compose.material3.Icon(StopSquareIcon, "Stop", Modifier.size(18.dp), tint = if (palette.dark) palette.page else Color.White) }
-            }
+            juneBar(Modifier.fillMaxWidth().padding(vertical = 10.dp), true)
         }
     }
     if (boards && ready != null && terminalColours != null) {
@@ -1214,6 +1203,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace)
             }
         }
+    }
+    // A non-focusable popup lets outside taps through. Dismiss without also sending or stopping.
+    if (chatMenu.value) {
+        androidx.activity.compose.BackHandler { chatMenu.value = false }
+        Box(Modifier.matchParentSize().clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null,
+            onClickLabel = "Dismiss attachments",
+        ) { chatMenu.value = false })
     }
     }
     }

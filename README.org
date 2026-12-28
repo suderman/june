@@ -21,6 +21,8 @@ On desktop, June's comic sits between the floor, which shows who is working, and
 * Getting started
 For [[file:docs/usage.org::*Spoken replies][optional spoken replies]], press *Play reply* on desktop or Android, or use =/voice play= in a local terminal. Play includes sensitive content. Choose *Manual*, *Automatic · filtered* or *Automatic · read everything* beside the composer for the current output. The paired =kit= runner synthesizes speech, or the desktop and phone can use a voice of their own: [[file:docs/usage.org::*A voice on this computer][on this computer]], [[file:docs/usage.org::*A voice on the phone][on the phone]]. Choose the recording June's voice copies in the desktop's settings, under *Her voice*. With that voice on an Android phone, June can also be its text-to-speech engine for other apps. On the phone you can [[file:docs/usage.org::*Talk to June on the phone][talk to her]] too: the phone turns your speech into words without the sound leaving it. Use the microphone button. If holding power calls June, hold it once to record and again to send while June is full screen.
 
+In Android chat, tap *+* then *Screenshot* to attach the newest gallery image. Tap *Screenshot* again for the next one. While June works, her Stop button sits beside her status at the top of chat. Send stays in place.
+
 June is packaged for Nix, with a Home Manager module for the daemon and clients. [[file:docs/development.org][docs/development.org]] covers installing and deploying her.
 
 #+begin_src sh
