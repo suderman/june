@@ -11,6 +11,7 @@ export function speechWorker(config = `${homedir()}/.local/state/june/speech.jso
 	let active: { id: string; abort: AbortController } | undefined;
 	return {
 		enabled: existsSync(config),
+		busy: () => !!active && !active.abort.signal.aborted,
 		cancel(id?: string) {
 			if (!id || id === active?.id) active?.abort.abort();
 		},

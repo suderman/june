@@ -39,6 +39,7 @@ export function createNtfy(options: {
 	viewing: () => boolean;
 	/** Told the number of each reply posted, so a phone may speak it (push.ts). */
 	posted?: (item: string) => void;
+	observed?: (ok: boolean) => void;
 	log: Logger;
 	post?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 }): { onView(reply: Reply): void } {
@@ -51,8 +52,15 @@ export function createNtfy(options: {
 	const save = () => writeAtomic(options.state, `${JSON.stringify({ seen })}\n`);
 	const send = (item: Extract<ViewItem, { kind: "assistant" }>) =>
 		post(options.url, { method: "POST", body: notificationText(item), headers: { Title: "June", Click: OPEN_APP, Tags: "speech_balloon" } }).then(
-			(r) => (r.ok ? options.log.info("ntfy_sent", { item: item.id }) : options.log.warn("ntfy_refused", { item: item.id, status: r.status })),
-			(error: Error) => options.log.warn("ntfy_failed", { item: item.id, error: error.message }),
+			(r) => {
+				options.observed?.(r.ok);
+				if (r.ok) options.log.info("ntfy_sent", { item: item.id });
+				else options.log.warn("ntfy_refused", { item: item.id, status: r.status });
+			},
+			(error: Error) => {
+				options.observed?.(false);
+				options.log.warn("ntfy_failed", { item: item.id, error: error.message });
+			},
 		);
 	return {
 		onView(reply) {

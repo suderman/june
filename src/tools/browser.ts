@@ -236,6 +236,12 @@ export class Browser {
 		this.#refTtlMs = options.refTtlMs ?? 10 * 60_000;
 	}
 
+	/** The browser endpoint alone, without listing targets or opening a page. */
+	async reachable(): Promise<boolean> {
+		const response = await fetch(new URL("/json/version", this.#base), { redirect: "error", signal: AbortSignal.timeout(2500) });
+		return response.ok && typeof (await response.json()).Browser === "string";
+	}
+
 	/** Runs `action` once every earlier one has finished; a stop or close while waiting sends nothing. */
 	async run<T>(signal: AbortSignal | undefined, action: () => Promise<T>): Promise<T> {
 		const stop = this.#stopping(signal);

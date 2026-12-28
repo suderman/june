@@ -74,10 +74,10 @@ class Decisions private constructor(private val js: QuickJs) {
     }
 
     /** Evaluate `board.agentsView` reusing the cached QuickJS agents object when unchanged. */
-    suspend fun agentsView(agents: JSONObject, now: Long, today: String, user: String, pending: JSONObject): JSONObject = withContext(Dispatchers.Default) {
+    suspend fun agentsView(agents: JSONObject, now: Long, today: String, user: String, pending: JSONObject, linked: Boolean = true, clock: Long = now): JSONObject = withContext(Dispatchers.Default) {
         slotLock.withLock {
             cachedAgents = syncSlot("agents", cachedAgents, agents)
-            val tail = JSONArray().put(now).put(today).put(user).put(pending)
+            val tail = JSONArray().put(now).put(today).put(user).put(pending).put(linked).put(clock)
             JSONObject(js.evaluate<String>("JSON.stringify(June.board.agentsView(globalThis.__slot_agents, ...JSON.parse(${JSONObject.quote(tail.toString())})))"))
         }
     }

@@ -481,7 +481,8 @@ test("the watch counts Immich down until a ping answers, records each check, and
 		if (answer === "refused") throw new Error("connect ECONNREFUSED");
 		return new Response(JSON.stringify({ res: "pong" }), { status: 200 });
 	}) as unknown as typeof fetch;
-	const watch = watchImmich(immich, { file, everyMs: 20, fetch: fake });
+	const observed: boolean[][] = [];
+	const watch = watchImmich(immich, { file, everyMs: 20, fetch: fake, observed: (...args) => observed.push(args) });
 	t.after(async () => {
 		watch.stop();
 		await rm(dir, { recursive: true, force: true });
@@ -502,6 +503,7 @@ test("the watch counts Immich down until a ping answers, records each check, and
 	await setImmediate();
 	assert.equal(watch.up(), false);
 	assert.match(JSON.parse(await readFile(file, "utf8")).error, /ECONNREFUSED/);
+	assert.deepEqual(observed, [[true, false], [false, true], [true, false], [false, false]]);
 });
 
 test("when a photo was taken reads as today, yesterday, or a dated weekday, in local time", () => {

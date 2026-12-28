@@ -1227,6 +1227,21 @@ test("Qt's actual agents board at 368px shows each host's and clanker's quota, a
 	};
 	const hosts = Object.keys(batteries);
 	const agents = {
+		services: [
+			["Immich", "healthy", "Ping answered · access unverified"],
+			["Home Assistant", "healthy", "Authenticated state read"],
+			["Dispatcher", "degraded", "Failed or missing pass · cog"],
+			["Herdr", "degraded", "Sessions unavailable · cog"],
+			["Syncthing", "healthy", "Local Org folder caught up"],
+			["Chromium", "down", "bot · no DevTools response"],
+			["Recall", "healthy", "Refresh job succeeded"],
+			["Mail", "healthy", "All sync jobs succeeded"],
+			["Calendar", "healthy", "Refresh job succeeded"],
+			["ntfy", "healthy", "Reply accepted · delivery unverified"],
+			["Telegram", "healthy", "Bridge running · delivery unverified"],
+			["ComfyUI", "idle", "kit · starts on demand"],
+			["Speech", "idle", "kit · configured on demand"],
+		].map(([name, status, detail], i) => ({ name, status, detail, at: now - i * 60000, until: now + (i === 6 ? -1 : 1) * 60000 })),
 		generatedAt: now, workers: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {},
 		hosts: hosts.map((host) => ({ host, ok: true, load: { cpu: 10, mem: 4.2, memTotal: 31.1 }, harnesses: [{ harness: "agy", battery: batteries[host] }] })),
 		roster: hosts.map((host) => ({ card: { slug: `gyro-${host}`, name: `Gyro ${host}`, host, harness: "agy", model: "gemini-4-neon", effort: "high", problems: [] }, status: "idle", running: 0, tasks: 1, battery: batteries[host] })),
@@ -1284,8 +1299,19 @@ Item {
         const captions = root.shown(board, "accountCaption", []);
         compare(captions.map(c => c.text.split(" ").pop()), ["4h", "3h", "45m", "3h"], "each cooling account shows its time");
         for (const c of captions) verify(!c.truncated, tag + " caption cut off: " + c.text + " at " + c.width + "px");
+        const names = root.shown(board, "serviceName", []);
+        compare(names.length, 13);
+        compare(names[0].text, "Chromium");
+        for (const line of names.concat(root.shown(board, "serviceDetail", []))) {
+          verify(!line.truncated && line.paintedWidth <= line.width + 1, "service line fits: " + line.text);
+        }
+        board.scrollBy(names[0].mapToItem(board, 0, 0).y - 185);
+        wait(100);
+        tc.save(tag + "-services");
+        board.scrollBy(-9999);
         board.mode = "crew";
         wait(100);
+        compare(root.shown(board, "serviceName", []).length, 0);
         compare(root.shown(board, "accountsNote", []).length, 0, tag + " crew lens omits accounts");
         board.mode = "capacity";
         for (const key of ["lux", "pow"]) {

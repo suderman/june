@@ -1090,3 +1090,36 @@ test("only the SCHEDULED a snooze wrote counts as its own: same day and time, an
 	assert.equal(snoozeWrote("<2026-12-22 Tue 09:00>", "2026-12-21 09:00"), false);
 	assert.equal(snoozeWrote(undefined, "2026-12-21 09:00"), false);
 });
+
+test("a slow service check never holds up the floor and publishes its own revision", async t => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const config = testConfig(tmp.dir);
+	const herdr = new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] }));
+	let release!: () => void;
+	const gate = new Promise<void>(resolve => { release = resolve; });
+	let finish!: () => void;
+	const done = new Promise<void>(resolve => { finish = resolve; });
+	let ready = false;
+	const boards = new Boards({
+		config: { ...config, org: { ...config.org, root: "/o" } }, herdr,
+		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({})),
+		services: {
+			rows: () => ready ? [{ name: "Mail", status: "unknown", detail: "No job status", at: 0, until: 0 }] : [],
+			async refresh(hosts, changed) {
+				await gate;
+				ready = hosts.length > 0;
+				changed();
+				finish();
+			},
+		},
+	});
+	t.after(() => boards.stop());
+	const before = await boards.agents(0);
+	assert.deepEqual(before.value.services, []);
+	release();
+	await done;
+	const after = await boards.agents();
+	assert.notEqual(after.revision, before.revision);
+	assert.equal(after.value.services?.[0].name, "Mail");
+});

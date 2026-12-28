@@ -382,7 +382,7 @@ ShellRoot {
   readonly property var allTasks: Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {})
   property var boardRevisions: ({ agenda: "", agents: "" })
   property real boardNow: Date.now()
-  readonly property var agentsView: Board.agentsView(agentsBoard, Math.max(boardNow, agentsBoard?.generatedAt ?? 0), agendaBoard?.today ?? "", agentsBoard?.user ?? "", pendingEdits)
+  readonly property var agentsView: Board.agentsView(agentsBoard, Math.max(boardNow, agentsBoard?.generatedAt ?? 0), agendaBoard?.today ?? "", agentsBoard?.user ?? "", pendingEdits, linked, Date.now())
   function wantBoards() {
     if (boardsWanted) return;
     boardsWanted = true;

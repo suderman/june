@@ -1318,3 +1318,18 @@ test("projects lens drills into a project's tasks grouped by state and prefills 
 	]);
 	assert.equal(Board.createDefaults(inside, agenda, "todo.org").file, "projects/june/june.org");
 });
+
+test("Capacity ages service checks even on a frozen board and omits them for older daemons", () => {
+	const now = 1800000000000;
+	const agents = { generatedAt: now, workers: [], hosts: [], needs: [], queued: [], reviewing: [], recent: [], tasks: {} };
+	const rows = (linked, clock) => agentsView(agents, now, "", "", {}, linked, clock).crew.services;
+	assert.deepEqual(rows(true, now), []);
+	const check = { name: "Browser", status: "healthy", detail: "DevTools reachable", at: now, until: now + 60000 };
+	agents.services = [check, { ...check, name: "Mail", status: "down" }];
+	assert.deepEqual(rows(true, now).map(r => r.status), ["down", "healthy"]);
+	assert.ok(rows(false, now).every(r => r.status === "unknown"));
+	assert.ok(rows(true, now + 60000).every(r => r.status === "unknown" && r.detail.startsWith("Stale")));
+	assert.equal(rows(false, now + 180000)[0].age, "3 min ago");
+	agents.services = [null, { ...check, at: undefined }, { ...check, until: undefined }, { ...check, at: now + 120000 }];
+	assert.ok(rows(true, now).every(r => r.status === "unknown"));
+});

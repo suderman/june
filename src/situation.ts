@@ -38,6 +38,7 @@ export function createSituation(options: {
 	env: Env;
 	log: Logger;
 	fetch?: typeof fetch;
+	observed?: (ok: boolean, interval: number) => void;
 }): Situation {
 	const { config, env, log } = options;
 	const get = options.fetch ?? fetch;
@@ -92,6 +93,7 @@ export function createSituation(options: {
 			people.push({ name: String(person.attributes.friendly_name ?? entity), zone, since: new Date(person.last_changed) });
 		}
 		const sun = await state("sun.sun").catch(() => undefined);
+		options.observed?.(typeof sun?.state === "string", ha.pollSeconds * 1000);
 		const weather = ha.weather ? await forecast(ha.weather).catch(() => undefined) : undefined;
 		home = {
 			people,
@@ -145,7 +147,10 @@ export function createSituation(options: {
 		start: () => {
 			// Sunrise and sunset alone are worth the poll; people are optional.
 			if (!url || !token) return () => {};
-			const run = () => void poll().catch((error) => log.warn("situation_poll_failed", { error: (error as Error).message }));
+			const run = () => void poll().catch((error) => {
+				options.observed?.(false, ha.pollSeconds * 1000);
+				log.warn("situation_poll_failed", { error: (error as Error).message });
+			});
 			run();
 			const timer = setInterval(run, ha.pollSeconds * 1000);
 			return () => clearInterval(timer);

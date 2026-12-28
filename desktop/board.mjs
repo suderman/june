@@ -1624,7 +1624,7 @@ export function snoozeChoices(now) {
  * is queued and under agent review, what reported today, and the roster cards. `today` is YYYY-MM-DD for start times;
  * `user` signs the user's Dialog entries.
  */
-export function agentsView(agents, now, today, user, pending) {
+export function agentsView(agents, now, today, user, pending, linked = true, clock = now) {
 	if (!agents) return { summary: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
 	agents = withPending(agents, pending, user);
 	const rv = clankersView(agents, now);
@@ -1751,6 +1751,7 @@ export function agentsView(agents, now, today, user, pending) {
 	});
 	for (const list of [needs, working, idle, snoozed, queued, reviewing, recent]) uniqueKeys(list);
 	const crew = crewView(agents, rv.cards, hostRows, needs, now);
+	crew.services = serviceRows(agents.services, clock, linked);
 	// Each clanker's card shows its harness's accounts, as the floor's hosts view does, not only the one it would spend.
 	// So do a host's harnesses. Each is named as its bar is: the account's label where it has one.
 	const pooled = (row, harness) => {
@@ -1905,6 +1906,20 @@ export function floorFind(view, query) {
 	for (const r of v.recent ?? []) task(r, r.when ? `${r.when} ago` : "", r.state ?? "");
 	for (const r of v.reviewing ?? []) task(r, r.who ?? "", "LOOK");
 	return out;
+}
+
+// Age observations independently of the board revision. Offline, the rest of the floor can keep its frozen clock.
+export function serviceRows(rows, now, linked) {
+	if (!Array.isArray(rows)) return [];
+	const order = ["down", "degraded", "unknown", "healthy", "idle"];
+	return rows.filter(r => r && typeof r.name === "string").map((r, index) => {
+		const valid = Number.isFinite(r.at) && r.at > 0 && r.at <= now + 60000;
+		const stale = valid && (!Number.isFinite(r.until) || now >= r.until);
+		const status = linked && valid && !stale && order.includes(r.status) ? r.status : "unknown";
+		const age = !valid ? "" : now - r.at < 60000 ? "now" : since(r.at, now) + " ago";
+		const detail = !linked ? "Offline · no live status" : stale ? "Stale · " + (r.detail || "No recent check") : r.detail || "No observation";
+		return { name: r.name, status, age, detail, rank: order.indexOf(status), index };
+	}).sort((a, b) => a.rank - b.rank || a.index - b.index);
 }
 
 function crewView(agents, cards, hostRows, needs, now) {

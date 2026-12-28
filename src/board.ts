@@ -142,6 +142,7 @@ export type Worker = AgentSummary & { /** The Org task it works on, by key. */ t
 export type Need = { level: 1 | 2; kind: "blocked" | "asks" | "review"; task?: string; worker?: { host: string; terminal: string }; since?: number };
 
 export type Agents = {
+	services?: import("./services.ts").Service[];
 	generatedAt: number;
 	/** How the user signs what they say about a task, so clients quote the others. */
 	user: string;
@@ -688,6 +689,10 @@ class SnoozeDates {
 }
 
 export type BoardsOptions = {
+	services?: {
+		rows(): import("./services.ts").Service[];
+		refresh(hosts: Host[], changed: () => void): Promise<void>;
+	};
 	config: Config;
 	seenFile: string;
 	/** Where snoozed review marks are kept; beside seenFile by default. */
@@ -729,7 +734,7 @@ type Held<T> = { value: T; revision: string; at: number };
  * agenda files and the agents are checked every `agentsMs`, and listeners hear of a new revision.
  */
 export class Boards {
-	readonly #o: Required<Omit<BoardsOptions, "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume" | "clearSchedule" | "suggest">> & {
+	readonly #o: Required<Omit<BoardsOptions, "services" | "env" | "herdr" | "org" | "dataDir" | "stateDir" | "configFile" | "here" | "snoozedFile" | "autoSettle" | "autoResume" | "clearSchedule" | "suggest">> & {
 		env?: Record<string, string>;
 		herdr: Herdr;
 		org?: OrgEngine;
@@ -739,6 +744,7 @@ export class Boards {
 		here: string;
 		clearSchedule?: (task: Task) => Promise<unknown>;
 		suggest?: Suggest;
+		services?: BoardsOptions["services"];
 	};
 	readonly #seen: Seen;
 	readonly #snoozed: Seen;
@@ -1267,6 +1273,7 @@ export class Boards {
 						return { host: r.host, ok: r.ok, ...("error" in r && r.error ? { error: r.error } : {}), ...("load" in r && r.load ? { load: r.load } : {}), ...(seenAt !== undefined ? { seenAt } : {}) };
 					}),
 				};
+				void this.#o.services?.refresh(this.#workers.hosts, () => this.#recompute()).catch(() => {});
 				await this.#loadAccountState().catch(() => {});
 				this.#recompute();
 			} finally {
@@ -1458,7 +1465,7 @@ export class Boards {
 				const task = w.taskKey ? agenda.tasks[w.taskKey] : undefined;
 				return held?.text && held.key === suggestionKey(w) && wantsSuggestion(w, task) ? { ...w, suggestion: held.text } : w;
 			});
-			const value = { ...shaped, dispatch, ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
+			const value = { ...shaped, dispatch, ...(this.#o.services ? { services: this.#o.services.rows() } : {}), ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}
 		const after = this.revisions();

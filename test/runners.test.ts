@@ -134,7 +134,7 @@ async function twoHosts(options: { commands?: boolean; quota?: (refresh: boolean
 	});
 	const cogLog = logger();
 	const url = `ws://127.0.0.1:${remote.port}/runner`;
-	const connect = () => startRunnerLink({ url, tokenFile, host: "cog", log: cogLog, runLog: runLogFile(cog.state), quotaFile: join(cog.state, "quota.json"), ...(options.commands === false ? {} : { commands }), retryMs: [50], runLogMs: 50 });
+	const connect = () => startRunnerLink({ url, tokenFile, host: "cog", health: async () => ({ pass: { at: 123, ok: true } }), log: cogLog, runLog: runLogFile(cog.state), quotaFile: join(cog.state, "quota.json"), ...(options.commands === false ? {} : { commands }), retryMs: [50], runLogMs: 50 });
 	let link = connect();
 	/** Syncthing, by hand: copy cog's file over kit's. */
 	const sync = () => copyFile(cog.project, kit.project);
@@ -579,4 +579,10 @@ test("a queued cog task is paused to HOLD on cog's copy alone, with replay and s
 	await f.sync();
 	const replay = await f.kitDispatch.pause({ ...base, key: "inst:pause1", revision: await f.cog.revision(), note: "Amend scope." });
 	assert.equal(replay.written, false);
+});
+
+test("a runner reports a completed pass independently of task commands", async t => {
+	const f = await twoHosts({ commands: false });
+	t.after(f.cleanup);
+	assert.deepEqual(await f.hub.command("cog", "service-status", {}), { pass: { at: 123, ok: true } });
 });

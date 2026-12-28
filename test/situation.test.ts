@@ -77,7 +77,8 @@ test("the now section joins the day, the sun, the calendars, and where people ar
 		return new Response(JSON.stringify(states[entity]), { status: states[entity] ? 200 : 404 });
 	}) as typeof globalThis.fetch;
 	const config = { calendars: [family, work, join(tmp.dir, "missing.org")], homeAssistant: { people: ["person.alex", "person.kim"], weather: "weather.home", pollSeconds: 300 } };
-	const situation = createSituation({ config, env: { HASS_URL: "https://hass.test/", HASS_TOKEN: "t" }, log, fetch });
+	const observed: boolean[] = [];
+	const situation = createSituation({ config, observed: ok => observed.push(ok), env: { HASS_URL: "https://hass.test/", HASS_TOKEN: "t" }, log, fetch });
 	const now = new Date(2026, 9, 28, 11, 40);
 	assert.doesNotMatch(await situation.render(now), /sun|Alex is/, "nothing from Home Assistant before its first poll");
 	assert.equal(situation.sky(), undefined);
@@ -86,6 +87,7 @@ test("the now section joins the day, the sun, the calendars, and where people ar
 	const stop = situation.start();
 	t.after(stop);
 	await new Promise((r) => setTimeout(r, 50));
+	assert.deepEqual(observed, [true]);
 	assert.ok(asked.every((a) => a.startsWith("https://hass.test/api/") && a.endsWith(" Bearer t")));
 	const text = await situation.render(now);
 	assert.match(text, /^Where things stand right now/);

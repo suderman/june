@@ -286,6 +286,32 @@ internal fun AccountsCard(rows: List<JSONObject>, colours: Colours, onPick: ((St
     )
 }
 
+@Composable
+internal fun ServicesCard(rows: List<JSONObject>) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().inked(lift = 2.dp, width = 1.5.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEachIndexed { i, r ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
+            Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val status = r.optString("status")
+                    val tone = when (status) {
+                        "down" -> p.keyTone("TODO")
+                        "degraded" -> p.keyTone("HOLD")
+                        "healthy" -> p.keyTone("WORK")
+                        else -> p.surfaceMuted
+                    }
+                    Box(Modifier.size(8.dp).background(tone, CircleShape))
+                    Text(r.optString("name"), Modifier.weight(1f), style = p.type.row.copy(color = p.surfaceInk))
+                    Text(status, style = p.type.number.copy(color = p.surfaceInk, fontWeight = FontWeight.Bold))
+                    Text(r.optString("age"), style = p.type.number.copy(color = p.surfaceMuted))
+                }
+                Text(r.optString("detail"), Modifier.padding(start = 16.dp), style = p.type.meta.copy(color = p.surfaceMuted))
+            }
+        }
+    }
+}
+
 /** A host's card (crewView hosts): whether it answers, its sessions, its load, and the clankers that live there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

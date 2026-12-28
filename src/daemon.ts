@@ -83,7 +83,8 @@ import { type DocumentRead, documentFile, fromHome } from "./document.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors, fileLink, idLink } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
-import { hostSocket, PreferredEngine } from "./host.ts";
+import { Services, runnerHealth, type RunnerHealth } from "./services.ts";
+import { hostRequest, hostSocket, PreferredEngine } from "./host.ts";
 import { Pushes } from "./push.ts";
 import { TaskbarStore } from "./taskbar.ts";
 import { createDispatchExtension, instanceId } from "./tools/dispatch.ts";
@@ -223,7 +224,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			createTeamExtension({ config, herdr, dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json`, database: paths.database, onStarted: () => void boards?.agents(0).catch(() => {}) }),
 			...(config.dispatch.hosts.length > 0 ? [createDispatchExtension(config, org, herdr, instanceId(paths.state), undefined, undefined, paths.database, taskCommands, runners, created, watcher)] : []),
 		];
-		const situation = createSituation({ config: config.situation, env, log });
+		const services = new Services();
+		const situation = createSituation({ config: config.situation, env, log, observed: services.home });
 		const prompt = createPromptExtension(config, paths, situation);
 		const hidden = new Hidden(`${paths.state}/hidden.json`);
 		let timeline: Timeline | undefined;
@@ -470,7 +472,18 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 
 		// Suggestions come from the model that did each session's turn: Claude's through headless Claude Code here.
 		const suggest = createSuggest({ models: options.models, claude: claudeCode(join(paths.state, "suggest")) });
-		boards = options.boards ?? new Boards({ config, herdr, suggest, env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
+		const checks = {
+			host: config.herdr.host, hosts: config.dispatch.hosts, mail: Object.keys(config.mail.accounts),
+			browser: () => browser.reachable(),
+			async runner(host: string) {
+				if (host !== config.herdr.host) return await runners?.command(host, "service-status", {}) as RunnerHealth | undefined;
+				const reply = await hostRequest(hostSocket(paths), { op: "status" }, 2000);
+				return reply.status && runnerHealth(host, reply.status);
+			},
+		};
+		boards = options.boards ?? new Boards({ config, herdr, suggest,
+			services: { rows: () => services.rows(), refresh: (hosts, changed) => services.refresh(checks, hosts, changed) },
+			env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands, runners);
 		const edits = options.edits ?? taskEdits;
 		// June's :live: tag on the WORK tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
@@ -486,7 +499,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const immich = immichServer && {
 			server: immichServer,
 			visual: visualIndex(immichServer, (state) => log.info("immich_visual", { state })),
-			watch: watchImmich(immichServer, { file: `${paths.state}/immich.json`, warn: (error) => log.warn("immich_status_failed", { error: error.message }) }),
+			watch: watchImmich(immichServer, { observed: services.immich, file: `${paths.state}/immich.json`, warn: (error) => log.warn("immich_status_failed", { error: error.message }) }),
 		};
 		// June's page (src/june-page.ts): her work behind the scenes and her identity files, read when a client asks.
 		const page: PageSource = {
@@ -524,7 +537,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		}
 		log.info("june_started", { pid: process.pid, socket: paths.socket, conversation: root.id, ...(remote ? { remote: remote.port } : {}) });
 		// Replies meant for the phone, pushed through ntfy while its app is closed.
-		const ntfy = config.ntfy ? createNtfy({ url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, posted: (item) => pushes.reply(item), log }) : undefined;
+		const ntfy = config.ntfy ? createNtfy({ observed: services.ntfy, url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, posted: (item) => pushes.reply(item), log }) : undefined;
 		const ntfyView = ntfy ? await attachView(root, BG, (reply) => ntfy.onView(reply), "ntfy", { hidden }) : undefined;
 
 		let closing: Promise<void> | undefined;

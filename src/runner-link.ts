@@ -22,6 +22,7 @@ import type { Logger } from "./runtime.ts";
 export type OwnerCommands = (op: OwnerOp, request: Record<string, unknown>) => Promise<unknown>;
 
 export type RunnerLinkOptions = {
+	health?: () => Promise<import("./services.ts").RunnerHealth>;
 	/** The daemon's runner URL, wss://june.HOST/runner. */
 	url: string;
 	/** The file holding this device's token. */
@@ -93,7 +94,7 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	const pocket = existsSync(join(voiced, "pocket.json"));
 	const speaks = speech.enabled || pocket;
 	const capabilities = RUNNER_CAPABILITIES.filter((c) =>
-		c === "speech" ? host === "kit" && speech.enabled : c === "voice" ? speaks : c === "cast" ? pocket : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+		c === "service-status" ? !!options.health : c === "speech" ? host === "kit" && speech.enabled : c === "voice" ? speaks : c === "cast" ? pocket : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
 
 	const sendPage = () => {
 		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;
@@ -194,12 +195,13 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 			if (ws && ws === origin && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
 		};
 		const read = READS[String(op)];
-		const offered = op === "speech" || op === "voice" || op === "cast" ? capabilities.includes(op) : read !== undefined ? options.media === true : options.commands !== undefined;
-		if (!offered || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
+		if (typeof op !== "string" || !capabilities.includes(op) || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
 			return answer({ ok: false, error: `not a runner command: ${String(op)}` });
 		log.info("runner_command_received", { op, id });
 		try {
-			const result = op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : op === "voice" ? await voice(id, request as Record<string, unknown>) : op === "cast" ? cast(request as Record<string, unknown>) ?? true : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
+			const result = op === "service-status"
+				? { ...await options.health!(), ...(capabilities.includes("speech") ? { speech: speech.busy() } : {}) }
+				: op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : op === "voice" ? await voice(id, request as Record<string, unknown>) : op === "cast" ? cast(request as Record<string, unknown>) ?? true : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
 			log.info("runner_command_done", { op, id });
 			answer({ ok: true, result });
 		} catch (error) {

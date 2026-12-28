@@ -375,7 +375,7 @@ async function host(args: string[], json: boolean): Promise<number> {
 		return error instanceof HostOwned ? 75 : 1;
 	}
 	// Only once this runner owns the host, so a second one never takes over the first's channel.
-	link.current = await startLink(p, engine, expect, log);
+	link.current = await startLink(p, engine, expect, log, runner.status);
 	let lost = false;
 	await Promise.race([
 		new Promise<void>((resolve) => {
@@ -396,7 +396,7 @@ async function host(args: string[], json: boolean): Promise<number> {
  * another host: this device's token (JUNE_RUNNER_TOKEN_FILE, else the desktop client's), its run log and quota file,
  * and the four commands for this host's own tasks, run with this runner's Org engine. JUNE_RUNNER_LINK=off leaves it out.
  */
-async function startLink(p: ReturnType<typeof paths>, engine: import("./org-worker.ts").OrgEngine, expect: { configDir: string; protected: string }, log: ReturnType<typeof createLogger>) {
+async function startLink(p: ReturnType<typeof paths>, engine: import("./org-worker.ts").OrgEngine, expect: { configDir: string; protected: string }, log: ReturnType<typeof createLogger>, status: () => import("./host.ts").HostStatus) {
 	if (process.env.JUNE_RUNNER_LINK === "off") return undefined;
 	let topology: ReturnType<typeof topologyOf>;
 	try {
@@ -442,7 +442,9 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 		// Without a whole config the channel still carries the run log and quota; commands are refused as unsupported.
 		log.warn("runner_commands_unavailable", { error: (error as Error).message.slice(0, 200) });
 	}
+	const { runnerHealth } = await import("./services.ts");
 	return startRunnerLink({
+		health: () => runnerHealth(host, status()),
 		url: runnerUrl(daemonAt, topology.daemonUrl),
 		tokenFile: process.env.JUNE_RUNNER_TOKEN_FILE || process.env.JUNE_DESKTOP_TOKEN_FILE || `${homedir()}/.local/state/june-desktop/token`,
 		host,

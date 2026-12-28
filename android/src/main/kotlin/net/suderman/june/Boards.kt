@@ -831,7 +831,7 @@ internal fun computeAgentsView(link: Link, decisions: Decisions): JSONObject? {
     val view by produceState<JSONObject?>(null, link.agents, link.agenda?.optString("today"), now, link.pending, link.status is LinkStatus.Linked) {
         val agents = link.agents
         value = if (agents == null) null else runCatching {
-            decisions.agentsView(agents, if (link.status is LinkStatus.Linked) now else link.agentsFetchedAt, link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending)
+            decisions.agentsView(agents, if (link.status is LinkStatus.Linked) now else link.agentsFetchedAt, link.agenda?.optString("today") ?: "", agents.optString("user"), link.pending, link.status is LinkStatus.Linked, System.currentTimeMillis())
         }.getOrNull()
     }
     return view
@@ -1102,6 +1102,11 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                                 accountPick = listOf(harness, a.optString("account"), a.optString("label").ifEmpty { a.optString("account") }).joinToString("|")
                             })
                         }
+                    }
+                    val services = crew?.optJSONArray("services").objects()
+                    if (services.isNotEmpty()) {
+                        item { SectionRule("SERVICES") }
+                        item(key = "services") { ServicesCard(services) }
                     }
                     val hosts = crew?.optJSONArray("hosts").objects()
                     item { SectionRule(crew?.optString("title")?.ifEmpty { null } ?: "HOSTS · ${hosts.size}") }

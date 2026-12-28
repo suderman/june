@@ -16,12 +16,14 @@ test("a finished reply meant for the phone is pushed once, never while the app s
 	const posts: { url: string; body: string; headers: Record<string, string> }[] = [];
 	let viewing = false;
 	const told: string[] = [];
+	const accepted: boolean[] = [];
 	const make = () =>
 		createNtfy({
 			url: "https://ntfy.example/june",
 			state: join(tmp.dir, "state", "ntfy.json"),
 			viewing: () => viewing,
 			posted: (item) => told.push(item),
+			observed: ok => accepted.push(ok),
 			log: createLogger({ sink: () => {} }),
 			post: async (url, init) => (posts.push({ url, body: String(init.body), headers: init.headers as Record<string, string> }), { ok: true, status: 200 }),
 		});
@@ -36,6 +38,8 @@ test("a finished reply meant for the phone is pushed once, never while the app s
 	viewing = true;
 	ntfy.onView({ type: "view", changes: [{ op: "put", item: reply(5, "Already on screen.", "app"), after: "4" }] });
 	assert.equal(posts.length, 1, "nothing for other surfaces, and nothing while the app is open");
+	await Promise.resolve();
+	assert.deepEqual(accepted, [true]);
 
 	viewing = false;
 	ntfy = make();

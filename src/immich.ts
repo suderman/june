@@ -234,10 +234,11 @@ export type ImmichWatch = { up(): boolean; down(error: Error): void; stop(): voi
  * person to read. A scan that fails marks it down at once, so later photos skip it until a ping succeeds again. Until
  * the first ping answers it counts as down, which costs at most the names on a photo sent in the first second.
  */
-export function watchImmich(immich: Immich, options: { file: string; everyMs?: number; fetch?: typeof fetch; warn?: (error: Error) => void }): ImmichWatch {
+export function watchImmich(immich: Immich, options: { file: string; observed?: (up: boolean, scan: boolean) => void; everyMs?: number; fetch?: typeof fetch; warn?: (error: Error) => void }): ImmichWatch {
 	const get = options.fetch ?? fetch;
 	let up = false;
-	const record = (ok: boolean, error?: string) => {
+	const record = (ok: boolean, error?: string, scan = false) => {
+		options.observed?.(ok, scan);
 		up = ok;
 		try {
 			writeFileSync(options.file, `${JSON.stringify({ up: ok, url: immich.url, checkedAt: new Date().toISOString(), ...(error ? { error } : {}) })}\n`);
@@ -258,7 +259,7 @@ export function watchImmich(immich: Immich, options: { file: string; everyMs?: n
 	void ping();
 	const timer = setInterval(() => void ping(), options.everyMs ?? 5 * 60_000);
 	timer.unref?.();
-	return { up: () => up, down: (error) => record(false, error.message), stop: () => clearInterval(timer) };
+	return { up: () => up, down: (error) => record(false, error.message, true), stop: () => clearInterval(timer) };
 }
 
 type VisualLookup = (image: ImageContent) => Promise<EventHint | undefined>;
