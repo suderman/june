@@ -75,6 +75,7 @@ PanelWindow {
   function activateHint(h) {
     if (!h) return;
     if (h.kind === "link" && h.url) openLink(h.url);
+    else if (h.kind === "press") h.press();
     else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
     else openStripNormal();
   }

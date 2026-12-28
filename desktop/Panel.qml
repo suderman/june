@@ -48,13 +48,7 @@ Item {
   // The strip's newest panels ease to a new height, its frame and backdrop with it, over words and art laid out for the
   // new height at once (easing, below). A first measuring, a resize and reduced motion snap.
   property var voice: null
-  implicitHeight: shownHeight + (playback.height ? playback.height + 10 : 0)
-  SpeechButtons {
-    id: playback
-    voice: panel.voice
-    dataPanel: panel.p
-    x: 8; y: panel.shownHeight + 4; z: 5
-  }
+  implicitHeight: shownHeight
   property real shownHeight: layout.height
   Behavior on shownHeight { enabled: panel.easing; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
   clip: true
@@ -100,6 +94,12 @@ Item {
           toggle: () => { if (ref && ref.item) ref.item.open = !ref.item.open; },
         });
         continue;
+      }
+      const play = slot.playback.button();
+      if (play && play.enabled) {
+        const at = play.mapToItem(targetItem, 4, 4);
+        // The hint reveals the control. Only a separate Space can start speech.
+        out.push({ x: at.x, y: at.y, kind: "press", label: play.text, press: () => { if (play && play.enabled) play.focusFromHint(); } });
       }
       const acts = KeyNav.panelActions({ id: panel.p.id, elements: [slot.element] }, attachedBase);
       for (let j = 0; j < acts.length; j++) {
@@ -523,7 +523,18 @@ Item {
       readonly property var element: panel.p.elements[index] ?? null
       readonly property string kind: element ? panel.kindOf(element) : ""
       readonly property double sentAt: element?.at ?? element?.item?.at ?? 0
-      HoverHandler { id: timeHover; enabled: sentAt > 0 }
+      HoverHandler { id: timeHover }
+      property alias playback: playback
+      SpeechButtons {
+        id: playback
+        voice: panel.voice
+        dataPanel: ({ elements: slot.element ? [slot.element] : [] })
+        bubble: true
+        revealed: timeHover.hovered
+        x: panel.p.side === "right" ? -10 : slot.width - width + 10
+        y: slot.height - height + 10
+        z: 1
+      }
       Controls.ToolTip.delay: 480
       Controls.ToolTip.visible: timeHover.hovered && sentAt > 0
       Controls.ToolTip.text: sentAt > 0 ? Qt.formatDateTime(new Date(sentAt), "ddd, MMM d yyyy · HH:mm") : ""

@@ -590,7 +590,7 @@ export function helpSections(surface, column, sheet) {
 				title: "Actions",
 				rows: [
 					["RET", "open link or expand"],
-					["m", "hint links / files / tools"],
+					["m", "hint links / files / tools / speech"],
 					["c", "copy newest reply"],
 					["1–9", "visit working clanker"],
 				],

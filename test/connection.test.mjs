@@ -236,10 +236,60 @@ Item {
   width: 600; height: 500
   function reply(text, streaming) { return JSON.stringify({ id: "a", side: "left", elements: [{ kind: "june", id: "a#0", text, streaming, at: 1734555600000 }] }); }
   Panel { id: comicView; width: 600; json: root.reply("", true) }
+  QtObject {
+    id: speech
+    property bool supported: true
+    property string output: "Test"
+    property var items: [{id:"42", text:"Here."}]
+    property var status: ({ready:true, playing:"", version:"v"})
+    property var calls: []
+    function act(action, item, version) {
+      calls.push([action, item, version]);
+      status = {ready:true, playing:action === "play" ? item : "", version:"v"};
+    }
+  }
   TestCase {
     name: "Dots"
     when: windowShown
     function balloon() { const dots = findChild(comicView, "dots"); return dots ? dots.parent : null; }
+    function test_speech_corner() {
+      comicView.json = JSON.stringify({id:"a", side:"right", elements:[{kind:"june", id:"42#0", replyId:"42", text:"Here."}]});
+      comicView.voice = speech;
+      tryVerify(() => balloon() && findChild(comicView, "speech-42") && comicView.sizes[0]?.h > 0);
+      const b = balloon(), button = findChild(comicView, "speech-42");
+      const height = comicView.shownHeight;
+      compare(comicView.implicitHeight, height);
+      mouseMove(root, 1, 1);
+      tryCompare(button, "opacity", 0);
+      mouseMove(b, b.width/2, b.height/2);
+      tryCompare(button, "opacity", 1);
+      const corner = button.mapToItem(b, 16, 16);
+      verify(corner.x < 10 && corner.y > b.height - 10);
+      mouseMove(button, 5, 26);
+      compare(button.opacity, 1);
+      compare(speech.calls, []);
+      mouseClick(button, 5, 26);
+      mouseMove(root, 1, 1);
+      root.forceActiveFocus();
+      compare(button.opacity, 1);
+      compare(button.Accessible.name, "Stop reply on Test");
+      const hint = comicView.collectHints(root, "").find(h => h.label === "Stop reply");
+      verify(!!hint);
+      hint.press();
+      verify(button.activeFocus);
+      compare(speech.calls.length, 1);
+      keyClick(Qt.Key_Escape);
+      verify(root.activeFocus);
+      keyClick(Qt.Key_Tab);
+      verify(button.activeFocus);
+      keyClick(Qt.Key_Space);
+      compare(button.opacity, 1);
+      compare(button.Accessible.name, "Play reply on Test");
+      compare(speech.calls, [["play","42","v"],["stop","42","v"]]);
+      compare(comicView.implicitHeight, height);
+      speech.items = [{id:"42", text:"Here.", private:true}];
+      tryVerify(() => !findChild(comicView, "speech-42"));
+    }
     function test_dots() {
       tryVerify(() => findChild(comicView, "dots") !== null && comicView.sizes.length === 1 && comicView.sizes[0].h > 0);
       const dots = findChild(comicView, "dots");

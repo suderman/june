@@ -1,6 +1,10 @@
 package net.suderman.june
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.input.pointer.pointerInput
 import android.content.Context
 import android.graphics.Bitmap
@@ -345,12 +349,24 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
         ) {
             val list = followNewest(if (count > 0) shown.getJSONObject(count - 1).getString("id") else null)
             val marked = landOn(link, shown, decisions, list)
-            LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            var revealed by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) revealed = null }
+            // Observe taps after the children handle them, including taps outside the balloon.
+            val dismiss = Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val previous = revealed
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                    } while (event.changes.any { it.pressed })
+                    if (revealed == previous) revealed = null
+                }
+            }
+            LazyColumn(Modifier.fillMaxSize().then(dismiss), state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(count, key = { shown.getJSONObject(count - 1 - it).getString("id") }) { i ->
                     val panel = shown.getJSONObject(count - 1 - i)
                     Column(if (panel.getString("id") == marked) Modifier.border(4.dp, palette.accent) else Modifier) {
-                        PanelView(panel, newest = i == 0, width.value, m, decisions, avatar, art, now, sky, link, palette)
-                        SpeechButtons(panel, link, palette)
+                        PanelView(panel, newest = i == 0, width.value, m, decisions, avatar, art, now, sky, link, palette, revealed) { revealed = it }
                     }
                 }
             }
@@ -963,14 +979,16 @@ private fun path(d: String): Path = PathParser().parsePathString(d).toPath()
 
 /** One panel: its ground, June framed into her clip, the words where the layout put them, and the frame over all. */
 @Composable
-private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONObject, decisions: Decisions, avatar: Avatar, artVersion: Int, now: Long, sky: JSONObject?, link: Link, palette: Style.Palette) {
+private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONObject, decisions: Decisions, avatar: Avatar, artVersion: Int, now: Long, sky: JSONObject?, link: Link, palette: Style.Palette,
+    revealed: String?, reveal: (String?) -> Unit,
+) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val textWidth = m.getDouble("textWidth").toFloat()
     val workerWidth = m.optDouble("workerWidth", textWidth.toDouble()).toFloat()
     val workerWide = m.optDouble("workerWide", workerWidth.toDouble()).toFloat()
     val key = panel.toString()
-    val measured = remember(key, width, newest) {
+    val measured = remember(key, width, newest, density) {
         val elements = panel.getJSONArray("elements")
         List(elements.length()) { measure(elements.getJSONObject(it), newest, textWidth, measurer, density, workerWidth, workerWide) }
     }
@@ -1059,8 +1077,26 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
         val boxes = l.getJSONArray("elements")
         for (i in measured.indices) {
             val box = boxes.optJSONObject(i) ?: continue
-            Box(Modifier.offset(box.getDouble("x").dp, box.getDouble("y").dp).size(measured[i].w.dp, measured[i].h.dp)) {
-                ElementView(measured[i], box, newest, palette)
+            val e = measured[i]
+            val x = box.getDouble("x").dp
+            val y = box.getDouble("y").dp
+            val id = when (e.kind) {
+                "june" -> e.element.optString("replyId")
+                "thought" -> e.element.optString("id")
+                else -> ""
+            }
+            val gesture = if (id.isEmpty()) null else speechGesture(link, id)
+            val balloon = e.element.optString("id")
+            val label = if (e.kind == "thought") "aside" else "reply"
+            val hold = if (gesture == null || gesture.stop) Modifier else Modifier.revealSpeech(balloon, label) { reveal(balloon) }
+            Box(Modifier.offset(x, y).size(e.w.dp, e.h.dp).then(hold)) {
+                ElementView(e, box, newest, palette)
+            }
+            if (gesture != null && (gesture.stop || revealed == balloon)) {
+                // A sibling so the whole 48 dp target works, even beyond the outline.
+                val left = panel.optString("side") == "right"
+                val start = if (left) x - 12.dp else x + e.w.dp - 36.dp
+                SpeechIcon(gesture, label, link, palette, Modifier.offset(start, y + e.h.dp - 36.dp)) { reveal(null) }
             }
         }
         Box(Modifier.matchParentSize().border(border, Style.ink))
@@ -1757,6 +1793,54 @@ private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     return art
 }
 
+private fun speechGesture(link: Link, id: String): SpeechGesture? {
+    val voice = link.speech
+    if (!voice.supported || link.status !is LinkStatus.Linked) return null
+    val item = link.shownItems.firstOrNull { it.id == id } ?: return null
+    if (item.private || item.streaming || item.error.isNotEmpty() || item.text.isBlank()) return null
+    return SpeechGesture(id, voice.playing == id, voice.outputVersion)
+}
+
+// Observe without consuming. Selection and links keep the entire pointer stream.
+private fun Modifier.revealSpeech(balloon: String, label: String, reveal: () -> Unit) =
+    semantics { onLongClick("Show Play $label") { reveal(); true } }.pointerInput(balloon) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                    if (!change.pressed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                }
+                true
+            }
+            if (cancelled == null) reveal()
+        }
+    }
+
+@Composable
+private fun SpeechIcon(gesture: SpeechGesture, label: String, link: Link, palette: Style.Palette, modifier: Modifier, dismiss: () -> Unit) {
+    // A held Stop must never turn into Play on completion or a change of output.
+    key(gesture) {
+        val action = if (gesture.stop) "Stop" else "Play"
+        Canvas(modifier.size(48.dp).semantics { contentDescription = "$action $label" }
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "$action on " + link.speech.output) {
+                dismiss()
+                link.speech.replay(gesture)
+            }) {
+            drawCircle(palette.balloonLine, 13.dp.toPx())
+            drawCircle(palette.balloon, 11.dp.toPx())
+            val r = 5.dp.toPx()
+            if (gesture.stop) drawRect(palette.balloonInk, center - Offset(r, r), Size(2 * r, 2 * r))
+            else drawPath(Path().apply {
+                moveTo(center.x - r * .7f, center.y - r * 1.2f)
+                lineTo(center.x + r * 1.3f, center.y)
+                lineTo(center.x - r * .7f, center.y + r * 1.2f)
+                close()
+            }, palette.balloonInk)
+        }
+    }
+}
+
 @Composable
 private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette) {
     val voice = link.speech
@@ -1766,9 +1850,7 @@ private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette)
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
             val id = entry.getString("id")
-            val item = link.shownItems.firstOrNull { it.id == id } ?: continue
-            if (item.private || item.streaming || item.error.isNotEmpty() || item.text.isBlank()) continue
-            val gesture = SpeechGesture(id, voice.playing == id, voice.outputVersion)
+            val gesture = speechGesture(link, id) ?: continue
             // Replace the clickable when its meaning changes, cancelling any press still in progress.
             androidx.compose.runtime.key(gesture) {
                 val action = if (gesture.stop) "Stop" else "Play"
