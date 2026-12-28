@@ -101,11 +101,22 @@ test("the shared Linux listener flushes on switch during synthesis or audio, rec
 		assert.equal(sent.at(-1)?.item, undefined);
 		const fresh = sent.at(-1)!.requestId;
 		await local.receive({ type: "speech", generation: fresh, state: "loading", item: "2" });
-		await local.receive({ type: "speech", generation: fresh, state: "audio", ticket: "fresh", pcm: "AAAA" });
+		await local.receive({ type: "speech", generation: fresh, state: "audio", ticket: "fresh", pausable: true, pcm: "AAAA" });
 		await until(() => existsSync(file("played")));
 		const played = JSON.parse(readFileSync(file("played"), "utf8"));
 		assert.deepEqual(played.args.slice(0, 2), ["--target", "81"]);
 		assert.match(played.args[3], /dont-fallback = true/);
+		const stopped = () => /^State:\s+T/m.test(readFileSync("/proc/" + played.pid + "/status", "utf8"));
+		await local.action("pause", "2", state.version, "fresh");
+		await until(stopped);
+		await local.action("resume", "1", state.version, "fresh");
+		await local.action("resume", "2", state.version, "old");
+		assert.ok(stopped());
+		await local.action("resume", "2", state.version, "fresh");
+		await until(() => !stopped());
+		await local.action("pause", "2", state.version, "fresh");
+		await until(stopped);
+		assert.deepEqual(sent.slice(-3).map(r => r.mode), ["pause", "resume", "pause"]);
 		select("gone");
 		await until(() => !state.ready && !existsSync("/proc/" + played.pid));
 		assert.equal(state.playing, "");
@@ -202,7 +213,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 		await voice.action("play", "7");
 		const generation = sent.at(-1)!.requestId;
 		await voice.receive({ type: "speech", generation, state: "loading", item: "7" });
-		await voice.receive({ type: "speech", generation, state: "text", ticket: text, text });
+		await voice.receive({ type: "speech", generation, state: "text", ticket: text, pausable: true, text });
 		return generation;
 	}
 	const ended = () => sent.filter(r => r.mode === "ended").map(r => r.ticket);
@@ -228,6 +239,8 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	// Pieces are heard while the rest is still being made. Losing focus silences them and keeps the voice loaded.
 	await play("four wait");
 	await until(() => read("heard").endsWith("four"));
+	await voice.action("pause", "7", state.version, "four wait");
+	assert.equal(state.state, "paused");
 	voice.stop();
 	assert.equal(sent.at(-1)!.mode, "quiet");
 	await until(() => !alive("players") && read("asked").endsWith("four wait\ncancel\n"));

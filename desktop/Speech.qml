@@ -14,8 +14,8 @@ Item {
   readonly property bool automatic: status.mode === "auto" || status.mode === "all"
   readonly property bool active: supported && listening
   readonly property string output: status.output ?? "No output"
-  function act(action, item, version = status.version) {
-    if (active && helper.running) helper.write(JSON.stringify({ action, item, version }) + "\n");
+  function act(action, item, version = status.version, ticket = undefined) {
+    if (active && helper.running) helper.write(JSON.stringify({ action, item, version, ticket }) + "\n");
   }
   function receive(reply) {
     if (reply.type === "hello") supported = (reply.features ?? []).includes("speech");

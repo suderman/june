@@ -19,8 +19,10 @@ Row {
       id: play
       objectName: "speech-" + modelData.id
       required property var modelData
-      readonly property bool stop: buttons.voice?.status.playing === modelData.id
-      text: (stop ? "Stop " : "Play ") + modelData.label
+      readonly property bool activeItem: buttons.voice?.status.playing === modelData.id
+      readonly property string ticket: activeItem && buttons.bubble ? (buttons.voice.status.pauseTicket ?? "") : ""
+      readonly property string verb: !activeItem ? "Play" : !ticket ? "Stop" : buttons.voice.status.state === "paused" ? "Resume" : "Pause"
+      text: verb + " " + modelData.label
       enabled: buttons.voice?.status.ready === true
       Accessible.name: text + " on " + buttons.voice.output
       // Stay in the tab chain and keep hover continuous across the outline.
@@ -36,7 +38,7 @@ Row {
       }
       onActiveFocusChanged: if (!activeFocus) previousFocus = null
       hoverEnabled: true
-      opacity: !buttons.bubble || buttons.revealed || hovered || activeFocus || stop || pressed ? 1 : 0
+      opacity: !buttons.bubble || buttons.revealed || hovered || activeFocus || activeItem || pressed ? 1 : 0
       height: 32
       width: buttons.bubble ? 32 : 96
       padding: 0
@@ -44,7 +46,7 @@ Row {
         radius: buttons.bubble ? 13 : 4
         color: buttons.bubble ? Theme.balloon : play.hovered ? Theme.rule : Theme.surface
         border.width: buttons.bubble ? 2 : 1
-        border.color: play.activeFocus || play.stop || play.hovered ? Theme.accent : buttons.bubble ? Theme.balloonLine : Theme.rule
+        border.color: play.activeFocus || play.activeItem || play.hovered ? Theme.accent : buttons.bubble ? Theme.balloonLine : Theme.rule
       }
       leftInset: buttons.bubble ? 3 : 0
       rightInset: leftInset; topInset: leftInset; bottomInset: leftInset
@@ -62,7 +64,8 @@ Row {
           ShapePath {
             strokeColor: "transparent"
             fillColor: Theme.balloonInk
-            PathSvg { path: play.stop ? "M11 11 H21 V21 H11 Z" : "M12.5 10 L22.5 16 L12.5 22 Z" }
+            PathSvg { path: play.verb === "Pause" ? "M11 10 H14 V22 H11 Z M18 10 H21 V22 H18 Z"
+                         : play.verb === "Stop" ? "M11 11 H21 V21 H11 Z" : "M12.5 10 L22.5 16 L12.5 22 Z" }
           }
         }
       }
@@ -76,17 +79,18 @@ Row {
       Keys.onReleased: event => {
         event.accepted = event.key === Qt.Key_Space && event.isAutoRepeat;
       }
-      onPressed: gesture = { item: modelData.id, stop: stop, version: version }
+      onPressed: gesture = { item: modelData.id, verb: verb, ticket: ticket, version: version }
       onCanceled: gesture = null
-      onStopChanged: gesture = null
+      onVerbChanged: gesture = null
+      onTicketChanged: gesture = null
       onVersionChanged: gesture = null
       onClicked: {
         const press = gesture;
         gesture = null;
-        if (press && press.item === modelData.id && press.stop === stop && press.version === version)
-          buttons.voice.act(press.stop ? "stop" : "play", press.item, press.version);
+        if (press && press.item === modelData.id && press.verb === verb && press.ticket === ticket && press.version === version)
+          buttons.voice.act(verb.toLowerCase(), press.item, press.version, ticket);
       }
-      Accessible.onPressAction: if (enabled) buttons.voice.act(stop ? "stop" : "play", modelData.id, version)
+      Accessible.onPressAction: if (enabled) buttons.voice.act(verb.toLowerCase(), modelData.id, version, ticket)
     }
   }
 }

@@ -68,7 +68,7 @@ async function inspect(device: string) {
 // Both local clients use the same route guard. Only the private preference filename contains a digest.
 // Revoke the generation before changing output, including when no player has started yet.
 export function listener(kind: "desktop" | "terminal", send: (req: Command) => void, changed: (state: {
-	version: string; mode: string; state: string; playing: string; output: string; canSave: boolean; ready: boolean;
+	version: string; mode: string; state: string; pauseTicket: string; playing: string; output: string; canSave: boolean; ready: boolean;
 	engine: "kit" | "pocket"; local: boolean;
 }) => void, machine?: string, pocket: ReturnType<typeof pocketVoice> | undefined = kind === "desktop" ? pocketVoice() : undefined) {
 	// Which voice this computer's desktop uses. Kit's until the user picks the local one.
@@ -82,15 +82,26 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	let generation = "", playing = "", state = "idle";
 	let mode: "auto" | "all" | "manual" = "manual";
 	let version = "";
+	let pauseTicket = "";
+	let timeout: NodeJS.Timeout | undefined;
+	function arm(paused = false) {
+		clearTimeout(timeout);
+		timeout = setTimeout(() => {
+			choose("quiet");
+			if (!paused) { state = "unavailable"; report(); }
+		}, paused ? 300_000 : 33_000);
+	}
 	let player: ChildProcess | undefined;
 	let watch: ChildProcess | undefined;
 	let checking = 0;
 	let settle: NodeJS.Timeout | undefined;
 	function report() {
-		changed({ version, mode, state, playing, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route,
+		changed({ version, mode, state, playing, pauseTicket, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route,
 			engine, local: engine === "pocket" || pocket?.configured() === true });
 	}
 	function halt() {
+		clearTimeout(timeout);
+		pauseTicket = "";
 		pocket?.cancel();
 		player?.kill("SIGKILL");
 		player = undefined;
@@ -157,9 +168,27 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		});
 		void refresh();
 	}
-	async function action(action: "manual" | "auto" | "all" | "play" | "stop" | "kit" | "pocket", item?: string, expected = version) {
+	async function action(action: "manual" | "auto" | "all" | "play" | "pause" | "resume" | "stop" | "kit" | "pocket", item?: string, expected = version, ticket?: string) {
 		const target = route;
 		if (!target || expected !== version) return;
+		if (action === "pause" || action === "resume") {
+			const child = player, pause = action === "pause";
+			if (!child || !ticket || ticket !== pauseTicket || item !== playing || state !== (pause ? "audio" : "paused")) return;
+			if (!pause) {
+				const now = await inspect(device);
+				if (route !== target || child !== player || state !== "paused") return;
+				update(now);
+				if (target !== route) return;
+				if (child.exitCode === 0) return ended(ticket);
+			}
+			// Keep the pinned player's input and stream position. halt() can kill it even while stopped.
+			if (!child.kill(pause ? "SIGSTOP" : "SIGCONT")) return broken();
+			arm(pause);
+			state = pause ? "paused" : "audio";
+			send({ op: "speech", requestId: randomUUID(), mode: action, ticket });
+			report();
+			return;
+		}
 		if (action === "stop") return choose(mode);
 		if (action === "kit" || action === "pocket") {
 			if (!pocket) return;
@@ -207,7 +236,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		const { ticket } = reply;
 		if ((reply.state === "text") !== (engine === "pocket")) return broken();
 		if (reply.state === "audio") {
-			if (reply.pcm) (await open(ticket))?.end(Buffer.from(reply.pcm, "base64"));
+			if (reply.pcm) (await open(ticket, reply.pausable))?.end(Buffer.from(reply.pcm, "base64"));
 			return;
 		}
 		if (!reply.text) return broken();
@@ -224,13 +253,19 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			}
 			if (waiting) return void waiting.push(pcm);
 			waiting = [pcm];
-			out = await open(ticket);
+			out = await open(ticket, reply.pausable);
 			for (const piece of waiting) out?.write(piece);
 			if (made) out?.end();
 		}, broken);
 	}
+	function ended(ticket: string) {
+		clearTimeout(timeout);
+		pauseTicket = "";
+		player = undefined;
+		send({ op: "speech", requestId: randomUUID(), mode: "ended", ticket });
+	}
 	// A player pinned to the current output, checked just before. Undefined when it or the request has changed.
-	async function open(ticket: string): Promise<Writable | undefined> {
+	async function open(ticket: string, pausable?: boolean): Promise<Writable | undefined> {
 		const target = route, current = generation;
 		if (!target) return;
 		const now = await inspect(device);
@@ -238,18 +273,20 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		update(now);
 		if (target !== route) return;
 		state = "audio";
-		report();
 		const child = player = spawn("pw-play", ["--target", target.serial, "--properties",
 			"{ node.dont-reconnect = true node.dont-fallback = true node.dont-move = true }",
 			"--raw", "--rate", "24000", "--channels", "1", "--format", "s16", "--media-role", "Communication", "-"],
-			{ stdio: ["pipe", "ignore", "ignore"], timeout: 33000 });
+			{ stdio: ["pipe", "ignore", "ignore"] });
+		arm();
+		pauseTicket = pausable ? ticket : "";
+		report();
 		child.on("error", () => {});
 		child.stdin!.on("error", () => {});
 		child.once("close", code => {
 			if (player !== child) return;
-			player = undefined;
 			if (code !== 0) { choose("quiet"); state = "unavailable"; report(); }
-			else send({ op: "speech", requestId: randomUUID(), mode: "ended", ticket });
+			// If the last frame raced Pause, wait for Resume before advancing the queue.
+			else if (state !== "paused") ended(ticket);
 		});
 		return child.stdin!;
 	}
@@ -260,11 +297,11 @@ if (process.argv[2] === "--desktop-speech" && process.argv[1]?.endsWith("/listen
 	const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 	const voice = listener("desktop", req => write({ req }), state => write({ state }));
 	createInterface({ input: process.stdin }).on("line", line => {
-		const { listening, reply, action, item, version } = JSON.parse(line);
+		const { listening, reply, action, item, version, ticket } = JSON.parse(line);
 		// The helper outlives a loss of focus when it holds a loaded voice, so the desktop says when to listen.
 		if (listening !== undefined) listening ? voice.start() : voice.stop();
 		else if (reply) void voice.receive(reply);
-		else void voice.action(action, item, version).catch(voice.stop);
+		else void voice.action(action, item, version, ticket).catch(voice.stop);
 	}).on("close", voice.close);
 	process.on("SIGTERM", () => { voice.close(); process.exit(); });
 }

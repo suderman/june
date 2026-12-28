@@ -243,9 +243,9 @@ Item {
     property var items: [{id:"42", text:"Here."}]
     property var status: ({ready:true, playing:"", version:"v"})
     property var calls: []
-    function act(action, item, version) {
-      calls.push([action, item, version]);
-      status = {ready:true, playing:action === "play" ? item : "", version:"v"};
+    function act(action, item, version, ticket) {
+      calls.push([action, item, version, ticket]);
+      status = {ready:true, playing:item, version:"v", pauseTicket:"first", state:action === "pause" ? "paused" : "audio"};
     }
   }
   TestCase {
@@ -272,8 +272,8 @@ Item {
       mouseMove(root, 1, 1);
       root.forceActiveFocus();
       compare(button.opacity, 1);
-      compare(button.Accessible.name, "Stop reply on Test");
-      const hint = comicView.collectHints(root, "").find(h => h.label === "Stop reply");
+      compare(button.Accessible.name, "Pause reply on Test");
+      const hint = comicView.collectHints(root, "").find(h => h.label === "Pause reply");
       verify(!!hint);
       hint.press();
       verify(button.activeFocus);
@@ -284,8 +284,19 @@ Item {
       verify(button.activeFocus);
       keyClick(Qt.Key_Space);
       compare(button.opacity, 1);
-      compare(button.Accessible.name, "Play reply on Test");
-      compare(speech.calls, [["play","42","v"],["stop","42","v"]]);
+      compare(button.Accessible.name, "Resume reply on Test");
+      root.forceActiveFocus();
+      compare(button.opacity, 1);
+      compare(comicView.implicitHeight, height);
+      mouseClick(button, 16, 16);
+      compare(button.Accessible.name, "Pause reply on Test");
+      button.forceActiveFocus();
+      keyPress(Qt.Key_Space);
+      speech.status = {ready:true, playing:"42", version:"v", pauseTicket:"second", state:"audio"};
+      keyRelease(Qt.Key_Space);
+      compare(speech.calls, [["play","42","v",""],["pause","42","v","first"],["resume","42","v","first"]]);
+      speech.status = {ready:true, playing:"42", version:"v"};
+      compare(button.Accessible.name, "Stop reply on Test");
       compare(comicView.implicitHeight, height);
       speech.items = [{id:"42", text:"Here.", private:true}];
       tryVerify(() => !findChild(comicView, "speech-42"));

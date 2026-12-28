@@ -1088,11 +1088,11 @@ private fun PanelView(panel: JSONObject, newest: Boolean, width: Float, m: JSONO
             val gesture = if (id.isEmpty()) null else speechGesture(link, id)
             val balloon = e.element.optString("id")
             val label = if (e.kind == "thought") "aside" else "reply"
-            val hold = if (gesture == null || gesture.stop) Modifier else Modifier.revealSpeech(balloon, label) { reveal(balloon) }
+            val hold = if (gesture == null || gesture.active) Modifier else Modifier.revealSpeech(balloon, label) { reveal(balloon) }
             Box(Modifier.offset(x, y).size(e.w.dp, e.h.dp).then(hold)) {
                 ElementView(e, box, newest, palette)
             }
-            if (gesture != null && (gesture.stop || revealed == balloon)) {
+            if (gesture != null && (gesture.active || revealed == balloon)) {
                 // A sibling so the whole 48 dp target works, even beyond the outline.
                 val left = panel.optString("side") == "right"
                 val start = if (left) x - 12.dp else x + e.w.dp - 36.dp
@@ -1793,12 +1793,12 @@ private fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int {
     return art
 }
 
-private fun speechGesture(link: Link, id: String): SpeechGesture? {
+private fun speechGesture(link: Link, id: String, bubble: Boolean = true): SpeechGesture? {
     val voice = link.speech
     if (!voice.supported || link.status !is LinkStatus.Linked) return null
     val item = link.shownItems.firstOrNull { it.id == id } ?: return null
     if (item.private || item.streaming || item.error.isNotEmpty() || item.text.isBlank()) return null
-    return SpeechGesture(id, voice.playing == id, voice.outputVersion)
+    return voice.gesture(id, bubble)
 }
 
 // Observe without consuming. Selection and links keep the entire pointer stream.
@@ -1821,7 +1821,7 @@ private fun Modifier.revealSpeech(balloon: String, label: String, reveal: () -> 
 private fun SpeechIcon(gesture: SpeechGesture, label: String, link: Link, palette: Style.Palette, modifier: Modifier, dismiss: () -> Unit) {
     // A held Stop must never turn into Play on completion or a change of output.
     key(gesture) {
-        val action = if (gesture.stop) "Stop" else "Play"
+        val action = gesture.action
         Canvas(modifier.size(48.dp).semantics { contentDescription = "$action $label" }
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "$action on " + link.speech.output) {
                 dismiss()
@@ -1830,7 +1830,9 @@ private fun SpeechIcon(gesture: SpeechGesture, label: String, link: Link, palett
             drawCircle(palette.balloonLine, 13.dp.toPx())
             drawCircle(palette.balloon, 11.dp.toPx())
             val r = 5.dp.toPx()
-            if (gesture.stop) drawRect(palette.balloonInk, center - Offset(r, r), Size(2 * r, 2 * r))
+            if (action == "Pause") {
+                for (x in listOf(-r, r * .4f)) drawRect(palette.balloonInk, center + Offset(x, -r), Size(.6f * r, 2 * r))
+            } else if (action == "Stop") drawRect(palette.balloonInk, center - Offset(r, r), Size(2 * r, 2 * r))
             else drawPath(Path().apply {
                 moveTo(center.x - r * .7f, center.y - r * 1.2f)
                 lineTo(center.x + r * 1.3f, center.y)
@@ -1850,10 +1852,10 @@ private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette)
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
             val id = entry.getString("id")
-            val gesture = speechGesture(link, id) ?: continue
+            val gesture = speechGesture(link, id, bubble = false) ?: continue
             // Replace the clickable when its meaning changes, cancelling any press still in progress.
             androidx.compose.runtime.key(gesture) {
-                val action = if (gesture.stop) "Stop" else "Play"
+                val action = gesture.action
                 Text("$action " + entry.getString("label"), fontSize = 14.sp, color = palette.pageInk,
                     modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button,
                         onClickLabel = "$action on " + voice.output) {

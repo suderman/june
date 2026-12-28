@@ -49,8 +49,15 @@ internal enum class SpeechMode(val wire: String, val label: String) {
     }
 }
 
-internal data class SpeechGesture(val item: String, val stop: Boolean, val version: Int) {
-    fun current(playing: String, outputVersion: Int) = version == outputVersion && stop == (playing == item)
+internal data class SpeechGesture(val item: String, val active: Boolean, val version: Int,
+                                 val ticket: String = "", val paused: Boolean = false) {
+    val action get() = when {
+        !active -> "Play"
+        ticket.isEmpty() -> "Stop"
+        paused -> "Resume"
+        else -> "Pause"
+    }
+    fun current(playing: String, outputVersion: Int) = version == outputVersion && active == (playing == item)
 }
 
 /** Sound on its way to the guarded track. Kit's comes whole; this phone's voice adds pieces until it has `ended`. */
@@ -235,6 +242,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private val pocket = Pocket(context)
     private val attention by lazy { Attention(context.resources.openRawResource(R.raw.attention).use { it.readBytes() }) }
     private var generation = ""
+    private var pauseTicket by mutableStateOf("")
+    private var pauseTrack: ((Boolean) -> Unit)? = null
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
     private var active = false
@@ -308,6 +317,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     }
 
     private fun stop() {
+        pauseTrack = null
+        pauseTicket = ""
         pocket.cancel()
         main.removeCallbacksAndMessages(null)
         track?.let { track = null; runCatching { it.setVolume(0f); it.pause(); it.flush() }; it.release() }
@@ -370,8 +381,25 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (mode != SpeechMode.Manual) choose(mode, restore = true)
     }
 
+    internal fun gesture(item: String, bubble: Boolean): SpeechGesture {
+        val active = playing == item
+        val ticket = if (active && bubble && (state == "audio" || state == "paused")) pauseTicket else ""
+        return SpeechGesture(item, active, outputVersion, ticket, ticket.isNotEmpty() && state == "paused")
+    }
+
     internal fun replay(gesture: SpeechGesture) {
-        if (gesture.current(playing, outputVersion)) choose(mode, if (gesture.stop) null else gesture.item)
+        if (!gesture.current(playing, outputVersion)) return
+        if (gesture.ticket.isEmpty()) return choose(mode, if (gesture.active) null else gesture.item)
+        if (gesture != this.gesture(gesture.item, true)) return
+        if (current() != route) return refresh()
+        if (barred) return hush()
+        val pause = state == "audio"
+        runCatching {
+            pauseTrack?.invoke(pause) ?: return
+            state = if (pause) "paused" else "audio"
+            if (!send(JSONObject().put("op", "speech").put("mode", if (pause) "pause" else "resume")
+                    .put("ticket", gesture.ticket), UUID.randomUUID().toString())) cancel()
+        }.onFailure { cancel() }
     }
 
     private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false, how: Ending = Ending.Failed) {
@@ -417,6 +445,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         // Never into Jon's own recording: the words are on the screen, and he can play them.
         if (barred) return hush()
         val ticket = reply.optString("ticket")
+        if (reply.optBoolean("pausable")) pauseTicket = ticket
         if (local) speak(reply.optString("text"), ticket)
         else start(ticket) { Sound(Base64.decode(reply.getString("pcm"), Base64.DEFAULT), ended = true) }
     }
@@ -474,7 +503,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         track = player
         check(player.setPreferredDevice(device))
         player.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener {
-            if (track === player && player.routedDevice?.id != id) cancel()
+            if (track === player && state != "paused" && player.routedDevice?.id != id) cancel()
         }, main)
         // Pieces may come slower than they play. By default a track that ran dry waits for a full buffer, which the last never fills.
         if (!sound.ended) player.setStartThresholdInFrames(240)
@@ -504,10 +533,13 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 main.postDelayed(this, 10)
             }
         }
-        player.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+        // A marker already posted when Pause wins must not start the next section.
+        var finished = false
+        val marker = object : AudioTrack.OnPlaybackPositionUpdateListener {
             override fun onPeriodicNotification(track: AudioTrack) {}
             override fun onMarkerReached(done: AudioTrack) {
                 if (track !== done) return
+                if (state == "paused") { finished = true; return }
                 // Much more time than sound means the voice could not keep up, or something held this thread.
                 if (local) Log.i(TAG, "voice: ${sound.total / 48} ms of sound took ${SystemClock.elapsedRealtime() - began} ms")
                 stop()
@@ -516,8 +548,24 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 whole = true
                 send(JSONObject().put("op", "speech").put("mode", "ended").put("ticket", ticket), UUID.randomUUID().toString())
             }
-        }, main)
+        }
+        player.setPlaybackPositionUpdateListener(marker, main)
+        val timeout = Runnable { if (track === player) cancel() }
+        pauseTrack = { pause ->
+            main.removeCallbacks(timeout)
+            if (pause) {
+                player.pause()
+                main.removeCallbacks(pump)
+                main.postDelayed(timeout, 300000)
+            } else if (finished) {
+                main.post { marker.onMarkerReached(player) }
+            } else {
+                player.play()
+                main.post(pump)
+                main.postDelayed(timeout, 33000)
+            }
+        }
         main.post(pump)
-        main.postDelayed({ if (track === player) cancel() }, 33000)
+        main.postDelayed(timeout, 33000)
     }
 }

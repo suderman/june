@@ -1031,7 +1031,7 @@ class Link(private val context: Context) {
     }
 
     /** The screen closed: true when she is speaking, and the link stays up until she is done (Speaking.kt). */
-    fun leave(): Boolean = speech.busy && awaySupported && send(JSONObject().put("op", "away").put("away", true))
+    fun leave(): Boolean = speech.busy && speech.state != "paused" && awaySupported && send(JSONObject().put("op", "away").put("away", true))
 
     /** The screen is back while she still speaks. */
     fun back() { send(JSONObject().put("op", "away").put("away", false)) }

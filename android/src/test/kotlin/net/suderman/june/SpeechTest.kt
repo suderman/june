@@ -17,6 +17,17 @@ class SpeechTest {
         assertFalse(play.current("", 2))
     }
 
+    @Test fun onlyAnActivePlaybackTicketOffersPauseAndResume() {
+        val loading = SpeechGesture("42", true, 1)
+        val playing = loading.copy(ticket = "first")
+        val paused = playing.copy(paused = true)
+        assertEquals(listOf("Stop", "Pause", "Resume"), listOf(loading, playing, paused).map { it.action })
+        assertNotEquals(playing, paused)
+        assertNotEquals(paused, paused.copy(ticket = "next"))
+        assertFalse(paused.current("43", 1))
+        assertFalse(paused.current("42", 2))
+    }
+
     @Test fun onlyExplicitEverythingEnablesUnfilteredAutomatic() {
         for (old in listOf(null, false, "manual", "true", "unknown", 1))
             assertEquals(SpeechMode.Manual, SpeechMode.saved(old))

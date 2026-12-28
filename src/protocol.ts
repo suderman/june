@@ -44,7 +44,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean }
 	/** The phone app's screen closed (or came back) while she speaks there: she finishes, and new replies are notified again. */
 	| { op: "away"; requestId: string; away: boolean }
 	/**
@@ -216,7 +216,7 @@ export type Status = {
 };
 
 export type Reply =
-	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pcm?: string; text?: string }
+	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string }
 	/** `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it. */
 	| { type: "voice"; requestId?: string; current?: ChosenVoice; previous?: ChosenVoice; devices: { name: string; has: boolean }[]; pcm?: string; sample?: string }
 	| { type: "status"; requestId: string; status: Status }

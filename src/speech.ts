@@ -114,7 +114,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (local) {
 					// The listener speaks these words itself. It has as long as it would to play finished audio.
 					timer = setTimeout(failed, 36000);
-					send({ type: "speech", generation, state: "text", ticket, text: job.text });
+					send({ type: "speech", generation, state: "text", ticket, pausable: true, text: job.text });
 					return;
 				}
 				abort = new AbortController();
@@ -135,7 +135,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					if (Date.now() >= job.until) return expire();
 					if (typeof pcm !== "string" || !pcm || pcm.length > 1920000) return failed();
 					timer = setTimeout(failed, 36000);
-					send({ type: "speech", generation, state: "audio", ticket, pcm });
+					send({ type: "speech", generation, state: "audio", ticket, pausable: true, pcm });
 				} catch {
 					if (Date.now() >= job.until) expire();
 					else if (ticket === id) failed();
@@ -194,7 +194,13 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				control(req: Extract<Request, { op: "speech" }>, app = false) {
 					const { requestId, mode } = req;
 					listener.app = app;
-					if (mode === "ended") {
+					if (mode === "pause" || mode === "resume") {
+						// Keep the same section and queue, but bound an abandoned pause.
+						if (ticket && req.ticket === ticket) {
+							clearTimeout(timer);
+							timer = setTimeout(failed, mode === "pause" ? 303000 : 36000);
+						}
+					} else if (mode === "ended") {
 						if (ticket && req.ticket === ticket) {
 							clearTimeout(timer);
 							ticket = "";

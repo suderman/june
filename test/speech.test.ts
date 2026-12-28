@@ -364,3 +364,26 @@ test("a device with its own voice gets June's words, one part at a time, and nev
 	desk.close();
 	phone.close();
 });
+
+test("pause holds only its ticket, resume keeps the queue and restores the playback deadline", t => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 0 });
+	const out: Speech[] = [];
+	const s = speechHub(async () => "unused").session(collect(out));
+	s.control({ op: "speech", mode: "auto", local: true, requestId: "a" });
+	s.observe(put(june("1"), june("2")));
+	const first = out.at(-1)!;
+	assert.ok(first.pausable);
+	s.control({ op: "speech", mode: "pause", ticket: first.ticket, requestId: "p" });
+	s.control({ op: "speech", mode: "resume", ticket: "old", requestId: "r" });
+	t.mock.timers.tick(60000);
+	assert.equal(out.at(-1)?.state, "ack");
+	s.control({ op: "speech", mode: "resume", ticket: first.ticket, requestId: "again" });
+	s.control({ op: "speech", mode: "ended", ticket: first.ticket, requestId: "end" });
+	assert.deepEqual(out.filter(r => r.state === "loading").map(r => r.item), ["1", "2"]);
+	const second = out.at(-1)!.ticket;
+	s.control({ op: "speech", mode: "pause", ticket: second, requestId: "p2" });
+	s.control({ op: "speech", mode: "resume", ticket: second, requestId: "r2" });
+	t.mock.timers.tick(36000);
+	assert.equal(out.at(-1)?.state, "unavailable");
+	s.close();
+});
