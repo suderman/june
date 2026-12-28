@@ -44,6 +44,7 @@ Rectangle {
     placeholderTextColor: Theme.surfaceMuted
     color: Theme.surfaceInk
     selectionColor: Qt.alpha(Theme.neon ? Theme.accent : Theme.edge, 0.3)
+    selectedTextColor: color
     font.family: Theme.type.body.family
     font.pixelSize: Theme.type.body.size
     background: null

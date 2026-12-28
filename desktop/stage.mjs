@@ -1,0 +1,57 @@
+// The living comic pilot's acting, apart from drawing so Node can test it: which pose, how a line enters, what her mouth
+// does, and where everything stands. What is said when, and to whom, is stage-talk.mjs.
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/** Her pose at a beat. While the user or a clanker speaks she listens. */
+export const LISTENING = "idle-attentive";
+export const poseOf = (beat) => (beat.who === "june" && beat.pose ? beat.pose : LISTENING);
+
+/** How a beat enters: a jolt snaps, anything else changes behind a blink. Reduced motion and beats met before just cut. */
+export function entrance(beat, act, motion, changes) {
+	if (!act || motion !== "full" || !changes) return "cut";
+	return beat.beat === "jolt" ? "jolt" : "blink";
+}
+
+/**
+ * The mouth for a frame of speech, from a track of one level per twelfth of a second. A drawn mouth held open reads as
+ * stuck, so a level that repeats closes a step on every second frame.
+ */
+export function lips(track, frame) {
+	if (!track || frame < 0 || frame >= track.length) return 0;
+	const level = Number(track[frame]);
+	let run = 0;
+	while (frame - run - 1 >= 0 && track[frame - run - 1] === track[frame]) run++;
+	return level >= 2 && run % 2 === 1 ? (level === 2 ? 1 : level - 2) : level;
+}
+/** A subtitle said to a silent reader: her mouth moves for about as long as saying it would take, then waits for the next. */
+export function murmur(text) {
+	const words = text.split(/\s+/).length;
+	const frames = Math.round(clamp(words * 2.6, 8, 40));
+	let out = "";
+	for (let i = 0; i < frames; i++) out += "1312302413"[(i * 7 + text.length) % 10];
+	return `${out}0`;
+}
+
+/**
+ * Where everything stands on a `w` by `h` stage, in its pixels. June keeps one size and one place whatever is said: only
+ * the stage's own size decides. `size` is the subtitles' lettering, of which two lines fit under her chin in `slot`, and
+ * `most` the letters that fill them. A clanker hovers at her side.
+ */
+export function layout(w, h) {
+	const size = Math.round(clamp(Math.min(w / 26, h / 11), 17, 24));
+	const inset = Math.max(14, w * 0.05), wide = w - inset * 2;
+	const tall = Math.round(size * 1.32 * 2);
+	const slot = { x: inset, y: h - tall - 12, w: wide, h: tall };
+	const face = clamp(Math.min(h * 0.36, w * 0.34), 56, 270);
+	const faceY = Math.min(Math.max(h * 0.42, face * 1.08), slot.y - face * 0.5);
+	const crew = clamp(face * 0.8, 44, 120);
+	return { face, faceX: w * 0.57, faceY, size, slot, most: Math.round(clamp((2 * wide * 0.88) / (size * 0.5), 34, 84)), crew, crewX: Math.max(crew * 0.8, w * 0.19), crewY: faceY };
+}
+
+/** One step of a damped spring toward `to`: `v` and `x` in place, `dt` in seconds. */
+export function spring(s, to, stiffness, damping, dt) {
+	s.v += ((to - s.x) * stiffness - s.v * damping) * dt;
+	s.x += s.v * dt;
+	return s.x;
+}

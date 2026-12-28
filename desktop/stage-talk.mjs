@@ -1,0 +1,296 @@
+// The living comic pilot's conversation as it is read, replayed and waited for, apart from drawing so Node can test it.
+//
+// The rules (2026-12-27):
+//   - Every exchange can be replayed from its time: the user's line in their own voice, a clanker's report in its own, then June.
+//   - June says something new at once only to a reader in the present. To one who is reading back, searching, replaying or
+//     holding a selection it waits. The first to wait rings once; the rest only count.
+//   - Going to now lands on the first one missed, and on Automatic goes through the rest in order.
+//   - A clanker's report and June's answer to it are one thing: they arrive, wait, count and play together.
+//   - On Manual nothing sounds by itself.
+//
+// A state is a plain object, never changed in place. `beats` holds everything said, waiting or not. `scene` is what
+// stands on the live stage, `waiting` the units not met yet, `play` what is being said now, on the live stage or in a
+// replay. `ring` is true only on the state in which the chime should sound.
+
+const last = (list) => list[list.length - 1];
+export const minutes = (time) => { const [h, m] = time.split(":"); return Number(h) * 60 + Number(m); };
+/** 16:24 as June's clock says it: 4:24. */
+export const clock = (time) => { const [h, m] = time.split(":"); return `${(Number(h) + 11) % 12 + 1}:${m}`; };
+export const hourName = (h) => (h === 0 ? "midnight" : h < 12 ? `${h} am` : h === 12 ? "noon" : `${h - 12} pm`);
+
+/**
+ * The exchange each beat belongs to, as a list of index lists. The user or a clanker opens one, June's answers join it, and
+ * she opens her own when she speaks up more than two minutes after the last words. A note, which nobody says, joins
+ * whatever it came after.
+ */
+export function exchanges(beats) {
+	const out = [];
+	for (let i = 0; i < beats.length; i++) {
+		const b = beats[i], was = beats[i - 1];
+		if (b.who === "note" && was && was.day === b.day) last(out).push(i);
+		else if (b.who !== "june" || !was || b.unit || was.day !== b.day || Math.abs(minutes(b.time) - minutes(was.time)) > 2) out.push([i]);
+		else last(out).push(i);
+	}
+	return out;
+}
+export const exchangeOf = (beats, i) => exchanges(beats).find((e) => e.includes(i)) ?? [i];
+
+export function open(history, auto = true) {
+	const s = { beats: history, scene: [], waiting: [], missed: {}, play: null, auto, ring: false, met: history.length };
+	return Object.assign(s, { scene: sceneOf(history, lastSaid(history)) });
+}
+/** The last thing anyone said, past any note after it. */
+function lastSaid(beats) {
+	let i = beats.length - 1;
+	while (i > 0 && beats[i].who === "note") i--;
+	return i;
+}
+/**
+ * The same conversation as June's daemon has it now, for a scroll that only reads and makes no sound: everything in it is
+ * met at once. A line of June's that was not there before is acted out in silence; one still being written goes on.
+ */
+export function reread(s, beats) {
+	const at = lastSaid(beats), now = beats[at];
+	const known = s.beats.some((b) => b.id === now.id);
+	const of = (b) => b.id.split("#")[0];
+	// A message in several parts is said in order: a part that comes while she is on an earlier one follows it.
+	const list = s.play ? s.play.list.map((i) => beats.findIndex((b) => b.id === s.beats[i].id)) : [];
+	const on = list.length > 0 && list.every((i) => i >= 0 && of(beats[i]) === of(now));
+	const play = on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
+	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
+}
+/** What stands on the stage with beat `i`: whoever she answers, and her answer. */
+function sceneOf(beats, i) {
+	const e = exchangeOf(beats, i);
+	return e[0] === i || beats[e[0]].who === "june" ? [i] : [e[0], i];
+}
+const set = (s, more) => Object.assign({}, s, { ring: false }, more);
+
+/**
+ * Something new was said: `unit` is June's line, or a clanker's report with June's answer. `away` says the reader is not
+ * in the present or has their hands full.
+ */
+export function arrive(s, unit, away) {
+	const at = s.beats.length;
+	// She speaks up of her own accord unless this answers what the user just sent.
+	const answers = unit[0].who === "june" && s.scene.length === 1 && last(s.beats) === s.beats[s.scene[0]] && last(s.beats).who === "user";
+	const added = unit.map((b, i) => (i === 0 && !answers ? Object.assign({}, b, { unit: true }) : b));
+	const first = s.waiting.length === 0;
+	const next = set(s, { beats: s.beats.concat(added), waiting: s.waiting.concat([unit.map((_, i) => at + i)]) });
+	if (away) return Object.assign(next, { ring: first && s.auto });
+	// A line going by in silence gives way to one that will be heard; on Manual each has its turn.
+	return s.play && (s.play.aloud || !s.auto) ? next : step(next, s.auto);
+}
+
+/** Bring the next waiting unit to the stage. `aloud` false acts it out in silence. */
+export function step(s, aloud) {
+	const unit = s.waiting[0];
+	if (!unit) return set(s, {});
+	return set(s, { waiting: s.waiting.slice(1), scene: sceneOf(s.beats, last(unit)), met: last(unit) + 1, play: { list: unit, k: 0, where: "live", on: "playing", aloud: Boolean(aloud) } });
+}
+/** The line being said has ended. */
+export function ended(s, away) {
+	const p = s.play;
+	if (!p || p.on !== "playing") return s;
+	if (p.k + 1 < p.list.length) return set(s, { play: Object.assign({}, p, { k: p.k + 1 }) });
+	if (p.where === "band") return set(s, { play: Object.assign({}, p, { on: "done" }) });
+	const quiet = set(s, { play: null });
+	return (p.aloud || !s.auto) && !away && s.waiting.length > 0 ? step(quiet, s.auto) : quiet;
+}
+/** Replay the exchange `list` in the band; a second press on its time pauses it, and starts over what has ended. */
+export function replay(s, list, where = "band") {
+	const p = s.play;
+	const same = p && p.aloud && p.where === where && p.list.join() === list.join();
+	if (same) return pause(s);
+	const missed = Object.assign({}, s.missed);
+	for (const i of list) delete missed[i];
+	return set(s, { missed, play: { list, k: 0, where, on: "playing", aloud: true } });
+}
+export function pause(s) {
+	const p = s.play;
+	if (!p) return s;
+	// One going by unheard has nothing to hold: the press asks to hear it.
+	if (!p.aloud) return set(s, { play: Object.assign({}, p, { k: 0, on: "playing", aloud: true }) });
+	return set(s, { play: Object.assign({}, p, p.on === "done" ? { k: 0, on: "playing" } : { on: p.on === "playing" ? "paused" : "playing" }) });
+}
+export const close = (s) => set(s, { play: null });
+
+/** To the present by the button: the first thing missed is said, or acted in silence on Manual. */
+export function now(s) {
+	const kept = s.play && s.play.where === "live" && (s.play.aloud || s.waiting.length === 0) ? s.play : null;
+	return s.waiting.length > 0 && !kept ? step(set(s, { play: null }), s.auto) : set(s, { play: kept });
+}
+/** To the present by hand: the first thing missed is there to read, and nothing sounds. */
+export const reach = (s) => (s.waiting.length > 0 && !s.play ? step(s, false) : set(s, {}));
+/** On to the next one now, over whatever she is saying. */
+export const more = (s) => step(set(s, { play: null }), s.auto);
+export const setAuto = (s, auto) => set(s, { auto, play: !auto && s.play && s.play.where === "live" ? null : s.play });
+
+/** The user says something. What was waiting goes into the scroll above it, marked as missed, so the order is kept. */
+export function send(s, beat) {
+	const missed = Object.assign({}, s.missed);
+	for (const unit of s.waiting) for (const i of unit) missed[i] = true;
+	const was = last(s.beats);
+	const later = was.day === beat.day && minutes(was.time) > minutes(beat.time) ? was.time : beat.time;
+	const beats = s.beats.concat([Object.assign({}, beat, { time: later })]);
+	return set(s, { beats, missed, waiting: [], play: null, scene: [beats.length - 1], met: beats.length });
+}
+/** The beat being said or last said on the live stage, and whoever it answers. */
+export function shown(s) {
+	const p = s.play;
+	const at = p ? p.list[p.k] : last(s.scene);
+	const e = exchangeOf(s.beats, at);
+	const lead = e[0] !== at && s.beats[e[0]].who !== "june" ? e[0] : -1;
+	return { at, lead };
+}
+
+// ---- Finding ----
+export const KINDS = { files: (b) => Boolean(b.files && b.files.length), yours: (b) => b.who === "user", crew: (b) => b.who === "clanker" };
+export const words = (query) => query.trim().toLowerCase().split(/\s+/).filter((w) => w !== "");
+/** Whether every word of the search is in a beat's own words, its files' names or its clanker's name. */
+export function hit(beat, terms) {
+	if (terms.length === 0) return false;
+	const hay = [beat.text, beat.name ?? ""].concat((beat.files ?? []).map((f) => f.name)).join(" ").toLowerCase();
+	return terms.every((w) => hay.includes(w));
+}
+/** Words that are not June's as rich text: exactly as they were written, so nothing in them reads as markup. */
+export const lettered = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ {2}/g, " &nbsp;").replace(/\n/g, "<br>");
+/** `html` with the search's words marked, never inside a tag or an entity. */
+export function marked(html, query, style) {
+	const terms = words(query).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+	if (terms.length === 0) return html;
+	const find = new RegExp(`(${terms.join("|")})`, "gi");
+	return html.split(/(<[^>]*>|&[a-z#0-9]+;)/i).map((part, i) => (i % 2 === 1 ? part : part.replace(find, `<span style="${style}">$1</span>`))).join("");
+}
+/**
+ * How each met beat stands in the scroll: whether it shows, the day it opens, and the exchange its time replays (null for
+ * none). `off` lists beats the stage is showing instead.
+ */
+export function plan(s, { filter = "", query = "", finding = false, off = [] } = {}) {
+	const terms = words(query);
+	const sorting = finding && terms.length > 0 ? (b) => hit(b, terms) : filter ? KINDS[filter] : null;
+	const out = [];
+	let day = "";
+	for (const e of exchanges(s.beats)) for (const i of e) {
+		if (i >= s.met) continue;
+		const b = s.beats[i];
+		const show = sorting ? Boolean(sorting(b)) : !off.includes(i);
+		out.push({ show, day: show && b.day !== day ? b.day : "", plays: sorting || i === e[0] ? e : null, opens: i === e[0], missed: Boolean(s.missed[i]) });
+		if (show) day = b.day;
+	}
+	return out;
+}
+/** Each hour of each day that was said something in: its first index, how much, its files, and what the user opened it with. */
+export function hours(s) {
+	const out = [];
+	for (let i = 0; i < s.met; i++) {
+		const b = s.beats[i], h = Number(b.time.split(":")[0]);
+		if (!last(out) || last(out).day !== b.day || last(out).hour !== h) out.push({ day: b.day, hour: h, at: i, count: 0, files: 0, text: "", his: false });
+		const o = last(out);
+		o.count++; o.files += (b.files ?? []).length;
+		if (!o.text || (b.who === "user" && !o.his)) { o.text = plain(b.text); o.his = b.who === "user"; }
+	}
+	return out;
+}
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export function dayName(day, today) {
+	if (day === today) return "Today";
+	const [y, m, d] = day.split("-").map(Number);
+	return `${WEEKDAYS[new Date(y, m - 1, d, 12).getDay()]}, ${MONTHS[m - 1]} ${d}`;
+}
+
+// ---- Words as they are heard ----
+/** A beat's words without their markup, in one line. */
+export function plain(text) {
+	return text.replace(/\n*```[^`]*```\n*/g, " ").replace(/^[ \t]*\|.*$/gm, "").replace(/^#+ /gm, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "")
+		.replace(/:\s+- /g, ": ").replace(/\n- /g, ", ").replace(/([^.:!?"])\n\n/g, "$1. ").replace(/\s+/g, " ").trim();
+}
+function turns(s, most) {
+	if (s.length <= most) return [s];
+	const at = [];
+	const seam = /[,;] |\s(?=(?:and|but|so|if|which|in|with|for|to)\s)/g;
+	for (let m = seam.exec(s); m; m = seam.exec(s)) { const i = m.index + (m[0].length > 1 ? 1 : 0); if (i > 14 && i < s.length - 12) at.push(i); }
+	if (at.length === 0) return [s];
+	const cut = at.sort((a, b) => Math.abs(a - s.length / 2) - Math.abs(b - s.length / 2))[0];
+	return turns(s.slice(0, cut), most).concat(turns(s.slice(cut + 1), most));
+}
+// How fast a silent subtitle goes by: letters a second, as films give their readers.
+const READING = 17;
+/**
+ * A line as subtitles: a sentence at a time, a long one turned over at a comma, each from the second it starts `at` to the
+ * one it ends at. With its `clip` (its length and mouth track) `starts` has when each word begins. Nothing says where a
+ * word really falls, so that is guessed: a subtitle from its share of the letters, moved to the nearest rest in the voice,
+ * and its words from their share of the sound within it. With no clip they pass at reading speed and `starts` is null.
+ */
+export function subtitles(text, clip, most = 72) {
+	const parts = [];
+	const sentences = plain(text).split(/([.!?:]["”]?)\s+(?=\S)/);
+	const whole = [];
+	for (let i = 0; i < sentences.length; i += 2) whole.push(sentences[i] + (sentences[i + 1] ?? ""));
+	for (const w of whole) for (const t of turns(w, most)) {
+		if (t === "") continue;
+		if (parts.length > 0 && (last(parts).length < 16 || t.length < 12) && last(parts).length + t.length < most) parts[parts.length - 1] += ` ${t}`;
+		else parts.push(t);
+	}
+	if (!clip) {
+		let at = 0;
+		return parts.map((words) => { const from = at; at += Math.max(1.2, 0.5 + words.length / READING); return { words, at: from, until: at, starts: null }; });
+	}
+	// Twelfths of a second in which something sounds, how many of them have gone by, and the rests between: a mouth shut
+	// for three or more.
+	const sound = [], gone = [0], rests = [];
+	for (let i = 0, run = 0; i <= clip.mouth.length; i++) {
+		if (clip.mouth[i] === "0") { run++; continue; }
+		for (let k = i - run; k < i; k++) sound[k] = run < 3;
+		if (run >= 3 && i > run && i < clip.mouth.length) rests.push({ at: i, long: run });
+		if (i < clip.mouth.length) sound[i] = true;
+		run = 0;
+	}
+	for (let i = 0; i < sound.length; i++) gone.push(gone[i] + (sound[i] ? 1 : 0));
+	const frames = turnsAt(parts.map((p) => p.split(" ").reduce((n, w) => n + weigh(w), 0)), rests, gone);
+	const at = frames.map((f, i) => (i === 0 ? 0 : f / 12));
+	return parts.map((words, i) => { const until = Math.max(at[i], at[i + 1] ?? clip.seconds); return { words, at: at[i], until, starts: starts(words, sound, at[i], until) }; });
+}
+/** How long a word takes to say, as letters: a number is far longer than it is written. */
+const weigh = (w) => w.replace(/[^0-9]/g, "").length * 2.5 + w.length + 1.5;
+/**
+ * The frame each subtitle begins at. All the breaks are laid at once, so one wrong rest does not push the others: every
+ * subtitle gets about its share of the sound (`weights`), and a break goes to a rest, the longer the better, where one is near.
+ */
+function turnsAt(weights, rests, gone) {
+	const total = gone[gone.length - 1], all = weights.reduce((n, w) => n + w, 0);
+	let row = [{ f: 0, v: 0, cost: 0, was: null }], n = 0;
+	const span = (from, to, i) => Math.abs(to - from - (total * weights[i]) / all) / 12;
+	for (let i = 1; i < weights.length; i++) {
+		n += weights[i - 1];
+		const due = (total * n) / all, near = rests.filter((r) => Math.abs(gone[r.at] - due) < 24 + due * 0.12).map((r) => ({ f: r.at, v: gone[r.at], cost: -Math.min(r.long, 8) * 0.09 }));
+		// With no rest where one is due, the break falls where the letters put it.
+		near.push({ f: Math.max(1, gone.findIndex((g) => g >= due)), v: due, cost: 0.3 });
+		const before = row;
+		row = near.map((c) => {
+			let best = null;
+			for (const b of before) if (c.f > b.f + 3) { const cost = b.cost + c.cost + span(b.v, c.v, i - 1); if (!best || cost < best.cost) best = { f: c.f, v: c.v, cost, was: b }; }
+			return best ?? { f: before[0].f + 4, v: c.v, cost: 1e3, was: before[0] };
+		});
+	}
+	let end = row[0];
+	for (const c of row) if (c.cost + span(c.v, total, weights.length - 1) < end.cost + span(end.v, total, weights.length - 1)) end = c;
+	const out = [];
+	for (let c = end; c; c = c.was) out.unshift(c.f);
+	return out;
+}
+function starts(words, sound, from, until) {
+	const list = words.split(" "), all = list.reduce((n, w) => n + weigh(w), 0);
+	const heard = [];
+	for (let f = Math.floor(from * 12); f < Math.ceil(until * 12); f++) if (sound[f]) heard.push(Math.max(from, f / 12));
+	let n = 0;
+	return list.map((w) => { const share = n / all; n += weigh(w); return heard.length > 0 ? heard[Math.floor(share * heard.length)] : from + (until - from) * share; });
+}
+/** The subtitle up at `seconds`: which one, and how many of its words have begun (-1 when nothing says). */
+export function subtitleAt(list, seconds) {
+	let at = list.length > 0 ? 0 : -1;
+	list.forEach((c, i) => { if (c.at <= seconds + 0.05) at = i; });
+	const s = at < 0 ? null : list[at].starts;
+	return { at, lit: s ? s.filter((t) => t <= seconds + 0.05).length : -1 };
+}

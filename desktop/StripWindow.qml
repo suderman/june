@@ -25,7 +25,7 @@ FloatingWindow {
   visible: shell.windowShown
   onVisibleChanged: {
     if (visible) {
-      strip.landOnNewest();
+      win.talk.landOnNewest();
       shell.wantBoards();
       if (KeyNav.initialNormalMode({ tab: win.tab, narrow: !win.layout.columns, past: shell.past !== null })) enterNormal();
       else enterInsert();
@@ -33,6 +33,8 @@ FloatingWindow {
   }
 
   readonly property var layout: Board.boardLayout(width)
+  // What shows the conversation: the comic, or the living comic while this device has it on.
+  readonly property var talk: shell.livingShown ? living : strip
   // True only while this window is both shown and the compositor's active window (Window.active can stay true while hidden).
   readonly property bool focused: visible && column.Window.active
   // Modal keyboard state: INSERT (typing in composer) ↔ NORMAL (hjkl/np/Z/[/]/SPC/?).
@@ -130,7 +132,7 @@ FloatingWindow {
   function activeAgentsBoard() { return win.layout.columns ? wideAgents : narrowAgents; }
   function activeProjectsBoard() { return win.layout.columns ? wideProjects : narrowProjects; }
   function activateFocusedPanel() {
-    const p = strip.focusedPanel();
+    const p = win.talk.focusedPanel();
     if (!p) return;
     const acts = KeyNav.panelActions(p, win.shell.attached);
     if (acts.length === 0) return;
@@ -150,7 +152,7 @@ FloatingWindow {
   function showHints() {
     const to = win.contentItem;
     const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
-    const found = windowTasks.hasKeys ? Hints.clickables(windowTasks.current, to) : board ? Hints.clickables(board, to) : (strip.visible && !win.shell.pageOpen ? strip.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
+    const found = windowTasks.hasKeys ? Hints.clickables(windowTasks.current, to) : board ? Hints.clickables(board, to) : (win.talk.visible && !win.shell.pageOpen ? win.talk.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
     if (found.length === 0) { win.shell.say("nothing to click in view"); return; }
     const codes = KeyNav.hintLabels(found.length);
     found.forEach((h, i) => { h.code = codes[i]; });
@@ -242,30 +244,30 @@ FloatingWindow {
     if (res.action === "jumpHeading") {
       if (win.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
       else if (win.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
-      else strip.stepExchange(res.delta);
+      else win.talk.stepExchange(res.delta);
       return;
     }
     if (res.action === "tradeSize") { const open = !(win.shell.pageOpen && win.shell.pageTab === "settings"); win.shell.pageTab = "settings"; win.shell.pageOpen = open; return; }
     if (res.action === "toggleBottomTop") {
-      if (win.activeColumn === "chat") strip.toggleBottomTop();
+      if (win.activeColumn === "chat") win.talk.toggleBottomTop();
       else if (win.activeColumn === "agents") activeAgentsBoard().toggleBottomTop();
       else activeProjectsBoard().toggleBottomTop();
       return;
     }
     if (res.action === "step") {
-      if (win.activeColumn === "chat") strip.stepPanel(res.delta);
+      if (win.activeColumn === "chat") win.talk.stepPanel(res.delta);
       else if (win.activeColumn === "agents") activeAgentsBoard().stepRow(res.delta);
       else activeProjectsBoard().stepRow(res.delta);
       return;
     }
     if (res.action === "page") {
-      if (win.activeColumn === "chat") strip.page(res.delta);
+      if (win.activeColumn === "chat") win.talk.page(res.delta);
       else if (win.activeColumn === "agents") activeAgentsBoard().pageRows(res.delta);
       else activeProjectsBoard().pageRows(res.delta);
       return;
     }
     if (res.action === "copy") {
-      const txt = KeyNav.panelCopyText(strip.focusedPanel());
+      const txt = KeyNav.panelCopyText(win.talk.focusedPanel());
       if (txt !== "") { Quickshell.clipboardText = txt; win.shell.say("copied"); }
       return;
     }
@@ -276,14 +278,14 @@ FloatingWindow {
       return;
     }
     if (res.action === "fold") {
-      if (win.activeColumn === "chat") strip.toggleFocusedTools();
+      if (win.activeColumn === "chat") win.talk.toggleFocusedTools();
       else if (win.activeColumn === "agents") activeAgentsBoard().foldCurrent();
       else if (win.activeColumn === "projects") activeProjectsBoard().foldCurrent();
       return;
     }
     if (res.action === "cycleFold" || res.action === "cycleAll") {
       const all = res.action === "cycleAll";
-      if (win.activeColumn === "chat") strip.toggleFocusedTools();
+      if (win.activeColumn === "chat") win.talk.toggleFocusedTools();
       else if (win.activeColumn === "agents") activeAgentsBoard().cycleFold(all);
       else if (win.activeColumn === "projects") activeProjectsBoard().cycleFold(all);
       return;
@@ -308,8 +310,8 @@ FloatingWindow {
     win.shell.runLeaderCommand(res.action, res.app ?? "", false);
   }
 
-  Shortcut { sequence: "Ctrl+N"; onActivated: strip.page(1) }
-  Shortcut { sequence: "Ctrl+P"; onActivated: strip.page(-1) }
+  Shortcut { sequence: "Ctrl+N"; onActivated: win.talk.page(1) }
+  Shortcut { sequence: "Ctrl+P"; onActivated: win.talk.page(-1) }
   Shortcut { sequence: "Ctrl+W"; enabled: !windowTasks.current?.visible; onActivated: win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.pageKey(1) }
@@ -641,7 +643,7 @@ FloatingWindow {
     StripList {
       voice: win.shell.voice
       id: strip
-      visible: win.layout.columns || win.tab === "chat"
+      visible: !win.shell.livingShown && (win.layout.columns || win.tab === "chat")
       anchors.top: toggles.bottom
       anchors.bottom: pendingList.visible ? pendingList.top : composer.top
       anchors.left: parent.left
@@ -650,7 +652,7 @@ FloatingWindow {
       anchors.rightMargin: 16
       anchors.topMargin: 10
       anchors.bottomMargin: 16
-      model: win.visible ? win.shell.stripModel : null
+      model: win.visible && !win.shell.livingShown ? win.shell.stripModel : null
       activity: win.shell.activity
       poses: win.shell.poses
       now: win.shell.now
@@ -672,12 +674,26 @@ FloatingWindow {
       Connections { target: win.shell; function onLanded(panel) { strip.land(panel); } }
     }
     StripFade { list: strip }
+    LivingComic {
+      id: living
+      shell: win.shell
+      showing: visible && win.visible
+      visible: win.shell.livingShown && (win.layout.columns || win.tab === "chat")
+      anchors.fill: strip
+      onPreview: item => {
+        if (["picture", "pdf", "video", "audio", "file"].includes(item.kind)) windowTasks.openMedia(item, "chat");
+        else preview.show(item);
+      }
+      onCopyText: text => Quickshell.clipboardText = text
+      onLink: url => win.shell.openLink(url, true)
+      onLetGo: win.keysBack()
+    }
 
     // Her search over the strip while it has the field or words (JuneFind.qml).
     JuneFind {
       id: juneFind
       z: 2
-      visible: masthead.onDays && strip.visible && browsing
+      visible: masthead.onDays && win.talk.visible && browsing
       anchors.fill: strip
       browser: win.shell
       query: juneField.text

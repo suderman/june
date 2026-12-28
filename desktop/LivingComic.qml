@@ -1,0 +1,122 @@
+// The living comic in June's own windows, in the comic's place while this device's setting is on (shell.qml livingComic):
+// her conversation as one scroll with her live scene at its foot (StageScroll.qml). So far it only reads: it makes no
+// sound, replays nothing and holds nothing back. It answers to the comic's names for moving about (StripList.qml), so a
+// window's keys work on whichever of the two shows.
+import QtQuick
+import "stage-history.mjs" as History
+import "compose.mjs" as Compose
+
+Item {
+  id: comic
+  required property var shell
+  // Whether its window shows it: nothing is made or read otherwise.
+  property bool showing: false
+  signal preview(var item)
+  signal copyText(string text)
+  signal link(string url)
+  signal letGo()
+
+  readonly property var past: shell.past
+  readonly property var cast: {
+    const out = History.stagePoses(shell.poses, shell.cels, shell.celsBase);
+    // She listens in one pose; art without it lends its nearest.
+    if (!out["idle-attentive"]) { const p = Compose.choosePose(shell.poses, { expression: "idle" }); if (p) out["idle-attentive"] = out[p.id]; }
+    return out;
+  }
+  function poseOf(item) {
+    if (item.pose && cast[item.pose]) return item.pose;
+    if (!item.expression) return "idle-attentive";
+    return Compose.choosePose(shell.poses, { expression: item.expression }, "", item.id)?.id ?? "idle-attentive";
+  }
+  readonly property var marksArt: shell.poses.length > 0 ? shell.poses[0].faceMarks ?? ({}) : ({})
+
+  // The conversation: the day opened from June's history alone, else the day before and today with the live view.
+  property var beats: []
+  function read() {
+    if (!showing || shell.poses.length === 0) return;
+    const about = { attached: shell.attached, today: shell.today, now: Date.now(), pose: poseOf };
+    const days = [];
+    if (past) days.push({ date: past.date, items: past.items });
+    else {
+      const have = shell.scrollDays, live = shell.view.items;
+      for (const date of Object.keys(have).sort()) {
+        if (date === shell.today) continue;
+        // Its end may be in the live view too, which has it newest.
+        const seen = {};
+        for (const item of live) seen[item.id] = true;
+        days.push({ date: date, items: have[date].filter(item => !seen[item.id]) });
+      }
+      days.push({ date: have[shell.today] ? shell.today : "", items: History.joined(have[shell.today] ?? [], live) });
+    }
+    const next = History.kept(beats, History.beatsOf(days, about));
+    if (next.length === beats.length && next.every((b, i) => b === beats[i])) return;
+    beats = next;
+    if (scroll.item && next.length > 0) scroll.item.reread(next);
+  }
+  // A reply being written changes the view many times a second.
+  Timer { id: soon; interval: 50; onTriggered: comic.read() }
+  function again() { if (showing && !soon.running) soon.start(); }
+  onShowingChanged: if (showing) read()
+  // Another day is another talk: it starts at its own end.
+  onPastChanged: { opened = false; beats = []; read(); opened = true; }
+  property bool opened: true
+  Connections {
+    target: comic.shell
+    function onViewChanged() { comic.again(); }
+    function onScrollDaysChanged() { comic.again(); }
+    function onPosesChanged() { comic.again(); }
+    function onAttachedChanged() { comic.again(); }
+    function onTodayChanged() { comic.again(); }
+    function onLanded(panel) { comic.land(panel); }
+  }
+
+  opacity: shell.linked ? 1 : 0.5
+  Loader {
+    id: scroll
+    anchors.fill: parent
+    active: comic.showing && comic.opened && comic.beats.length > 0
+    sourceComponent: StageScroll {
+      day: ({ today: comic.shell.today, history: comic.beats })
+      today: comic.shell.today
+      auto: false
+      poses: comic.cast
+      marksArt: comic.marksArt
+      scenery: comic.shell.scenery
+      clankers: comic.shell.scenery.clankers ?? null
+      hour: comic.shell.lightHour >= 0 ? comic.shell.lightHour : comic.past ? 12 : new Date(comic.shell.now).getHours() + new Date(comic.shell.now).getMinutes() / 60
+      weather: comic.past ? null : comic.shell.view.state.sky?.condition ?? null
+      working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items)
+      motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
+      onLink: url => comic.link(url)
+      onPreview: item => comic.preview(item)
+      onCopyText: text => comic.copyText(text)
+      onLetGo: comic.letGo()
+    }
+  }
+  Text {
+    visible: !scroll.active
+    anchors.centerIn: parent
+    text: "Nothing said yet."
+    font.family: Theme.caption; font.pixelSize: 16; color: Theme.muted
+  }
+
+  // ---- The comic's own names for moving about ----
+  readonly property Item talk: scroll.item
+  function landOnNewest() { scroll.item?.toNow(); }
+  function page(direction) { scroll.item?.scrollBy(direction * height * 0.8); }
+  function stepPanel(delta) { scroll.item?.scrollBy(delta * 90); }
+  function stepExchange(delta) { scroll.item?.stepExchange(delta); }
+  function toggleBottomTop() { const s = scroll.item; if (s) { if (s.atFoot) s.scrollBy(-1e6); else s.toNow(); } }
+  function toggleFocusedTools() { return false; }
+  function focusedPanel() { return null; }
+  // Its own controls are found with the window's others (hints.mjs clickables).
+  function collectVisibleHints(to) { return []; }
+  function land(panel) {
+    const s = scroll.item;
+    if (!s) return;
+    // A panel is named by its first line, or by a place within it.
+    const id = String(panel), exact = beats.findIndex(b => b.id === id);
+    const at = id === "" ? -1 : exact >= 0 ? exact : beats.findIndex(b => b.id === id.split("#")[0] || (b.files ?? []).some(f => f.from === id));
+    if (at < 0) s.toNow(); else s.landOn(at);
+  }
+}

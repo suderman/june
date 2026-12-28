@@ -1,0 +1,356 @@
+// The living comic pilot's stage: June in her room, acting out one line at a time. StageScroll.qml says which line and
+// when, and stands her in the present or in a replay's band; this file only acts. Everything the desktop comic already
+// has (room, light, face marks, clankers) is the comic's own. She keeps one size and one place: what is said stands under her
+// as subtitles, and in full in the scroll.
+import QtQuick
+import QtQuick.Shapes
+import "stage.mjs" as Stage
+import "clankers.mjs" as Clankers
+import "light.mjs" as Light
+import "scenery.mjs" as Scenery
+
+Item {
+  id: stage
+  // What is being heard, and the mouth track that goes with it.
+  required property var voice
+  required property var mouths
+  required property var poses
+  property var marksArt: ({})
+  property var scenery: ({ rooms: [], plates: [], props: [] })
+  property var clankers: null
+  property real hour: 10
+  // The weather and season outside her window, when the daemon says.
+  property var weather: null
+  // full, gentle (breath and blinks only) or still (nothing moves by itself, every change a clean cut).
+  property string motion: "full"
+  // The words up now, or null: { who, harness, words, lit }, `lit` how many of them have been said, -1 when none are timed.
+  property var subtitle: null
+  // What June is at work on, in place of her words; "" for nothing.
+  property string working: ""
+
+  // ---- What is on the stage ----
+  // The line said now or last, and whoever it answers (the user or a clanker), or null.
+  property var beat: null
+  property var lead: null
+  readonly property var opener: beat === null || beat.who === "june" ? lead : beat
+  readonly property var crew: opener !== null && opener.who === "clanker" ? opener : null
+  readonly property bool crewSpeaks: beat !== null && beat.who === "clanker"
+
+  // ---- Acting ----
+  readonly property bool full: motion === "full"
+  readonly property bool moving: motion !== "still" && stage.visible && width > 0
+  property string pose: Stage.LISTENING
+  // June's line whose marks show: a beat behind the pose, so a face lands before its line.
+  property var spoken: null
+  property bool marksShown: true
+  property real time: 0
+  property var lids: []
+  property real blinkAt: 2.5
+  property string murmur: ""
+  property real murmurFrom: 0
+  property var hop: ({ x: 0, v: 0 })
+  property var tall: ({ x: 0, v: 0 })
+  property var push: ({ x: 0, v: 0 })
+  property var hair: ({ x: 0, v: 0 })
+  property var nod: ({ x: 0, v: 0 })
+  // A clanker's flight in: 1 is off the page, 0 its place.
+  property var flight: ({ x: 0, v: 0 })
+  property bool landed: true
+  property real burstFrom: -10
+  property string pending: ""
+  property bool acting: false
+
+  /** Act out `b`, answering `to`. `act` false only shows it as it was left. Returns how long before its words begin, ms. */
+  function perform(b, to, act) {
+    const wasCrew = crew;
+    beat = b; lead = to; acting = act; murmur = "";
+    const wants = Stage.poseOf(b);
+    figure.hold(wants);
+    const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
+    if (b.who !== "june") spoken = null;
+    if (how === "cut") settle();
+    else if (how === "jolt") {
+      settle();
+      marksShown = false;
+      tall.x = 0.055; hop.v = -5; push.x = 0.05; hair.v = 9;
+      burstFrom = time;
+      markBeat.restart();
+    } else {
+      // Eyes close on the old drawing and open on the new one, so the change of drawing falls behind the blink.
+      pending = wants; spoken = null; marksShown = false;
+      lids = [["half", time + 0.05], ["shut", time + 0.13], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]];
+    }
+    if (act && full && crew !== null && crew !== wasCrew) { flight.x = 1; flight.v = 0; landed = false; }
+    if (act && b.who === "user" && full) nod.v = 0.5;
+    if (!act || motion === "still") return 60;
+    return b.who === "clanker" ? 620 : how === "cut" ? 160 : how === "jolt" ? 260 : wants !== Stage.LISTENING && !poses[wants].mouth ? 900 : 380;
+  }
+  /** The same line with more of its words, or the face June has since put to it. */
+  function reread(b, to) {
+    const wants = Stage.poseOf(b);
+    lead = to;
+    if (wants !== pose && pending !== wants && b.who === "june") {
+      // Only her drawing changes: what goes with her words stays up.
+      const said = spoken !== null && spoken.id === b.id;
+      perform(b, to, true);
+      if (said) spoken = b;
+      return;
+    }
+    beat = b;
+    if (spoken !== null) spoken = b;
+  }
+  /** Her words begin. A drawing with no mouth to move gives way to one that has it, unless nobody will hear her. */
+  function begin(silent) {
+    if (beat === null || beat.who !== "june" || motion === "still") return;
+    if (silent && !poses[pending || pose].eyes) return;
+    if (!poses[pending || pose].mouth) turn(Stage.LISTENING);
+  }
+  // Unheard, her mouth goes with each subtitle.
+  readonly property string words: subtitle ? subtitle.words : ""
+  onWordsChanged: if (words !== "" && subtitle.lit < 0 && beat !== null && beat.who === "june" && full) { murmur = Stage.murmur(words); murmurFrom = time + 0.1; }
+  function turn(to) { pending = to; lids = [["half", time + 0.05], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]]; }
+  function hush() { murmur = ""; }
+  // Everything at rest on the current line, with nothing left over from the last.
+  function settle() {
+    lids = []; pending = ""; figure.eyes = ""; figure.mouth = 0; robot.glow = 0;
+    pose = beat ? Stage.poseOf(beat) : Stage.LISTENING; spoken = beat && beat.who === "june" ? beat : null; marksShown = true; burstFrom = -10;
+    for (const p of [hop, tall, push, hair, nod, flight]) { p.x = 0; p.v = 0; }
+    rest();
+  }
+  function rest() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.stretch = 1; camera.push = 0; landed = true; robot.offX = 0; robot.offY = 0; }
+  function swap() {
+    pose = pending; pending = ""; spoken = beat && beat.who === "june" ? beat : null;
+    hop.x = 0.05; hop.v = -0.3; hair.v = pose === Stage.LISTENING ? 2.5 : 4; tall.x = -0.018;
+    markBeat.restart();
+  }
+  Timer { id: markBeat; interval: 190; onTriggered: stage.marksShown = true }
+
+  // One clock, on twos: the drawing changes twelve times a second for a face and twenty-four for a bend. Still has none.
+  onMovingChanged: if (!moving) settle()
+  onMotionChanged: settle()
+  Timer {
+    id: clock
+    property real was: 0
+    interval: 41; repeat: true
+    running: stage.moving
+    onRunningChanged: was = 0
+    onTriggered: { const t = Date.now(); const dt = was ? Math.min(0.5, (t - was) / 1000) : 0.041; was = t; stage.play(dt); }
+  }
+  function play(dt) {
+    time += dt;
+    // Eyes: a cue's own, or a blink every few seconds, now and then a double.
+    if (lids.length === 0 && time > blinkAt) {
+      lids = [["half", time + 0.05], ["shut", time + 0.14], ["half", time + 0.2]];
+      blinkAt = time + (Math.random() < 0.15 ? 0.45 : 2.4 + Math.random() * 3.6);
+    }
+    let eyes = "";
+    const left = lids.slice();
+    while (left.length > 0 && time >= left[0][1]) { if (left[0][0] === "swap") { if (!figure.has(pending)) break; swap(); } left.shift(); }
+    if (left.length > 0) eyes = left[0][0] === "swap" ? "shut" : left[0][0];
+    if (left.length !== lids.length) lids = left;
+    figure.eyes = eyes;
+    // Mouth: the clip as it is heard, else the short murmur of a line landing.
+    let level = 0;
+    const heard = voice.beat !== "" && beat !== null && voice.beat === beat.id;
+    if (heard) level = Stage.lips(mouths[beat.id]?.mouth, voice.frame());
+    else if (murmur !== "") { const f = Math.floor((time - murmurFrom) * 12); if (f >= murmur.length) murmur = ""; else level = Stage.lips(murmur, f); }
+    const june = beat !== null && beat.who === "june";
+    figure.mouth = june && pending === "" ? level : 0;
+    robot.glow += ((heard && crewSpeaks ? 0.25 + level * 0.19 : 0) - robot.glow) * Math.min(1, dt * 14);
+    // Weight.
+    const F = place.face;
+    // A machine too busy to draw every step still gets there on time.
+    const steps = Math.max(2, Math.ceil(dt / 0.02));
+    for (let i = 0; i < steps; i++) {
+      const d = dt / steps;
+      Stage.spring(hop, 0, 260, 17, d); Stage.spring(tall, 0, 330, 15, d); Stage.spring(push, 0, 70, 15, d);
+      Stage.spring(nod, full && june && level >= 3 ? 0.018 : 0, 190, 15, d);
+      Stage.spring(hair, -hop.v * 0.5 - nod.v * 1.6, 60, 6.5, d);
+      Stage.spring(flight, 0, 90, 13, d);
+    }
+    const breath = 0.5 - 0.5 * Math.cos(time * 2 * Math.PI / 4.4);
+    figure.breath = F * 0.011 * breath;
+    // A still with no cels has no chest of its own to move, so the whole of her rises, a very little.
+    const rise = spec && !spec.cels ? 0.005 * breath : 0;
+    actor.stretch = 1 + rise;
+    if (!full) { figure.sway = 0; figure.drift = 0; robot.offX = 0; robot.offY = 0; return; }
+    landed = flight.x < 0.12;
+    robot.offX = -flight.x * (robot.width + 60);
+    robot.offY = -flight.x * 40 + robot.size * 0.035 * Math.sin(time * 2.3);
+    actor.hopY = F * hop.x; actor.stretch = 1 + tall.x + rise; camera.push = push.x;
+    const lean = spoken && spoken.beat === "sly" ? 0.022 : 0;
+    figure.headAngle = lean * Math.min(1, Math.max(0, hop.x === 0 ? 1 : 1 - Math.abs(hop.x) * 8)) + 0.007 * Math.sin(time * 0.83) + nod.x * 0.35;
+    figure.headY = F * nod.x;
+    figure.headX = F * 0.004 * Math.sin(time * 0.61 + 1);
+    figure.sway = F * 0.02 * hair.x;
+    figure.drift = F * 0.012 * Math.sin(time * 1.35);
+  }
+
+  // ---- The picture ----
+  readonly property var place: Stage.layout(width, height)
+  readonly property var spec: poses[pose]
+  readonly property var light: Light.look(hour, null)
+  readonly property var room: Scenery.chooseRoom(scenery.rooms, "desk", 0, Theme.neon)
+  readonly property var roomPlace: room && width > 0 && height > 0 ? placeRoom(width, height) : null
+  readonly property var plate: room ? Scenery.choosePlate(scenery.plates, Scenery.season(new Date()), 0) : null
+  readonly property var sky: Light.skyLook(light, weather)
+  function placeRoom(w, h) { return Scenery.placeRoom(room, w, h, "right"); }
+  clip: true
+
+  Item {
+    id: camera
+    property real push: 0
+    anchors.fill: parent
+    transform: Scale { origin.x: stage.place.faceX; origin.y: stage.place.faceY; xScale: 1 + camera.push; yScale: 1 + camera.push }
+
+    Rectangle { anchors.fill: parent; color: Light.graded(Theme.tints[1], stage.light) }
+    Item {
+      anchors.fill: parent
+      // The room is farther off than she is, so it takes less of the camera's push.
+      transform: Scale { origin.x: stage.place.faceX; origin.y: stage.place.faceY; xScale: 1 / (1 + camera.push * 0.6); yScale: xScale }
+      Scenery {
+        anchors.fill: parent
+        visible: stage.roomPlace !== null
+        room: stage.room
+        place: stage.roomPlace
+        plate: stage.plate
+        sky: stage.sky
+        light: stage.light
+        blur: 0.22
+      }
+    }
+    // The jolt's lines, ruled again by hand every other drawing while they land, then left on the page.
+    Shape {
+      id: burst
+      anchors.fill: parent
+      readonly property bool on: stage.spoken?.beat === "jolt" && stage.pose === Stage.poseOf(stage.spoken)
+      readonly property int drawing: stage.full && stage.time - stage.burstFrom < 0.75 ? Math.floor((stage.time - stage.burstFrom) * 8) : 0
+      visible: on
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath {
+        strokeColor: Theme.neon ? "#b8f4eeff" : "#c01b1a1f"
+        strokeWidth: 3
+        fillColor: "transparent"
+        capStyle: ShapePath.RoundCap
+        PathSvg { path: burst.on ? Light.patternPath("focus", stage.width, stage.height, { x: stage.place.faceX, y: stage.place.faceY }, burst.drawing * 3 + 1).replace(/M (\S+) (\S+) L/g, (all, x, y) => "M " + (stage.place.faceX + (x - stage.place.faceX) * stage.place.face / 88) + " " + (stage.place.faceY + (y - stage.place.faceY) * stage.place.face / 88) + " L") : "" }
+      }
+    }
+
+    Item {
+      id: actor
+      property real hopY: 0
+      property real stretch: 1
+      anchors.fill: parent
+      transform: Scale { origin.x: stage.place.faceX; origin.y: stage.height; xScale: 2 - actor.stretch; yScale: actor.stretch }
+      StageFigure {
+        id: figure
+        poses: stage.poses
+        pose: stage.pose
+        light: stage.light
+        // Every face lands on the same spot at the same size, whichever drawing it is in.
+        unit: stage.spec ? stage.place.face / (stage.spec.face[3] * stage.spec.size[1]) : 0.3
+        x: stage.spec ? stage.place.faceX - (stage.spec.face[0] + stage.spec.face[2] / 2) * width : 0
+        y: stage.spec ? stage.place.faceY - (stage.spec.face[1] + stage.spec.face[3] / 2) * height + actor.hopY : 0
+      }
+    }
+    Image {
+      id: mark
+      readonly property string kind: stage.spoken?.mark ?? ""
+      visible: kind !== "" && stage.marksShown && status === Image.Ready
+      source: kind !== "" ? stage.marksArt[kind] ?? "" : ""
+      width: stage.place.face * 0.42; height: width
+      // Beside her crown.
+      x: stage.place.faceX + stage.place.face * 0.5
+      y: Math.max(6, stage.place.faceY - stage.place.face * 0.9)
+      mipmap: true
+      scale: visible ? 1 : 0.5
+      Behavior on scale { enabled: stage.full; NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
+    }
+  }
+  // Whichever clanker she is answering, or that is speaking, hovers at her side.
+  StageCrew {
+    id: robot
+    visible: stage.crew !== null
+    x: stage.place.crewX - width / 2; y: Math.max(4, stage.place.crewY - height / 2)
+    clankers: stage.clankers
+    beat: stage.crew
+    size: stage.place.crew
+    noisy: stage.crewSpeaks
+  }
+
+  // ---- The subtitles ----
+  // Each speaker in their own hand and colour, over the same dusk in both schemes. They keep to one place and are never
+  // timed to be read in full: the words themselves are in the scroll, to select, copy and follow.
+  Rectangle {
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+    height: stage.height - stage.place.slot.y + stage.place.size
+    gradient: Gradient {
+      GradientStop { position: 0; color: "#00100c18" }
+      GradientStop { position: 0.4; color: "#59100c18" }
+      GradientStop { position: 1; color: "#a6100c18" }
+    }
+    opacity: subs.visible || thought.visible ? 1 : 0
+    Behavior on opacity { enabled: stage.full; NumberAnimation { duration: 160 } }
+  }
+  // Said, being said, still to come.
+  readonly property var hand: {
+    const who = subtitle ? subtitle.who : "june";
+    if (who === "clanker") { const ink = String(Clankers.clankerLook(subtitle.harness, true).ink); return { family: Theme.robot, size: Math.round(place.size * 1.28), weight: Font.Normal, said: ink, now: "#ffffff", next: "#cfc8cf" }; }
+    if (who === "user") return { family: Theme.caption, size: place.size, weight: Font.Bold, said: "#b4ccff", now: "#ffffff", next: "#c3cce3" };
+    return { family: Theme.lettering, size: place.size, weight: Font.DemiBold, said: "#fff6e4", now: "#ffd363", next: "#cbc2cb" };
+  }
+  Text {
+    id: subs
+    visible: stage.words !== ""
+    // Two lines come out about even, with no word left alone on the second.
+    width: implicitWidth <= stage.place.slot.w ? stage.place.slot.w : Math.min(stage.place.slot.w, Math.ceil(implicitWidth * 0.6))
+    x: stage.place.slot.x + (stage.place.slot.w - width) / 2
+    anchors { bottom: parent.bottom; bottomMargin: 12 }
+    horizontalAlignment: Text.AlignHCenter
+    wrapMode: Text.Wrap
+    textFormat: Text.StyledText
+    text: {
+      if (!visible) return "";
+      const lit = stage.subtitle?.lit ?? -1, hand = stage.hand, safe = w => w.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      if (lit < 0) return safe(stage.words);
+      return stage.words.split(" ").map((w, i) => '<font color="' + (i === lit - 1 ? hand.now : i < lit ? hand.said : hand.next) + '">' + safe(w) + "</font>").join(" ");
+    }
+    font.family: stage.hand.family; font.pixelSize: stage.hand.size; font.weight: stage.hand.weight
+    color: stage.hand.said
+    style: Text.Outline; styleColor: "#100c18"
+    Accessible.role: Accessible.StaticText; Accessible.name: stage.words
+  }
+  // What she is at work on, once her last words have gone by.
+  Row {
+    id: thought
+    visible: stage.working !== "" && !subs.visible
+    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
+    spacing: 10
+    Text {
+      text: stage.working
+      width: Math.min(implicitWidth, stage.place.slot.w - 40)
+      wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+      font.family: Theme.lettering; font.italic: true; font.pixelSize: stage.place.size * 0.86; color: "#d6cfdc"
+      style: Text.Outline; styleColor: "#100c18"
+    }
+    Row {
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: 6
+      Repeater {
+        model: 3
+        delegate: Rectangle {
+          required property int index
+          width: 6; height: 6; radius: 3; color: "#d6cfdc"
+          opacity: stage.moving && Math.floor(stage.time * 4) % 3 !== index ? 0.3 : 1
+        }
+      }
+    }
+  }
+  Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.ink; border.width: 3 }
+  Rectangle { anchors.fill: parent; visible: Theme.neon; color: "transparent"; border.color: Theme.edge; border.width: 1.5 }
+
+  // For the pilot's checks.
+  function report() {
+    return { beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+  }
+}

@@ -560,6 +560,60 @@ ShellRoot {
     terminalFontSize = size;
     terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
   }
+  // The living comic in the comic's place (LivingComic.qml): off until this device turns it on in its settings; kept
+  // across restarts. The cels made for some of June's poses are read from a folder beside the setting, where there are any.
+  property bool livingComic: false
+  readonly property bool livingShown: livingComic && !Theme.consoleStyle
+  readonly property string livingFolder: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/living-comic/"
+  readonly property string celsBase: "file://" + livingFolder
+  property var cels: ({})
+  FileView {
+    id: livingPrefs
+    __printErrors: false
+    path: root.livingFolder + "setting.json"
+    onLoaded: { try { root.livingComic = JSON.parse(text()).on === true; } catch (e) {} }
+  }
+  FileView {
+    __printErrors: false
+    path: root.livingFolder + "cels.json"
+    onLoaded: { try { root.cels = JSON.parse(text()) ?? ({}); } catch (e) {} }
+  }
+  function setLivingComic(on) {
+    livingComic = on;
+    livingPrefs.setText(JSON.stringify({ on: on }) + "\n");
+  }
+  // What the living comic shows above the live view, which holds only the newest entries: the whole of June's today and
+  // the day before, by date. Asked for once when the setting goes on, with each fresh view and as the day turns
+  // (SCROLLWANTED says which were last asked for); the list of days itself comes far more often. SCROLLASKS has each
+  // request's read cache epoch until it is answered, since a reply from before the hidden revision moved may hold what is
+  // hidden now, and one it did not know would open as a day the user picked.
+  property var scrollDays: ({})
+  property var scrollAsks: ({})
+  property string scrollWanted: ""
+  onLivingComicChanged: { scrollWanted = ""; if (livingComic) wantScrollDays(); else scrollDays = ({}); }
+  function wantScrollDays() {
+    if (!livingComic || !linked || today === "") return;
+    const before = days.filter(d => d.date < today && d.count > 0).pop();
+    const dates = [today].concat(before ? [before.date] : []), wanted = dates.concat([readCache.epoch]).join(" ");
+    if (wanted === scrollWanted) return;
+    scrollWanted = wanted;
+    for (const date of dates) {
+      const id = rid();
+      if (send({ op: "day", requestId: id, date: date })) scrollAsks[id] = readCache.epoch;
+    }
+  }
+  function gotScrollDay(reply) {
+    const epoch = scrollAsks[reply.requestId];
+    if (epoch === undefined) return false;
+    delete scrollAsks[reply.requestId];
+    if (epoch !== readCache.epoch) { wantScrollDays(); return true; }
+    if (!livingComic) return true;
+    const next = {};
+    // Only today and the day before it stay.
+    for (const date of Object.keys(scrollDays).concat([reply.date]).sort().slice(-2)) next[date] = date === reply.date ? reply.items : scrollDays[date];
+    scrollDays = next;
+    return true;
+  }
   // The overlay and the ordinary window have independent taskbars.
   component TaskbarFile: FileView {
     __printErrors: false
@@ -995,7 +1049,7 @@ ShellRoot {
     overlayHelp = false;
     overlayNormal = Boolean(startNormal) || KeyNav.initialNormalMode({ tab: overlayTab, narrow: !boardsPaper.fits, past: past !== null });
     shown = true;
-    list.landOnNewest();
+    window.talk.landOnNewest();
     unfoldTo(1);
     if (overlayNormal) Qt.callLater(() => window.enterNormal());
   }
@@ -1583,6 +1637,9 @@ ShellRoot {
   function unpaired() {
     readCache.wipe();
     view = Strip.emptyView();
+    scrollDays = ({});
+    scrollAsks = ({});
+    scrollWanted = "";
     showingCache = false;
     days = [];
     past = null;
@@ -1851,6 +1908,8 @@ ShellRoot {
         if (features !== null && features.indexOf("hidden") >= 0 && readCache.reconcile(reply.state?.hidden ?? "")) {
           hits = [];
           searchDone = true;
+          // The living comic's days too; the reset this came with asks for them again.
+          scrollDays = ({});
           // The day on show may hold what is hidden now: it empties at once, and fills again from the daemon.
           if (past !== null && past.date) {
             past = { date: past.date, items: [], at: "" };
@@ -1877,7 +1936,7 @@ ShellRoot {
       const tb = view.state?.taskbar;
       if (tb && tb.revision !== syncedTaskbar?.revision) syncedTaskbar = tb;
       // A fresh view, on attach or at the day's start: the days may have moved on.
-      if (reply.reset === true) listDays();
+      if (reply.reset === true) { scrollWanted = ""; listDays(); }
       sync();
       watchLive();
       return;
@@ -1888,9 +1947,11 @@ ShellRoot {
       days = reply.days;
       today = reply.today;
       if (was !== null) readCache.keep("days", { days: reply.days, today: reply.today }, "");
+      wantScrollDays();
       return;
     }
     if (reply.type === "day") {
+      if (gotScrollDay(reply)) return;
       const was = answered(reply.requestId);
       // Asked before the hidden revision moved: it may show what is hidden now. Ask again.
       if (was !== null && was.epoch !== readCache.epoch) {
@@ -2007,6 +2068,8 @@ ShellRoot {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "june-desktop"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    // What shows the conversation: the comic, or the living comic while this device has it on.
+    readonly property var talk: root.livingShown ? livingTalk : list
     readonly property string activeColumn: boardsPaper.fits ? root.overlayColumn : root.overlayTab
     property var hints: []
     property string hintTyped: ""
@@ -2143,7 +2206,7 @@ ShellRoot {
       if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
     }
     function activateFocusedPanel() {
-      const p = list.focusedPanel();
+      const p = window.talk.focusedPanel();
       if (!p) return;
       const acts = KeyNav.panelActions(p, root.attached);
       if (acts.length === 0) return;
@@ -2163,7 +2226,7 @@ ShellRoot {
     function showHints() {
       const to = window.contentItem;
       const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
-      const found = overlayTasks.hasKeys ? Hints.clickables(overlayTasks.current, to) : board ? Hints.clickables(board, to) : (list.visible && !root.pageOpen ? list.collectVisibleHints(to) : []).concat(Hints.clickables(page, to, list));
+      const found = overlayTasks.hasKeys ? Hints.clickables(overlayTasks.current, to) : board ? Hints.clickables(board, to) : (window.talk.visible && !root.pageOpen ? window.talk.collectVisibleHints(to) : []).concat(Hints.clickables(page, to, list));
       if (found.length === 0) { root.say("nothing to click in view"); return; }
       const codes = KeyNav.hintLabels(found.length);
       found.forEach((h, i) => { h.code = codes[i]; });
@@ -2256,30 +2319,30 @@ ShellRoot {
       if (res.action === "jumpHeading") {
         if (window.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
         else if (window.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
-        else list.stepExchange(res.delta);
+        else window.talk.stepExchange(res.delta);
         return;
       }
       if (res.action === "tradeSize") { root.toMini(); return; }
       if (res.action === "toggleBottomTop") {
-        if (window.activeColumn === "chat") list.toggleBottomTop();
+        if (window.activeColumn === "chat") window.talk.toggleBottomTop();
         else if (window.activeColumn === "agents") activeAgentsBoard().toggleBottomTop();
         else activeProjectsBoard().toggleBottomTop();
         return;
       }
       if (res.action === "step") {
-        if (window.activeColumn === "chat") list.stepPanel(res.delta);
+        if (window.activeColumn === "chat") window.talk.stepPanel(res.delta);
         else if (window.activeColumn === "agents") activeAgentsBoard().stepRow(res.delta);
         else activeProjectsBoard().stepRow(res.delta);
         return;
       }
       if (res.action === "page") {
-        if (window.activeColumn === "chat") list.page(res.delta);
+        if (window.activeColumn === "chat") window.talk.page(res.delta);
         else if (window.activeColumn === "agents") activeAgentsBoard().pageRows(res.delta);
         else activeProjectsBoard().pageRows(res.delta);
         return;
       }
       if (res.action === "copy") {
-        const txt = KeyNav.panelCopyText(list.focusedPanel());
+        const txt = KeyNav.panelCopyText(window.talk.focusedPanel());
         if (txt !== "") { Quickshell.clipboardText = txt; root.say("copied"); }
         return;
       }
@@ -2290,14 +2353,14 @@ ShellRoot {
         return;
       }
       if (res.action === "fold") {
-        if (window.activeColumn === "chat") list.toggleFocusedTools();
+        if (window.activeColumn === "chat") window.talk.toggleFocusedTools();
         else if (window.activeColumn === "agents") activeAgentsBoard().foldCurrent();
         else if (window.activeColumn === "projects") activeProjectsBoard().foldCurrent();
         return;
       }
       if (res.action === "cycleFold" || res.action === "cycleAll") {
         const all = res.action === "cycleAll";
-        if (window.activeColumn === "chat") list.toggleFocusedTools();
+        if (window.activeColumn === "chat") window.talk.toggleFocusedTools();
         else if (window.activeColumn === "agents") activeAgentsBoard().cycleFold(all);
         else if (window.activeColumn === "projects") activeProjectsBoard().cycleFold(all);
         return;
@@ -2379,8 +2442,8 @@ ShellRoot {
     Shortcut { sequences: ["Right", "PgDown"]; enabled: preview.paging || preview.stepping; onActivated: preview.next() }
     Shortcut { sequences: ["Left", "PgUp"]; enabled: preview.paging || preview.stepping; onActivated: preview.previous() }
     // Page through the strip: Ctrl+N toward newer panels, Ctrl+P toward earlier ones.
-    Shortcut { sequence: "Ctrl+N"; onActivated: list.page(1) }
-    Shortcut { sequence: "Ctrl+P"; onActivated: list.page(-1) }
+    Shortcut { sequence: "Ctrl+N"; onActivated: window.talk.page(1) }
+    Shortcut { sequence: "Ctrl+P"; onActivated: window.talk.page(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
     Shortcut { sequence: "Alt+1"; onActivated: root.overlayPageKey(1) }
     // Floor, June and desk: a tab when narrow, the column's keys when the boards stand beside the strip.
@@ -2605,7 +2668,7 @@ ShellRoot {
           StripList {
             voice: root.voice
             id: list
-            visible: boardsPaper.fits || root.overlayTab === "chat"
+            visible: !root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
             anchors.top: overlayRail.visible ? overlayRail.bottom : overlayDays.visible ? overlayDays.bottom : masthead.bottom
             anchors.bottom: parent.bottom
             // Its newest panel ends just above the compose bar, as live June's does, and the outbox above that.
@@ -2615,7 +2678,7 @@ ShellRoot {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             anchors.topMargin: 16
-            model: root.shown ? strip : null
+            model: root.shown && !root.livingShown ? strip : null
             activity: root.activity
             poses: root.poses
             now: root.now
@@ -2637,12 +2700,26 @@ ShellRoot {
             Connections { target: root; function onLanded(panel) { list.land(panel); } }
           }
           StripFade { list: list }
+          LivingComic {
+            id: livingTalk
+            shell: root
+            showing: visible && root.shown
+            visible: root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
+            anchors { top: list.top; bottom: list.bottom; left: list.left; right: list.right }
+            onPreview: item => {
+              if (["picture", "pdf", "video", "audio", "file"].includes(item.kind)) overlayTasks.openMedia(item, "chat");
+              else preview.show(item);
+            }
+            onCopyText: text => Quickshell.clipboardText = text
+            onLink: url => { if (root.openLink(url)) root.hide(); }
+            onLetGo: if (root.overlayNormal) window.enterNormal(); else composer.focusInput()
+          }
 
           // Her search over the strip while it has the field or words (JuneFind.qml).
           JuneFind {
             id: overlayFind
             z: 2
-            visible: masthead.onDays && list.visible && browsing
+            visible: masthead.onDays && window.talk.visible && browsing
             anchors.fill: list
             browser: root
             query: overlayField.text

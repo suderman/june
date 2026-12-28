@@ -1,6 +1,6 @@
 // This device's toggles, under THIS DEVICE on the settings page (JuneSheet.qml), in the window and the overlay alike:
-// do not disturb, live June, and the light previewed at one hour. They are gone when the desktop client restarts. The
-// colour scheme is the page's appearance switch.
+// do not disturb, live June, the light previewed at one hour, and the living comic in the comic's place. All but the last
+// are gone when the desktop client restarts. The colour scheme is the page's appearance switch.
 import QtQuick
 import QtQuick.Controls
 
@@ -51,6 +51,12 @@ Flow {
     text: "live June"
     on: device.shell?.liveEnabled ?? false
     onClicked: device.shell.liveEnabled = !device.shell.liveEnabled
+  }
+  Pill {
+    visible: !Theme.consoleStyle
+    text: "living comic (trial)"
+    on: device.shell?.livingComic ?? false
+    onClicked: device.shell.setLivingComic(!device.shell.livingComic)
   }
   // The console has no light to preview.
   Pill {

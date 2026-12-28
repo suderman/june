@@ -19,6 +19,8 @@ Item {
   property real drawWidth: 0
   property int pixelSize: 24
   property var tail: null
+  // Its text, for whoever offers to copy a selection.
+  readonly property alias edit: words
   readonly property var look: Clankers.clankerLook(harness, Theme.neon)
 
   readonly property real padX: 24

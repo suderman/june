@@ -19,6 +19,8 @@ Item {
   property bool waiting: false
   // A link in the words was clicked: its address, for the window to open (Strip.linkKind says how).
   signal link(string url)
+  // Its text, for whoever offers to copy a selection.
+  readonly property alias edit: words
 
   readonly property real padX: 22
   readonly property real padY: 14
