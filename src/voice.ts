@@ -3,11 +3,13 @@
 // phone keep a copy of the chosen one. Everything is owner-only, and nothing here is ever logged but a device's name.
 //
 // On every host the recording is ID.wav in ~/.local/state/june/voice, and given.json names the one in use. A host
-// without given.json speaks with the recording its own speech.json or pocket.json names.
+// without given.json speaks with the recording its own speech.json or pocket.json names. The other voices, the user's and
+// the clankers' (src/cast.ts), are copied to held/ID.wav beside it on the devices that make them.
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { CastKeeper } from "./cast.ts";
 import type { Reply, Request } from "./protocol.ts";
 import type { RunnerHub } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
@@ -23,10 +25,13 @@ export type Recording = { name: string; words: string; pcm: Buffer };
 export type Given = { id: string; name: string; words: string; at: number; seconds: number };
 type Kept = Given & { previous?: Given; devices?: Record<string, string> };
 
-/** A recording off the wire: 24 kHz mono 16-bit samples in base64, and its words. Refusals are for the user to read. */
-export function recording(value: { name?: unknown; words?: unknown; pcm?: unknown }): Recording {
-	const words = typeof value.words === "string" ? value.words.replace(/\s+/g, " ").trim() : "";
-	if (!words) throw new Error("Type the words said in the recording");
+/**
+ * A recording off the wire: 24 kHz mono 16-bit samples in base64, and its words. Refusals are for the user to read. Only
+ * kit's voice needs the words, so one that Pocket alone will use goes WITHOUT them.
+ */
+export function recording(value: { name?: unknown; words?: unknown; pcm?: unknown }, without = false): Recording {
+	const words = !without && typeof value.words === "string" ? value.words.replace(/\s+/g, " ").trim() : "";
+	if (!words && !without) throw new Error("Type the words said in the recording");
 	if (words.length > 600) throw new Error("Those are too many words for a short recording");
 	const pcm = Buffer.from(typeof value.pcm === "string" && value.pcm.length <= LONGEST * RATE * 3 ? value.pcm : "", "base64");
 	const seconds = pcm.length / 2 / RATE;
@@ -95,11 +100,28 @@ export function give(dir: string, { name, words, pcm }: Recording, at = Date.now
 	return voice;
 }
 
+/** Where DIR, a voice directory, holds recording ID. */
+export const heldFile = (dir: string, id: string) => /^[0-9a-f]{64}$/.test(id) ? join(dir, "held", `${id}.wav`) : undefined;
+
+/** Hold the recordings IDS in DIR and no others. Returns those still missing. */
+export function hold(dir: string, ids: readonly string[]): string[] {
+	const held = join(dir, "held");
+	mkdirSync(held, { recursive: true, mode: 0o700 });
+	for (const file of readdirSync(held)) if (/^[0-9a-f]{64}\.wav(\.|$)/.test(file) && !ids.some((id) => file === `${id}.wav`)) rmSync(join(held, file), { force: true });
+	return ids.filter((id) => { const file = heldFile(dir, id); return file && !existsSync(file); });
+}
+
+/** Keep PCM as recording ID, which names its content. */
+export function keep(dir: string, id: string, pcm: Buffer) {
+	if (identify({ words: "", pcm }) !== id) throw new Error("not that recording");
+	write(heldFile(dir, id)!, wav(pcm));
+}
+
 type Ask = Extract<Request, { op: "voice" }>;
 type Answer = Extract<Reply, { type: "voice" }>;
 
 /** The daemon's side: the chosen voice, who has it, and the clients that asked to hear of changes. */
-export function voiceKeeper({ dir, runners, log }: { dir: string; runners?: () => RunnerHub | undefined; log: Logger }) {
+export function voiceKeeper({ dir, runners, log, cast }: { dir: string; runners?: () => RunnerHub | undefined; log: Logger; cast?: CastKeeper }) {
 	const listeners = new Set<(answer: Answer) => void>();
 	/** Hosts being sent the voice, and what a newer connection of theirs said it holds. */
 	const sending = new Map<string, string | undefined>();
@@ -111,6 +133,7 @@ export function voiceKeeper({ dir, runners, log }: { dir: string; runners?: () =
 			type: "voice",
 			...(now ? { current: show(now)! } : {}),
 			...(now?.previous ? { previous: show(now.previous)! } : {}),
+			...(cast ? { cast: cast.list() } : {}),
 			devices: Object.entries(now?.devices ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, id]) => ({ name, has: id === now!.id })),
 		};
 	};
@@ -154,6 +177,8 @@ export function voiceKeeper({ dir, runners, log }: { dir: string; runners?: () =
 			if (sending.has(host)) sending.set(host, id);
 			else void send(host, id);
 		},
+		/** Clankers or their cards changed: their voices may have too. */
+		recast() { cast?.spread(); changed(); },
 		session(reply: (answer: Answer) => void, device?: string) {
 			return {
 				async handle(ask: Ask): Promise<void> {
@@ -165,6 +190,7 @@ export function voiceKeeper({ dir, runners, log }: { dir: string; runners?: () =
 							if (device !== undefined && typeof ask.have === "string") holds(device, /^[0-9a-f]{64}$/.test(ask.have) ? ask.have : "");
 							return reply({ ...state(), requestId });
 						case "recording":
+							if (ask.id !== undefined) return reply({ ...state(), requestId, id: ask.id, pcm: cast?.samples(ask.id).toString("base64") });
 							if (!now) throw new Error("No voice has been chosen");
 							return reply({ ...state(), requestId, pcm: samples(now.id).toString("base64") });
 						case "try": {
@@ -192,6 +218,14 @@ export function voiceKeeper({ dir, runners, log }: { dir: string; runners?: () =
 							point(dir, { ...previous, devices, previous: current });
 							break;
 						}
+						case "give":
+						case "take":
+							if (!cast) throw new Error("Unknown voice request");
+							if (ask.action === "give") cast.give(ask.who, ask);
+							else cast.take(ask.who);
+							log.info("voice_cast", { device: device ?? "socket", action: ask.action });
+							changed();
+							return reply({ ...state(), requestId });
 						default:
 							throw new Error("Unknown voice request");
 					}

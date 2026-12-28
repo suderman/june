@@ -48,19 +48,22 @@ const EXPIRY = 90_000;
 // One explicit listener across all mirrors. A new choice revokes the previous one.
 // Only a committed put above the snapshot watermark can trigger automatic playback.
 // SAY respells what a voice would misread (glossary.ts), whichever voice it is.
-export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>, say = (words: string) => words) {
+// VOICES gives the recordings another speaker's words are said with (src/cast.ts), on a listener that can: a clanker's
+// report as it comes in or on Play, the user's own words only on Play. June never says either in her own voice.
+export function speechHub(render: (text: string, signal: AbortSignal) => Promise<unknown>, say = (words: string) => words, voices: (item: ViewItem) => string[] | undefined = () => undefined) {
 	let owner: { release(): void; offline(): void; away(on: boolean): void; device?: string; app: boolean; auto: boolean } | undefined;
 	let last = 0;
 	return {
 		offline: () => owner?.offline(),
 		listening: (device: string) => owner?.auto && owner.device === device,
 		session(send: (reply: Reply) => void, device?: string) {
-			const items = new Map<string, string>();
-			const queue: { item: string; text: string; until: number }[] = [];
+			const items = new Map<string, { text: string; from?: ViewItem }>();
+			const queue: { item: string; text: string; voices?: string[]; until: number }[] = [];
 			let high = 0;
 			let generation = "";
 			let filtered = true;
 			let local = false;
+			let cast = false;
 			let patter = true;
 			let resume = false;
 			let ticket = "";
@@ -114,7 +117,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (local) {
 					// The listener speaks these words itself. It has as long as it would to play finished audio.
 					timer = setTimeout(failed, 36000);
-					send({ type: "speech", generation, state: "text", ticket, pausable: true, text: job.text });
+					send({ type: "speech", generation, state: "text", ticket, pausable: true, text: job.text, ...(job.voices ? { voices: job.voices } : {}) });
 					return;
 				}
 				abort = new AbortController();
@@ -141,32 +144,37 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					else if (ticket === id) failed();
 				}
 			}
-			function enqueue(item: string, text: string, filter: boolean) {
+			function enqueue(item: string, filter: boolean) {
+				const { text = "", from } = items.get(item) ?? {};
+				const as = from && voices(from);
 				let words = say(spoken(text, filter));
-				if (!words) return false;
+				if (!words || (from && !(cast && as?.length))) return false;
 				const until = Date.now() + EXPIRY;
 				// Reserve a place for fresh replies even behind a truncated long answer.
 				if (queue.length === 12) queue.pop();
 				while (words && queue.length < 12) {
 					const end = words.length <= 240 ? words.length : words.lastIndexOf(" ", 240);
 					if (end <= 0) { words = words.slice(240); continue; }
-					queue.push({ item, text: words.slice(0, end), until });
+					queue.push({ item, text: words.slice(0, end), ...(as ? { voices: as } : {}), until });
 					words = words.slice(end).trimStart();
 				}
 				void next();
 				return true;
 			}
 			function remember(item: ViewItem, live: boolean) {
-				const n = Number(item.id);
-				if (!Number.isSafeInteger(n)) return;
+				// A notice's clankers follow it, each in its turn (`12#w0`, src/transcript.ts).
+				const id = /^(\d+)(?:#w(\d+))?$/.exec(item.id);
+				const n = id ? Number(id[1]) + (id[2] ? (Number(id[2]) + 1) / 1000 : 0) : NaN;
+				if (!(n <= Number.MAX_SAFE_INTEGER)) return;
 				const fresh = live && n > high && n > last;
 				high = Math.max(high, n);
-				if (!speechEligible(item)) { items.delete(item.id); return; }
-				items.set(item.id, item.text);
+				const june = speechEligible(item);
+				if (!june && item.kind !== "worker" && voices(item) === undefined) { items.delete(item.id); return; }
+				items.set(item.id, { text: (item as { text: string }).text, ...(june ? {} : { from: item }) });
 				if (items.size > 3000) items.delete(items.keys().next().value!);
-				if (fresh && listener.auto && (patter || item.kind !== "patter")) {
+				if (fresh && listener.auto && (patter || item.kind !== "patter") && item.kind !== "user") {
 					last = n;
-					enqueue(item.id, item.text, filtered);
+					enqueue(item.id, filtered);
 				}
 			}
 			return {
@@ -224,6 +232,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						listener.auto = automatic;
 						filtered = mode !== "all";
 						local = req.local === true;
+						cast = local && req.cast === true;
 						patter = req.patter !== false;
 						if (listener.auto || (mode === "manual" && req.item && !req.arrived)) {
 							owner?.release();
@@ -233,7 +242,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					send({ type: "speech", requestId, generation, state: "ack" });
 					// Explicit Play authorizes just this eligible item. Never replay an item on restore or completion.
 					if (!req.restore && (mode === "manual" || mode === "auto" || mode === "all") && req.item &&
-						!enqueue(req.item, items.get(req.item) ?? "", req.arrived === true && filtered)) {
+						!enqueue(req.item, req.arrived === true && filtered)) {
 						// Nothing in an arrived reply that may be read aloud is no failure.
 						if (req.arrived) send({ type: "speech", generation, state: "idle" });
 						else failed();

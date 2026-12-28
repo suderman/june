@@ -2,14 +2,17 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { given, write } from "./voice.ts";
+import { given, heldFile, write } from "./voice.ts";
 
 /** A piece of audio, or undefined once the whole text has been made. */
 type Hear = (pcm: Buffer | undefined) => void;
+/** Someone other than June: a recording this computer holds (src/voice.ts), or one being tried, as base64 samples. */
+export type As = { voice: string } | { pcm: string };
 
 // This computer's own voice: runs src/pocket.py, which keeps the model and the voice's conditioning in its memory.
 // Only the newest request is ever heard. Errors stay unnamed, since they could carry private paths.
 export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.json"), { stallMs = 10000, restMs = 600000 } = {}) {
+	const voices = join(dirname(config), "voice");
 	let worker: ChildProcess | undefined;
 	/** The voice it was started with. */
 	let loaded: string | undefined;
@@ -35,7 +38,7 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 	function start() {
 		clearTimeout(resting);
 		// The voice chosen in June's settings (src/voice.ts), if this computer was given one, before its own setting's.
-		const voices = join(dirname(config), "voice"), chosen = given(voices);
+		const chosen = given(voices);
 		if (worker && loaded === chosen?.id) return;
 		worker?.kill("SIGKILL");
 		loaded = chosen?.id;
@@ -77,12 +80,15 @@ export function pocketVoice(config = join(homedir(), ".local/state/june/pocket.j
 			clearTimeout(resting);
 			if (worker) resting = setTimeout(close, restMs);
 		},
-		speak(text: string, hear: Hear, failed: () => void) {
+		/** The first of these recordings that is here. */
+		holds: (ids: readonly string[]): As | undefined => ids.map((id) => heldFile(voices, id)).filter((file) => file && existsSync(file)).map((file) => ({ voice: file! }))[0],
+		/** Say TEXT as June, or AS someone else. */
+		speak(text: string, hear: Hear, failed: () => void, as?: As) {
 			cancel();
 			job = { hear, failed };
 			try { start(); } catch { return fail(); }
 			watch();
-			worker!.stdin!.write(JSON.stringify({ id: ++id, text }) + "\n");
+			worker!.stdin!.write(JSON.stringify({ id: ++id, ...(as ? { as: { text, ...as } } : { text }) }) + "\n");
 		},
 		cancel,
 		close,

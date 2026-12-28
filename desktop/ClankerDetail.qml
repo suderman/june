@@ -15,6 +15,8 @@ Item {
   // A card to copy into a new one (clone): its fields filled in but the name, which the new clanker needs its own of.
   property var template: null
   property var hosts: []
+  // The shell's JuneVoice, whose cast holds the clankers' voices, or null.
+  property var voice: null
   property var notice: ({ text: "", busy: false, seq: 0, saved: "" })
   signal back()
   // Start this clanker somewhere, or visit it at work (AT is HOST/TERMINAL).
@@ -229,6 +231,11 @@ Item {
             }
             FieldRow { label: "Harness"; Words { width: parent.width; role: "value"; text: (page.card?.harness ?? "") !== "" ? page.card.harness : "none" } }
             FieldRow { label: "Model"; Words { width: parent.width; role: "value"; wrapMode: Text.Wrap; text: ((page.card?.model ?? "") !== "" ? page.card.model : "harness default") + " · " + ((page.card?.effort ?? "") !== "" ? page.card.effort : "default effort") } }
+            FieldRow {
+              visible: (page.voice?.cast ?? null) !== null
+              label: "Voice"
+              CastVoice { objectName: "clankerVoice"; width: parent.width; voice: page.voice; who: "clanker:" + page.cardSlug; harness: page.card?.harness ?? ""; ink: Theme.surfaceInk; faint: Theme.surfaceMuted }
+            }
             FieldRow {
               label: "Quota"
               last: (page.card?.terminal ?? "") === ""

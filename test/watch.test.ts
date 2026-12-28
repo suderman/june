@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { defineExtension } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxProvider, type TranscriptContext } from "@earendil-works/pi-ai";
+import { editClanker } from "../src/clankers.ts";
 import { createFollowTask, follow } from "../src/tools/follow.ts";
 import { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
@@ -15,7 +16,7 @@ import { openTestDaemon, orgReport, tempDir, testConfig, until } from "./helpers
 
 // A report is its LOGBOOK entry; one without a state or time is only a line in the body.
 const task = (state: string, title: string, id: string, report?: { line: string; state?: string; at?: number }) =>
-	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n:END:\n${report?.state && report.at ? orgReport(report.state, report.at, report.line) : ""}${report && !(report.state && report.at) ? `${report.line}\n` : ""}Body.\n`;
+	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n:AGENTS: ada\n:END:\n${report?.state && report.at ? orgReport(report.state, report.at, report.line) : ""}${report && !(report.state && report.at) ? `${report.line}\n` : ""}Body.\n`;
 // The watch reads Org through ripgrep, another process, which can catch a file mid-write; replace it whole instead.
 const replace = (file: string, text: string) => {
 	writeFileSync(`${file}.tmp`, text);
@@ -170,6 +171,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
 	const text = (state: string, first = fresh) => [task(state, "Fresh", ids[0]!, first), `** Sessions\n- [[herdr:kit/pi:${session}][worker]]\n`, task(state, "Legacy", ids[1]!), task(state, "Old run", ids[2]!, stale), task(state === "LOOK" ? "DONE" : state, "Old state", ids[3]!, wrongState), task(state, "Unbound", ids[4]!, unbound)].join("\n");
 	await writeFile(file, text("WORK", { ...fresh, at: 5400 }));
+	editClanker(tmp.paths.data, { action: "save", name: "Ada", host: "kit", harness: "pi" });
 	for (const id of ids) await writeFile(join(records, `${id}.json`), JSON.stringify({ id, status: "running", started: 6000 }));
 	let clock = new Date(2026, 10, 5, 23).getTime();
 	const heard: string[] = [];
@@ -188,7 +190,7 @@ test("the watch carries fresh headlines in a batch, but not missing, unbound or 
 	assert.ok(heard[0]!.includes(fresh.line));
 	for (const line of [stale.line, wrongState.line, unbound.line]) assert.ok(!heard[0]!.includes(line));
 	const reports = async () => (await daemon.root.context(BG)).entries.filter((entry) => entry.kind === "june.input" && (entry.data as { source?: string })?.source === "watch");
-	assert.deepEqual((await reports())[0]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui", watch: [{ title: "Fresh", signal: "LOOK", headline: fresh.line, agent: "pi", session }] });
+	assert.deepEqual((await reports())[0]!.data, { source: "watch", text: "5 dispatched tasks changed", surface: "gui", watch: [{ title: "Fresh", signal: "LOOK", headline: fresh.line, agent: "pi", session, clanker: "ada" }] });
 
 	// Clearing and restoring an old line does not make it new on the next state change.
 	replace(file, text("WORK").replace(/^:LOGBOOK:\n(?:.*\n)*?:END:\n/gm, ""));

@@ -10,7 +10,8 @@ Column {
   property var voice: null
   property var shell: null
   signal escaped()
-  readonly property var draft: voice?.draft ?? null
+  // One for a clanker or the user is CastVoice.qml's.
+  readonly property var draft: voice?.draft && !voice.draft.who ? voice.draft : null
   readonly property bool free: (voice?.busy ?? "") === "" && (shell?.linked ?? false)
   spacing: 10
 
@@ -68,7 +69,7 @@ Column {
     }
     Note { text: "Best: one person speaking for 5 to 10 seconds, with no music or noise, since June copies that too. Use only a voice you have permission to copy." }
   }
-  Note { objectName: "voiceNotice"; visible: text !== ""; color: Theme.pageInk; text: page.voice?.notice ?? "" }
+  Note { objectName: "voiceNotice"; visible: text !== ""; color: Theme.pageInk; text: page.voice?.about ? "" : (page.voice?.notice ?? "") }
 
   FileDialog {
     id: picker

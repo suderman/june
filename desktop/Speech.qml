@@ -14,11 +14,23 @@ Item {
   readonly property bool automatic: status.mode === "auto" || status.mode === "all"
   readonly property bool active: supported && listening
   readonly property string output: status.output ?? "No output"
+  // This computer can make voices itself (src/pocket.ts). Set to, it reads clankers' reports as well, once they have any.
+  readonly property bool local: status.local === true
+  readonly property bool casting: status.engine === "pocket" && cast
+  property bool cast: false
+  signal sampled(string id, string pcm)
+  // Have REQUEST ({ id, text, pcm or voices }) made here. False when nothing here can.
+  function sample(request) {
+    if (!active || !helper.running || !local) return false;
+    helper.write(JSON.stringify({ sample: request }) + "\n");
+    return true;
+  }
   function act(action, item, version = status.version, ticket = undefined) {
     if (active && helper.running) helper.write(JSON.stringify({ action, item, version, ticket }) + "\n");
   }
   function receive(reply) {
     if (reply.type === "hello") supported = (reply.features ?? []).includes("speech");
+    if (reply.type === "voice") cast = Object.keys(reply.cast ?? {}).some(who => who !== "user");
     if (active && helper.running && reply.type === "speech") helper.write(JSON.stringify({ reply }) + "\n");
   }
   onActiveChanged: {
@@ -37,6 +49,7 @@ Item {
         if (!voice.active || !line) return;
         const message = JSON.parse(line);
         if (message.req) voice.link.send(message.req);
+        else if (message.sample) voice.sampled(message.sample.id, message.sample.pcm ?? "");
         else {
           voice.status = message.state;
           voice.resident = message.state.engine === "pocket";

@@ -128,7 +128,7 @@ Run =june listen= on the computer where you want to hear June. It opens the term
 
 =june ask= and Telegram stay text-only. To hear those replies, use the same conversation on a local listening client. No audio goes to Telegram. The web source is reserved for a future client.
 
-Only finished, visible June text and patter are eligible. The daemon chooses the words by entry ID. Controls cannot supply arbitrary synthesis text. Code and tables get short descriptions. Automatic filtering can miss sensitive phrases or skip harmless numbers. Use Manual around other people. A failed request drops queued speech. You can still read the text and try again. The queue holds up to twelve 240-character chunks, so an answer of more than about 2,800 characters ends early. Waiting speech expires after 90 seconds in which nothing finishes playing, which skips a stuck voice's old chunks and preserves fresh messages.
+Only finished, visible June text and patter are eligible, and clankers' own reports where they have a voice (below). The daemon chooses the words by entry ID. Controls cannot supply arbitrary synthesis text. Code and tables get short descriptions. Automatic filtering can miss sensitive phrases or skip harmless numbers. Use Manual around other people. A failed request drops queued speech. You can still read the text and try again. The queue holds up to twelve 240-character chunks, so an answer of more than about 2,800 characters ends early. Waiting speech expires after 90 seconds in which nothing finishes playing, which skips a stuck voice's old chunks and preserves fresh messages.
 
 ** Choose her voice
 June speaks in the voice of one short recording. Change it on the desktop, in June's settings under *Her voice*:
@@ -141,6 +141,18 @@ June speaks in the voice of one short recording. Change it on the desktop, in Ju
 *Go back to* returns to the recording before, which is the only older one kept. Use only a voice you have permission to copy.
 
 The daemon keeps both recordings under =~/.local/state/june/voice=, readable by you alone. They travel only between June's own paired devices, over the connections she already uses, and never enter the conversation, the log or this repository. =kit= and the desktops use a new voice from their next words, and the phone when June next connects. The section is missing while the daemon is too old for it. Until a voice is chosen here, each device uses the recording it was set up with, as described below. Choosing one leaves those files alone.
+
+** Give the clankers a voice, and yourself
+A desktop set to *Voice · this computer* reads clankers' reports aloud too, each in its clanker's voice: as they come in on Automatic, before June's answer, and from the Play button on the report. June never says a clanker's words herself. =kit='s voice, the terminal and the phone leave them out.
+
+A clanker speaks with its own recording if it has one, else its harness's, else the default clanker's, as its picture falls back. With none of the three its reports stay silent.
+
+- *A clanker's own:* on its page on the desktop, under *Voice*, which also says whose voice it has now. *Use the inherited one* takes its own away again.
+- *A harness's, the default's and yours:* in June's settings under *Other voices*. Yours is for your own messages, and nothing on the screen plays those yet.
+
+These take the same kind of recording as June's, without the words, and a quiet one is made as loud as she is. *Hear a sample* makes one on this computer. Any number of voices can be set: only June's is loaded with the model, another is made ready when it first speaks (about half a second), and the last four heard stay ready, at about 50 MB each.
+
+A clanker's recording is in its folder, =clankers/NAME/voice=, so it stays when the clanker is renamed and is archived with it. A clone starts with the inherited voice. The others are under =~/.local/state/june/voice/cast= on the daemon's host. Every device that makes voices gets a copy of all of them, readable by you alone; one that is away gets them when it next connects.
 
 ** Local voice worker
 On =kit=, prepare a private =~/.local/state/june/speech.json= outside the source tree before starting =june host=. The file is optional. Use absolute paths and owner-only permissions for the directory, file, reference and transcript.

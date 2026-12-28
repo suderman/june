@@ -14,7 +14,7 @@ import { readRunLog } from "./runlog.ts";
 import { readDocument } from "./document.ts";
 import { readMedia } from "./media.ts";
 import { speechWorker } from "./synthesis.ts";
-import { give, given, recording, voiceDir } from "./voice.ts";
+import { give, given, hold, keep, recording, voiceDir } from "./voice.ts";
 import { OWNER_OPS, RUNNER_CAPABILITIES, RUNNER_OPS, RUNNER_PROTOCOL, type OwnerOp } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -90,9 +90,10 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 	const voiced = options.voiceDir ?? dirname(voiceDir());
 	const speech = speechWorker(join(voiced, "speech.json"));
 	// Kit's voice, or a desktop's own (src/pocket.ts): either speaks with the recording the daemon gives this host.
-	const speaks = speech.enabled || existsSync(join(voiced, "pocket.json"));
+	const pocket = existsSync(join(voiced, "pocket.json"));
+	const speaks = speech.enabled || pocket;
 	const capabilities = RUNNER_CAPABILITIES.filter((c) =>
-		c === "speech" ? host === "kit" && speech.enabled : c === "voice" ? speaks : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
+		c === "speech" ? host === "kit" && speech.enabled : c === "voice" ? speaks : c === "cast" ? pocket : READS[c] !== undefined ? options.media === true : (OWNER_OPS as readonly string[]).includes(c) ? options.commands !== undefined : c === "run-log" ? options.runLog !== undefined : options.quotaFile !== undefined);
 
 	const sendPage = () => {
 		if (!ws || ws.readyState !== WebSocket.OPEN || mirror === undefined || inFlight || options.runLog === undefined || Date.now() < pausedUntil) return;
@@ -176,18 +177,29 @@ export function startRunnerLink(options: RunnerLinkOptions): RunnerLink {
 		}
 	};
 
+	/** The other voices: hold just these and say which are missing, or keep one (src/cast.ts). */
+	const cast = ({ ids, id, pcm }: Record<string, unknown>) => {
+		const dir = join(voiced, "voice");
+		try {
+			if (Array.isArray(ids)) return hold(dir, ids.map(String));
+			return keep(dir, String(id), Buffer.from(String(pcm), "base64"));
+		} catch {
+			throw new Error("the voices could not be saved");
+		}
+	};
+
 	const command = async (id: string, op: unknown, request: unknown) => {
 		const origin = ws;
 		const answer = (body: Record<string, unknown>) => {
 			if (ws && ws === origin && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "result", id, host, ...body }));
 		};
 		const read = READS[String(op)];
-		const offered = op === "speech" || op === "voice" ? capabilities.includes(op) : read !== undefined ? options.media === true : options.commands !== undefined;
+		const offered = op === "speech" || op === "voice" || op === "cast" ? capabilities.includes(op) : read !== undefined ? options.media === true : options.commands !== undefined;
 		if (!offered || typeof op !== "string" || !(RUNNER_OPS as readonly string[]).includes(op) || request === null || typeof request !== "object" || Array.isArray(request))
 			return answer({ ok: false, error: `not a runner command: ${String(op)}` });
 		log.info("runner_command_received", { op, id });
 		try {
-			const result = op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : op === "voice" ? await voice(id, request as Record<string, unknown>) : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
+			const result = op === "speech" ? await speech.run(id, (request as Record<string, unknown>).text) : op === "voice" ? await voice(id, request as Record<string, unknown>) : op === "cast" ? cast(request as Record<string, unknown>) ?? true : read !== undefined ? read(request as Record<string, unknown>) : await options.commands!(op as OwnerOp, request as Record<string, unknown>);
 			log.info("runner_command_done", { op, id });
 			answer({ ok: true, result });
 		} catch (error) {

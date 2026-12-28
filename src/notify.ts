@@ -6,7 +6,7 @@ import type { ConversationHandle, ConversationId, SubmissionId, Tx } from "@eare
 import { within } from "./heartbeat.ts";
 import { user } from "./user.ts";
 
-export type WorkerHeadline = { title: string; signal: string; headline: string; agent?: string; session?: string };
+export type WorkerHeadline = { title: string; signal: string; headline: string; agent?: string; session?: string; /** The clanker it was, by its folder. */ clanker?: string };
 
 /**
  * What June reads of a worker's own headline (Jon, 2026-12-11): its clanker has already said it in her panel, in its own

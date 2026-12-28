@@ -99,8 +99,11 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		changed({ version, mode, state, playing, pauseTicket, output: route?.label ?? "No output", canSave: !!route?.key, ready: !!route,
 			engine, local: engine === "pocket" || pocket?.configured() === true });
 	}
+	/** Ends a sample being made, without one. */
+	let sampling: (() => void) | undefined;
 	function halt() {
 		clearTimeout(timeout);
+		sampling?.();
 		pauseTicket = "";
 		pocket?.cancel();
 		player?.kill("SIGKILL");
@@ -115,7 +118,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		const notify = generation || next !== "quiet";
 		generation = next === "quiet" ? "" : requestId;
 		if (item) { playing = item; state = "loading"; }
-		if (notify) send({ op: "speech", requestId, mode: next, item, restore, ...(engine === "pocket" && { local: true }) });
+		if (notify) send({ op: "speech", requestId, mode: next, item, restore, ...(engine === "pocket" && { local: true, cast: true }) });
 		report();
 	}
 	// The voice failed, not the output: drop what was queued and stay in the same mode. Never try the other voice instead.
@@ -240,6 +243,9 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			return;
 		}
 		if (!reply.text) return broken();
+		// Someone other than June speaks. Without a recording of theirs here yet, nobody says it: never June in their place.
+		const as = reply.voices && pocket!.holds(reply.voices);
+		if (reply.voices && !as) return mode === "manual" ? broken() : ended(ticket);
 		// Start playing on the first piece. Whatever is made during the route check waits here.
 		let out: Writable | undefined;
 		let waiting: Buffer[] | undefined;
@@ -256,7 +262,21 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			out = await open(ticket, reply.pausable);
 			for (const piece of waiting) out?.write(piece);
 			if (made) out?.end();
-		}, broken);
+		}, broken, as);
+	}
+	/** TEXT in a voice being tried, as PCM, or in the first of VOICES that is here. Undefined if it could not be made. */
+	async function sample({ text, pcm, voices }: { text: string; pcm?: string; voices?: string[] }): Promise<Buffer | undefined> {
+		sampling?.();
+		const as = pcm ? { pcm } : pocket?.holds(voices ?? []);
+		if (!pocket?.configured() || !as) return;
+		const pieces: Buffer[] = [];
+		const made = await new Promise<boolean>(done => {
+			sampling = () => done(false);
+			pocket.speak(text, piece => piece ? void pieces.push(piece) : done(true), () => done(false), as);
+		});
+		sampling = undefined;
+		if (engine !== "pocket") pocket.rest();
+		return made ? Buffer.concat(pieces) : undefined;
 	}
 	function ended(ticket: string) {
 		clearTimeout(timeout);
@@ -290,17 +310,18 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		});
 		return child.stdin!;
 	}
-	return { start, stop, action, receive, close() { stop(); pocket?.close(); } };
+	return { start, stop, action, receive, sample, close() { stop(); pocket?.close(); } };
 }
 
 if (process.argv[2] === "--desktop-speech" && process.argv[1]?.endsWith("/listen.ts")) {
 	const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 	const voice = listener("desktop", req => write({ req }), state => write({ state }));
 	createInterface({ input: process.stdin }).on("line", line => {
-		const { listening, reply, action, item, version, ticket } = JSON.parse(line);
+		const { listening, reply, action, item, version, ticket, sample } = JSON.parse(line);
 		// The helper outlives a loss of focus when it holds a loaded voice, so the desktop says when to listen.
 		if (listening !== undefined) listening ? voice.start() : voice.stop();
 		else if (reply) void voice.receive(reply);
+		else if (sample) void voice.sample(sample).then(pcm => write({ sample: { id: sample.id, pcm: pcm?.toString("base64") } }));
 		else void voice.action(action, item, version, ticket).catch(voice.stop);
 	}).on("close", voice.close);
 	process.on("SIGTERM", () => { voice.close(); process.exit(); });

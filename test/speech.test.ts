@@ -387,3 +387,41 @@ test("pause holds only its ticket, resume keeps the queue and restores the playb
 	assert.equal(out.at(-1)?.state, "unavailable");
 	s.close();
 });
+
+test("clankers read their own reports, in turn before June's answer, only where a device can speak as them", () => {
+	const worker = (id: string, text: string, clanker = "ada"): ViewItem => ({ kind: "worker", id, text, title: "", signal: "DONE", harness: "claude", clanker });
+	const mine: ViewItem = { kind: "user", id: "20", source: "gui", text: "My words" };
+	const voices = (item: ViewItem) => item.kind === "worker" ? (item.clanker === "mute" ? [] : [item.clanker!, "default"]) : item.kind === "user" ? ["me"] : undefined;
+	const news = put({ kind: "user", id: "12", source: "follow", text: "[follow]", private: true }, worker("12#w0", "First."), worker("12#w1", "Second.", "bo"), worker("12#w2", "Unheard.", "mute"), june("13", "Good."));
+	const run = (more: object) => {
+		const out: Speech[] = [];
+		const s = speechHub(async () => "AAAA", undefined, voices).session(collect(out));
+		s.control({ op: "speech", mode: "auto", requestId: "a", local: true, ...more });
+		return { out, s, said: () => {
+			for (let last; (last = out.findLast(r => r.state !== "ack")!)?.state === "text";) s.control({ op: "speech", mode: "ended", requestId: "e", ticket: last.ticket });
+			return out.splice(0).filter(r => r.state === "text").map(r => [r.text, ...(r.voices ?? [])]);
+		} };
+	};
+	const able = run({ cast: true });
+	able.s.observe(news);
+	assert.deepEqual(able.said(), [["First.", "ada", "default"], ["Second.", "bo", "default"], ["Good."]]);
+	able.s.observe(news);
+	assert.deepEqual(able.said(), [], "heard once");
+	able.s.observe(put(mine, worker("21#w0", "The door code is 0429.")));
+	assert.deepEqual(able.said(), [], "the user's own words, and what the filter holds back, are never read unasked");
+	able.s.control({ op: "speech", mode: "auto", requestId: "b", local: true, cast: true, item: "20" });
+	assert.deepEqual(able.said(), [["My words", "me"]]);
+	able.s.control({ op: "speech", mode: "manual", requestId: "c", local: true, cast: true, item: "12#w1" });
+	assert.deepEqual(able.said(), [["Second.", "bo", "default"]]);
+	able.s.control({ op: "speech", mode: "manual", requestId: "d", local: true, cast: true, item: "12#w2" });
+	assert.equal(able.out.at(-1)!.state, "unavailable");
+	able.s.close();
+
+	for (const older of [run({}), run({ local: false, cast: true })]) {
+		older.s.observe(news);
+		assert.deepEqual(older.out.filter(r => r.state === "loading").map(r => r.item), ["13"], "June never says a clanker's words");
+		older.s.control({ op: "speech", mode: "manual", requestId: "p", local: true, item: "12#w0" });
+		assert.equal(older.out.at(-1)!.state, "unavailable");
+		older.s.close();
+	}
+});

@@ -84,7 +84,7 @@ export type Observation = {
 	file?: string;
 	/** The worker's exact line from the task's own HEADLINE property. */
 	headline?: string;
-	worker?: { agent: string; session: string };
+	worker?: { agent: string; session: string; clanker?: string };
 	/** Still AUTO behind a prerequisite that is not DONE. */
 	waiting?: boolean;
 	/** At LOOK with a question or a problem for the user (ASKED). */
@@ -235,7 +235,7 @@ export async function observeFollowed(org: Org, herdr: Herdr, input: FollowInput
 		...(task.state === "LOOK" && !task.asked && !stuck && underAgentReview(task) ? { reviewing: true } : {}),
 		...(task.headline !== undefined ? { headline: task.headline } : {}),
 		...(task.scheduledAt !== undefined ? { scheduledAt: task.scheduledAt } : {}),
-		...(worker ? { worker: { agent: worker.agent, session: worker.session } } : {}),
+		...(worker ? { worker: { agent: worker.agent, session: worker.session, ...(worker.clanker ? { clanker: worker.clanker } : {}) } } : {}),
 	};
 }
 

@@ -44,15 +44,18 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean; /** With `local`: this device can speak as someone other than June, so clankers read their own reports. */ cast?: boolean }
 	/** The phone app's screen closed (or came back) while she speaks there: she finishes, and new replies are notified again. */
 	| { op: "away"; requestId: string; away: boolean }
 	/**
 	 * June's voice (src/voice.ts). `get` answers with the chosen one, and with every later change on this connection; a
 	 * device that speaks for itself says which it holds in `have` ("" for one set up by hand). `recording` fetches it.
 	 * `try` answers with a sample of a new one, `use` chooses it, and `back` returns to the one before. `pcm` is 24 kHz mono s16.
+	 *
+	 * The user and the clankers have voices too (the `cast` feature, src/cast.ts): `give` sets WHO's, which needs no words,
+	 * and `take` takes it away again. `recording` with an `id` fetches one of those.
 	 */
-	| { op: "voice"; requestId: string; action: "get" | "recording" | "try" | "use" | "back"; have?: string; name?: string; words?: string; pcm?: string }
+	| { op: "voice"; requestId: string; action: "get" | "recording" | "try" | "use" | "back" | "give" | "take"; have?: string; name?: string; words?: string; pcm?: string; who?: string; id?: string }
 	| { op: "status"; requestId: string }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
@@ -183,9 +186,10 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * permission prompt answered from the floor), `image-sources` (submit's `imageSources`), `thread` (the thread and say
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
- * (that request: the recording June speaks with).
+ * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
+ * the speech request's `cast`).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 
@@ -216,9 +220,12 @@ export type Status = {
 };
 
 export type Reply =
-	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string }
-	/** `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it. */
-	| { type: "voice"; requestId?: string; current?: ChosenVoice; previous?: ChosenVoice; devices: { name: string; has: boolean }[]; pcm?: string; sample?: string }
+	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string; /** Not June: the recordings to speak TEXT with, first choice first. */ voices?: string[] }
+	/**
+	 * `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it.
+	 * `cast` names everyone else with a voice of their own: "user", "clanker" (the default), "harness:NAME" and "clanker:SLUG".
+	 */
+	| { type: "voice"; requestId?: string; current?: ChosenVoice; previous?: ChosenVoice; devices: { name: string; has: boolean }[]; cast?: Record<string, ChosenVoice>; id?: string; pcm?: string; sample?: string }
 	| { type: "status"; requestId: string; status: Status }
 	/** The whole view, at attach and whenever the daemon starts it over; `earlier` says older entries are not in it. */
 	| { type: "view"; requestId?: string; reset: true; items: ViewItem[]; state: ViewState; earlier: boolean }

@@ -1,5 +1,7 @@
 // June's voice (src/voice.ts): which recording she speaks with, and a new one on its way. VoiceSettings.qml shows it.
 // A new recording stays in this program's memory until it is used or put away, and is never written here.
+// The user and the clankers have voices of their own (src/cast.ts), which CastVoice.qml shows: WHO names one of them, and
+// is "" for June. Theirs are made on this computer, so a sample needs no connection.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -9,11 +11,19 @@ Item {
   required property var link
   // Silences June's own speech before a sample plays.
   property var hush: () => {}
+  // Speech.qml, which makes the samples of the others' voices.
+  property var speech: null
+  readonly property bool local: speech?.local === true
+  // The others' recordings by who they are for, or null where the daemon knows of none but June's.
+  property var cast: null
+  property bool casts: false
+  // Whose voice the last thing done here was about.
+  property string about: ""
   property bool supported: false
   property var current: null
   property var previous: null
   property var devices: []
-  // The recording being considered: { name, pcm, seconds }. Its words are kept apart, as they are typed.
+  // The recording being considered: { who, name, pcm, seconds }. Its words are kept apart, as they are typed.
   property var draft: null
   property string words: ""
   // What is under way: "reading", "trying" or "saving"; the request it waits for; and what to tell the user.
@@ -26,19 +36,22 @@ Item {
   function receive(reply) {
     if (reply.type === "hello") {
       supported = (reply.features ?? []).includes("voice");
+      casts = supported && reply.features.includes("cast");
+      if (!casts) cast = null;
       if (supported) link.send({ op: "voice", requestId: link.rid(), action: "get" });
     } else if (reply.type === "voice") {
       current = reply.current ?? null;
       previous = reply.previous ?? null;
       devices = reply.devices;
+      if (casts) cast = reply.cast ?? {};
       if (reply.requestId === undefined || reply.requestId !== pending) return;
       const saved = busy === "saving";
-      settle(saved ? "Chosen." : "");
+      settle(saved ? (taking ? "" : "Chosen.") : "");
       if (saved) put();
       else if (reply.sample) play(reply.sample);
     } else if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === pending) settle(reply.message);
   }
-  function settle(words) { busy = ""; pending = ""; notice = words; }
+  function settle(words) { busy = ""; pending = ""; making = ""; notice = words; }
   function ask(doing, request) {
     if (busy !== "") return;
     const id = link.rid();
@@ -48,22 +61,66 @@ Item {
     notice = "";
   }
 
-  function read(path) {
+  // A file picked in a dialog.
+  function pick(url, who) {
+    const path = decodeURIComponent(String(url).replace(/^file:\/\//, ""));
+    if (path.startsWith("/")) read(path, who);
+  }
+  function read(path, who = "") {
     if (busy !== "") return;
     stop();
+    about = who;
+    reader.who = who;
     busy = "reading";
     notice = "";
     reader.name = path.replace(/^.*\//, "");
     reader.steps = 0;
     reader.sound = "";
-    reader.command = ["bash", script, "read", path];
+    reader.command = ["bash", script, who === "" ? "read" : "level", path];
     reader.running = true;
   }
   function put() { stop(); if (busy === "trying") settle(""); draft = null; words = ""; }
   function offered() { return { name: draft.name, words: words, pcm: draft.pcm }; }
-  function hear() { stop(); hush(); ask("trying", Object.assign({ action: "try" }, offered())); }
-  function use() { stop(); ask("saving", Object.assign({ action: "use" }, offered())); }
-  function back() { ask("saving", { action: "back" }); }
+  function hear() {
+    about = draft.who;
+    if (draft.who !== "") return sample({ pcm: draft.pcm });
+    stop(); hush(); ask("trying", Object.assign({ action: "try" }, offered()));
+  }
+  function use() {
+    about = draft.who;
+    taking = false;
+    stop(); ask("saving", draft.who === "" ? Object.assign({ action: "use" }, offered()) : { action: "give", who: draft.who, name: draft.name, pcm: draft.pcm });
+  }
+  function back() { about = ""; taking = false; ask("saving", { action: "back" }); }
+  // Go back to what WHO inherits.
+  property bool taking: false
+  function take(who) { if (busy !== "") return; about = who; taking = true; stop(); ask("saving", { action: "take", who: who }); }
+  // Hear WHO with the first of the recordings VOICES that is on this computer.
+  function hearAs(who, voices) { if (busy !== "") return; about = who; sample({ voices: voices }); }
+  // The sample being made on this computer.
+  property string making: ""
+  property int samples: 0
+  function sample(request) {
+    if (busy !== "") return;
+    stop(); hush();
+    const id = "sample" + ++samples;
+    const text = about === "user" ? "This is how your own words sound, when they are read back to you." : "The checks have passed, and the report is ready. This is how I sound.";
+    if (!speech?.sample(Object.assign({ id: id, text: text }, request))) { notice = "This computer cannot make a sample now."; return; }
+    busy = "trying";
+    making = id;
+    notice = "";
+  }
+  Connections {
+    target: voice.speech
+    ignoreUnknownSignals: true
+    function onSampled(id, pcm) {
+      if (id !== voice.making) return;
+      voice.settle(pcm === "" ? "The sample could not be made. If the voice is new, this computer may still be waiting for it." : "");
+      if (pcm !== "") voice.play(pcm);
+    }
+    // It loses its place with the window, or with the output.
+    function onActiveChanged() { if (!voice.speech.active && voice.making !== "") voice.settle(""); }
+  }
   function play(pcm) { stop(); hush(); player.sound = pcm; player.stdinEnabled = true; player.running = true; }
   function stop() { player.stopped = true; player.running = false; }
 
@@ -75,6 +132,7 @@ Item {
   }
   Process {
     id: reader
+    property string who: ""
     property string name: ""
     property string sound: ""
     property int code: 0
@@ -89,7 +147,7 @@ Item {
       // Four characters of base64 hold three bytes, and a second holds 48000.
       const seconds = pcm.length * 3 / 4 / 48000;
       voice.settle(code !== 0 ? "There is no sound June can read in that file." : seconds < 2 || seconds > 15 ? "Pick a recording of 2 to 15 seconds." : "");
-      if (voice.notice === "") { voice.draft = { name: name, pcm: pcm, seconds: seconds }; voice.words = ""; }
+      if (voice.notice === "") { voice.draft = { who: who, name: name, pcm: pcm, seconds: seconds }; voice.words = ""; }
     }
   }
   Process {

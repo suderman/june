@@ -118,12 +118,12 @@ export function createSubscriptions(options: {
 			...(signal === "asks" && task.state === "LOOK" ? { asked: true } : {}),
 			...(signal === "reviewing" ? { reviewing: true } : {}),
 			...(task.headline !== undefined ? { headline: task.headline } : {}),
-			...(worker ? { worker: { agent: worker.agent, session: worker.session } } : {}),
+			...(worker ? { worker: { agent: worker.agent, session: worker.session, ...(worker.clanker ? { clanker: worker.clanker } : {}) } } : {}),
 		};
 		return {
 			signal, title, file: task.file, seen,
 			...(task.headlineAt !== undefined ? { headlineAt: Math.max(task.headlineAt, tracked?.headlineAt ?? 0) } : {}),
-			...(fresh ? { report: { title, signal: signal === "asks" ? "LOOK" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session } : {}) } } : {}),
+			...(fresh ? { report: { title, signal: signal === "asks" ? "LOOK" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session, ...(worker.clanker ? { clanker: worker.clanker } : {}) } : {}) } } : {}),
 		};
 	};
 	// A standing review whose reviewer could not go on is the user's, as the follow reads it.

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { defineExtension } from "@earendil-works/pi-durable";
 import { fauxAssistantMessage, fauxProvider, type TranscriptContext } from "@earendil-works/pi-ai";
+import { editClanker } from "../src/clankers.ts";
 import type { Config } from "../src/config.ts";
 import { compareParity, type ParityRecord, parityFile, readParity, RunNews, Subscriptions, tell } from "../src/run-news.ts";
 import { appendRunEvent, mirrorFile, mirrorRunEvents, readRunLog, type RunEvent, type RunEventDraft, runLogFile } from "../src/runlog.ts";
@@ -21,7 +22,7 @@ const cli = join(import.meta.dirname, "..", "src", "cli.ts");
 const SESSION = "01234567-89ab-cdef-0123-456789abcdef";
 
 const heading = (state: string, title: string, id: string, extra = "", log = "") =>
-	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n${extra}:END:\n${log}** Sessions\n- [[herdr:kit/pi:${SESSION}@t1][worker]]\n`;
+	`* ${state} ${title} :kit:\n:PROPERTIES:\n:ID: ${id}\n:AGENT: ada\n${extra}:END:\n${log}** Sessions\n- [[herdr:kit/pi:${SESSION}@t1][worker]]\n`;
 const replace = (file: string, text: string) => {
 	writeFileSync(`${file}.tmp`, text);
 	renameSync(`${file}.tmp`, file);
@@ -150,6 +151,7 @@ async function subscribed(t: { after(fn: () => unknown): void }, mode: "shadow" 
 	};
 	// An enabled watch never reads this host's real receipts: a fixture home with none, unless the test brings its own.
 	const watchClock = options.watchClock ?? (options.watch?.enabled ? { now: () => new Date(), tickMs: 40, home: join(tmp.dir, "watch-home"), run: async () => "" } : undefined);
+	editClanker(tmp.paths.data, { action: "save", name: "Ada", host: "kit", harness: "pi" });
 	const open = () => openTestDaemon({ ...tmp, faux, config, extensions, subscriptionsClock: { now: () => new Date(), tickMs: 30 }, ...(watchClock ? { watchClock } : {}) });
 	options.beforeOpen?.({ file, log });
 	let daemon = await open();
@@ -217,7 +219,7 @@ test("with the subscriptions on, a followed run's finish is told once from the r
 	});
 	const reports = await s.inputs("follow");
 	assert.match(s.heard.at(-1)!, /is now LOOK\. Read it with org_read_task[\s\S]*\nThe pi worker's clanker already said this itself, in the panel beside you: «Shipped it\.»\n[\s\S]*don't repeat it/);
-	assert.deepEqual((reports[1]!.data as { follow?: unknown }).follow, { title: "Ship the site", signal: "LOOK", headline: "Shipped it.", agent: "pi", session: SESSION });
+	assert.deepEqual((reports[1]!.data as { follow?: unknown }).follow, { title: "Ship the site", signal: "LOOK", headline: "Shipped it.", agent: "pi", session: SESSION, clanker: "ada" });
 	const told = (await s.daemon.harness.snapshot(RunNews, BG))!.told;
 	assert.equal(told[`${id}:LOOK`]!.requestId, `run:kit:${(await s.doc()).log}:${finished.seq}`, "the request ID is the host, the log and the sequence number");
 	// The follow sees LOOK itself, says nothing more and ends.

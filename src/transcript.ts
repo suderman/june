@@ -41,9 +41,9 @@ export type ViewItem =
 	 * A worker's own report (Jon, 2026-11-05 and 2026-12-11): the one-line headline a dispatched worker left when its task
 	 * reached LOOK, DONE or HOLD, carried by a follow or watch notice. It shows even though the notice is June's private
 	 * check, so the comic can bring the worker's clanker in to say it; `text` is the headline, exactly as the worker wrote
-	 * it. `harness` names the agent from the task's Herdr link (empty when none), `signal` the task's state.
+	 * it. `harness` names the agent from the task's Herdr link (empty when none), `clanker` the one it was, by its folder, `signal` the task's state.
 	 */
-	| { kind: "worker"; id: string; text: string; harness: string; session?: string; title: string; signal: string; at?: number }
+	| { kind: "worker"; id: string; text: string; harness: string; clanker?: string; session?: string; title: string; signal: string; at?: number }
 	| { kind: "note"; id: string; text: string }
 	| { kind: "patter"; id: string; text: string };
 
@@ -375,6 +375,7 @@ function workerItem(report: unknown, id: string, at: { at?: number }): Extract<V
 	if (text === "") return undefined;
 	return {
 		kind: "worker", id, text, harness: typeof r.agent === "string" ? r.agent : "",
+		...(typeof r.clanker === "string" && r.clanker ? { clanker: r.clanker } : {}),
 		...(typeof r.session === "string" && r.session ? { session: r.session } : {}),
 		title: typeof r.title === "string" ? r.title : "", signal: typeof r.signal === "string" ? r.signal : "", ...at,
 	};

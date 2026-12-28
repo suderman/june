@@ -13,7 +13,7 @@ Row {
   function button() { return actions.itemAt(0); }
   Repeater {
     id: actions
-    model: buttons.voice?.supported ? Strip.speechItems(buttons.dataPanel).filter(r =>
+    model: buttons.voice?.supported ? Strip.speechItems(buttons.dataPanel, buttons.voice.casting === true).filter(r =>
       buttons.voice.items.some(i => i.id === r.id && !i.streaming && !i.private && !i.error && i.text?.trim())) : []
     delegate: Button {
       id: play

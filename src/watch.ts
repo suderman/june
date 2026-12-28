@@ -119,7 +119,7 @@ export function createWatch(options: {
 		return {
 			signal, title, file: task.file,
 			...(headlineAt > 0 ? { headlineAt } : {}),
-			...(fresh ? { report: { title, signal: signal === "asks" ? "LOOK" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session } : {}) } } : {}),
+			...(fresh ? { report: { title, signal: signal === "asks" ? "LOOK" : signal, headline: task.headline!, ...(worker ? { agent: worker.agent, session: worker.session, ...(worker.clanker ? { clanker: worker.clanker } : {}) } : {}) } } : {}),
 		};
 	};
 

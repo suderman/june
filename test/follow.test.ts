@@ -171,6 +171,20 @@ test("queueing and correcting a future start keeps one follow without starting t
 	assert.deepEqual(await followers(), before, "correcting the time did not replace the follow");
 });
 
+test("a session is the clanker's who was given the task and has its host and harness, and nobody's when two could be", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const session = "01234567-89ab-cdef-0123-456789abcdef";
+	const cards = [["ada", "kit", "claude"], ["bo", "kit", "claude"], ["cy", "cog", "claude"], ["di", "kit", "codex"]].map(([slug, host, harness]) => ({ slug: slug!, host: host!, harness: harness! }));
+	const org = new Org(tmp.dir, undefined, undefined, () => cards);
+	const cases: [string, string, string | undefined][] = [
+		[":AGENT: ada", "kit/claude", "ada"], [":AGENT:    Ada", "kit/claude", "ada"], [":AGENTS: di cy bo", "kit/claude", "bo"], [":AGENTS: di cy bo", "cog/claude", "cy"], [":AGENTS: di cy bo", "kit/codex", "di"],
+		[":AGENT: bo\n:AGENTS: ada bo", "kit/claude", "bo"], [":AGENTS: ada bo", "kit/claude", undefined], [":AGENT: di", "kit/claude", undefined], [":AGENT: claude", "kit/claude", undefined], ["", "kit/claude", undefined],
+	];
+	await writeFile(join(tmp.dir, "todo.org"), cases.map(([agents, where], i) => `* LOOK Task ${i}\n:PROPERTIES:\n:ID: 11111111-aaaa-4bbb-8ccc-00000000001${i}\n${agents ? `${agents}\n` : ""}:END:\n:SESSIONS:\n- [[herdr:${where}:${session}][it]]\n:END:\n`).join("\n"));
+	for (const [i, [agents, where, clanker]] of cases.entries()) assert.equal((await org.byId(`11111111-aaaa-4bbb-8ccc-00000000001${i}`))!.herdrSessions[0]!.clanker, clanker, `${agents} ${where}`);
+});
+
 test("follow carries only the worker's own headline, verbatim in the model input and notice data", async (t) => {
 	const session = "01234567-89ab-cdef-0123-456789abcdef";
 	for (const [state, headline, agent, byHeading] of [
@@ -186,11 +200,11 @@ test("follow carries only the worker's own headline, verbatim in the model input
 			const root = join(tmp.dir, "org");
 			await mkdir(root);
 			const links = agent ? `** Sessions\n- [[herdr:kit/pi:${session}@p1][old pane]]\n- [[herdr:kit/${agent}:${session}][current, no pane]]\n- [[herdr:cog/pi:${session}@p2][other host]]\n` : "";
-			await writeFile(join(root, "todo.org"), `* ${state} Check docs\nCLOSED: [2026-11-05 Thu 14:00]\n:PROPERTIES:\n${byHeading ? "" : `:ID: ${input.id}\n`}:END:\n${orgReport(state, 101, headline).replace(/:END:\n$/, "")}- State "${state}"       from "WORK"       [1970-01-01 Thu 00:00] \\\\\n  Not this old line.\n:END:\n\n${links}** Outcome\nThe report's evidence.\n*** ${state} Child task\n${orgReport(state, 101, "Not this child's line.")}`);
-			const task = createFollowTask(new Org(root), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked")), { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
+			await writeFile(join(root, "todo.org"), `* ${state} Check docs\nCLOSED: [2026-11-05 Thu 14:00]\n:PROPERTIES:\n${byHeading ? "" : `:ID: ${input.id}\n`}:AGENTS: ada\n:END:\n${orgReport(state, 101, headline).replace(/:END:\n$/, "")}- State "${state}"       from "WORK"       [1970-01-01 Thu 00:00] \\\\\n  Not this old line.\n:END:\n\n${links}** Outcome\nThe report's evidence.\n*** ${state} Child task\n${orgReport(state, 101, "Not this child's line.")}`);
+			const task = createFollowTask(new Org(root, undefined, undefined, () => [{ slug: "ada", host: "kit", harness: "claude" }]), new Herdr(testConfig(tmp.dir).herdr, hcStatus("blocked")), { intervalMs: 40, launchMs: 60_000, maxMs: 3_600_000 });
 			const adopted = { ...input, queuedAt: Date.now(), ...(byHeading ? { file: "todo.org" } : {}) };
 			const signal = state === "WORK" ? "blocked" : state;
-			const news = headline && state !== "WORK" ? { title: input.title, signal, headline, ...(agent ? { agent, session } : {}) } : undefined;
+			const news = headline && state !== "WORK" ? { title: input.title, signal, headline, ...(agent ? { agent, session } : {}), ...(agent === "claude" ? { clanker: "ada" } : {}) } : undefined;
 			let heard: string | undefined;
 			const faux = fauxProvider();
 			faux.setResponses([(ctx) => {

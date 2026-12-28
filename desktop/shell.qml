@@ -1240,7 +1240,7 @@ ShellRoot {
   }
   // The recording she speaks with, chosen on the settings page.
   property alias juneVoice: voiceKeeper
-  JuneVoice { id: voiceKeeper; link: connection; hush: () => speech.act("stop") }
+  JuneVoice { id: voiceKeeper; link: connection; speech: root.voice; hush: () => root.voice.act("stop") }
   Connection {
     id: connection
     url: root.url
@@ -2544,6 +2544,7 @@ ShellRoot {
       request: root.agentsRequest
             clankerNotice: root.clankerNotice
             onClankerEdit: edit => root.editClankerCard(edit)
+            juneVoice: root.juneVoice
             startNotice: root.startNotice
             onStart: request => root.startAgent(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
@@ -2808,6 +2809,7 @@ ShellRoot {
       request: root.agentsRequest
     clankerNotice: root.clankerNotice
     onClankerEdit: edit => root.editClankerCard(edit)
+            juneVoice: root.juneVoice
             startNotice: root.startNotice
             onStart: request => root.startAgent(request)
             onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)

@@ -14,6 +14,8 @@ Item {
   // agentsView's shape; empty until the daemon's board arrives.
   property var view: ({ summary: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [] })
   property bool loaded: false
+  // The shell's JuneVoice, for a clanker's voice on its page.
+  property var juneVoice: null
   property bool active: visible
   property bool motionActive: active
   readonly property bool activityActive: active && query === "" && mode === "activity"
@@ -320,6 +322,7 @@ Item {
       template: board.shownNew ? board.cloneTemplate : null
       onClone: slug => board.cloneClanker(slug)
       hosts: board.view.clankerHosts ?? []
+      voice: board.juneVoice
       notice: board.clankerNotice
       onBack: { board.clankerSlug = ""; board.clankerNew = false; }
       onSave: edit => board.clankerEdit(edit)

@@ -1,7 +1,7 @@
 // June's pages, risen as a sheet from the chat masthead or her rail, one at a time by the shell's pageTab. Plans: what
 // she is doing NOW, what she has PROMISED, the tasks she is WATCHING (each with its transport key) and her SCHEDULE
 // (june-page.mjs tabs). Settings: the APPEARANCE (system, paper or neon, and the console style apart from it), THIS
-// DEVICE's toggles, HER VOICE (VoiceSettings.qml) and HER FILES (Jon, 2026-12-15: settings were a scroll down her page, and the look switch sat in its
+// DEVICE's toggles, HER VOICE (VoiceSettings.qml), OTHER VOICES (CastSettings.qml) and HER FILES (Jon, 2026-12-15: settings were a scroll down her page, and the look switch sat in its
 // head). A watched task opens on the floor; a file opens here, read-only or, for the ones the user may change, edited
 // with care and saved only over the version they opened (src/june-page.ts). Each section folds from its rule; in normal
 // mode j and k step through the stops, Enter opens, folds or switches, h and l fold and unfold or step the appearance,
@@ -51,7 +51,7 @@ Sheet {
   property var folded: ({})
   function fold(id, shut) { const f = Object.assign({}, folded); f[id] = shut; folded = f; }
   // The keyboard's stops, in the order they show. Plans: each section's rule and, unfolded, its lines. Settings: the
-  // appearance switch, the console style, then the device's rule, her voice's and her files.
+  // appearance switch, the console style, then the device's rule, her voice's, the others' and her files.
   readonly property var navItems: {
     const out = [];
     if (settingsMode) {
@@ -59,6 +59,7 @@ Sheet {
       out.push({ kind: "console", id: "console" });
       out.push({ kind: "section", id: "device" });
       if (voiced) out.push({ kind: "section", id: "voice" });
+      if (cast) out.push({ kind: "section", id: "cast" });
       out.push({ kind: "section", id: "identity" });
       if (!folded.identity) (shell?.junePage?.files ?? []).forEach(f => out.push({ kind: "file", id: "identity", name: f.name }));
       return out;
@@ -71,6 +72,8 @@ Sheet {
   }
   // The daemon can change her voice (JuneVoice.qml).
   readonly property bool voiced: shell?.juneVoice?.supported === true
+  // And the user's and the clankers' (CastSettings.qml).
+  readonly property bool cast: (shell?.juneVoice?.cast ?? null) !== null
   // The keyboard's place, -1 until a key moves it, so the mouse alone never shows it.
   property int cursor: -1
   readonly property var current: cursor >= 0 && cursor < navItems.length ? navItems[cursor] : null
@@ -353,6 +356,20 @@ Sheet {
             onClicked: sheet.fold("voice", sheet.folded.voice !== true)
           }
           VoiceSettings { visible: sheet.folded.voice !== true; width: parent.width; voice: sheet.shell?.juneVoice ?? null; shell: sheet.shell; onEscaped: sheet.forceActiveFocus() }
+        }
+        Column {
+          visible: sheet.settingsMode && sheet.cast
+          width: parent.width
+          spacing: 10
+          SectionRule {
+            id: castRule
+            width: parent.width; text: "OTHER VOICES"
+            collapsible: true; expanded: sheet.folded.cast !== true
+            selected: sheet.at("section", "cast")
+            onSelectedChanged: if (selected) sheet.ensureVisible(castRule)
+            onClicked: sheet.fold("cast", sheet.folded.cast !== true)
+          }
+          CastSettings { visible: sheet.folded.cast !== true; width: parent.width; voice: sheet.shell?.juneVoice ?? null }
         }
 
         // Her files: solid, the user's to edit; dashed, the ones she rewrites herself.

@@ -6,6 +6,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { arr, int, lit, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
+import { harnessName } from "../../desktop/clankers.mjs";
 import type { Config } from "../config.ts";
 import { type Run, runProcess } from "./herdr.ts";
 
@@ -162,8 +163,11 @@ export class Org {
 	readonly #root: string;
 	readonly #run: Run;
 	readonly #zone?: string;
+	readonly #clankers: () => readonly { slug: string; host?: string; harness?: string }[];
 
-	constructor(root: string, run: Run = runProcess, zone?: string) {
+	/** CLANKERS reads their cards, to name the one behind a session of a task given to it. */
+	constructor(root: string, run: Run = runProcess, zone?: string, clankers: () => readonly { slug: string; host?: string; harness?: string }[] = () => []) {
+		this.#clankers = clankers;
 		this.#root = root;
 		this.#run = run;
 		this.#zone = zone;
@@ -401,7 +405,7 @@ export class Org {
 		const report: Record<string, string> = {};
 		if (lines[at]?.trim() === ":PROPERTIES:") {
 			for (at++; at < end && lines[at]?.trim() !== ":END:"; at++) {
-				const value = /^[ \t]*:(ASKED|REVIEW|REVIEW_PARENT|REVIEW_PHASE|REVIEW_TASK|DEV_REVIEW):[ \t]+(\S(?:[^\r\n]*\S)?)[ \t]*$/i.exec(lines[at]!);
+				const value = /^[ \t]*:(AGENTS?|ASKED|REVIEW|REVIEW_PARENT|REVIEW_PHASE|REVIEW_TASK|DEV_REVIEW):[ \t]+(\S(?:[^\r\n]*\S)?)[ \t]*$/i.exec(lines[at]!);
 				if (value) report[value[1]!.toUpperCase()] = value[2]!;
 			}
 		}
@@ -429,8 +433,16 @@ export class Org {
 		// Org stamps have minutes, so headlineAt is the start of the minute it was logged.
 		const headlineAt = logged?.text !== undefined ? logged.at : undefined;
 		const headline = headlineAt !== undefined && logged!.state === heading.state ? logged!.text : undefined;
+		// The clanker given the task (AGENT), or one of those it may go to (AGENTS). A session is the clanker's whose host
+		// and harness it has; where two fit, neither is named.
+		const cards = report.AGENT ?? report.AGENTS ? this.#clankers() : [];
+		const named = [report.AGENT, report.AGENTS].map((list) => (list ?? "").toLowerCase().split(/\s+/)).map((names) => cards.filter((c) => names.includes(c.slug)));
+		const herdrSessions = herdrLinks(text).map((s): typeof s & { clanker?: string } => {
+			const mine = named.map((list) => list.filter((c) => c.host === s.host && c.harness === harnessName(s.agent))).find((list) => list.length > 0);
+			return mine?.length === 1 ? { ...s, clanker: mine[0]!.slug } : s;
+		});
 		return {
-			file: this.rel(path), line: start, state: heading.state, title: heading.title, herdrSessions: herdrLinks(text),
+			file: this.rel(path), line: start, state: heading.state, title: heading.title, herdrSessions,
 			...(headline !== undefined ? { headline } : {}),
 			// A question or a problem for the user at LOOK (see org-dispatch.el).
 			...(report.ASKED ? { asked: true } : {}),

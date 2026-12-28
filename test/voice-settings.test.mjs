@@ -40,16 +40,28 @@ ShellRoot {
     function rid() { n += 1; return "r" + n; }
     function send(request) { if (!linked) return false; console.log("SENT " + JSON.stringify(Object.assign({}, request, request.pcm ? { pcm: request.pcm.length } : {}))); return true; }
   }
-  JuneVoice { id: voice; link: link; hush: () => console.log("HUSH") }
+  QtObject {
+    id: speech
+    property bool local: true
+    property bool active: true
+    signal sampled(string id, string pcm)
+    function sample(request) { console.log("MAKE " + JSON.stringify(Object.assign({}, request, request.pcm ? { pcm: request.pcm.length } : {}))); return local; }
+  }
+  JuneVoice { id: voice; link: link; speech: speech; hush: () => console.log("HUSH") }
   IpcHandler {
     target: "test"
     function receive(reply: string): void { voice.receive(JSON.parse(reply)); }
     function read(path: string): void { voice.read(path); }
+    function pick(url: string, who: string): void { voice.pick(url, who); }
+    function take(who: string): void { voice.take(who); }
+    function hearAs(who: string, id: string): void { voice.hearAs(who, [id]); }
+    function made(id: string, pcm: string): void { speech.sampled(id, pcm); }
+    function active(on: bool): void { speech.active = on; }
     function words(text: string): void { voice.words = text; }
     function act(name: string): void { voice[name](); }
     function play(pcm: string): void { voice.play(pcm); }
     function linked(on: bool): void { link.linked = on; }
-    function state(): string { return JSON.stringify({ supported: voice.supported, current: voice.current?.name, draft: voice.draft?.name, seconds: voice.draft?.seconds, words: voice.words, busy: voice.busy, notice: voice.notice, playing: voice.playing }); }
+    function state(): string { return JSON.stringify({ supported: voice.supported, current: voice.current?.name, draft: voice.draft?.name, seconds: voice.draft?.seconds, words: voice.words, about: voice.about, who: voice.draft?.who, cast: voice.cast, busy: voice.busy, notice: voice.notice, playing: voice.playing }); }
   }
 }
 `);
@@ -88,6 +100,7 @@ ShellRoot {
 	await call("read", "/recordings/-a b.wav");
 	assert.deepEqual(await until(s => s.draft, "read").then(s => [s.draft, s.seconds, s.notice]), ["-a b.wav", 3, ""]);
 	assert.match(readFileSync(join(dir, "args"), "utf8"), /^file:\/recordings\/-a b\.wav$/m);
+	assert.doesNotMatch(readFileSync(join(dir, "args"), "utf8"), /loudnorm/, "June's own is taken as it is");
 
 	await call("words", "The words.");
 	await call("act", "hear");
@@ -134,6 +147,44 @@ ShellRoot {
 	assert.deepEqual(await state().then(s => [s.current, s.draft, s.words, s.busy, s.notice]), ["-a b.wav", undefined, "", "", "Chosen."]);
 	await answer({ current: { id: "2", name: "elsewhere.wav", at: 1, seconds: 3 } });
 	assert.equal((await state()).current, "elsewhere.wav", "a change made on another device shows here");
+
+	// Everyone else's: from a daemon that knows of them, tried on this computer, and never sent as June's.
+	const make = () => [...output.matchAll(/MAKE (\{.*\})/g)].map(m => JSON.parse(m[1]));
+	assert.equal((await state()).cast, null, "an older daemon keeps none");
+	await call("receive", JSON.stringify({ type: "hello", features: ["voice", "cast"] }));
+	await answer({ cast: {} });
+	assert.deepEqual((await state()).cast, {});
+	await call("pick", "file:///recordings/my%20own.wav", "clanker:ada");
+	assert.deepEqual(await until(s => s.draft, "picked").then(s => [s.draft, s.who, s.about]), ["my own.wav", "clanker:ada", "clanker:ada"]);
+	assert.match(readFileSync(join(dir, "args"), "utf8"), /loudnorm/, "made about as loud as June");
+	const before = sent().length;
+	await call("act", "hear");
+	assert.deepEqual([make().at(-1).pcm, (await state()).busy, sent().length], [192000, "trying", before], "tried here, not on kit");
+	await call("made", "another", "QUJD");
+	assert.equal((await state()).busy, "trying");
+	await writeFile(join(dir, "played"), "");
+	await call("made", make().at(-1).id, "QUJD");
+	await until(s => !s.playing && readFileSync(join(dir, "played"), "utf8") === "ABC", "its sample plays");
+	await call("act", "hear");
+	await call("active", "false");
+	assert.deepEqual(await state().then(s => [s.busy, s.draft]), ["", "my own.wav"], "a sample that will never come is not waited for");
+	await call("active", "true");
+	await call("act", "use");
+	const giving = sent().at(-1);
+	assert.deepEqual([giving.action, giving.who, giving.name, giving.pcm, giving.words], ["give", "clanker:ada", "my own.wav", 192000, undefined]);
+	const cast = { "clanker:ada": { id: "a", name: "my own.wav", at: 1, seconds: 3 } };
+	await answer({ requestId: giving.requestId, cast });
+	assert.deepEqual(await state().then(s => [s.cast, s.draft, s.notice]), [cast, undefined, "Chosen."]);
+	await call("hearAs", "clanker:ada", "a");
+	assert.deepEqual(make().at(-1).voices, ["a"]);
+	await call("made", make().at(-1).id, "");
+	assert.match((await state()).notice, /could not be made/);
+	await call("take", "clanker:ada");
+	assert.deepEqual([sent().at(-1).action, sent().at(-1).who], ["take", "clanker:ada"]);
+	await answer({ requestId: sent().at(-1).requestId, cast: {} });
+	assert.deepEqual(await state().then(s => [s.cast, s.busy, s.notice]), [{}, "", ""]);
+	await call("read", "/recordings/june.wav");
+	assert.deepEqual(await until(s => s.draft, "June's again").then(s => [s.who, s.about]), ["", ""]);
 });
 
 test("the settings page offers a voice only where the daemon can change it, and only with its words", { skip: !process.env.JUNE_TEST_QML, timeout: 60000 }, async t => {
@@ -162,7 +213,13 @@ Item {
     property string busy: ""
     property string notice: ""
     property bool playing: false
+    property var cast: null
+    property bool local: true
+    property string about: ""
+    property var link: ({ linked: true })
     property var calls: []
+    function take(who) { called("take " + who); }
+    function hearAs(who, voices) { called("hear " + who + " " + voices.join(",")); }
     function called(name) { calls = calls.concat([name]); }
     function hear() { called("hear"); }
     function use() { called("use"); }
@@ -182,6 +239,7 @@ Item {
     property var juneVoice: voice
   }
   JuneSheet { id: sheet; anchors.fill: parent; shell: shell }
+  ClankerDetail { id: detail; width: 380; height: 900; visible: false; voice: voice; card: ({ slug: "ada", name: "Ada", harness: "claude", problems: [] }) }
   TestCase {
     name: "Voice"; when: windowShown
     function part(name) { return findChild(sheet, name) ?? fail("no " + name); }
@@ -229,6 +287,53 @@ Item {
       compare(part("voiceWords").text, "", "put away, the words go too");
       voice.notice = "Chosen.";
       verify(part("voiceNotice").visible);
+      voice.about = "clanker:ada";
+      verify(!part("voiceNotice").visible, "that was about a clanker's");
+      voice.about = "";
+      voice.notice = "";
+    }
+    function test_others() {
+      const at = name => findChild(detail, "clankerVoice") && findChild(findChild(detail, "clankerVoice"), name);
+      const click = name => { wait(20); mouseClick(at(name)); };
+      sheet.visible = false; detail.visible = true;
+      voice.supported = true; voice.draft = null; voice.calls = []; shell.linked = true;
+      voice.cast = null;
+      wait(50);
+      verify(!at("castUsed").visible, "an older daemon has none");
+      voice.cast = {};
+      compare(at("castUsed").text, "none");
+      verify(!at("castHear").visible); verify(!at("castTake").visible);
+      voice.cast = { clanker: { id: "d", name: "robot.wav", seconds: 10.8 } };
+      compare(at("castUsed").text, "robot.wav · 10.8 s");
+      compare(at("castFrom").text, "From the default clanker.");
+      verify(!at("castTake").visible, "nothing of its own to give up");
+      voice.cast = Object.assign({ "harness:claude": { id: "c", name: "hum.wav", seconds: 3 } }, voice.cast);
+      compare(at("castFrom").text, "From claude.");
+      voice.cast = Object.assign({ "clanker:ada": { id: "a", name: "ada.wav", seconds: 4 } }, voice.cast);
+      compare(at("castFrom").text, "Its own.");
+      click("castHear"); click("castTake");
+      compare(voice.calls, ["hear clanker:ada a,c,d", "take clanker:ada"]);
+      voice.local = false;
+      verify(!at("castHear").visible, "a computer without a voice of its own cannot try them");
+      voice.local = true;
+      voice.calls = [];
+      voice.draft = { who: "clanker:ada", name: "new.wav", pcm: "AAAA", seconds: 5 };
+      voice.about = "clanker:ada";
+      click("castTry"); click("castUse");
+      compare(voice.calls, ["hear", "use"]);
+      detail.visible = false; sheet.visible = true;
+      verify(!part("voiceWords").visible, "June's own section does not take it for hers");
+      verify(sheet.navItems.some(x => x.id === "cast"));
+      voice.draft = null;
+      wait(50);
+      const row = part("castRow-harness:claude");
+      mouseClick(row);
+      wait(50);
+      verify(findChild(row.parent, "castTake").visible);
+      mouseClick(row);
+      wait(50);
+      verify(!findChild(row.parent, "castTake").visible);
+      voice.supported = false; voice.cast = null; voice.calls = []; voice.about = "";
     }
   }
 }

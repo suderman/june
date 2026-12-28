@@ -27,7 +27,7 @@ export const RUNNER_PROTOCOL = 1;
 export const OWNER_OPS = ["stop-task", "reassign-task", "reschedule-task", "remove-dependencies"] as const;
 export type OwnerOp = (typeof OWNER_OPS)[number];
 /** The commands a runner may be sent, by the name each takes on the wire. */
-export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document", "speech", "voice"] as const;
+export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document", "speech", "voice", "cast"] as const;
 export type RunnerOp = (typeof RUNNER_OPS)[number];
 /** What a runner may say it can do: the commands, and carrying its run log and taking quota snapshots. */
 export const RUNNER_CAPABILITIES: readonly string[] = [...RUNNER_OPS, "run-log", "quota"];
@@ -80,6 +80,8 @@ export type RunnerHubOptions = {
 	speechOffline?: () => void;
 	/** A runner that takes June's voice connected, holding the recording ID ("" for none given). */
 	voiceConnected?: (host: string, id: string) => void;
+	/** A runner that takes the user's and the clankers' voices connected (src/cast.ts). */
+	castConnected?: (host: string) => void;
 	/** How often a snapshot is pushed to each runner; tests shorten it. */
 	quotaEveryMs?: number;
 	pingMs?: number;
@@ -98,7 +100,7 @@ export type RunnerHub = {
 };
 
 /** How long each command may take on the owner: a stop waits for the worker to settle. */
-const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000, speech: 48_000, voice: 48_000 };
+const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000, speech: 48_000, voice: 48_000, cast: 30_000 };
 
 export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 	const { log } = options;
@@ -175,6 +177,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 			socket.send({ type: "welcome", requestId: String(hello.requestId ?? ""), host, runLog: position });
 			void push(link, false);
 			if (capabilities.has("voice")) options.voiceConnected?.(host, typeof runner!.voice === "string" ? runner!.voice : "");
+			if (capabilities.has("cast")) options.castConnected?.(host);
 			return {
 				message(value) {
 					if (link.closed || value === null || typeof value !== "object") return;

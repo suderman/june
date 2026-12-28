@@ -113,3 +113,12 @@ export function clankerLook(harness, dark) {
 		? { fill: "#141a24", line: c.neon ?? c.eye, ink: c.neon ?? c.eye, sound: c.neon ?? c.eye }
 		: { fill: tint(c.eye, 0.1, "#ffffff"), line: "#1b1a1f", ink: "#15171c", sound: c.band, stripe: tint(c.eye, 0.24, "#ffffff"), hole: tint(c.eye, 0.32, "#ffffff"), ring: tint(c.eye, 0.75, "#ffffff"), perforation: tint(c.eye, 0.5, "#ffffff") };
 }
+
+/**
+ * Whose recordings a clanker may speak with, first choice first, as { who, voice }: its own, its harness's, then the
+ * default clanker's. CAST is the daemon's (src/cast.ts), SLUG "" for a report that names no clanker.
+ */
+export function clankerVoices(cast, slug, harness) {
+	const order = [slug ? "clanker:" + slug : "", harness ? "harness:" + harnessName(harness) : "", "clanker"];
+	return order.filter((who) => who && cast && cast[who]).map((who) => ({ who, voice: cast[who] }));
+}

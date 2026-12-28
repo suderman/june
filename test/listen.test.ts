@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { listener, output } from "../src/listen.ts";
@@ -185,12 +185,13 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 		process.stdin.on("data", d => fs.appendFileSync(file + "heard", d));
 		process.stdin.on("end", () => setTimeout(() => { fs.writeFileSync(file + "drained", "yes"); process.exit(); }, 300));`);
 	// Each word of a request is one piece. "wait" holds the rest back, "stale" answers for another request.
-	script("voice", `
+	script("pocket-worker", `
 		fs.appendFileSync(file + "workers", process.pid + " " + process.argv[2] + "\\n");
 		const send = (id, body, length = body.length) => { const h = Buffer.alloc(8); h.writeUInt32LE(id); h.writeInt32LE(length, 4); process.stdout.write(Buffer.concat([h, Buffer.from(body)])); };
 		require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
-			const { id, text } = JSON.parse(line);
+			const { id, as, text = as?.text } = JSON.parse(line);
 			fs.appendFileSync(file + "asked", (text ?? "cancel") + "\\n");
+			if (as) fs.appendFileSync(file + "as", (as.pcm ?? as.voice.slice(-68)) + "\\n");
 			for (const word of text ? text.split(" ") : []) {
 				if (word === "wait") return;
 				if (word === "crash") process.exit(1);
@@ -200,7 +201,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 			if (text) send(id, "");
 		}).on("close", () => process.exit());`);
 	const config = file("pocket.json");
-	writeFileSync(config, JSON.stringify({ worker: file("voice") }));
+	writeFileSync(config, JSON.stringify({ worker: file("pocket-worker") }));
 	const select = (name: string) => writeFileSync(file("route"), name);
 	select("a");
 	const sent: Extract<Request, { op: "speech" }>[] = [];
@@ -258,6 +259,32 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	await until(() => state.mode === "auto");
 	assert.deepEqual([sent.at(-1)!.restore, sent.at(-1)!.local, sent.at(-1)!.item], [true, true, undefined]);
 
+	// Someone else speaks with the first of their recordings that is here. With none here nobody does, June least of all.
+	const [here, away] = ["b", "c"].map(c => c.repeat(64)) as [string, string];
+	mkdirSync(file("voice/held"), { recursive: true });
+	writeFileSync(file(`voice/held/${here}.wav`), "");
+	await voice.action("auto");
+	const current = sent.at(-1)!.requestId;
+	const speakAs = async (ticket: string, voices: string[], generation = current) => {
+		await voice.receive({ type: "speech", generation, state: "loading", item: "7" });
+		await voice.receive({ type: "speech", generation, state: "text", ticket, text: ticket, voices });
+	};
+	const before = read("asked");
+	await speakAs("none", [away]);
+	assert.deepEqual([read("asked"), ended().at(-1), String(state.state)], [before, "none", "loading"], "passed over, and what follows still comes");
+	await speakAs("mine", [away, here]);
+	await until(() => ended().at(-1) === "mine");
+	assert.equal(read("as"), `${here}.wav\n`);
+	assert.equal(String(await voice.sample({ text: "theirs", voices: [away, here] })), "theirs");
+	assert.equal(await voice.sample({ text: "sample", voices: [away] }), undefined);
+	assert.equal(String(await voice.sample({ text: "a sample", pcm: "AAAA" })), "asample");
+	assert.equal(read("as"), `${here}.wav\n${here}.wav\nAAAA\n`);
+	const cut = voice.sample({ text: "cut wait", pcm: "BBBB" });
+	await until(() => read("asked").endsWith("cut wait\n"));
+	await voice.action("stop");
+	assert.equal(await cut, undefined, "June speaking, or the window going, ends a sample");
+	assert.equal(await voice.sample({ text: "bad fail", pcm: "CCCC" }), undefined);
+
 	// Failures stay on this voice, in this mode: a reported one, a crash, a stall, a voice that says nothing, and kit's audio.
 	for (const text of ["six fail", "crash", "seven wait", "stale"]) {
 		await play(text);
@@ -270,7 +297,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	await voice.receive({ type: "speech", generation, state: "audio", ticket: "kit", pcm: "AAAA" });
 	assert.equal(state.state, "unavailable");
 	assert.equal(read("players"), players);
-	assert.equal(ended().length, 1);
+	assert.equal(ended().length, 3, "none of those counts as heard");
 
 	// The choice lasts. Closing the desktop, or going back to kit, leaves no worker behind.
 	voice.close();

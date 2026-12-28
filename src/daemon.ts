@@ -57,6 +57,7 @@ import { createReflection } from "./reflect.ts";
 import { createWatch } from "./watch.ts";
 import { createSubscriptions, markSubscriptionsOff, subscriptionsDoc } from "./subscriptions.ts";
 import { speechHub } from "./speech.ts";
+import { castKeeper } from "./cast.ts";
 import { voiceKeeper } from "./voice.ts";
 import { createRunnerHub, type RunnerHub } from "./runners.ts";
 import { MEDIA_TYPES, mediaFile, type MediaRead } from "./media.ts";
@@ -76,7 +77,7 @@ import { Boards, snoozable } from "./board.ts";
 import { headingOf, TaskEdits } from "./board-edit.ts";
 import { monthArchives, shelvedTasks } from "./archived.ts";
 import { answerDialog } from "./answer.ts";
-import { editClanker } from "./clankers.ts";
+import { editClanker, readClankers } from "./clankers.ts";
 import { reopener, startAgent } from "./start.ts";
 import { type DocumentRead, documentFile, fromHome } from "./document.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors, fileLink, idLink } from "./editor.ts";
@@ -185,7 +186,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		if (resolved === undefined) throw new Error(`Unknown model ${model.provider}/${model.modelId}`);
 
 		const registry = createRegistry();
-		const org = new Org(config.org.root, undefined, config.topology?.zone);
+		const org = new Org(config.org.root, undefined, config.topology?.zone, () => readClankers(paths.data));
 		const herdr = new Herdr(config.herdr);
 		const phones = new Phones();
 		const browser = new Browser(options.browserEndpoint ? { endpoint: options.browserEndpoint } : {});
@@ -202,8 +203,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// The other dispatch hosts' runners dial in here (src/runners.ts): the owners of their own tasks' commands, their
 		// run logs and their quota snapshots.
 		const remoteRunners = config.dispatch.hosts.filter((h) => h !== config.herdr.host);
-		const voice = voiceKeeper({ dir: join(paths.state, "voice"), runners: () => runners, log });
-		const runners: RunnerHub | undefined = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, speechOffline: () => speech.offline(), voiceConnected: (host, id) => voice.connected(host, id), ...options.runnerTiming }) : undefined;
+		const cast = castKeeper({ dir: join(paths.state, "voice"), dataDir: paths.data, runners: () => runners, log });
+		const voice = voiceKeeper({ dir: join(paths.state, "voice"), runners: () => runners, log, cast });
+		const runners: RunnerHub | undefined = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, speechOffline: () => speech.offline(), voiceConnected: (host, id) => voice.connected(host, id), castConnected: (host) => cast.connected(host), ...options.runnerTiming }) : undefined;
 		// The TODOs June created, so she may close them (src/created.ts).
 		const created = new CreatedTasks(paths.database);
 		const watcher: Watcher = options.watcher ?? {};
@@ -498,7 +500,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const speech = speechHub(async (text, signal) => {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
-		}, (words) => aloud(words, paths.data));
+		}, (words) => aloud(words, paths.data), cast.voices);
 		const scope: Scope = { speech, voice, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
@@ -1040,6 +1042,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				const { slug } = editClanker(scope.dataDir, request.edit);
 				scope.log.info("roster_edit", { action: request.edit.action, slug: slug ?? "", device: device ?? "socket" });
 				await scope.boards.refreshClankers();
+				scope.voice.recast();
 				return send({ type: "roster", requestId: request.requestId, ...(slug ? { slug } : {}) });
 			}
 			case "hide": {

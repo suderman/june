@@ -598,12 +598,13 @@ export function panelOf(list, id) {
 	return "";
 }
 
-// Multiple balloons can carry one reply. Offer a single replay in each panel containing it.
-export function speechItems(panel) {
+// Multiple balloons can carry one reply. Offer a single replay in each panel containing it. With CAST, on a screen that
+// can speak as others than June, the reports its clankers bring have one too.
+export function speechItems(panel, cast) {
 	const result = [];
 	for (const e of panel.elements) {
-		const id = e.kind === "june" ? e.replyId : e.kind === "thought" ? e.id : null;
-		if (id && !result.some(r => r.id === id)) result.push({ id, label: e.kind === "thought" ? "aside" : "reply" });
+		const id = e.kind === "june" ? e.replyId : e.kind === "thought" || (cast && e.kind === "worker") ? e.id : null;
+		if (id && !result.some(r => r.id === id)) result.push({ id, label: e.kind === "thought" ? "aside" : e.kind === "worker" ? "report" : "reply" });
 	}
 	return result;
 }
