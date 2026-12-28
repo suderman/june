@@ -74,13 +74,13 @@ const MAX_TERMINALS = 4;
 
 const MAX_PAYLOAD = 32 * 1024 * 1024;
 
-/** What the avatar route serves: the manifest, the index of June's moving drawings, and the art; nothing else in the set's directory. */
+/** What the avatar route serves: the manifest, the index of June's moving drawings and the chime beside them, and the art; nothing else in the set's directory. */
 const TYPES: Record<string, string> = { ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml" };
 
 /** The file an avatar path names inside `root`, with its type; undefined for anything else. */
 export function avatarFile(root: string, path: string): { file: string; type: string } | undefined {
 	if (!/^[\w.\/-]+$/.test(path) || path.split("/").some((part) => part === "" || part === "." || part === "..")) return undefined;
-	const type = path === "manifest.json" || path === "cels/cels.json" ? "application/json" : TYPES[extname(path).toLowerCase()];
+	const type = path === "manifest.json" || path === "cels/cels.json" ? "application/json" : path === "cels/chime.wav" ? "audio/wav" : TYPES[extname(path).toLowerCase()];
 	if (type === undefined) return undefined;
 	let base: string;
 	let file: string;

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.*
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import kotlin.math.abs
@@ -37,11 +38,14 @@ internal enum class SpeechMode(val wire: String, val label: String) {
 
     /**
      * `local` asks for the words, to speak on this phone, instead of kit's audio, and `cast` for clankers' reports too, each
-     * in its own voice. Without `patter`, Automatic leaves it out.
+     * in its own voice. Without `patter`, Automatic leaves it out. `items` are the living comic's lines, in order, in place of
+     * one item, and with `own` it asks for what arrives itself.
      */
-    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false, patter: Boolean = false, cast: Boolean = false) =
+    fun request(item: String? = null, restore: Boolean = false, local: Boolean = false, arrived: Boolean = false, patter: Boolean = false, cast: Boolean = false,
+                items: List<String>? = null, own: Boolean = false) =
         JSONObject().put("op", "speech").put("mode", wire).put("restore", restore).put("item", if (restore) null else item)
             .put("local", if (local) true else null).put("cast", if (local && cast) true else null).put("arrived", if (arrived) true else null).put("patter", patter)
+            .put("items", items?.let(::JSONArray)).put("own", if (own) true else null)
 
     companion object {
         fun saved(value: Any?) = when (value) {
@@ -72,8 +76,14 @@ internal class Sound(first: ByteArray, var ended: Boolean) {
 
     /** The end of the quiet passed over since [lead], until her words begin. */
     private var hush: ByteArray? = null
+    private var led = 0
+    private var given = 0
+
+    /** Where in her words FRAMES of the whole are, in seconds: less than 0 while she is only announced. */
+    fun place(frames: Long) = (frames * 2 - if (led == 0) 0 else if (hush != null) led else total - given) / 48000f
 
     fun add(piece: ByteArray) {
+        given += piece.size
         val sound = hush?.let { before ->
             val all = before + piece
             val at = (0 until all.size / 2).firstOrNull { abs((all[2 * it + 1].toInt() shl 8) or (all[2 * it].toInt() and 255)) > QUIET }
@@ -94,6 +104,8 @@ internal class Sound(first: ByteArray, var ended: Boolean) {
         pieces.clear()
         total = 0
         add(piece)
+        led = piece.size
+        given = 0
         hush = ByteArray(0)
         held.forEach(::add)
     }
@@ -132,6 +144,26 @@ internal class Attention(wav: ByteArray) {
     }
 }
 
+/**
+ * What the living comic hears of the lines it asked for (Telling.kt), on the main thread, as src/listen.ts tells the
+ * desktop's. The daemon hands a line over in parts, one after another.
+ */
+internal interface Lines {
+    /** Of the lines asked for, those that will be said. */
+    fun said(items: List<String>)
+    /** The next part of ITEM, spelled as on screen. */
+    fun words(item: String, text: String)
+    /**
+     * More of that part's sound is made: its MOUTH levels (Mouth.kt) and the seconds at which its sentences begin. Once it all
+     * is, how long it takes, and whether the line ends there.
+     */
+    fun made(item: String, mouth: String, starts: List<Float>, seconds: Float?, last: Boolean)
+    /** ITEM has been heard to its end, or cannot be said here. */
+    fun over(item: String, unsaid: Boolean)
+    /** The rest is cut off, or the voice FAILED. */
+    fun dropped(failed: Boolean)
+}
+
 /** Where June would be heard: KEY names the output from one connection to the next, and is null when nothing can. */
 internal data class Route(val id: Int, val key: String?, val label: String, val masked: Boolean, val speaker: Boolean) {
     companion object {
@@ -157,6 +189,10 @@ internal data class Route(val id: Int, val key: String?, val label: String, val 
 
 /** How it ended when June was speaking: to the last word, cut short or not at all, or because another app has the sound now. */
 internal enum class Ending { Said, Failed, Taken }
+
+/** One piece of this phone's voice, 80 ms, and the rest a new sentence has in front, in bytes (Pocket.kt). */
+private const val PIECE = 3840
+private const val REST = 7200
 
 /** Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). */
 class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean) {
@@ -201,6 +237,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
     var supported by mutableStateOf(false)
     /** June sends who else speaks (the daemon's `cast`). */
     var castSupported by mutableStateOf(false)
+    /** The daemon says several lines in order (its `lines`). */
+    var linesSupported by mutableStateOf(false)
+    /** The living comic can have its lines said, always by this phone's own voice. */
+    val stages get() = linesSupported && castSupported && localReady && !background
     /** This phone speaks as others than June too. For replies that come while the app is closed, only she does. */
     val casting get() = castSupported && local && !background
     internal var mode by mutableStateOf(SpeechMode.Manual)
@@ -249,6 +289,22 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private val pocket = Pocket(context)
     private val attention by lazy { Attention(context.resources.openRawResource(R.raw.attention).use { it.readBytes() }) }
     private var generation = ""
+    /** The living comic while it is in sight, and whether what arrives is its own to ask for. */
+    private var stage: Lines? = null
+    private var own = false
+    /** What was asked for is said by this phone, and its lines are the living comic's. */
+    private var words = false
+    private var staged = false
+    /** The first of them was not asked for by the user, and is still to be announced. */
+    private var news = false
+    /** The line the daemon is at. The next begins once the living comic lets it (`turn`). */
+    private var line = ""
+    private var turn = ""
+    private var freed: (() -> Unit)? = null
+    private var ahead: Made? = null
+    /** Told when a part has been heard, and asked how far along it is. */
+    private var heard: (() -> Unit)? = null
+    private var along: (() -> Float)? = null
     private var pauseTicket by mutableStateOf("")
     private var pauseTrack: ((Boolean) -> Unit)? = null
     private var track: AudioTrack? = null
@@ -323,10 +379,14 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (saved != SpeechMode.Manual) choose(saved, restore = true)
     }
 
-    private fun stop() {
+    /** KEEP what is being made for later. */
+    private fun stop(keep: Boolean = false) {
         pauseTrack = null
         pauseTicket = ""
-        pocket.cancel()
+        freed = null
+        heard = null
+        along = null
+        if (!keep) { ahead = null; pocket.cancel() }
         main.removeCallbacksAndMessages(null)
         track?.let { track = null; runCatching { it.setVolume(0f); it.pause(); it.flush() }; it.release() }
         focus?.let { manager.abandonAudioFocusRequest(it); focus = null }
@@ -336,6 +396,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         listen(false)
         supported = false
         castSupported = false
+        linesSupported = false
     }
 
     private fun cancel() {
@@ -345,6 +406,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         playing = ""
         state = "idle"
         mode = SpeechMode.Manual
+        if (staged) drop()
         rest()
         if (notify) send(JSONObject().put("op", "speech").put("mode", "quiet"), UUID.randomUUID().toString())
     }
@@ -360,6 +422,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private fun rest(how: Ending = Ending.Failed) {
         if (!busy) return
         busy = false
+        // The living comic borrowed the voice, which nobody else here uses.
+        if (!local) pocket.rest()
         onRest?.invoke(how)
     }
 
@@ -399,6 +463,13 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (!gesture.current(playing, outputVersion)) return
         if (gesture.ticket.isEmpty()) return choose(mode, if (gesture.active) null else gesture.item)
         if (gesture != this.gesture(gesture.item, true)) return
+        hold()
+    }
+
+    /** Pause what is heard, or go on with it. */
+    internal fun hold() {
+        val ticket = pauseTicket
+        if (ticket.isEmpty() || state != "audio" && state != "paused") return
         if (current() != route) return refresh()
         if (barred) return hush()
         val pause = state == "audio"
@@ -406,21 +477,59 @@ class Speech(context: Context, private val background: Boolean = false, private 
             pauseTrack?.invoke(pause) ?: return
             state = if (pause) "paused" else "audio"
             if (!send(JSONObject().put("op", "speech").put("mode", if (pause) "pause" else "resume")
-                    .put("ticket", gesture.ticket), UUID.randomUUID().toString())) cancel()
+                    .put("ticket", ticket), UUID.randomUUID().toString())) cancel()
         }.onFailure { cancel() }
     }
 
-    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false, how: Ending = Ending.Failed) {
+    /** LINES is in sight, or no longer: what it had begun goes on by itself. NEWS is its own to ask for. */
+    internal fun stage(lines: Lines?, news: Boolean) {
+        stage = lines
+        if (lines == null && staged) if (state == "paused") hush() else freed?.let { freed = null; it() }
+        val mine = lines != null && news && stages
+        if (mine == own) return
+        own = mine
+        if (generation.isNotEmpty()) send(JSONObject().put("op", "speech").put("mode", "own").put("own", own), UUID.randomUUID().toString())
+    }
+
+    /** Say these lines in order, each once it is let go. ARRIVED: they are news, read as the mode filters it. False: nobody can. */
+    internal fun say(items: List<String>, arrived: Boolean): Boolean {
+        if (stage == null || !stages || !active || route == null) return false
+        choose(mode, arrived = arrived, lines = items)
+        return staged
+    }
+
+    /** Whoever says ITEM is ready to: let it be heard. "" holds what has not begun. */
+    internal fun go(item: String) {
+        turn = item
+        if (item.isNotEmpty() && item == line) freed?.let { freed = null; it() }
+    }
+
+    /** Seconds into the part being heard, or null while none is. */
+    internal fun along() = if (state == "audio" || state == "paused") along?.invoke() else null
+
+    private fun drop(failed: Boolean = false) {
+        staged = false
+        stage?.dropped(failed)
+    }
+
+    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false, how: Ending = Ending.Failed, lines: List<String>? = null) {
         if (!active || route == null || current() != route) { refresh(); return }
         stop()
+        if (staged && lines == null) drop()
+        staged = lines != null
+        news = staged && arrived
+        line = ""
+        turn = ""
+        words = local || stage != null && stages
         playing = item ?: ""
-        state = if (item == null) "idle" else "loading"
+        state = if (item == null && lines == null) "idle" else "loading"
         mode = next
         generation = UUID.randomUUID().toString()
         whole = false
-        if (item != null) busy = true
-        if (!send(next.request(item, restore, local, arrived, patter, casting), generation)) cancel()
-        else if (item == null) rest(how)
+        val asked = item != null || lines != null
+        if (asked) busy = true
+        if (!send(next.request(item, restore, words, arrived, patter, words && castSupported && !background, lines, own), generation)) cancel()
+        else if (!asked) rest(how)
     }
 
     /** Another app has the sound: drop what was being said, and go on listening for new replies. */
@@ -428,6 +537,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
     /** This phone's voice failed, not the output: drop what was queued and keep the mode. Never try kit's instead. */
     private fun broken() {
+        if (staged) drop(failed = true)
         choose(mode, restore = true)
         if (active) state = "unavailable"
     }
@@ -435,34 +545,39 @@ class Speech(context: Context, private val background: Boolean = false, private 
     fun receive(reply: JSONObject) {
         if (!active || generation.isEmpty() || reply.optString("generation") != generation) return
         val next = reply.optString("state")
-        if (next == "ack") return
+        if (next == "ack") { if (staged) reply.strings("said")?.let { stage?.said(it) }; return }
         if (route != current()) return refresh()
-        stop()
+        // A line's own voice may be in the making already.
+        stop(keep = staged && (next == "loading" || next == "text"))
         state = next
         val sound = next == "audio" || next == "text"
         if (sound || next == "loading") busy = true
         // A part that is announced and never comes was dropped: the voice is stuck, and she has not said it all.
-        if (next == "loading") whole = false
+        if (next == "loading") { whole = false; line = reply.optString("item") }
+        if (staged && !sound && next != "loading") drop(failed = next == "unavailable")
         if (!sound) playing = reply.optString("item")
         if (next == "quiet") { generation = ""; cancel() }
         // The daemon also rests when it had to drop what was left.
         if (next == "idle" || next == "unavailable") rest(if (next == "idle" && whole) Ending.Said else Ending.Failed)
         if (!sound) return
         whole = false
-        if ((next == "text") != local) return broken()
+        if ((next == "text") != words) return broken()
         // Never into Jon's own recording: the words are on the screen, and he can play them.
         if (barred) return hush()
         val ticket = reply.optString("ticket")
         if (reply.optBoolean("pausable")) pauseTicket = ticket
-        if (local) speak(reply.optString("text"), ticket, reply.optJSONArray("voices")?.let { ids -> (0 until ids.length()).map(ids::optString) })
+        if (staged) tell(reply, ticket)
+        else if (words) speak(reply.optString("text"), ticket, reply.strings("voices"))
         else start(ticket) { Sound(Base64.decode(reply.getString("pcm"), Base64.DEFAULT), ended = true) }
     }
+
+    private fun JSONObject.strings(key: String) = optJSONArray(key)?.let { all -> (0 until all.length()).map(all::optString) }
 
     private val barred get() = Dictation.recording || only.let { it != null && it !== this }
 
     private fun start(ticket: String, sound: () -> Sound) {
         if (barred) return hush()
-        runCatching { play(sound().also { attention.open(it, generation, playing) }, ticket) }.onFailure { cancel(); state = "unavailable" }
+        runCatching { play(sound().also { if (!staged || news) attention.open(it, generation, playing); news = false }, ticket) }.onFailure { cancel(); state = "unavailable" }
     }
 
     /** Say WORDS on this phone, playing from the first piece on: June's, or with the first of VOICES that is here. */
@@ -492,9 +607,104 @@ class Speech(context: Context, private val background: Boolean = false, private 
         }, failed)
     }
 
+    /** Words being made or made, to be heard when their turn comes. */
+    private class Made(val text: String, val voice: String?) {
+        val pieces = ArrayList<ByteArray>()
+        var done = false
+        var failed = false
+        var changed: () -> Unit = {}
+    }
+
+    private fun make(text: String, voice: String?) = Made(text, voice).also { made ->
+        pocket.speak(text, voice, { pcm -> if (pcm == null) made.done = true else made.pieces += pcm; made.changed() }, { made.failed = true; made.changed() })
+    }
+
+    /** Say the next part of a line of the living comic's, once it is let go, and make what follows it meanwhile. As src/listen.ts. */
+    private fun tell(reply: JSONObject, ticket: String) {
+        state = "loading"
+        if (Dictation.listening) { main.postDelayed({ tell(reply, ticket) }, 100); return }
+        val item = line
+        val text = reply.optString("text")
+        val voices = reply.strings("voices")
+        val voice = voices?.let { Pocket.holds(context, it) }
+        val failed: () -> Unit = if (voices == null) ::broken else ({ stage?.over(item, unsaid = true); said(ticket) })
+        if (voices != null && voice == null) return failed()
+        stage?.words(item, reply.optString("shown").ifEmpty { text })
+        val made = ahead?.takeIf { it.text == text && it.voice == voice } ?: make(text, voice)
+        ahead = null
+        val last = !reply.optBoolean("more")
+        val mouth = MouthTrack()
+        var levels = ""
+        var starts = listOf(0f)
+        var length = 0
+        var read = 0
+        var told = false
+        fun follow() {
+            while (read < made.pieces.size) {
+                val piece = made.pieces[read]
+                // A sentence after the first opens with its rest in the same piece.
+                if (read > 0 && piece.size > PIECE) starts = starts + (length + REST) / 48000f
+                length += piece.size
+                levels += mouth.push(piece)
+                read++
+            }
+            if (told || !made.done && levels.length < 6) return
+            told = made.done
+            if (told) levels += mouth.end()
+            stage?.made(item, levels, starts, if (told) length / 48000f else null, told && last)
+            levels = ""
+            starts = emptyList()
+        }
+        var sound: Sound? = null
+        var fed = 0
+        fun open() {
+            if (route != current()) return refresh()
+            state = "audio"
+            fed = made.pieces.size
+            val all = Sound(java.io.ByteArrayOutputStream().also { out -> made.pieces.forEach(out::write) }.toByteArray(), ended = made.done)
+            sound = all
+            heard = { if (last) stage?.over(item, unsaid = false) }
+            start(ticket) { all }
+        }
+        made.changed = changed@{
+            if (made.failed || made.done && made.pieces.isEmpty()) return@changed failed()
+            follow()
+            if (made.done && ahead == null && !Dictation.listening) reply.optJSONObject("next")?.let { next ->
+                val theirs = next.strings("voices")
+                val whose = theirs?.let { Pocket.holds(context, it) }
+                if (theirs == null || whose != null) ahead = make(next.optString("text"), whose)
+            }
+            val playing = sound
+            if (playing != null) {
+                while (fed < made.pieces.size) playing.add(made.pieces[fed++])
+                playing.ended = made.done
+            } else if (stage == null || turn == item) open()
+            else freed = ::open
+        }
+        if (made.pieces.isNotEmpty() || made.done || made.failed) made.changed()
+    }
+
+    /** Ring WAV (mono s16) once, for news that waits. Never into the user's own words, nor over hands-free talk. */
+    internal fun ring(wav: ByteArray) {
+        if (!active || route == null || barred || wav.size <= 44) return
+        runCatching {
+            val head = java.nio.ByteBuffer.wrap(wav).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val player = AudioTrack.Builder().setAudioAttributes(Route.SOUND)
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(head.getInt(24)).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(wav.size - 44).build()
+            player.write(wav, 44, wav.size - 44)
+            player.notificationMarkerPosition = (wav.size - 44) / 2
+            player.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                override fun onPeriodicNotification(track: AudioTrack) {}
+                override fun onMarkerReached(track: AudioTrack) = track.release()
+            }, watch)
+            player.play()
+        }
+    }
+
     /** On to whatever comes after TICKET. */
     private fun said(ticket: String) {
-        stop()
+        stop(keep = staged)
         state = "idle"
         playing = ""
         send(JSONObject().put("op", "speech").put("mode", "ended").put("ticket", ticket), UUID.randomUUID().toString())
@@ -554,6 +764,16 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 main.postDelayed(this, 10)
             }
         }
+        // What is heard lags what the track has taken by its way to the ear, which is long over Bluetooth.
+        val stamp = AudioTimestamp()
+        var lag = 0L
+        along = {
+            val at = player.playbackHeadPosition.toLong()
+            val now = System.nanoTime()
+            if (player.playState == AudioTrack.PLAYSTATE_PLAYING && player.getTimestamp(stamp) && now - stamp.nanoTime < 1_000_000_000)
+                lag = (at - stamp.framePosition - (now - stamp.nanoTime) * 24 / 1_000_000).coerceIn(0, 24000)
+            sound.place(at - lag - lead / 2)
+        }
         // A marker already posted when Pause wins must not start the next section.
         var finished = false
         val marker = object : AudioTrack.OnPlaybackPositionUpdateListener {
@@ -562,8 +782,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 if (track !== done) return
                 if (state == "paused") { finished = true; return }
                 // Much more time than sound means the voice could not keep up, or something held this thread.
-                if (local) Log.i(TAG, "voice: ${sound.total / 48} ms of sound took ${SystemClock.elapsedRealtime() - began} ms")
+                if (words) Log.i(TAG, "voice: ${sound.total / 48} ms of sound took ${SystemClock.elapsedRealtime() - began} ms")
                 whole = true
+                heard?.invoke()
                 said(ticket)
             }
         }

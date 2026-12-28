@@ -18,7 +18,8 @@ export function living(art) {
 	// Whole days by date, which the live view, holding only the newest items, goes on the end of.
 	let days = {};
 	// The sheet and the app can both have the conversation up, so each screen has its own: T its place in the talk (stage-talk.mjs)
-	// on DAY, SENT each line as it last had it, ABOUT how it last asked, and MOST the letters its subtitles have room for.
+	// on DAY, SENT each line as it last had it, ABOUT how it last asked, MOST the letters its subtitles have room for, and TURN,
+	// which counts the times a line has begun.
 	const screens = {};
 	let opened = 0;
 
@@ -39,10 +40,10 @@ export function living(art) {
 	/** A clanker's drawing and colours, for the scroll or the stage. */
 	function crew(b, about) {
 		const drawn = clankers.clankerArt(art().companions, b.harness, clankers.clankerState(b.signal));
-		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, look: clankers.clankerLook(b.harness, about.dark === true) };
+		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, eye: clankers.clankerColours(b.harness).eye, eyeAt: drawn && drawn.eye ? drawn.eye : null, look: clankers.clankerLook(b.harness, about.dark === true) };
 	}
 	function row(b, how, about) {
-		const out = { id: b.id, who: b.who, text: b.artifact ? "" : b.text, time: talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
+		const out = { id: b.id, plays: about.voiced === true && how.plays !== null && b.who !== "note", missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, time: talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
 		if (b.artifact) out.artifact = Object.assign({}, b.artifact, { excerpt: excerpt(b.artifact) });
 		if (b.who === "clanker") out.crew = crew(b, about);
 		if (b.still) out.still = poses()[stage.poseOf(b)] ?? null;
@@ -52,9 +53,16 @@ export function living(art) {
 		if (files.length > 0) out.files = files.map((f) => ({ name: f.name, preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
 		return out;
 	}
+	/** Take up the talk as NEXT has it. AT finds a line of the last one in it, where the lines themselves are others. */
+	function take(my, next, at = (i) => i) {
+		const p = next.play, q = my.t === null ? null : my.t.play;
+		const same = p !== null && q !== null && at(q.list[q.k]) === p.list[p.k] && q.where === p.where && q.aloud === p.aloud && q.on !== "done";
+		if (p !== null && !same) my.turn++;
+		my.t = next;
+	}
 	/** Who stands on the stage, what they say, and how it goes by. */
-	function scene({ t, about, most }) {
-		const now = talk.shown(t), b = t.beats[now.at], lead = now.lead >= 0 ? t.beats[now.lead] : null;
+	function scene({ t, about, most, turn }) {
+		const now = talk.shown(t), b = t.beats[now.at], p = t.play, lead = now.lead >= 0 ? t.beats[now.lead] : null;
 		const wants = stage.poseOf(b), pose = poses()[wants] ?? null;
 		const other = b.who === "clanker" ? b : lead !== null && lead.who === "clanker" ? lead : null;
 		const cues = t.play ? talk.subtitles(b.text, null, most) : [];
@@ -66,12 +74,36 @@ export function living(art) {
 			// The drawing she idles in, and how long the line's own stays after it is said.
 			idle: poses()[stage.idles(poses(), wants)] ?? null, held: stage.HELD,
 			crew: other ? crew(other, about) : null, crewSpeaks: b.who === "clanker",
-			play: t.play !== null, writing: b.writing === true,
+			play: p !== null, writing: b.writing === true,
+			// How it is said: heard or only read, on the stage or in a replay beside the scroll, playing, paused or done; the lines
+			// still to come with it, the line that opens its exchange, and whether that is the first or the last. `ring` is for the
+			// chime, and more lines are in the scroll once `met` moves.
+			turn, met: t.met, ring: t.ring, aloud: p !== null && p.aloud, band: p !== null && p.where === "band", on: p === null ? "" : p.on, news: p !== null && p.news === true,
+			rest: p === null ? [] : p.list.slice(p.k).map((i) => t.beats[i].id), letters: b.text.length, opener: p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, ends: about.voiced === true && p !== null && p.where === "band" ? ends(t) : null,
 			// One still being written keeps its last piece back until that is whole.
 			cues: (b.writing ? cues.slice(0, -1) : cues).map((c) => ({ words: c.words, at: c.at, until: c.until, murmur: mouths(stage.murmur(c.words)) })),
 		};
 	}
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
+	/** The exchanges that have been met, and which of them is being replayed. */
+	const met = (t) => talk.exchanges(t.beats).filter((e) => e[0] < t.met);
+	const played = (t) => met(t).findIndex((e) => e.includes(t.play.list[0]));
+	const ends = (t) => ({ first: played(t) <= 0, last: played(t) >= met(t).length - 1 });
+	/** What the reader or the voice does to the talk. AWAY: the reader is not in the present. */
+	function act(t, what, away) {
+		const id = what.slice(what.indexOf(":") + 1), p = t.play;
+		if (what === "ended") return talk.ended(t, away);
+		if (what === "now") return talk.now(t);
+		// Back in the present by hand.
+		if (what === "reach") return p === null && (t.waiting.length > 0 || t.met < t.beats.length) ? talk.reach(t) : t;
+		if (what === "pause") return talk.pause(t);
+		if (what === "close") return talk.close(t);
+		if (what === "more") return talk.more(t);
+		if (what === "scene") return talk.replay(t, p !== null && p.where === "live" ? p.list : talk.exchangeOf(t.beats, t.scene[t.scene.length - 1]), "live");
+		if (what === "before" || what === "after") { const to = p === null ? undefined : met(t)[played(t) + (what === "after" ? 1 : -1)]; return to ? talk.replay(t, to) : t; }
+		const at = t.beats.findIndex((b) => b.id === id);
+		return what.startsWith("replay:") && at >= 0 ? talk.replay(t, talk.exchangeOf(t.beats, at)) : t;
+	}
 
 	return {
 		/** June's moving drawings (cels.json), or null without any. */
@@ -79,11 +111,12 @@ export function living(art) {
 		/** A whole day fetched from the daemon; null for ITEMS forgets every day. */
 		day(date, items) { if (items) days[date] = items; else days = {}; return Object.keys(days).length; },
 		/** A screen of its own, by the number it asks with; it has none of the lines yet. */
-		open() { screens[++opened] = { t: null, day: null, sent: {}, about: {}, most: 72 }; return opened; },
+		open() { screens[++opened] = { t: null, day: null, sent: {}, about: {}, most: 72, turn: 0 }; return opened; },
 		close(id) { return delete screens[id]; },
 		/**
 		 * For screen ID, the conversation as ITEMS (the live view, or a past day's) have it: every line's id in order, the lines that
-		 * changed since the last read, and the stage. HOW: { past, today, attached, now, dark, filter }.
+		 * changed since the last read, and the stage. HOW: { past, today, attached, now, dark, filter }, and with a voice
+		 * (`voiced`) also `auto`, `away` and `fresh`: false when what is new was there before anyone looked.
 		 */
 		read(id, items, how) {
 			const my = screens[id];
@@ -100,8 +133,13 @@ export function living(art) {
 			const beats = history.kept(same ? my.t.beats : [], history.beatsOf(list, { attached: how.attached, today: how.today, now: how.now, pose: poseOf }));
 			my.day = how.past;
 			if (beats.length === 0) { my.t = null; my.sent = {}; return { ids: [], rows: {}, stage: null }; }
-			if (!same) my.t = talk.open(beats, false);
-			else if (beats.length !== my.t.beats.length || beats.some((b, i) => b !== my.t.beats[i])) my.t = talk.reread(my.t, beats);
+			const auto = how.voiced === true && how.auto === true;
+			if (!same) take(my, talk.open(beats, auto));
+			else {
+				if (my.t.auto !== auto) take(my, talk.setAuto(my.t, auto));
+				if (beats.length !== my.t.beats.length || beats.some((b, i) => b !== my.t.beats[i])) take(my, how.voiced ? talk.follow(my.t, beats, how.away === true, how.fresh !== false) : talk.reread(my.t, beats), talk.moved(my.t, beats));
+				else if (my.t.ring) take(my, Object.assign({}, my.t, { ring: false }));
+			}
 			const ids = [], rows = {}, had = my.sent;
 			my.sent = {};
 			talk.plan(my.t, { filter: how.filter ?? "" }).forEach((p, i) => {
@@ -110,10 +148,21 @@ export function living(art) {
 				ids.push(r.id); my.sent[r.id] = text;
 				if (had[r.id] !== text) rows[r.id] = r;
 			});
-			return { ids, rows, stage: scene(my), working: how.past ? "" : history.atWork(how.state, items) };
+			return { ids, rows, stage: scene(my), working: how.past ? "" : history.atWork(how.state, items, auto) };
 		},
-		/** The line on the stage has gone by: what it shows next. */
-		ended(id) { const my = screens[id]; if (my.t === null) return null; my.t = talk.ended(my.t, false); return scene(my); },
+		/**
+		 * What the reader or the voice did, and what the stage shows of it: "ended" (the line has gone by), "now", "reach", "pause",
+		 * "close", "more" (on to the next that waits), "scene" (say what is on the stage), "before", "after", or "replay:ID".
+		 */
+		act(id, what, away) {
+			const my = screens[id];
+			if (my.t === null) return null;
+			const next = act(my.t, what, away === true);
+			take(my, next === my.t && next.ring ? Object.assign({}, next, { ring: false }) : next);
+			return scene(my);
+		},
+		/** A voice's words so far, PARTS as talk.spoken() takes them, as subtitles for screen ID, and her mouth in each twelfth of a second. */
+		words(id, parts, mouth) { return { cues: talk.spoken(parts, screens[id].most), lips: mouths(mouth) }; },
 		/** The hours something was said in, newest last, each with the line it opens on. */
 		hours(id) { const { t, about } = screens[id]; return t === null ? [] : talk.hours(t).map((h) => ({ id: t.beats[h.at].id, day: talk.dayName(h.day, about.today), hour: talk.hourName(h.hour), count: h.count, text: h.text.slice(0, 80) })); },
 		/** Where everything stands on a WIDTH by HEIGHT stage, and the room behind her, for the strip's own SceneView. */

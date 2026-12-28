@@ -36,7 +36,7 @@ test("a new reply is acted out in subtitles, and one being written keeps its las
 	const whole = comic.read(me, [...said, june("2", "None until four this afternoon. Take the washing in before then.", at(9, 1))], HOW).stage;
 	assert.deepEqual(whole.cues.map((c) => c.words), ["None until four this afternoon.", "Take the washing in before then."]);
 	assert.ok(whole.cues[0].murmur.length > 0 && whole.cues[0].murmur.at(-1) === 0);
-	assert.equal(comic.ended(me).play, false);
+	assert.equal(comic.act(me, "ended", false).play, false);
 });
 
 test("whole days stand in front of the live view once, and a past day stands alone", () => {
@@ -60,4 +60,57 @@ test("her drawings come with their cels, and files with where the daemon serves 
 	assert.equal(read.stage.pose.cels, "daemon:cels/grin/");
 	assert.equal(read.stage.speaks.wants, "idle-attentive", "a drawing with no mouth to move gives way to one that has it");
 	assert.deepEqual(comic.read(comic.open(), said, HOW).rows["1"].files.map((f) => f.path), ["1/0", "1/1"]);
+});
+
+test("with a voice, news is said in the present, waits for a reader elsewhere, and is not news when it was there before", () => {
+	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: true };
+	const said = [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0))];
+	const first = comic.read(me, said, how);
+	assert.deepEqual([first.stage.play, first.stage.turn, first.stage.ring], [false, 0, false]);
+	assert.deepEqual([first.rows["1"].plays, first.rows["2"].plays], [true, false], "the time that opens an exchange replays it");
+	// Being written it says nothing. Whole, under its lasting name, it is said at once.
+	assert.equal(comic.read(me, [...said, june("live", "Oh, the ket", at(9, 5), { streaming: true })], how).stage.play, false);
+	said.push(june("3", "Oh, the kettle.", at(9, 5)));
+	const news = comic.read(me, said, how).stage;
+	assert.deepEqual([news.line, news.aloud, news.band, news.on, news.news, news.turn, news.rest], ["3", true, false, "playing", true, 1, ["3"]]);
+	assert.equal(comic.read(me, said, { ...how, dark: true }).stage.turn, 1, "a read that changes nothing starts nothing");
+	assert.equal(comic.act(me, "ended", false).play, false);
+	// Away it waits: the first rings, once, and the way back says the first and then the rest.
+	said.push(june("4", "It has boiled.", at(9, 10)));
+	const waits = comic.read(me, said, { ...how, away: true });
+	assert.deepEqual([waits.stage.ring, waits.stage.waiting, waits.ids.includes("4")], [true, 1, false]);
+	assert.equal(comic.read(me, said, { ...how, away: true, dark: true }).stage.ring, false);
+	said.push(june("5", "Tea is ready.", at(9, 15)));
+	assert.deepEqual([comic.read(me, said, { ...how, away: true }).stage].map((s) => [s.ring, s.waiting]), [[false, 2]]);
+	assert.deepEqual([comic.act(me, "now", false)].map((s) => [s.line, s.aloud, s.waiting]), [["4", true, 1]]);
+	assert.deepEqual([comic.act(me, "ended", false)].map((s) => [s.line, s.turn]), [["5", 3]]);
+	// What was there before the phone looked is only there to read.
+	comic.act(me, "ended", false);
+	said.push(june("6", "Later.", at(9, 20)));
+	const back = comic.read(me, said, { ...how, fresh: false });
+	assert.deepEqual([back.stage.play, back.stage.waiting, back.ids.at(-1)], [false, 0, "6"]);
+	// On Manual nothing is aloud of itself.
+	said.push(june("7", "Still later.", at(9, 25)));
+	assert.deepEqual([comic.read(me, said, { ...how, auto: false }).stage].map((s) => [s.play, s.aloud]), [[true, false]]);
+});
+
+test("a replay goes through its exchange, pauses, moves to the next and closes", () => {
+	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: false };
+	comic.read(me, [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0)), user("3", "Tea?", at(9, 30)), june("4", "Yes please.", at(9, 30))], how);
+	const one = comic.act(me, "replay:1", true);
+	assert.deepEqual([one.line, one.band, one.aloud, one.rest, one.ends, one.news], ["1", true, true, ["1", "2"], { first: true, last: false }, false]);
+	assert.deepEqual([comic.act(me, "replay:1", true)].map((s) => [s.on, s.turn]), [["paused", one.turn]]);
+	assert.deepEqual([comic.act(me, "pause", true)].map((s) => [s.on, s.turn]), [["playing", one.turn]]);
+	assert.deepEqual([comic.act(me, "ended", true)].map((s) => [s.line, s.turn, s.rest]), [["2", one.turn + 1, ["2"]]]);
+	assert.equal(comic.act(me, "ended", true).on, "done");
+	assert.deepEqual([comic.act(me, "pause", true)].map((s) => [s.line, s.on, s.turn]), [["1", "playing", one.turn + 2]], "over again");
+	assert.deepEqual([comic.act(me, "after", true)].map((s) => [s.line, s.ends.last]), [["3", true]]);
+	assert.equal(comic.act(me, "after", true).line, "3");
+	assert.equal(comic.act(me, "close", true).play, false);
+	assert.deepEqual([comic.act(me, "scene", false)].map((s) => [s.line, s.band]), [["3", false]]);
+	const heard = comic.words(me, [{ text: "None until four.", from: 0, mouth: "0344", starts: [0] }], "0344");
+	assert.equal(heard.cues[0].words, "None until four.");
+	assert.equal(heard.cues[0].starts.length, 3);
+	assert.equal(heard.lips.length, 4);
+	assert.equal(comic.act(me, "replay:gone", false).play, true);
 });

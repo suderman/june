@@ -214,7 +214,7 @@ The files are the model folder and reference described above, about 165 MB. They
 
 June's settings on the phone also name the recording in use. A voice chosen on the desktop replaces the one copied here, and is fetched when June connects.
 
-Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice unavailable, shown on the phone as a crossed-out speaker. A failed voice never switches to the other one.
+Then choose *Voice · this phone* or *Voice · kit* in the speech menu beside the composer. The choice covers every output and starts as =kit=. The daemon must be new enough to send words. An older one leaves the voice unavailable, shown on the phone as a crossed-out speaker. A failed voice never switches to the other one. The living comic always speaks with this phone's voice, and stays silent without one.
 
 The voice runs in a process of its own and takes about 550 MB while loaded. It loads when June comes to the front or has a reply to say, and lets the memory go two minutes after she is closed and quiet, or sooner if Android needs it. Words and audio are never written or logged. =adb logcat -s June:I= shows only timings: how long loading took, how long the first sound took, and whether playback kept up.
 

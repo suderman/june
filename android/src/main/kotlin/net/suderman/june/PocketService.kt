@@ -91,20 +91,9 @@ class PocketService : Service() {
             }
             val text = request.text ?: continue
             try {
-                var began = 0L
-                var made = 0L
+                // As fast as it can be made, so the next speaker's words can be while these are heard.
                 val whole = VoiceRoom.use(this, first = true) { voice -> tell(request, LOADED); voice.speak(text, `as` = request.voice) { pcm ->
-                    if (began == 0L) began = SystemClock.elapsedRealtime()
-                    made += pcm.size * 1000L / 2 / PocketVoice.RATE
                     if (wanted === request) tell(request, PIECE, pcm)
-                    // Never more than two seconds ahead of playback.
-                    synchronized(changed) {
-                        while (wanted === request) {
-                            val left = began + made - 2000 - SystemClock.elapsedRealtime()
-                            if (left <= 0) break
-                            changed.wait(left)
-                        }
-                    }
                     wanted === request
                 } }
                 if (whole) tell(request, END)

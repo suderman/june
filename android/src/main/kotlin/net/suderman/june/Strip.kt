@@ -183,6 +183,9 @@ class Avatar internal constructor(private val context: Context, private val tick
     /** June's moving drawings in the daemon's set (cels/cels.json), or null without any. */
     suspend fun cels(): JSONObject? = withContext(Dispatchers.IO) { fetch("cels/cels.json")?.let { runCatching { JSONObject(String(it)) }.getOrNull() } }
 
+    /** The living comic's chime for news that waits, beside those, or null without one. */
+    internal suspend fun chime(): ByteArray? = withContext(Dispatchers.IO) { fetch("cels/chime.wav") }
+
     /** A small picture of the daemon's at its own size: a cel laid over a pose has to be as sharp as it is. */
     internal suspend fun whole(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
         runCatching { fetch(url.removePrefix(DAEMON))?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()?.asImageBitmap()

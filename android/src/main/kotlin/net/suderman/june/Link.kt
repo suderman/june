@@ -884,6 +884,9 @@ class Link(private val context: Context) {
     /** Counts the times the link came up, so whoever listens starts again on each. */
     var links by mutableStateOf(0)
         private set
+    /** Counts the views that came whole: what is new in one was there before this phone looked. */
+    var resets by mutableStateOf(0)
+        private set
     private var awaySupported = false
     internal val voice = VoiceSync(context) { request, id -> send(request, id) }
 
@@ -1162,6 +1165,7 @@ class Link(private val context: Context) {
                             voice.supported = (0 until features.length()).any { features.optString(it) == "voice" }
                             speech.castSupported = (0 until features.length()).any { features.optString(it) == "cast" }
                             voice.castSupported = speech.castSupported
+                            speech.linesSupported = (0 until features.length()).any { features.optString(it) == "lines" }
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
@@ -1230,6 +1234,7 @@ class Link(private val context: Context) {
                                     if (tb.optInt("revision", -1) != syncedTaskbar?.optInt("revision", -2)) syncedTaskbar = tb
                                 }
                             }
+                            if (reset) resets++
                             if (first) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))

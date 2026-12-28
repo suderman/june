@@ -272,8 +272,10 @@ test("a paired device loads the avatar set over HTTP under its key, and nothing 
 	for (const path of ["poses/../manifest.json", "./manifest.json", "poses//idle.webp", "/manifest.json"]) assert.equal(avatarFile(set, path), undefined, path);
 	assert.equal(avatarFile(set, "poses/idle.webp")?.type, "image/webp");
 	await mkdir(join(set, "cels"));
-	for (const name of ["cels.json", "notes.json"]) await writeFile(join(set, "cels", name), "{}");
+	for (const name of ["cels.json", "notes.json", "chime.wav", "voice.wav"]) await writeFile(join(set, "cels", name), "{}");
 	assert.equal(avatarFile(set, "cels/cels.json")?.type, "application/json", "the index of her moving drawings");
+	assert.equal(avatarFile(set, "cels/chime.wav")?.type, "audio/wav", "the chime beside it");
+	assert.equal(avatarFile(set, "cels/voice.wav"), undefined, "and no other sound");
 	assert.equal(avatarFile(set, "cels/notes.json"), undefined);
 	assert.equal((await fetch(`http://127.0.0.1:${port}/avatar/not-a-key/manifest.json`)).status, 404, "an unknown key");
 	assert.equal((await fetch(`${base}manifest.json`, { method: "POST" })).status, 404, "read only");
