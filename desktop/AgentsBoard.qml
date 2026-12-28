@@ -19,7 +19,7 @@ Item {
   property bool active: visible
   property bool motionActive: active
   readonly property bool activityActive: active && query === "" && mode === "activity"
-  readonly property bool crewActive: active && query === "" && mode === "crew"
+  readonly property bool crewActive: active && query === "" && (mode === "crew" || mode === "gear")
   property var openSections: ({ needs: true, snoozed: false, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
   function sectionOpen(name) { return openSections[name] !== undefined ? Boolean(openSections[name]) : name !== "idle" && name !== "snoozed"; }
@@ -201,9 +201,9 @@ Item {
     flick.contentY = 0;
   }
   function cycleSection(delta) {
-    const sections = ["crew", "activity"];
+    const sections = KeyNav.AGENT_SECTIONS;
     const i = sections.indexOf(mode);
-    const next = sections[((i >= 0 ? i : 1) + delta + sections.length) % sections.length];
+    const next = sections[((i >= 0 ? i : sections.length - 1) + delta + sections.length) % sections.length];
     setSection(next);
   }
   function scrollBy(dy) {
@@ -445,9 +445,9 @@ Item {
           anchors.right: parent.right
           spacing: 8
           SectionBar {
-            width: Theme.consoleStyle ? 230 : 196
+            width: Theme.consoleStyle ? 264 : 224
             height: 32
-            sections: [{ id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
+            sections: [{ id: "gear", label: "gear" }, { id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
             current: board.mode
             // Another lens puts away the open sheet, which belongs to the one left.
             onPicked: id => { if (id === board.mode) board.resetSection(); else board.setSection(id); }
@@ -524,15 +524,16 @@ Item {
       }
 
       Words {
-        visible: board.query === "" && board.mode === "crew" && board.loaded && (board.view.hosts ?? []).length === 0
+        visible: board.query === "" && board.mode === "gear" && board.loaded && (board.view.hosts ?? []).length === 0
         width: parent.width
         role: "lettering"
         text: "No hosts reported yet."
         color: Theme.muted
       }
       CrewView {
-        visible: board.query === "" && board.mode === "crew"
+        visible: board.query === "" && (board.mode === "crew" || board.mode === "gear")
         width: parent.width
+        lens: board.mode === "gear" ? "gear" : "crew"
         view: board.crewActive ? (board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })) : ({ title: "", hosts: [], accounts: [], clankers: [] })
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)

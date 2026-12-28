@@ -1242,7 +1242,7 @@ Item {
   id: root
   width: 368; height: 640
   readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-09", "Jon")
-  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "crew" }
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "gear" }
   function shown(item, name, out) {
     if (item.objectName === name && item.visible && out.indexOf(item) < 0) out.push(item);
     for (let i = 0; i < item.children.length; i++) root.shown(item.children[i], name, out);
@@ -1264,7 +1264,7 @@ Item {
         Theme.consoleStyle = look;
         const tag = look ? "console" : "comic";
         board.clankerSlug = "";
-        board.mode = "crew";
+        board.mode = "gear";
         for (const key of ${JSON.stringify(hosts)}) {
           board.hostKey = key;
           tryVerify(() => root.shown(board, "harnessEnergy", []).length === 1 && board.activeHost !== null && board.activeHost.host === key);
@@ -1275,16 +1275,19 @@ Item {
           tc.save(tag + "-host-" + key);
         }
         board.hostKey = "";
-        // The clankers grid carries no quota line (Jon, 2026-12-10: the crew lens holds the accounts); each
-        // clanker's sheet still does.
+        // The gear lens holds accounts and hosts; crew holds the clankers grid (no accounts).
         wait(350);
-        tc.save(tag + "-crew");
+        tc.save(tag + "-gear");
         const notes = root.shown(board, "accountsNote", []);
         compare(notes.map(n => n.text), ["cooling · 45m until spare resets"]);
         verify(!notes[0].truncated, tag + " wait cut off at " + notes[0].width + "px");
         const captions = root.shown(board, "accountCaption", []);
         compare(captions.map(c => c.text.split(" ").pop()), ["4h", "3h", "45m", "3h"], "each cooling account shows its time");
         for (const c of captions) verify(!c.truncated, tag + " caption cut off: " + c.text + " at " + c.width + "px");
+        board.mode = "crew";
+        wait(100);
+        compare(root.shown(board, "accountsNote", []).length, 0, tag + " crew lens omits accounts");
+        board.mode = "gear";
         for (const key of ["lux", "pow"]) {
           board.clankerSlug = "gyro-" + key;
           tryVerify(() => root.shown(board, "detailEnergy", []).length === 1);
@@ -1339,7 +1342,7 @@ Item {
   id: root
   width: 420; height: 700
   readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-19", "Jon")
-  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "crew" }
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "gear" }
   SignalSpy { id: starts; target: board; signalName: "start" }
   function shown(item, name, out) {
     if (item.objectName === name && item.visible && out.indexOf(item) < 0) out.push(item);
@@ -1352,7 +1355,7 @@ Item {
     function save(name) { if (${JSON.stringify(shots)} !== "") grabImage(board).save(${JSON.stringify(shots)} + "/account-start-" + name + ".png"); }
     function test_account_host_folder() {
       tryVerify(() => root.shown(board, "accountPick", []).length === 2);
-      save("crew");
+      save("gear");
       mouseClick(root.shown(board, "accountPick", [])[1]);
       compare(board.accountPick.account, "claude2");
       compare(board.activeSheet, "starthost");
@@ -1435,7 +1438,7 @@ Item {
   id: root
   width: 368; height: 760
   readonly property var view: Board.agentsView(${JSON.stringify(agents)}, ${now}, "2026-12-28", "Jon")
-  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "crew" }
+  AgentsBoard { id: board; anchors.fill: parent; view: root.view; loaded: true; mode: "gear" }
   function shown(item, name, out) {
     if (!item.visible) return out;
     if (item.objectName === name && out.indexOf(item) < 0) out.push(item);

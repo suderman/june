@@ -411,7 +411,7 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Styl
 // are first set up found it still null and the app crashed on start (2026-12-11).
 private val TabLenses by lazy {
     mapOf(
-        Tab.Agents to listOf("activity" to "activity", "crew" to "crew"),
+        Tab.Agents to listOf("activity" to "activity", "crew" to "crew", "gear" to "gear"),
         Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "plans", "settings" to "settings"),
         Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
     )
@@ -1089,6 +1089,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                     if (clankers.isEmpty()) item { Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted)) }
                     else item(key = "grid") { ClankerGrid(clankers, colours) { c -> openClanker(c.optString("slug")) } }
+                }
+                if (v != null && colours != null && !searching && shown == "gear") {
                     // A harness that spends another's accounts (board.mjs crewView repeats) is that one's row again: left out.
                     val accounts = crew?.optJSONArray("accounts").objects().filter { it.optString("repeats").isEmpty() }
                     if (accounts.isNotEmpty()) {

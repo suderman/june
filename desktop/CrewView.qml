@@ -1,14 +1,14 @@
-// The floor's crew lens (AgentsBoard), beside activity in its head (Jon, 2026-12-10), stacked as he reads it: every
-// clanker, with build and a clone on each; each harness's accounts with the weekly quota left, the one a new session
-// would spend ringed, each starting a session on it when clicked; and each host with its state, load and the clankers that live there. A host or a clanker opens
-// its own sheet (HostDetail, ClankerDetail). SELECTED is the keyboard's place ("host:NAME", "clanker:SLUG"); REACHED
-// asks the board to bring it into view.
+// The floor's crew (clankers) and gear (accounts, weekly quotas, hosts) lenses (AgentsBoard), beside activity in its
+// head. A host or a clanker opens its own sheet (HostDetail, ClankerDetail). SELECTED is the keyboard's place
+// ("host:NAME", "clanker:SLUG"); REACHED asks the board to bring it into view.
 import QtQuick
 
 Column {
   id: crew
   // A host's cpu, memory, gpu and vram meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
   function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("WORK"); }
+  // Which floor lens to render: "crew" (clankers) or "gear" (accounts and hosts).
+  property string lens: "crew"
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
   property string selected: ""
@@ -56,17 +56,26 @@ Column {
   }
 
   SectionRule {
+    visible: crew.lens === "crew"
     text: "CLANKERS · " + (crew.view.clankers ?? []).length
     PressTab { text: "+ new"; small: true; onClicked: crew.build() }
   }
+  Words {
+    visible: crew.lens === "crew" && (crew.view.clankers ?? []).length === 0
+    width: parent.width
+    role: "lettering"
+    text: "No clankers yet."
+    color: Theme.muted
+  }
   Grid {
     id: grid
+    visible: crew.lens === "crew" && (crew.view.clankers ?? []).length > 0
     width: parent.width
     columns: width >= 520 ? 6 : 4
     spacing: 6
     readonly property real cell: (width - spacing * (columns - 1)) / columns
     Repeater {
-      model: crew.view.clankers ?? []
+      model: crew.lens === "crew" ? (crew.view.clankers ?? []) : []
       delegate: ClankerTile {
         id: tileCell
         required property var modelData
@@ -80,13 +89,13 @@ Column {
     }
   }
 
-  SectionRule { text: "ACCOUNTS · WEEKLY QUOTA LEFT"; visible: (crew.view.accounts ?? []).length > 0 }
+  SectionRule { text: "ACCOUNTS · WEEKLY QUOTA LEFT"; visible: crew.lens === "gear" && (crew.view.accounts ?? []).length > 0 }
   Card {
-    visible: (crew.view.accounts ?? []).length > 0
+    visible: crew.lens === "gear" && (crew.view.accounts ?? []).length > 0
     width: crew.width
     Repeater {
       // A harness that spends another's accounts (board.mjs crewView repeats) is that one's row again: left out.
-      model: (crew.view.accounts ?? []).filter(r => !r.repeats)
+      model: crew.lens === "gear" ? (crew.view.accounts ?? []).filter(r => !r.repeats) : []
       delegate: Column {
         id: harnessRow
         required property var modelData
@@ -104,7 +113,7 @@ Column {
     }
   }
   Words {
-    visible: (crew.view.accounts ?? []).length > 0
+    visible: crew.lens === "gear" && (crew.view.accounts ?? []).length > 0
     width: parent.width
     wrapMode: Text.Wrap
     role: "meta"
@@ -112,9 +121,9 @@ Column {
     color: Theme.muted
   }
 
-  SectionRule { text: crew.view.title }
+  SectionRule { visible: crew.lens === "gear" && (crew.view.hosts ?? []).length > 0; text: crew.view.title }
   Repeater {
-    model: crew.view.hosts ?? []
+    model: crew.lens === "gear" ? (crew.view.hosts ?? []) : []
     delegate: Card {
       id: hostCard
       required property var modelData

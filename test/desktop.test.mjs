@@ -1712,8 +1712,10 @@ test("desktop tab names normalize strip to chat and companion app launchers resp
 
 test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, SPC leader, mini shelf, and DWIM panel actions", () => {
 	assert.deepEqual(COLUMNS, ["agents", "chat", "projects"]);
-	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "crew");
-	assert.equal(cycleSection(AGENT_SECTIONS, "crew", -1), "activity");
+	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "gear");
+	assert.equal(cycleSection(AGENT_SECTIONS, "gear", 1), "crew");
+	assert.equal(cycleSection(AGENT_SECTIONS, "crew", 1), "activity");
+	assert.equal(cycleSection(AGENT_SECTIONS, "crew", -1), "gear");
 	assert.equal(cycleSection(PROJECT_SECTIONS, "agenda", 1), "tasks");
 	assert.equal(initialNormalMode({ tab: "chat", narrow: true, past: false }), false);
 	assert.equal(initialNormalMode({ tab: "agents", narrow: true, past: false }), true, "board tab starts in NORMAL");
@@ -1896,7 +1898,8 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 		idle: [{ task: "i1" }],
 		recent: [{ task: "rec1" }],
 	};
-	assert.deepEqual(K.agentsItems(aView, "crew", {}).map(x => x.key), ["clanker:pax", "clanker:wrench", "host:kit", "host:cog"], "the crew lens: its clankers, then its hosts");
+	assert.deepEqual(K.agentsItems(aView, "crew", {}).map(x => x.key), ["clanker:pax", "clanker:wrench"], "the crew lens: its clankers");
+	assert.deepEqual(K.agentsItems(aView, "gear", {}).map(x => x.key), ["host:kit", "host:cog"], "the gear lens: its hosts");
 	const actClosed = K.agentsItems(aView, "activity", { idleOpen: false }).map(x => x.key);
 	assert.deepEqual(actClosed, [
 		"sec:needs", "need:0",
