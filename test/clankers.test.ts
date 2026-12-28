@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES as ACCOUNT_HARNESSES, rank } from "../src/accounts.ts";
-import { accountBatteries, agyLaunchModel, assignClankers, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, impliedHost, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseCards, pickAgent, projectOf, readClankers } from "../src/clankers.ts";
+import { accountBatteries, agyLaunchModel, assignClankers, batteryOf, choose, computeStanding, DEFAULT_TASKS, editClanker, familyOf, findCard, ownersOf, formatCard, harnessBatteries, impliedHost, launchArgs, launchInstructions, MEMORY_CHARS, memoryFor, NOTES_CHARS, parseAgySettings, parseCards, pickAgent, projectOf, readClankers, taskOwnerHost } from "../src/clankers.ts";
 import { LAUNCHABLE } from "../src/tools/dispatch.ts";
 import { activeRunsByTask, leaderboard, listRuns, recordRunEnd, recordRunStart, statsByAgent } from "../src/runs.ts";
 import { tempDir } from "./helpers.ts";
@@ -592,6 +592,38 @@ test("a task's host is the first usable clanker's it names; a harness or a broke
 	assert.equal(impliedHost(cards, ["pi", "Pax", "cid"]), "kit");
 	assert.equal(impliedHost(cards, ["bad", "cid"]), "cog");
 	assert.equal(impliedHost(cards, ["claude", undefined, ""]), undefined);
+});
+
+test("taskOwnerHost matches org-dispatch: explicit HOST, host tag, clanker card, file owner, then default", () => {
+	const cards = [
+		{ name: "Tally", slug: "tally", host: "bot", owns: ["/org/finance"], instructions: "", problems: [] },
+		{ name: "Cid", slug: "cid", host: "cog", owns: ["/org/projects/demo/demo.org"], instructions: "", problems: [] },
+		{ name: "Away", slug: "away", host: "lux", owns: ["/org/away.org"], instructions: "", problems: [] },
+	];
+	const hosts = ["kit", "cog", "bot"];
+	const resolve = (text: string, file = "/org/finance/finance.org") =>
+		taskOwnerHost({ text, file, cards, allowedHosts: hosts, defaultHost: "kit" });
+
+	// Explicit :HOST: beats clanker and file owner.
+	assert.equal(resolve("* AUTO Pay bill\n:PROPERTIES:\n:HOST: kit\n:AGENT: tally\n:END:\n"), "kit");
+	// Host tag on the heading beats clanker and file owner.
+	assert.equal(resolve("* AUTO Pay bill :cog:\n:PROPERTIES:\n:AGENT: tally\n:END:\n"), "cog");
+	// Clanker in :AGENT: or :AGENTS: chooses that clanker's host over file owner.
+	assert.equal(resolve("* AUTO Pay bill\n:PROPERTIES:\n:AGENT: cid\n:END:\n"), "cog");
+	assert.equal(resolve("* AUTO Pay bill\n:PROPERTIES:\n:AGENTS: pi cid\n:END:\n"), "cog");
+	// Harness in :AGENT: does NOT fall through to file owner.
+	assert.equal(resolve("* AUTO Pay bill\n:PROPERTIES:\n:AGENT: pi\n:END:\n"), "kit");
+	// Unassigned task in an owned file takes its first owner's host.
+	assert.equal(resolve("* AUTO Pay bill\n:PROPERTIES:\n:ID: t1\n:END:\n"), "bot");
+	// Harness tag on the heading prevents file owner from choosing the host.
+	assert.equal(resolve("* AUTO Pay bill :claude:\n:PROPERTIES:\n:ID: t1\n:END:\n"), "kit");
+	// A colon inside the title without preceding whitespace is not a tag.
+	assert.equal(resolve("* AUTO Check 12:30:claude:\n:PROPERTIES:\n:ID: t1\n:END:\n"), "bot");
+	// Owner or clanker on a host outside allowedHosts falls back to defaultHost.
+	assert.equal(resolve("* AUTO Away task\n:PROPERTIES:\n:ID: t2\n:END:\n", "/org/away.org"), "kit");
+	assert.equal(resolve("* AUTO Away clanker\n:PROPERTIES:\n:AGENT: away\n:END:\n", "/org/todo.org"), "kit");
+	// A child heading's :HOST: never overrides the parent heading.
+	assert.equal(resolve("* AUTO Parent\n:PROPERTIES:\n:ID: t3\n:END:\n** Child\n:PROPERTIES:\n:HOST: cog\n:END:\n"), "bot");
 });
 
 test("Crew shows an account's last good level, with its age, when its newest read failed", () => {

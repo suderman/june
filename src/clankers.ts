@@ -8,7 +8,7 @@
 // Accounts are not on the card; the harness's plain name picks one from quota on the clanker's host (src/accounts.ts).
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { HARNESSES as HARNESS_TABLE } from "../shared/harnesses.mjs";
+import { HARNESSES as HARNESS_TABLE, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { HARNESSES, type HarnessName, isHarness, type Quota, rank, RESERVED, resolveGroup, type SlotStatus } from "./accounts.ts";
 import { expandHome } from "./config.ts";
 import type { AgentSummary } from "./tools/herdr.ts";
@@ -111,6 +111,45 @@ export function impliedHost(cards: readonly Card[], names: readonly (string | un
 		if (card?.host && !card.problems.length) return card.host;
 	}
 	return undefined;
+}
+
+/**
+ * The host a task heading in FILE runs on, matching org-dispatch--task and org-dispatch--implied-host:
+ * explicit :HOST: drawer property, else a heading tag naming an allowed host, else the first usable clanker's host in
+ * :AGENTS: or :AGENT:, else (when no agent property or harness tag names one) the first usable file owner's host, else
+ * defaultHost. When allowedHosts is non-empty, implied and owner hosts count only if listed there.
+ */
+export function taskOwnerHost(options: {
+	text: string;
+	file?: string;
+	cards: readonly Card[];
+	allowedHosts?: readonly string[];
+	harnesses?: readonly string[];
+	defaultHost?: string;
+}): string | undefined {
+	const own = options.text.split(/\n\*+ /, 1)[0]!;
+	const named = (property: string) => new RegExp(`^[ \\t]*:${property}:[ \\t]+(\\S.*)$`, "m").exec(own)?.[1]?.trim();
+	const explicit = named("HOST");
+	if (explicit) return explicit;
+	const firstLine = own.split("\n", 1)[0]!;
+	const tagMatch = /[ \t]+:([A-Za-z0-9_@#%]+(?::[A-Za-z0-9_@#%]+)*):[ \t]*$/.exec(firstLine);
+	const tags = tagMatch ? tagMatch[1]!.split(":") : [];
+	const allowed = options.allowedHosts && options.allowedHosts.length > 0 ? options.allowedHosts : undefined;
+	const ok = (host: string | undefined) => (host && (!allowed || allowed.includes(host)) ? host : undefined);
+	if (allowed) {
+		const tagged = tags.find((tag) => allowed.includes(tag));
+		if (tagged) return tagged;
+	}
+	const agentsProp = named("AGENTS") ?? named("AGENT");
+	if (agentsProp) {
+		return ok(impliedHost(options.cards, agentsProp.split(/\s+/))) ?? options.defaultHost;
+	}
+	const harnesses = options.harnesses ?? LAUNCHABLE_HARNESSES;
+	if (options.file && !tags.some((tag) => harnesses.includes(tag))) {
+		const ownerHost = ok(ownersOf(options.cards, options.file)[0]?.host);
+		if (ownerHost) return ownerHost;
+	}
+	return options.defaultHost;
 }
 
 export const clankersDir = (dataDir: string) => join(dataDir, "clankers");

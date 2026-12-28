@@ -13,7 +13,8 @@ import { type Config, protectedOf } from "./config.ts";
 import { outlineKey, type Task } from "./board.ts";
 import { OrgEditError, type OrgEngine } from "./org-worker.ts";
 import { TaskCommands } from "./task-commands.ts";
-import { findCard, impliedHost, readClankers } from "./clankers.ts";
+import { LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
+import { type Card, findCard, impliedHost, ownersOf, readClankers } from "./clankers.ts";
 import { type Run, runProcess } from "./tools/herdr.ts";
 
 export type TaskCreate = {
@@ -95,14 +96,24 @@ export class TaskEdits {
 		this.#dataDir = dataDir;
 	}
 
-	/** The agent a task is run by: its AGENT, else its newest session's, else the dispatcher's default. */
+	#okHost(host: string | undefined): string | undefined {
+		const allowed = this.#config.dispatch.hosts;
+		return host && (allowed.length === 0 || allowed.includes(host)) ? host : undefined;
+	}
+
+	#fileOwner(task: Task): Card | undefined {
+		if (!this.#dataDir || task.agent || task.tags.some((t) => (LAUNCHABLE_HARNESSES as readonly string[]).includes(t))) return undefined;
+		return ownersOf(readClankers(this.#dataDir), join(this.#config.org.root, task.file))[0];
+	}
+
+	/** The agent a task is run by: its AGENT, else its newest session's, else its file's first owner, else the default. */
 	agentOf(task: Task): string {
 		const last = task.sessions.length ? task.sessions[task.sessions.length - 1]! : "";
-		return task.agent ?? /^herdr:[^/]+\/([a-z]+):/.exec(last)?.[1] ?? this.#config.dispatch.agent ?? "pi";
+		return task.agent ?? /^herdr:[^/]+\/([a-z]+):/.exec(last)?.[1] ?? this.#fileOwner(task)?.slug ?? this.#config.dispatch.agent ?? "pi";
 	}
 
 	#cardHost(agent: string): string | undefined {
-		return this.#dataDir ? impliedHost(readClankers(this.#dataDir), [agent]) : undefined;
+		return this.#dataDir ? impliedHost(readClankers(this.#dataDir), agent.split(/\s+/)) : undefined;
 	}
 
 	/** The host a reply hands its task back to: its HOST, else its clanker's, else (an unnamed harness) its newest session's. */
@@ -112,7 +123,12 @@ export class TaskEdits {
 	}
 
 	hostOf(task: Task): string {
-		return task.host ?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0] ?? this.#config.herdr.host;
+		return task.host
+			?? (task.agent ? this.#okHost(this.#cardHost(task.agent)) : undefined)
+			?? this.#okHost(this.#fileOwner(task)?.host)
+			?? this.#config.dispatch.host
+			?? this.#config.dispatch.hosts[0]
+			?? this.#config.herdr.host;
 	}
 
 	/** Apply EDIT to TASK; resolves with what org-edit printed and the task's key afterwards. `request` makes an AUTO

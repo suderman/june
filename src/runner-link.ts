@@ -359,7 +359,13 @@ export type OwnerDispatch = {
  * host, with every check it makes (exact session, revision, state, locks, live agents) and the same request key, so a
  * replay is recognised by org-edit.
  */
-export function ownerCommands(options: { dispatch: OwnerDispatch; read(file: string, heading: string): Promise<{ text: string }>; host: string; defaultHost: string }): OwnerCommands {
+export function ownerCommands(options: {
+	dispatch: OwnerDispatch;
+	read(file: string, heading: string): Promise<{ text: string; file?: string }>;
+	host: string;
+	defaultHost: string;
+	ownerHost?: (text: string, file: string) => string | undefined;
+}): OwnerCommands {
 	const text = (value: unknown, name: string, max = 4000) => {
 		if (typeof value !== "string" || value.trim() === "" || value.length > max || value.includes("\0")) throw new Error(`${name} must be a non-empty string`);
 		return value;
@@ -385,9 +391,12 @@ export function ownerCommands(options: { dispatch: OwnerDispatch; read(file: str
 		const task = await options.read(base.file, base.heading).catch((error: Error) => {
 			throw new Error(`${options.host} cannot read the task in its own copy of Org (${error.message}); nothing was changed`);
 		});
-		const owner = /^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? options.defaultHost;
+		const file = task.file ?? base.file;
+		const owner = options.ownerHost
+			? options.ownerHost(task.text, file)
+			: (/^[ \t]*:HOST:[ \t]+(\S+)/m.exec(task.text.split(/\n\*+ /, 1)[0]!)?.[1] ?? options.defaultHost);
 		if (owner !== options.host)
-			throw new Error(`${options.host}'s copy of the task says it runs on ${owner}, so ${options.host} cannot prove it owns it; nothing was changed. Its copy may not have synced yet`);
+			throw new Error(`${options.host}'s copy of the task says it runs on ${owner ?? "no host"}, so ${options.host} cannot prove it owns it; nothing was changed. Its copy may not have synced yet`);
 		switch (op) {
 			case "stop-task":
 				return options.dispatch.stop(base);

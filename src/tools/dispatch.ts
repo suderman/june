@@ -4,12 +4,12 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { arr, bool, lit, num, obj, opt, str, union } from "@earendil-works/pi-schema";
 import { defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { LAUNCHABLE_HARNESSES } from "../../shared/harnesses.mjs";
 import { type Config, expandHome } from "../config.ts";
-import { type Card, findCard, impliedHost, ownersOf, readClankers } from "../clankers.ts";
+import { type Card, findCard, ownersOf, readClankers, taskOwnerHost } from "../clankers.ts";
 import { leaderboard, listRuns } from "../runs.ts";
 import { parityFile } from "../run-news.ts";
 import { mirrorFile } from "../runlog.ts";
@@ -315,12 +315,16 @@ export class Dispatch {
 		this.#created = created;
 	}
 
-	/** Where the dispatcher runs the task whose heading TEXT is: its HOST, else its clanker's host, else the default. */
-	#hostIn(text: string): string | undefined {
-		const own = text.split(/\n\*+ /, 1)[0]!;
-		const named = (property: string) => new RegExp(`^[ \\t]*:${property}:[ \\t]+(\\S.*)$`, "m").exec(own)?.[1]?.trim();
-		return named("HOST") ?? impliedHost(clankerCards(this.#config), (named("AGENTS") ?? named("AGENT") ?? "").split(/\s+/))
-			?? this.#config.dispatch.host ?? this.#config.dispatch.hosts[0];
+	/** Where the dispatcher runs the task whose heading TEXT is in FILE: its HOST, else its clanker's or file owner's host, else the default. */
+	#hostIn(text: string, file: string): string | undefined {
+		const abs = isAbsolute(file) ? file : join(this.#config.org.root, file);
+		return taskOwnerHost({
+			text,
+			file: abs,
+			cards: clankerCards(this.#config),
+			allowedHosts: this.#config.dispatch.hosts,
+			defaultHost: this.#config.dispatch.host ?? this.#config.dispatch.hosts[0],
+		});
 	}
 
 	/**
@@ -332,7 +336,7 @@ export class Dispatch {
 		if (this.#runners === undefined) return undefined;
 		const task = await this.#org.read(file, heading).catch(() => undefined);
 		if (task === undefined) return undefined;
-		const host = this.#hostIn(task.text);
+		const host = this.#hostIn(task.text, task.file);
 		if (host === undefined || host === this.#config.herdr.host || !this.#config.dispatch.hosts.includes(host)) return undefined;
 		return { host, file: task.file };
 	}
@@ -648,7 +652,7 @@ export class Dispatch {
 		if (owner) return this.#routed("reassign-task", owner, { heading, revision, key, note: note.trim(), agents: [...agents] });
 		const path = await this.#target(file);
 		const task = await this.#org.read(file, heading);
-		const host = this.#hostIn(task.text);
+		const host = this.#hostIn(task.text, task.file);
 		if (host !== this.#config.herdr.host) throw new Error(`The task runs on ${host}; only that host's June or ${user()} can reassign it`);
 		// The dispatcher picks only clankers on its own host, so a card elsewhere would leave the task waiting.
 		for (const name of agents) {

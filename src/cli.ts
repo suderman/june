@@ -415,17 +415,27 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 		const config = loadConfig(p);
 		host = config.herdr.host;
 		if (config.dispatch.hosts.includes(host)) {
-			const [{ Dispatch }, { Org }, { TaskCommands }, { runProcess }] = await Promise.all([import("./tools/dispatch.ts"), import("./tools/org.ts"), import("./task-commands.ts"), import("./tools/herdr.ts")]);
+			const [{ clankerCards, Dispatch }, { taskOwnerHost }, { Org }, { TaskCommands }, { runProcess }, { isAbsolute, join }] = await Promise.all([
+				import("./tools/dispatch.ts"), import("./clankers.ts"), import("./tools/org.ts"), import("./task-commands.ts"), import("./tools/herdr.ts"), import("node:path"),
+			]);
 			(await import("./user.ts")).setUser(config.user.name);
 			const org = new Org(config.org.root, undefined, config.topology?.zone);
 			const dispatch = new Dispatch(org, config, runProcess, new TaskCommands(runProcess, engine, [`JUNE_CONFIG_DIR=${expect.configDir}`, `ORG_EDIT_PROTECTED=${expect.protected}`]));
 			const { Herdr } = await import("./tools/herdr.ts");
 			const herdr = new Herdr(config.herdr);
+			const defaultHost = config.dispatch.host ?? config.dispatch.hosts[0]!;
 			commands = ownerCommands({
 				dispatch: { stop: (r) => dispatch.stop(r), reassign: (r) => dispatch.reassign(r), reschedule: (r) => dispatch.reschedule(r), removeDependencies: (r) => dispatch.removeDependencies(r, herdr) },
 				read: (file, heading) => org.read(file, heading),
 				host,
-				defaultHost: config.dispatch.host ?? config.dispatch.hosts[0]!,
+				defaultHost,
+				ownerHost: (text, file) => taskOwnerHost({
+					text,
+					file: isAbsolute(file) ? file : join(config.org.root, file),
+					cards: clankerCards(config),
+					allowedHosts: config.dispatch.hosts,
+					defaultHost,
+				}),
 			});
 		}
 	} catch (error) {

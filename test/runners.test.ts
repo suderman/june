@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { WebSocket } from "ws";
 import { savedQuotas, save } from "../src/accounts.ts";
+import { taskOwnerHost } from "../src/clankers.ts";
 import { Devices } from "../src/devices.ts";
 import { hostRequest, startHost } from "../src/host.ts";
 import { startRemote } from "../src/remote.ts";
@@ -17,7 +18,7 @@ import { ownerCommands, runnerUrl, startRunnerLink } from "../src/runner-link.ts
 import { createRunnerHub, NOT_A_RUNNER, RunnerLost, RunnerUnavailable } from "../src/runners.ts";
 import { appendRunEvent, mirrorFile, mirrorRunEvents, readRunLog, runLogFile } from "../src/runlog.ts";
 import type { Logger } from "../src/runtime.ts";
-import { Dispatch } from "../src/tools/dispatch.ts";
+import { clankerCards, Dispatch } from "../src/tools/dispatch.ts";
 import type { Herdr } from "../src/tools/herdr.ts";
 import { Org } from "../src/tools/org.ts";
 import { tempDir, testConfig, until } from "./helpers.ts";
@@ -123,6 +124,13 @@ async function twoHosts(options: { commands?: boolean; quota?: (refresh: boolean
 		read: (file, heading) => cog.org.read(file, heading),
 		host: "cog",
 		defaultHost: "kit",
+		ownerHost: (text, file) => taskOwnerHost({
+			text,
+			file: isAbsolute(file) ? file : join(cog.config.org.root, file),
+			cards: clankerCards(cog.config),
+			allowedHosts: cog.config.dispatch.hosts,
+			defaultHost: "kit",
+		}),
 	});
 	const cogLog = logger();
 	const url = `ws://127.0.0.1:${remote.port}/runner`;
@@ -507,4 +515,46 @@ test("only authenticated kit may offer speech, even with two advertisers or kit 
 	assert.deepEqual(sent, []);
 	cog.close();
 	hub.close();
+});
+
+test("runner commands route and verify tasks owned by a clanker card or file owner even with no :HOST:", { skip: !hasEmacs }, async (t) => {
+	const f = await twoHosts();
+	t.after(f.cleanup);
+	const data = join(f.tmp.dir, "data");
+	const soul = join(data, "SOUL.org");
+	await mkdir(join(data, "clankers", "cid"), { recursive: true });
+	await writeFile(soul, "#+TITLE: Soul\n");
+	// cid works on cog and owns portal.org on both hosts' roots (relative match via both roots).
+	await writeFile(
+		join(data, "clankers", "cid", "CARD.org"),
+		`* Cid\n:PROPERTIES:\n:HOST: cog\n:HARNESS: claude\n:OWNS: ${f.kit.project} ${f.cog.project}\n:END:\nOwns portal.\n`,
+	);
+	// Hermetic june stub on cog's PATH so org-edit's Emacs sees the same clanker host and file owner as TypeScript.
+	await writeFile(
+		join(f.cog.bin, "june"),
+		`#!/bin/sh
+case "$1 $2" in
+  "agents hosts") printf '%s\\n' '{"cid":"cog"}' ;;
+  "agents owners") printf '%s\\n' ${JSON.stringify(JSON.stringify([{ slug: "cid", host: "cog", owns: [f.cog.project] }]))} ;;
+  *) exit 1 ;;
+esac
+`,
+		{ mode: 0o755 },
+	);
+	f.kit.config.soulFile = soul;
+	f.cog.config.soulFile = soul;
+
+	// Case 1: no :HOST:, named clanker :AGENT: cid -> routes to cog and cog's ownerCommands accepts it.
+	const clankerTask = `#+TITLE: Portal\n\n* AUTO Existing thread\nSCHEDULED: <2036-11-20 Thu 23:38>\n:PROPERTIES:\n:ID: resume123\n:AGENT: cid\n:END:\nKeep this.\n`;
+	await f.write(clankerTask);
+	const moved1 = await f.kitDispatch.reschedule({ ...base, key: "inst:implied1", revision: await f.kit.revision(), scheduled: "2036-11-21 10:00", note: "Move clanker task." });
+	assert.deepEqual([moved1.state, moved1.host, moved1.via, moved1.written], ["AUTO", "cog", "runner", true]);
+	assert.deepEqual(f.kit.calls, [], "kit never edits cog's task locally");
+
+	// Case 2: no :HOST: and no :AGENT: in a file owned by cid -> also routes to cog and succeeds there.
+	const ownedTask = `#+TITLE: Portal\n\n* AUTO Existing thread\nSCHEDULED: <2036-11-20 Thu 23:38>\n:PROPERTIES:\n:ID: resume123\n:END:\nOwned file task.\n`;
+	await f.write(ownedTask);
+	const moved2 = await f.kitDispatch.reschedule({ ...base, key: "inst:implied2", revision: await f.kit.revision(), scheduled: "2036-11-22 09:30", note: "Move owned-file task." });
+	assert.deepEqual([moved2.state, moved2.host, moved2.via, moved2.written], ["AUTO", "cog", "runner", true]);
+	assert.deepEqual(f.kit.calls, [], "kit never edits cog's owned-file task locally");
 });

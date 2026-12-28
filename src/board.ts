@@ -10,13 +10,13 @@ import { accountsConfig, parseAccountsOrg, sharedQuotas, status as accountStatus
 import { type Config, protectedOf, shortHostname } from "./config.ts";
 import type { Logger } from "./runtime.ts";
 import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
-import { accountBatteries, type AccountBattery, agyLaunchModel, assignClankers, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, parseAgySettings, readClankers, type ClankerBattery, type Standing } from "./clankers.ts";
+import { accountBatteries, type AccountBattery, agyLaunchModel, assignClankers, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, ownersOf, parseAgySettings, readClankers, type ClankerBattery, type Standing } from "./clankers.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
 import { SAID_AGENTS, type Limit, type Said } from "./said.ts";
 import { type Suggest, suggestionKey, wantsSuggestion } from "./suggest.ts";
 import { orgTime } from "./tools/org.ts";
-import { HARNESS_ALIASES, HARNESSES } from "../shared/harnesses.mjs";
+import { HARNESS_ALIASES, HARNESSES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 
 const REPO = dirname(import.meta.dirname);
 
@@ -1203,9 +1203,14 @@ export class Boards {
 				const protectedFiles = new Set(protectedOf(this.#o.config.org));
 				const zone = this.#o.config.topology?.zone;
 				const cards = this.#o.dataDir ? readClankers(this.#o.dataDir) : [];
+				const allowed = this.#o.config.dispatch.hosts;
+				const okHost = (h: string | undefined) => (h && (allowed.length === 0 || allowed.includes(h)) ? h : undefined);
 				for (const task of Object.values(value.tasks)) {
-					// A clanker works on its card's host, so a task naming one needs no HOST of its own.
-					const host = task.host ?? impliedHost(cards, (task.agent ?? "").split(/\s+/));
+					// A clanker works on its card's host, and an unassigned task in an owned file runs where its owner works.
+					const harnessTagged = task.tags.some((t) => (LAUNCHABLE_HARNESSES as readonly string[]).includes(t));
+					const host = task.host
+						?? okHost(impliedHost(cards, (task.agent ?? "").split(/\s+/)))
+						?? (!task.agent && !harnessTagged ? okHost(ownersOf(cards, join(this.#o.config.org.root, task.file))[0]?.host) : undefined);
 					if (host) task.host = host;
 					if (protectedFiles.has(task.file)) task.protected = true;
 					if (task.scheduled && task.scheduledAt === undefined) task.scheduledAt = orgTime(task.scheduled, zone);

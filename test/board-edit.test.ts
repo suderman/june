@@ -613,3 +613,66 @@ test("TaskEdits.create writes a direct task, implies AUTO when assigned, and ref
 	await assert.rejects(edits.create({ file: "todo.org", title: "Bad host", state: "AUTO", agent: "pi", host: "mars" }, "r"), /Host must be one of/);
 	assert.equal(calls.length, 2);
 });
+
+test("TaskEdits defaults an unassigned owned-file task's agent and host to its file owner", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const data = join(tmp.dir, "data");
+	const config = testConfig(tmp.dir, { dispatch: { hosts: ["kit", "cog", "bot"], host: "kit", agent: "pi", agents: ["pi", "claude"] } });
+	await mkdir(join(data, "clankers", "tally"), { recursive: true });
+	await writeFile(
+		join(data, "clankers", "tally", "CARD.org"),
+		`* Tally\n:PROPERTIES:\n:HOST: bot\n:HARNESS: claude\n:OWNS: ${join(config.org.root, "finance")}\n:END:\nFinance.\n`,
+	);
+	const calls: string[][] = [];
+	const edits = new TaskEdits(config, async (argv) => { calls.push(argv.slice(5)); return "ok\n"; }, undefined, data);
+	const owned = task({ file: "finance/finance.org" });
+	assert.equal(edits.agentOf(owned), "tally");
+	assert.equal(edits.hostOf(owned), "bot");
+	// Reply & resume hands an unassigned owned-file task to its owner on its owner's host.
+	await edits.apply(owned, { action: "reply", text: "Check statement.", resume: true, expect: "LOOK" }, "r1");
+	const autoCall = calls.find((c) => c.includes("AUTO"))!;
+	assert.equal(autoCall[autoCall.indexOf("--agent") + 1], "tally");
+	assert.equal(autoCall[autoCall.indexOf("--host") + 1], "bot");
+	// A harness tag keeps the default host and agent instead of the file owner.
+	const tagged = task({ file: "finance/finance.org", tags: ["claude"] });
+	assert.equal(edits.agentOf(tagged), "pi");
+	assert.equal(edits.hostOf(tagged), "kit");
+});
+
+test("Boards infers an owned-file task's host and watch follows it on that host", async (t) => {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const data = join(tmp.dir, "data");
+	const root = join(tmp.dir, "org");
+	await mkdir(join(data, "clankers", "tally"), { recursive: true });
+	await writeFile(
+		join(data, "clankers", "tally", "CARD.org"),
+		`* Tally\n:PROPERTIES:\n:HOST: bot\n:HARNESS: claude\n:OWNS: ${join(root, "finance")}\n:END:\nFinance.\n`,
+	);
+	const config = testConfig(tmp.dir, {
+		org: { root, agendaFiles: join(tmp.dir, "agenda-files"), people: join(root, "areas/people.org"), protected: ["feeds/asana.org"] },
+		dispatch: { hosts: ["kit", "bot"], host: "kit", agent: "pi", agents: ["pi", "claude"] },
+	});
+	const raw = {
+		today: "2026-12-28",
+		days: [{ date: "2026-12-28", entries: [] }],
+		tasks: {
+			"id:owned1": { file: join(root, "finance/finance.org"), line: 1, level: 1, title: "File statement", state: "TODO", id: "owned1", tags: [], path: [], sessions: [] },
+			"id:tagged1": { file: join(root, "finance/finance.org"), line: 5, level: 1, title: "Harness override", state: "TODO", id: "tagged1", tags: ["claude"], path: [], sessions: [] },
+		},
+	};
+	const boards = new Boards({ config, herdr: new Herdr(config.herdr, async () => JSON.stringify({ terminals: [] })), seenFile: join(tmp.dir, "seen.json"), log: createLogger(), run: async () => JSON.stringify(raw), dataDir: data });
+	const followed: { id: string; host: string }[] = [];
+	const edits = new TaskEdits(config, async () => "ok\n", undefined, data);
+	await openTestDaemon({ ...tmp, config: { org: config.org, dispatch: config.dispatch }, faux: fauxProvider(), boards, edits, watcher: { follow: async (_tx, input) => { followed.push({ id: input.id, host: input.host }); return 1; } } });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const agenda = await client.request({ op: "agenda", requestId: randomUUID() });
+	assert.equal(agenda.type, "agenda");
+	assert.equal(agenda.agenda.tasks["id:owned1"]?.host, "bot");
+	assert.equal(agenda.agenda.tasks["id:tagged1"]?.host, undefined);
+	await client.request({ op: "watch", requestId: randomUUID(), key: "id:owned1", on: true });
+	await client.request({ op: "watch", requestId: randomUUID(), key: "id:tagged1", on: true });
+	assert.deepEqual(followed, [{ id: "owned1", host: "bot" }, { id: "tagged1", host: "kit" }]);
+});

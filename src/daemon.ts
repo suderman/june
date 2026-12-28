@@ -150,7 +150,7 @@ export type DaemonOptions = {
 	readonly boards?: Boards;
 	/** June's :live: tags with a test's timing and edits; without it they follow the daemon's own boards only. */
 	readonly liveClock?: { tickMs: number; settleMs: number; now: () => number; edits?: LiveEdits };
-	readonly edits?: Pick<TaskEdits, "apply" | "restore" | "create">;
+	readonly edits?: Pick<TaskEdits, "apply" | "restore" | "create"> & Partial<Pick<TaskEdits, "hostOf">>;
 	/** Tests catch the daemon's pushes to phones. */
 	readonly pushPost?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 	/** Tests answer notmuch themselves. */
@@ -587,7 +587,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { speech: ReturnType<typeof speechHub>; voice: ReturnType<typeof voiceKeeper>; liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create">; org: Pick<Org, "page" | "findTasks" | "grep">;
+type Scope = CommandScope & { speech: ReturnType<typeof speechHub>; voice: ReturnType<typeof voiceKeeper>; liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create"> & Partial<Pick<TaskEdits, "hostOf">>; org: Pick<Org, "page" | "findTasks" | "grep">;
 	/** The runner hosts, which read their own documents, and this host's name among them. */
 	runners?: RunnerHub;
 	ownHost?: string;
@@ -982,7 +982,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				if (request.on) {
 					const follow = scope.watcher.follow;
 					if (follow === undefined) throw new Error("Watching needs June's dispatcher");
-					const input = { id, title: task.title, host: task.host ?? scope.boards.herdr.hosts()[0]!, queuedAt: Date.now(), request: `watch:${request.requestId}`, adopted: true as const, ...(task.depends?.length ? { depends: task.depends } : {}) };
+					const input = { id, title: task.title, host: scope.edits.hostOf?.(task) ?? task.host ?? scope.boards.herdr.hosts()[0]!, queuedAt: Date.now(), request: `watch:${request.requestId}`, adopted: true as const, ...(task.depends?.length ? { depends: task.depends } : {}) };
 					await scope.harness.commit((tx) => follow(tx, input, Number(scope.root.id)), BG);
 				} else {
 					const known = await scope.harness.commit((tx) => followOf(tx, id), BG);
