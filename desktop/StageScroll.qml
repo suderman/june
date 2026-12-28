@@ -46,7 +46,9 @@ FocusScope {
   readonly property int waiting: t.waiting.length
   readonly property bool band: t.play !== null && t.play.where === "band"
   readonly property bool wide: width >= 860
-  onAutoChanged: if (t) take(Talk.setAuto(t, auto))
+  // Talk.open reads the initial setting. Taking it again before first is set fills the feed from row zero.
+  property bool opened: false
+  onAutoChanged: if (opened) take(Talk.setAuto(t, auto))
 
   // Where the reader is. `atFoot` follows their hand, never the talk growing or a picture loading under them.
   property bool atFoot: true
@@ -79,7 +81,7 @@ FocusScope {
   property int first: 0
   function rowOf(i) { return i >= first ? rows.itemAt(i - first) : null; }
   // The talk is its own from here: `day` only opened it, and what comes later comes through reread.
-  Component.onCompleted: { t = t; first = Math.max(0, t.met - 40); layRows(); }
+  Component.onCompleted: { t = t; first = Math.max(0, t.met - 40); layRows(); opened = true; }
   function layRows() {
     // A few new lines at the end come in one after another; a whole stretch of talk is simply there.
     const from = first + feed.count, come = feed.count > 0 && t.met - from <= 6;

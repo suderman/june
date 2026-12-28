@@ -196,7 +196,7 @@ ShellRoot {
 	assert.deepEqual(await state().then(s => [s.other, s.draft]), ["b.wav", undefined]);
 });
 
-test("the settings page offers a voice only where the daemon can change it, and only with its words", { skip: !process.env.JUNE_TEST_QML, timeout: 60000 }, async t => {
+async function qtFolder(t) {
 	const dir = await folder(t);
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
 	const desktop = new URL("../desktop/", import.meta.url);
@@ -204,6 +204,69 @@ test("the settings page offers a voice only where the daemon can change it, and 
 	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	await writeFile(join(dir, "ui", "Theme.qml"), (await readFile(new URL("Theme.qml", desktop), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {"));
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	return dir;
+}
+
+async function runQt(t, dir) {
+	const child = spawn(join(dirname(process.env.JUNE_TEST_QML), "qmltestrunner"), ["-input", dir], { env: { ...process.env, ...offscreen }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output += data; });
+	t.after(() => child.kill());
+	const [code] = await once(child, "close");
+	assert.equal(code, 0, output);
+}
+
+test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 20000 }, async t => {
+	const dir = await qtFolder(t);
+	// No pilot audio clips in this test.
+	await writeFile(join(dir, "ui", "StageVoice.qml"), "import QtQuick\nItem { property var mouths; property string clips; property real heardAfter; signal ended() }");
+	await writeFile(join(dir, "tst_launch.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 700; height: 720
+  property bool automatic: false
+  property var history: Array.from({ length: 85 }, (_, i) => ({
+    id: "m" + i, who: i % 2 ? "user" : "june", text: "Line " + i, time: "12:34",
+    day: i < 45 ? "2026-01-01" : "2026-01-02"
+  }))
+  Loader {
+    id: loader
+    anchors.fill: parent
+    active: false
+    sourceComponent: StageScroll {
+      auto: root.automatic
+      poses: ({ "gentle-reassuring-smile-front": { url: "", size: [100, 100], face: [0, 0, 1] } })
+      day: ({ today: "2026-01-02", history: root.history })
+    }
+  }
+  TestCase {
+    when: windowShown
+    function test_launch_data() { return [{ tag: "manual", automatic: false }, { tag: "automatic", automatic: true }]; }
+    function test_launch(data) {
+      root.automatic = data.automatic;
+      loader.active = true;
+      const talk = loader.item;
+      compare(talk.t.auto, data.automatic);
+      compare(talk.rowOf(84).beat.id, "m84");
+      tryCompare(talk, "first", 0);
+      for (let i = 0; i < root.history.length; i++) compare(talk.rowOf(i).beat.id, "m" + i);
+      tryVerify(() => talk.report().end > 0 && talk.report().y === talk.report().end);
+      root.automatic = !data.automatic;
+      compare(talk.t.auto, !data.automatic);
+      compare(talk.rowOf(84).beat.id, "m84");
+    }
+    function cleanup() { loader.active = false; }
+  }
+}
+`);
+	await runQt(t, dir);
+});
+
+test("the settings page offers a voice only where the daemon can change it, and only with its words", { skip: !process.env.JUNE_TEST_QML, timeout: 60000 }, async t => {
+	const dir = await qtFolder(t);
 	await writeFile(join(dir, "tst_voice.qml"), `
 import QtQuick
 import QtTest
@@ -348,12 +411,7 @@ Item {
   }
 }
 `);
-	const child = spawn(join(dirname(process.env.JUNE_TEST_QML), "qmltestrunner"), ["-input", dir], { env: { ...process.env, ...offscreen }, stdio: ["ignore", "pipe", "pipe"] });
-	let output = "";
-	for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output += data; });
-	t.after(() => child.kill());
-	const [code] = await once(child, "close");
-	assert.equal(code, 0, output);
+	await runQt(t, dir);
 });
 
 test("a sample ends when the helper that makes it does", { skip: !process.env.JUNE_TEST_QS, timeout: 30000 }, async t => {
