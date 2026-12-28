@@ -4,11 +4,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { Dispatch } from "../src/tools/dispatch.ts";
+import { createDispatchExtension, Dispatch, taskBody } from "../src/tools/dispatch.ts";
 import { Org } from "../src/tools/org.ts";
 import { OrgWrites } from "../src/tools/write.ts";
 import { CreatedTasks } from "../src/created.ts";
-import { request, body, idleHerdr, hasEmacs, removalFixture, liveContent, deployment } from "./dispatch-fixture.ts";
+import { OrgWorker } from "../src/org-worker.ts";
+import { TaskCommands } from "../src/task-commands.ts";
+import { createLogger } from "../src/runtime.ts";
+import { request, body, idleHerdr, hasEmacs, removalFixture, reassignFixture, liveContent, deployment } from "./dispatch-fixture.ts";
 
 test("queue cutoff and lookup use the Emacs schedule instant in a spring gap", { skip: !hasEmacs }, async (t) => {
 	const f = await removalFixture();
@@ -206,7 +209,9 @@ test("explicit deployment approval crosses the real resume and dispatcher prompt
 	for (const text of Object.values(deployment)) assert.ok(prompt.includes(text));
 	assert.match(prompt, /unless a scoped authorization above explicitly covers that action/);
 	assert.match(prompt, /general =DEPLOY= flag is off/);
-	assert.match(prompt, /system-wide activation and installation are forbidden/i);
+	assert.match(prompt, /replaces older manual-only, no-deploy, or system-activation gates only for those named operations/i);
+	assert.match(prompt, /Any deployment, activation, or system-wide installation outside the named targets, operations, and limits remains forbidden/i);
+	assert.doesNotMatch(prompt, /System-wide activation and installation are forbidden/i);
 	assert.doesNotMatch(prompt, /Deploying is allowed/);
 	assert.match(prompt, /Finish with LOOK/);
 	assert.doesNotMatch(prompt, /\{\{[A-Z]+\}\}/);
@@ -282,6 +287,193 @@ test("deployment approval refuses stale reads and invalid grants before saving",
 	const old = new Dispatch(new Org(f.root), f.config, async () => { throw new Error("unknown option --deployment"); });
 	await assert.rejects(old.resume({ ...resume, revision }, idleHerdr), /installed org-edit.*scoped deployment.*wrote nothing/i);
 	assert.equal(await readFile(f.project, "utf8"), original);
+});
+
+test("explicit deployment approval crosses org_queue_task, resident OrgWorker, and dispatcher brief for one run", { skip: !hasEmacs }, async (t) => {
+	const f = await reassignFixture();
+	t.after(f.cleanup);
+	await mkdir(f.options.env.JUNE_CONFIG_DIR, { recursive: true });
+	await writeFile(join(f.options.env.JUNE_CONFIG_DIR, "config.json"), JSON.stringify({ org: f.config.org }));
+	const rollout = {
+		target: "kit, cog, bot and gem (June rollout)",
+		actions: "Follow nixos-deploy: pull June, update the june flake input, switch kit, cog and bot, and install the APK on gem",
+		limits: "Check idle before restarting services and phone focus before installing; preserve gem data; do not touch unrelated hosts",
+	};
+	const cleanEnv = Object.fromEntries(Object.entries(f.options.env).filter(([, v]) => v !== undefined)) as NodeJS.ProcessEnv;
+	for (const k of ["HC_TERMINAL_ID", "CLAUDECODE", "PI_SESSION_ID"]) delete cleanEnv[k];
+	const worker = new OrgWorker({ log: createLogger({ sink: () => {} }), env: cleanEnv, timeoutMs: 20_000 });
+	t.after(() => worker.stop());
+	const commands = new TaskCommands(async (argv) => f.run(argv), worker);
+	const dispatch = new Dispatch(new Org(f.root), f.config, async (argv) => f.run(argv), commands);
+
+	// Ordinary queue without deployment stays forbidden from deploying or activating system-wide.
+	const plain = await dispatch.queue({
+		file: request.file, title: "Read-only audit", host: "kit", agents: ["pax"], review: true, key: "inst:plain-q",
+		body: taskBody({ reason: "Alex asked for an audit.", scope: "Inspect logs only.", checklist: ["Check logs"] }),
+	});
+	assert.equal(plain.written, true);
+	const emacsAt = (id: string, form: string) => execFileSync("emacs", ["-Q", "--batch", "-l", f.options.env.ORG_DISPATCH_EL!, "--eval",
+		`(progn (find-file ${JSON.stringify(f.project)}) (org-mode) (goto-char (org-find-property "ID" ${JSON.stringify(id)})) ${form})`,
+	], { ...f.options, env: { ...f.options.env, ORG_DISPATCH_PROMPTS: fileURLToPath(new URL("../org/prompts", import.meta.url)) } }).toString();
+	const render = (id: string) => emacsAt(id, '(princ (org-dispatch--render "task" (org-dispatch--task) (list (cons "DIALOG" ""))))');
+	const plainPrompt = render(plain.id);
+	assert.match(plainPrompt, /Do not deploy, activate, or install anything system-wide/);
+	assert.doesNotMatch(plainPrompt, /Scoped deployment authorization/);
+
+	// Queue with explicit deployment approval through the resident OrgWorker.
+	const queuedReq = {
+		file: request.file, title: "Install June everywhere", host: "kit", agents: ["pax"], dir: f.dir, review: true,
+		key: "inst:deploy-q", scheduled: "2036-01-02 05:00", deployment: rollout,
+		body: taskBody({
+			reason: "Alex asked for the combined June rollout everywhere.",
+			scope: "Integrate patches and follow nixos-deploy across kit, cog, bot and gem.",
+			checklist: ["Publish patches", "Switch kit, cog and bot and install gem APK"],
+		}),
+	};
+	const queued = await dispatch.queue(queuedReq);
+	assert.equal(queued.written, true);
+	const afterQueue = await readFile(f.project, "utf8");
+	assert.match(afterQueue, /^\* AUTO Install June everywhere\nSCHEDULED: <2036-01-02 [A-Za-z]+ 05:00>/m);
+	assert.doesNotMatch(afterQueue, /^:DEPLOY:/m);
+	assert.match(afterQueue, /^:SCOPED_DEPLOY: /m);
+	assert.match(afterQueue, /^:SCOPED_DEPLOY_SCOPE: +[0-9a-f]{64}$/m);
+	assert.match(afterQueue, /- June .*Scoped deployment approval recorded for the next dispatch/);
+
+	const prompt = render(queued.id);
+	assert.match(prompt, /Scoped deployment authorization for this run, already approved by Jon/);
+	for (const text of Object.values(rollout)) assert.ok(prompt.includes(text));
+	assert.match(prompt, /replaces older manual-only, no-deploy, or system-activation gates only for those named operations/i);
+	assert.match(prompt, /Any deployment, activation, or system-wide installation outside the named targets, operations, and limits remains forbidden/i);
+	assert.doesNotMatch(prompt, /Do not deploy, activate, or install anything system-wide/);
+	assert.doesNotMatch(prompt, /System-wide activation and installation are forbidden/i);
+	assert.doesNotMatch(prompt, /Deploying is allowed/);
+	assert.doesNotMatch(prompt, /\{\{[A-Z]+\}\}/);
+
+	// Reassigning or rescheduling a queued task keeps the deployment approval valid.
+	const revForEdit = async () => (await new Org(f.root).read(request.file, `id:${queued.id}`)).revision;
+	await dispatch.reschedule({ file: request.file, heading: `id:${queued.id}`, scheduled: "2036-01-03 06:30", revision: await revForEdit(), note: "Alex moved the rollout to Thursday.", key: "inst:deploy-resched" });
+	await dispatch.reassign({ file: request.file, heading: `id:${queued.id}`, agents: ["pi"], revision: await revForEdit(), note: "Alex asked pi to take the rollout.", key: "inst:deploy-reassign" });
+	assert.ok(render(queued.id).includes(rollout.actions));
+
+	// Tampering with bound fields fails closed before rendering a brief.
+	const intact = await readFile(f.project, "utf8");
+	for (const altered of [
+		intact.replace("Integrate patches and follow nixos-deploy", "Deploy unrelated host dot"),
+		intact.replace("Install June everywhere", "Install everything everywhere"),
+		intact.replace(/^:HOST: +kit$/m, ":HOST: cog"),
+		intact.replace(/^:DIR: .*$/m, ":DIR: /tmp"),
+		intact.replace(/^:JUNE_REQUEST: +inst:deploy-q$/m, ":JUNE_REQUEST: other-run"),
+		intact.replace(/^:SCOPED_DEPLOY_SCOPE:.*\n/m, ""),
+		intact.replace("switch kit, cog and bot", "switch dot too"),
+	]) {
+		await writeFile(f.project, altered);
+		assert.throws(() => render(queued.id), /scoped deployment/i);
+	}
+	await writeFile(f.project, intact);
+
+	// Replay with identical request writes nothing; reusing the key with different deployment fails.
+	assert.equal((await dispatch.queue(queuedReq)).written, false);
+	assert.equal(await readFile(f.project, "utf8"), intact);
+	await assert.rejects(
+		dispatch.queue({ ...queuedReq, deployment: { ...rollout, target: "dot too" } }),
+		/request key reused with different content/,
+	);
+
+	// Claiming consumes the one-run grant; a later replay cannot regrant it, and a plain resume has deployment off.
+	emacsAt(queued.id, '(org-dispatch--claim (org-dispatch--task) nil nil)');
+	const claimed = await readFile(f.project, "utf8");
+	assert.doesNotMatch(claimed, /^:SCOPED_DEPLOY/m);
+	f.run(["org-edit", "todo", f.project, `id:${queued.id}`, "LOOK"]);
+	const afterLook = await readFile(f.project, "utf8");
+	assert.equal((await dispatch.queue(queuedReq)).written, false);
+	assert.equal(await readFile(f.project, "utf8"), afterLook, "replay after completion cannot regrant deployment");
+	await dispatch.resume({ file: request.file, heading: `id:${queued.id}`, expected: "LOOK", host: "kit", note: "Alex asked for a read-only follow-up.", key: "inst:deploy-followup" }, idleHerdr);
+	assert.match(render(queued.id), /Do not deploy, activate, or install anything system-wide/);
+	assert.doesNotMatch(render(queued.id), /Scoped deployment authorization/);
+});
+
+test("queued deployment approval fails closed on invalid grants, agent review, workers, and older org-edit", { skip: !hasEmacs }, async (t) => {
+	const f = await removalFixture();
+	t.after(f.cleanup);
+	await mkdir(f.options.env.JUNE_CONFIG_DIR, { recursive: true });
+	await writeFile(join(f.options.env.JUNE_CONFIG_DIR, "config.json"), JSON.stringify({ org: f.config.org }));
+	const original = await readFile(f.project, "utf8");
+	const base = { ...request, body, key: "inst:bad-deploy", deployment };
+
+	// Invalid deployment fields in TypeScript and CLI.
+	for (const field of ["target", "actions", "limits"] as const) {
+		for (const bad of ["", "   ", "two\nlines", "x\ry", "x\ty", "x".repeat(4001)]) {
+			await assert.rejects(f.dispatch.queue({ ...base, deployment: { ...deployment, [field]: bad } }), /deployment/);
+			assert.equal(await readFile(f.project, "utf8"), original);
+		}
+	}
+	await assert.rejects(f.dispatch.queue({ ...base, review: "agent" }), /agent review/);
+	assert.equal(await readFile(f.project, "utf8"), original);
+
+	// Exercise the CLI boundary directly: malformed deployment, null deployment, missing Scope, agent review, worker caller.
+	const cliSpec = (extra: Record<string, unknown>) => JSON.stringify({
+		request: "cli:bad", host: "kit", agent: "pi", title: "Deploy check", body, deployment, ...extra,
+	});
+	const stderrOf = (fn: () => void): string => {
+		try {
+			fn();
+		} catch (error) {
+			return String((error as { stderr?: string }).stderr ?? "");
+		}
+		assert.fail("expected CLI command to fail");
+	};
+	for (const [extra, pattern] of [
+		[{ deployment: null }, /scoped deployment needs only target, actions and limits/],
+		[{ deployment: {} }, /scoped deployment needs only target, actions and limits/],
+		[{ deployment: { target: "a", actions: "b", limits: "c", extra: "d" } }, /scoped deployment needs only target, actions and limits/],
+		[{ deployment: { ...deployment, actions: "line1\nline2" } }, /scoped deployment needs only target, actions and limits/],
+		[{ review: "agent" }, /cannot be combined with agent review/],
+		[{ body: "No Scope section here." }, /one non-empty Scope section/],
+	] as const) {
+		assert.match(stderrOf(() => f.run(["org-edit", "queue-task", "--deployment", f.project, cliSpec(extra)])), pattern);
+		assert.equal(await readFile(f.project, "utf8"), original);
+	}
+	// Passing --deployment without a deployment field in JSON fails closed.
+	assert.match(
+		stderrOf(() => f.run(["org-edit", "queue-task", "--deployment", f.project, JSON.stringify({ request: "cli:missing", host: "kit", agent: "pi", title: "Deploy check", body })])),
+		/scoped deployment needs target, actions and limits/,
+	);
+	assert.equal(await readFile(f.project, "utf8"), original);
+	// A coding worker (HC_TERMINAL_ID + PI_SESSION_ID) cannot grant deployment approval via queue-task.
+	const edit = fileURLToPath(new URL("../org/edit/org-edit", import.meta.url));
+	assert.match(
+		stderrOf(() => execFileSync("bash", [edit, "queue-task", "--deployment", f.project, cliSpec({})], {
+			...f.options, env: { ...f.options.env, HC_TERMINAL_ID: "t99", PI_SESSION_ID: "sess-1" },
+		})),
+		/coding worker cannot grant deployment approval/,
+	);
+	assert.equal(await readFile(f.project, "utf8"), original);
+
+	// Older org-edit without --deployment support fails closed before writing.
+	const old = new Dispatch(new Org(f.root), f.config, async () => { throw new Error("Not a writable agenda file: --deployment"); });
+	await assert.rejects(old.queue(base), /installed org-edit cannot carry scoped deployment approval.*wrote nothing/i);
+	assert.equal(await readFile(f.project, "utf8"), original);
+
+	// Tool definition exposes deployment on org_queue_task and forwards it through queue-task --deployment.
+	const seen: string[][] = [];
+	const ext = createDispatchExtension(f.config, new Org(f.root), idleHerdr, "inst", async (argv) => {
+		seen.push([...argv]);
+		return argv[0] === "org-edit" ? f.run(argv) : "";
+	});
+	const queueTool = ext.tools?.find((tool) => tool.name === "org_queue_task")!;
+	assert.ok(queueTool, "org_queue_task tool is registered");
+	await queueTool.execute({
+		file: request.file, title: "Tool deploy check", reason: "Alex asked to deploy.",
+		scope: "Roll out the named target.", checklist: ["Deploy and verify"],
+		host: "kit", agent: "pi", deployment,
+	}, {
+		taskId: "42", conversationId: "1", now: () => Date.now(),
+		commit: async () => undefined, memo: async (_k: string, v: string) => v,
+	} as never, {} as never);
+	assert.equal(seen[0]?.[0], "org-edit");
+	assert.equal(seen[0]?.[1], "queue-task");
+	assert.equal(seen[0]?.[2], "--deployment");
+	assert.match(await readFile(f.project, "utf8"), /^:SCOPED_DEPLOY: /m);
 });
 
 test("June-created TODO ownership survives real resume, repeated runs and completion without claiming reused tasks", { skip: !hasEmacs }, async (t) => {

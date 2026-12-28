@@ -61,6 +61,8 @@ export type QueueRequest = {
 	key: string;
 	/** When the dispatcher may start it, as org-edit date takes it, such as `2026-11-07 09:30` or `fri 9:30`; unset starts now. */
 	scheduled?: string;
+	/** Explicit deployment approval for the next dispatch only. */
+	deployment?: ScopedApproval;
 };
 
 /** The agents June may choose for a task: `dispatch.agents`, or her default agent alone. */
@@ -128,6 +130,14 @@ export function hostFor(host: string, names: readonly string[], roster: readonly
 	return hosts.includes(first) ? first : host;
 }
 
+function checkScopedApproval(field: "liveContent" | "deployment", approval: ScopedApproval): void {
+	for (const key of ["target", "actions", "limits"] as const) {
+		const value = typeof approval === "object" && approval !== null ? approval[key] : undefined;
+		if (typeof value !== "string" || !value.trim() || value.length > 4000 || /\p{Cc}/u.test(value))
+			throw new Error(`${field}.${key} must be one non-empty line, at most 4000 characters`);
+	}
+}
+
 export function checkRequest(request: QueueRequest, dispatch: Config["dispatch"], roster: readonly Card[] = []): void {
 	const { hosts } = dispatch;
 	if (!hosts.includes(request.host)) throw new Error(`June may queue only for ${hosts.join(", ")}; ${request.host} has no dispatcher she may use`);
@@ -144,6 +154,10 @@ export function checkRequest(request: QueueRequest, dispatch: Config["dispatch"]
 		throw new Error("dir is an absolute or ~/ path");
 	if (request.scheduled !== undefined && (/[\n\r<>\[\]]/.test(request.scheduled) || request.scheduled.trim() === ""))
 		throw new Error("scheduled is one line, such as 2026-11-07 09:30 or fri 9:30, without brackets");
+	if (request.deployment !== undefined) {
+		checkScopedApproval("deployment", request.deployment);
+		if (request.review === "agent") throw new Error("Scoped deployment approval cannot be combined with agent review");
+	}
 }
 
 export type TaskParts = { reason: string; scope: string; checklist: readonly string[] };
@@ -380,12 +394,16 @@ export class Dispatch {
 		const host = hostFor(request.host, names, roster, this.#config.dispatch.hosts);
 		const { file: _, key, ...rest } = request;
 		const spec = { ...rest, host };
-		const result = await this.#commands.author<{ written: boolean; id: string; heading: string; scheduled?: string }>(
-			"queue-task", path, JSON.stringify({
-				...spec, request: key, defaultAgent: this.#config.dispatch.agent ?? "pi",
-				...(owners.length ? { ownerAgents: owners } : {}),
-			}),
-		);
+		const payload = JSON.stringify({
+			...spec, request: key, defaultAgent: this.#config.dispatch.agent ?? "pi",
+			...(owners.length ? { ownerAgents: owners } : {}),
+		});
+		const args = request.deployment !== undefined ? ["queue-task", "--deployment", path, payload] : ["queue-task", path, payload];
+		const result = await this.#commands.author<{ written: boolean; id: string; heading: string; scheduled?: string }>(...args).catch((error: Error) => {
+			if (request.deployment !== undefined && /Not a writable agenda file: --deployment/i.test(error.message))
+				throw new Error(`The installed org-edit cannot carry scoped deployment approval when queueing a task yet and wrote nothing. ${user()} needs to update June's checkout and restart june-host.service (or update June's Nix input and activate) on the editing and launching hosts. Keep the deployment approval intact and queue the task after activation.`, { cause: error });
+			throw error;
+		});
 		return { file: this.#org.rel(path), ...result, ...(host !== request.host ? { host, movedFrom: request.host } : {}) };
 	}
 
@@ -485,11 +503,7 @@ export class Dispatch {
 		for (const field of ["liveContent", "deployment"] as const) {
 			const approval = request[field];
 			if (approval === undefined || (field === "liveContent" && approval === "none")) continue;
-			for (const key of ["target", "actions", "limits"] as const) {
-				const value = typeof approval === "object" && approval !== null ? approval[key] : undefined;
-				if (typeof value !== "string" || !value.trim() || value.length > 4000 || /\p{Cc}/u.test(value))
-					throw new Error(`${field}.${key} must be one non-empty line, at most 4000 characters`);
-			}
+			checkScopedApproval(field, approval as ScopedApproval);
 		}
 		if (request.deployment !== undefined) {
 			if (!request.revision) throw new Error("Scoped deployment approval needs the fresh revision from org_read_task");
@@ -819,6 +833,11 @@ export function createDispatchExtension(
 		minItems: 1,
 		description: `Preferred way to assign clankers: ordered list of clanker slugs (from your team section / clankers_status) or fallback harness names (${agents.join(", ")}), written as :AGENTS:. The dispatcher picks the first free candidate on launch (unless a later one would lose quota at a reset within hours) and uses the rest for handoff. Use your judgment to pick suitable clankers proactively unless ${user()} names one; set host to match your first-choice clanker's host. ${fallback}`,
 	}));
+	const deploymentParameter = () => opt(obj({
+		target: str({ description: "Exact approved hosts, services, apps/devices, or other deployment targets and the change to roll out" }),
+		actions: str({ description: "Only the deployment, activation, installation, and verification steps the user explicitly approved (such as nixos-deploy switches or APK installs), including targeted rollback if approved" }),
+		limits: str({ description: "Approved conditions, preserved state, rollback requirements, and exclusions; anything outside the named targets and actions stays forbidden" }),
+	}, { description: "Only explicit user approval for this dispatch. Each field is one line, at most 4000 characters. Keep credentials out." }));
 	// Say what the dispatcher could run but June may not choose, so she gives one accurate answer instead of a workaround.
 	const disabled = disabledAgents(config.dispatch);
 	const agentNote = disabled.length === 0
@@ -865,7 +884,7 @@ export function createDispatchExtension(
 			}),
 			defineTool({
 				name: "org_queue_task",
-				description: `Queue new work for an unattended agent: write a new AUTO heading, its host (${hosts.join(", ")}) and agent in its property drawer, into an Org agenda file. The dispatcher on that host launches it, and this tool starts the one on this host right away, and the agent ends at LOOK for review by you or the user unless review is explicitly waived. You then follow it: a [follow] message tells you when it fails to launch, blocks, holds, or finishes. Search for an existing task and use org_projects to find its project first. If no project fits, use org_create_project before queueing. The tool writes the body from reason, scope, and checklist. If it refuses the file, tell ${user()} why and ask how to proceed; never get around a refusal by queueing in another file. To start it later, pass scheduled: the dispatcher already honours SCHEDULED, and this writes it with the task. Never queue first and set the date afterward with org_set_date, since the dispatcher may launch it in between; for an existing task, set the date while it is still TODO, LOOK, or HOLD, then use org_resume_task.${agentNote}`,
+				description: `Queue new work for an unattended agent: write a new AUTO heading, its host (${hosts.join(", ")}) and agent in its property drawer, into an Org agenda file. The dispatcher on that host launches it, and this tool starts the one on this host right away, and the agent ends at LOOK for review by you or the user unless review is explicitly waived. You then follow it: a [follow] message tells you when it fails to launch, blocks, holds, or finishes. Search for an existing task and use org_projects to find its project first. If no project fits, use org_create_project before queueing. The tool writes the body from reason, scope, and checklist. If it refuses the file, tell ${user()} why and ask how to proceed; never get around a refusal by queueing in another file. To start it later, pass scheduled: the dispatcher already honours SCHEDULED, and this writes it with the task. Never queue first and set the date afterward with org_set_date, since the dispatcher may launch it in between; for an existing task, set the date while it is still TODO, LOOK, or HOLD, then use org_resume_task. Deployment is off by default: without deployment, the dispatcher brief forbids deploying, activating, or installing anything system-wide, even if scope mentions a rollout. Only when ${user()} explicitly asks to deploy, switch, activate, or install something in this new task, pass deployment with the exact target, actions, and limits; this grant covers only the next dispatch, leaves the general DEPLOY flag off, authorizes only those named targets and operations (including NixOS switches or installs when explicitly approved there), and keeps anything outside them forbidden. Cannot be combined with review "agent". Omit deployment on ordinary tasks.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org file under ~/org, usually the project's <project>.org" }),
 					title: str({ description: "Concise verb-led heading title, without keyword or tags" }),
@@ -877,8 +896,9 @@ export function createDispatchExtension(
 					agents: agentsParameter(),
 					dir: opt(str({ description: "Existing working directory override, usually one of the project's local repository links. Omit for one-offs without a checkout: the dispatcher uses the project directory" })),
 					shareDir: opt(bool({ description: "true only when the agent never writes in its directory: a read-only review, audit or research, or work done in its own git worktree or copy elsewhere. It then runs beside other tasks in the same checkout instead of waiting for them, and holds no one up. Leave it unset for a task that edits, builds, commits or runs tests there. Agent review always holds the directory" })),
-review: opt(union([bool(), lit("agent")], { description: `Default true: the agent stops at LOOK for ${user()}'s review, including read-only lookups you will review yourself. "agent" only when ${user()} asks for agent review: when the agent finishes at LOOK, the dispatcher starts an independent agent review of its exact commit, sends in-scope fixes back to the same agent, and brings the task to ${user()} only for named human checks or a decision; it needs a Git repository. Set false only when ${user()} explicitly waives review` })),
+					review: opt(union([bool(), lit("agent")], { description: `Default true: the agent stops at LOOK for ${user()}'s review, including read-only lookups you will review yourself. "agent" only when ${user()} asks for agent review: when the agent finishes at LOOK, the dispatcher starts an independent agent review of its exact commit, sends in-scope fixes back to the same agent, and brings the task to ${user()} only for named human checks or a decision; it needs a Git repository. Set false only when ${user()} explicitly waives review` })),
 					scheduled: opt(str({ description: `Only when ${user()} wants it to start later: the earliest start, in the Org zone as the dispatcher reads it, as a date (2026-11-07, today, tomorrow, fri, +2d; a weekday name is the next one, never today) and optional time (09:30). Omit to start now. It goes into the heading before the file is saved, so the task cannot launch early; a time already past is refused` })),
+					deployment: deploymentParameter(),
 				}),
 				// Idempotent by key: a rerun after a restart finds the heading it wrote.
 				replay: "safe",
@@ -985,7 +1005,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the agen
 			}),
 			defineTool({
 				name: "org_resume_task",
-				description: `When the user explicitly asks to start or resume an existing task, change TODO, LOOK, or HOLD to AUTO through org-edit. Read the whole task first. Preserve its ID, scope, history, directory, and schedule; record the user's instruction in its LOGBOOK, require review, leave deployment off by default, and select one host. When the user explicitly approves deployment and asks you to resume, pass deployment with the exact targets, approved actions and limits and the fresh revision from org_read_task. You may use explicit approval already recorded for the same unchanged work, after checking the task and its LOGBOOK for later restrictions. The note records the user's approval and any older deploy gate it supersedes. This grant is for the next dispatch only, covers only the named operations and permits no system-wide activation or installation. Omit deployment on ordinary resumes. It cannot be combined with live-content approval. For explicitly approved live content work, pass liveContent with the exact target, allowed actions and limits, plus the fresh revision from org_read_task. This permits only those content operations, never a theme/plugin deploy, database push, system activation or install. The note must record the user's approval and identify any older production/manual-only gate it supersedes. Existing approval is retained only for unchanged ID, title, directory and Scope, and needs a fresh revision on each new resume; omit liveContent to retain it or pass none to revoke it. Re-read all scope, checklist and LOGBOOK changes before retaining approval; material changes elsewhere need renewed confirmation. Changed scope or malformed approval is refused, never broadened silently. Do not ask again for approval already given for unchanged work. No approval is inferred from AUTO, a HOLD question, or a review verdict. Refuse an active agent or an unconfirmed stop. To switch a running task, use org_stop_task first, never raw terminal keys or manual state edits; re-read after its confirmed stop, then pass the requested agent here. Start this host's dispatcher and follow the task, including another run after LOOK. Never create a duplicate task to resume work. To resume it later rather than now, first set its SCHEDULED with org_set_date while it is still TODO, LOOK, or HOLD, then resume: the dispatcher holds it until then. To correct a task that is already AUTO, use org_reschedule_task for its start or org_reassign_task for its agent instead of resuming it. When ${user()} wants it to wait for other tasks, pass their IDs in depends: org-edit adds them to :DEPENDS: in the same save that sets AUTO, after refusing missing or duplicate IDs, the task itself, and cycles, so it never launches early. The dispatcher then launches it only once every prerequisite is DONE, never at LOOK, and waiting costs nothing. Edges the task already has are kept. To remove selected edges, first use org_remove_dependencies, which pauses AUTO at HOLD; re-read Scope and what its LOGBOOK says and resolve any prose gates before resuming.${agentNote}`,
+				description: `When the user explicitly asks to start or resume an existing task, change TODO, LOOK, or HOLD to AUTO through org-edit. Read the whole task first. Preserve its ID, scope, history, directory, and schedule; record the user's instruction in its LOGBOOK, require review, leave deployment off by default, and select one host. When the user explicitly approves deployment and asks you to resume, pass deployment with the exact targets, approved actions and limits and the fresh revision from org_read_task. You may use explicit approval already recorded for the same unchanged work, after checking the task and its LOGBOOK for later restrictions. The note records the user's approval and any older deploy gate it supersedes. This grant is for the next dispatch only, leaves the general DEPLOY flag off, covers only the named targets and operations (including NixOS switches or installs when explicitly approved there), and keeps any deployment, activation, or system-wide installation outside them forbidden. Omit deployment on ordinary resumes. It cannot be combined with live-content approval. For explicitly approved live content work, pass liveContent with the exact target, allowed actions and limits, plus the fresh revision from org_read_task. This permits only those content operations, never a theme/plugin deploy, database push, system activation or install. The note must record the user's approval and identify any older production/manual-only gate it supersedes. Existing approval is retained only for unchanged ID, title, directory and Scope, and needs a fresh revision on each new resume; omit liveContent to retain it or pass none to revoke it. Re-read all scope, checklist and LOGBOOK changes before retaining approval; material changes elsewhere need renewed confirmation. Changed scope or malformed approval is refused, never broadened silently. Do not ask again for approval already given for unchanged work. No approval is inferred from AUTO, a HOLD question, or a review verdict. Refuse an active agent or an unconfirmed stop. To switch a running task, use org_stop_task first, never raw terminal keys or manual state edits; re-read after its confirmed stop, then pass the requested agent here. Start this host's dispatcher and follow the task, including another run after LOOK. Never create a duplicate task to resume work. To resume it later rather than now, first set its SCHEDULED with org_set_date while it is still TODO, LOOK, or HOLD, then resume: the dispatcher holds it until then. To correct a task that is already AUTO, use org_reschedule_task for its start or org_reassign_task for its agent instead of resuming it. When ${user()} wants it to wait for other tasks, pass their IDs in depends: org-edit adds them to :DEPENDS: in the same save that sets AUTO, after refusing missing or duplicate IDs, the task itself, and cycles, so it never launches early. The dispatcher then launches it only once every prerequisite is DONE, never at LOOK, and waiting costs nothing. Edges the task already has are kept. To remove selected edges, first use org_remove_dependencies, which pauses AUTO at HOLD; re-read Scope and what its LOGBOOK says and resolve any prose gates before resuming.${agentNote}`,
 				parameters: obj({
 					file: str({ description: "Org agenda file under ~/org" }),
 					heading: str({ description: "Exact title or id:UUID, as org_read_task accepts" }),
@@ -995,11 +1015,7 @@ review: opt(union([bool(), lit("agent")], { description: `Default true: the agen
 					note: str({ description: `One line recording ${user()}'s request and any answer or revised scope, naming ${user()} rather than writing you` }),
 					depends: opt(arr(str(), { description: "id:UUID of existing Org tasks that must be DONE before this one launches, read with org_read_task first; added to any it already has" })),
 					revision: opt(str({ description: "Exact org_read_task revision; required for scoped deployment and for granting, retaining or revoking scoped live-content approval" })),
-					deployment: opt(obj({
-						target: str({ description: "Exact approved host, user service, app/device or other deployment targets and the change to roll out" }),
-						actions: str({ description: "Only the deployment steps and verification the user approved, including targeted rollback if approved" }),
-						limits: str({ description: "Approved conditions, preserved state and rollback requirements. No system-wide activation or installation" }),
-					}, { description: "Only explicit user approval for this dispatch. Each field is one line, at most 4000 characters. Keep credentials out." })),
+					deployment: deploymentParameter(),
 					liveContent: opt(union([lit("none"), obj({
 						target: str({ description: "Exact live site and named page/content/templates; no credentials" }),
 						actions: str({ description: "Only the content reads/writes, backups, targeted rollback, CSS/cache and verification the user approved" }),

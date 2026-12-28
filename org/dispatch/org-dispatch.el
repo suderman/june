@@ -1402,19 +1402,24 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
               (t (list :problem (format "no %s, and the default %s is not one of %s"
                                         property default (string-join known ", ")))))))))
 
+(defun org-dispatch--validate-scoped-approval (grant kind)
+  "Validate bounded KIND of approval GRANT alist and return it."
+  (unless (and (listp grant) (= (length grant) 3) (seq-every-p #'consp grant)
+               (seq-every-p (lambda (key)
+                              (let ((value (alist-get key grant)))
+                                (and (stringp value) (<= (length value) 4000)
+                                     (not (string-empty-p (string-trim value)))
+                                     (not (string-match-p "[[:cntrl:]]" value)))))
+                            '(target actions limits)))
+    (error "%s needs only target, actions and limits, each one non-empty line of at most 4000 characters" kind))
+  grant)
+
 (defun org-dispatch--parse-scoped-approval (text kind)
   "Read a bounded KIND of approval from JSON TEXT."
-  (let ((grant (condition-case nil (json-parse-string text :object-type 'alist)
-                 (error (error "invalid %s JSON" kind)))))
-    (unless (and (listp grant) (= (length grant) 3) (seq-every-p #'consp grant)
-                 (seq-every-p (lambda (key)
-                               (let ((value (alist-get key grant)))
-                                 (and (stringp value) (<= (length value) 4000)
-                                      (not (string-empty-p (string-trim value)))
-                                      (not (string-match-p "[[:cntrl:]]" value)))))
-                             '(target actions limits)))
-      (error "%s needs only target, actions and limits, each one non-empty line of at most 4000 characters" kind))
-    grant))
+  (org-dispatch--validate-scoped-approval
+   (condition-case nil (json-parse-string text :object-type 'alist)
+     (error (error "invalid %s JSON" kind)))
+   kind))
 
 (defun org-dispatch--approval-scope (kind &rest bindings)
   "Bind KIND of approval to this task, its unique Scope and any extra BINDINGS."
@@ -1436,12 +1441,13 @@ heading, else in #+FILETAGS, else DEFAULT. Return (:value V :fill BOOL) or
 
 (defun org-dispatch--deployment-scope (grant)
   "Bind GRANT to the queued request, assignment and approved scope."
-  (org-dispatch--approval-scope
-   "scoped deployment" buffer-file-name
-   (or (org-entry-get nil "DIR") (org-dispatch--project-dir buffer-file-name))
-   (org-entry-get nil "HOST") (org-entry-get nil "BRANCH")
-   (org-entry-get nil "JUNE_REQUEST")
-   (vector (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))))
+  (let ((file (file-truename buffer-file-name)))
+    (org-dispatch--approval-scope
+     "scoped deployment" file
+     (or (org-entry-get nil "DIR") (org-dispatch--project-dir file))
+     (org-entry-get nil "HOST") (org-entry-get nil "BRANCH")
+     (org-entry-get nil "JUNE_REQUEST")
+     (vector (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant)))))
 
 (defun org-dispatch--scoped-deploy (live-content)
   "Return the queued deployment approval, or signal an invalid grant."
@@ -2262,7 +2268,7 @@ is unknown."
             (let ((grant (plist-get task :scoped-deploy)))
               (format (concat "- Scoped deployment authorization for this run, already approved by Jon.\n"
                               "  - Target: %s\n  - Allowed deployment operations: %s\n  - Limits: %s\n"
-                              "  - Use this approval for the named operations while the general =DEPLOY= flag is off. It replaces older manual-only or deploy-flag gates for those operations. Follow later restrictions and stop if the approved scope or conditions change. System-wide activation and installation are forbidden.")
+                              "  - Use this approval only for the named targets and operations while the general =DEPLOY= flag is off. It replaces older manual-only, no-deploy, or system-activation gates only for those named operations. Follow later restrictions and stop if the approved scope or conditions change. Any deployment, activation, or system-wide installation outside the named targets, operations, and limits remains forbidden.")
                       (alist-get 'target grant) (alist-get 'actions grant) (alist-get 'limits grant))))
            ((plist-get task :live-content)
             (let ((grant (plist-get task :live-content)))

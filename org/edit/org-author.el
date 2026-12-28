@@ -189,99 +189,124 @@ after it, so a rerun of a killed command can tell what happened."
   (or (alist-get 'agents spec) (alist-get 'ownerAgents spec)))
 
 (defun org-edit-queue-task ()
-  "Queue an AUTO heading once per request and file, with its initial start."
-  (org-author--file
-   "queue-task"
-   (lambda (spec path root)
-     (let* ((request (org-author--request spec))
-            ;; Keep the old JUNE_REQUEST field for dispatch. The ID still finds
-            ;; this creation after a later resume replaces JUNE_REQUEST.
-            (id (org-dispatch--plan-id (file-relative-name path root)
-                                       (concat "queue:" request)))
-            ;; Defaults and current roster ownership resolve the first write.
-            ;; Their later changes do not change an otherwise identical request.
-            (fingerprint (org-author--fingerprint
-                          (assq-delete-all 'ownerAgents
-                                           (assq-delete-all 'defaultAgent (copy-sequence spec)))))
-            (recorded (org-author--recorded "queue-task" spec fingerprint path))
-            (owned (org-find-property "ID" id))
-            (existing (or owned (org-find-property "JUNE_REQUEST" request))))
-       (cond
-        (recorded
-         (if owned
-             (progn (goto-char owned) (org-author--queue-result id :false))
-           ;; Queued once and since removed from the file: never queue it again.
-           `((id . ,id) (written . :false) (heading . ,(concat "AUTO " (plist-get recorded :title))))))
-        (existing
-         (goto-char existing)
-         ;; Without the fingerprint saved at queue time, nothing records the
-         ;; original request: later Org edits can make the task look like
-         ;; another request. Refuse before any write, and do not queue anew.
-         (unless (org-entry-get nil "JUNE_QUEUE_HASH")
-           (error "cannot verify request key: task %s has no request fingerprint (an older queue or a resume), so its original request is unknown; nothing was written. Read that task instead of queueing it again"
-                  (org-entry-get nil "ID")))
-         (unless owned (error "request key belongs to a different Org operation"))
-         (org-author--check-replay "JUNE_QUEUE_HASH" fingerprint)
-         (org-author--queue-result (org-entry-get nil "ID") :false))
-        (t
-         (let* ((title (org-author--title spec))
-                (body (string-trim (or (alist-get 'body spec) "")))
-                (host (alist-get 'host spec))
-                (agent (org-author--queue-agent spec))
-                (agents (org-author--queue-agents spec))
-                (dir (alist-get 'dir spec))
-                (review (alist-get 'review spec t))
-                (share (alist-get 'shareDir spec))
-                (when (alist-get 'scheduled spec))
-                (stamp (and when (org-edit--stamp (org-dispatch--plan-line when "scheduled"))))
-                (case-fold-search nil))
-           (unless (member host org-dispatch-hosts) (error "Unknown host %s" host))
-           (if agents
-               (unless (and (listp agents)
-                            (seq-every-p (lambda (name)
-                                           (and (stringp name) (string-match-p "\\`[a-z0-9-]+\\'" name)))
-                                         agents))
-                 (error "agents must be a list of roster agent or harness names"))
-             (unless (and (member agent org-dispatch-agents) (member agent org-dispatch-launchable))
-               (error "Unknown agent %s" agent)))
-           (unless (or (memq review '(t :false)) (equal review "agent"))
-             (error "review must be a boolean or \"agent\""))
-           (unless (memq share '(nil t :false)) (error "shareDir must be a boolean"))
-           (when dir
-             (org-dispatch--plan-line dir "dir")
-             (unless (and (or (file-name-absolute-p dir) (string-prefix-p "~/" dir))
-                          (file-directory-p (expand-file-name dir)))
-               (error "dir is not an existing absolute or ~/ directory")))
-           (when (string-match-p "^\\*[ \t]\\|^[ \t]*:\\(?:PROPERTIES\\|END\\):" body)
-             (error "The body must not contain a first-level heading or property drawer"))
-           (when stamp
-             (unless (string-match-p "\\`<[0-9-]+ [[:alpha:]]\\{2,3\\}\\(?: [0-9][0-9]:[0-9][0-9]\\)?>\\'" stamp)
-               (error "scheduled is a date and optional start time, without a range or repeater; %s gives %s" when stamp))
-             (unless (> (org-dispatch--stamp-time stamp) (float-time))
-               (error "scheduled %s has already passed in the Org zone; omit scheduled to start now, or choose a later time" stamp)))
-           (goto-char (point-min))
-           (let ((first (re-search-forward "^\\* " nil t)))
-             (goto-char (if first (match-beginning 0) (point-max)))
-             (let ((end (point)))
-               (skip-chars-backward "\n")
-               (delete-region (point) end))
-             ;; A file without any headings historically receives two newlines
-             ;; even when empty. Keep queue's existing text layout.
-             (unless (and first (bobp)) (insert "\n\n"))
-             (let ((start (point)))
-               (insert (format "* AUTO %s\n%s:PROPERTIES:\n:ID: %s\n%s\n:HOST: %s\n:JUNE_REQUEST: %s\n%s%s%s:END:\n%s"
-                               title (if stamp (concat "SCHEDULED: " stamp "\n") "") id
-                               (if agents (concat ":AGENTS: " (string-join agents " ")) (concat ":AGENT: " agent))
-                               host request (if dir (concat ":DIR: " dir "\n") "")
-                               (if (eq share t) ":SHARE_DIR: yes\n" "")
-                               (cond ((eq review :false) ":REVIEW: no\n")
-                                     ((equal review "agent") ":REVIEW: agent\n")
-                                     (t ""))
-                               (if (string-empty-p body) "" (concat body "\n"))))
-               (when first (insert "\n"))
-               (goto-char start)
-               (org-author--record :id id :title title)
-               (org-author--queue-result id t))))))))))
+  "Queue an AUTO heading once per request and file, with its initial start.
+Accepts an optional leading --deployment flag so callers fail closed against an
+older org-edit before writing when scoped deployment approval is requested."
+  (let ((require-deployment (equal (car command-line-args-left) "--deployment")))
+    (when require-deployment (pop command-line-args-left))
+    (org-author--file
+     "queue-task"
+     (lambda (spec path root)
+       (let* ((has-deployment (assq 'deployment spec))
+              (deployment-grant
+               (when has-deployment
+                 (org-dispatch--validate-scoped-approval (cdr has-deployment) "scoped deployment")))
+              (request (org-author--request spec))
+              ;; Keep the old JUNE_REQUEST field for dispatch. The ID still finds
+              ;; this creation after a later resume replaces JUNE_REQUEST.
+              (id (org-dispatch--plan-id (file-relative-name path root)
+                                         (concat "queue:" request)))
+              ;; Defaults and current roster ownership resolve the first write.
+              ;; Their later changes do not change an otherwise identical request.
+              (fingerprint (org-author--fingerprint
+                            (assq-delete-all 'ownerAgents
+                                             (assq-delete-all 'defaultAgent (copy-sequence spec)))))
+              (recorded (org-author--recorded "queue-task" spec fingerprint path))
+              (owned (org-find-property "ID" id))
+              (existing (or owned (org-find-property "JUNE_REQUEST" request))))
+         (when (and require-deployment (not deployment-grant))
+           (error "scoped deployment needs target, actions and limits"))
+         (when (and deployment-grant (org-edit--worker-p))
+           (error "a coding worker cannot grant deployment approval"))
+         (cond
+          (recorded
+           (if owned
+               (progn (goto-char owned) (org-author--queue-result id :false))
+             ;; Queued once and since removed from the file: never queue it again.
+             `((id . ,id) (written . :false) (heading . ,(concat "AUTO " (plist-get recorded :title))))))
+          (existing
+           (goto-char existing)
+           ;; Without the fingerprint saved at queue time, nothing records the
+           ;; original request: later Org edits can make the task look like
+           ;; another request. Refuse before any write, and do not queue anew.
+           (unless (org-entry-get nil "JUNE_QUEUE_HASH")
+             (error "cannot verify request key: task %s has no request fingerprint (an older queue or a resume), so its original request is unknown; nothing was written. Read that task instead of queueing it again"
+                    (org-entry-get nil "ID")))
+           (unless owned (error "request key belongs to a different Org operation"))
+           (org-author--check-replay "JUNE_QUEUE_HASH" fingerprint)
+           (org-author--queue-result (org-entry-get nil "ID") :false))
+          (t
+           (let* ((title (org-author--title spec))
+                  (body (string-trim (or (alist-get 'body spec) "")))
+                  (host (alist-get 'host spec))
+                  (agent (org-author--queue-agent spec))
+                  (agents (org-author--queue-agents spec))
+                  (dir (alist-get 'dir spec))
+                  (review (alist-get 'review spec t))
+                  (share (alist-get 'shareDir spec))
+                  (when (alist-get 'scheduled spec))
+                  (stamp (and when (org-edit--stamp (org-dispatch--plan-line when "scheduled"))))
+                  (case-fold-search nil))
+             (unless (member host org-dispatch-hosts) (error "Unknown host %s" host))
+             (if agents
+                 (unless (and (listp agents)
+                              (seq-every-p (lambda (name)
+                                             (and (stringp name) (string-match-p "\\`[a-z0-9-]+\\'" name)))
+                                           agents))
+                   (error "agents must be a list of roster agent or harness names"))
+               (unless (and (member agent org-dispatch-agents) (member agent org-dispatch-launchable))
+                 (error "Unknown agent %s" agent)))
+             (unless (or (memq review '(t :false)) (equal review "agent"))
+               (error "review must be a boolean or \"agent\""))
+             (when (and deployment-grant (equal review "agent"))
+               (error "scoped deployment approval cannot be combined with agent review"))
+             (unless (memq share '(nil t :false)) (error "shareDir must be a boolean"))
+             (when dir
+               (org-dispatch--plan-line dir "dir")
+               (unless (and (or (file-name-absolute-p dir) (string-prefix-p "~/" dir))
+                            (file-directory-p (expand-file-name dir)))
+                 (error "dir is not an existing absolute or ~/ directory")))
+             (when (string-match-p "^\\*[ \t]\\|^[ \t]*:\\(?:PROPERTIES\\|END\\):" body)
+               (error "The body must not contain a first-level heading or property drawer"))
+             (when stamp
+               (unless (string-match-p "\\`<[0-9-]+ [[:alpha:]]\\{2,3\\}\\(?: [0-9][0-9]:[0-9][0-9]\\)?>\\'" stamp)
+                 (error "scheduled is a date and optional start time, without a range or repeater; %s gives %s" when stamp))
+               (unless (> (org-dispatch--stamp-time stamp) (float-time))
+                 (error "scheduled %s has already passed in the Org zone; omit scheduled to start now, or choose a later time" stamp)))
+             (goto-char (point-min))
+             (let ((first (re-search-forward "^\\* " nil t)))
+               (goto-char (if first (match-beginning 0) (point-max)))
+               (let ((end (point)))
+                 (skip-chars-backward "\n")
+                 (delete-region (point) end))
+               ;; A file without any headings historically receives two newlines
+               ;; even when empty. Keep queue's existing text layout.
+               (unless (and first (bobp)) (insert "\n\n"))
+               (let ((start (point)))
+                 (insert (format "* AUTO %s\n%s:PROPERTIES:\n:ID: %s\n%s\n:HOST: %s\n:JUNE_REQUEST: %s\n%s%s%s:END:\n%s"
+                                 title (if stamp (concat "SCHEDULED: " stamp "\n") "") id
+                                 (if agents (concat ":AGENTS: " (string-join agents " ")) (concat ":AGENT: " agent))
+                                 host request (if dir (concat ":DIR: " dir "\n") "")
+                                 (if (eq share t) ":SHARE_DIR: yes\n" "")
+                                 (cond ((eq review :false) ":REVIEW: no\n")
+                                       ((equal review "agent") ":REVIEW: agent\n")
+                                       (t ""))
+                                 (if (string-empty-p body) "" (concat body "\n"))))
+                 (when first (insert "\n"))
+                 (goto-char start)
+                 (when deployment-grant
+                   (let* ((buffer-file-name path)
+                          (scope (org-dispatch--deployment-scope deployment-grant)))
+                     (org-entry-put nil "SCOPED_DEPLOY" (org-dispatch--json deployment-grant))
+                     (org-entry-put nil "SCOPED_DEPLOY_SCOPE" scope)
+                     (org-dispatch--say "June"
+                       (format "Scoped deployment approval recorded for the next dispatch. Use it only when its worker prompt includes scoped deployment authorization. Target: %s. Allowed operations: %s. Limits: %s."
+                               (alist-get 'target deployment-grant)
+                               (alist-get 'actions deployment-grant)
+                               (alist-get 'limits deployment-grant)))
+                     (goto-char start)))
+                 (org-author--record :id id :title title)
+                 (org-author--queue-result id t)))))))))))
 
 (defun org-edit-create-project ()
   "Create a metadata-only project once at projects/PROJECT/PROJECT.org."

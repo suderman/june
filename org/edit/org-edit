@@ -35,7 +35,7 @@ set -euo pipefail
 #   org-edit purge DAYS [--dry-run] [ROOT]      nightly: trash.org entries trashed more than DAYS days ago
 #   org-edit live FILE HEADING on|off           June's :live: tag on a WORK task an agent session holds
 #   org-edit live FILE HEADING working|reopen|rest  WORK during work or a follow-up on DONE, then back
-#   org-edit queue-task FILE JSON               queue with a request key and optional SCHEDULED
+#   org-edit queue-task [--deployment] FILE JSON  queue with a request key and optional SCHEDULED or scoped deployment
 #   org-edit add-task|add-heading|add-note FILE JSON   capture with a request key
 #   org-edit create-project JSON                 create a project keyed by its destination
 #   org-edit plan SPEC.json                      same locked plan writer as org-dispatch plan
