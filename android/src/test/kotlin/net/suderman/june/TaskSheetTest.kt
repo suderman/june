@@ -8,6 +8,16 @@ import org.json.JSONObject
 import org.junit.Test
 
 class TaskSheetTest {
+    @Test fun aWindowFollowsTheSessionAndNeverItsAddress() {
+        val link = "herdr:kit/pi:01234567-1234-1234-1234-123456789abc"
+        assertEquals(link, frameIdentity("$link@t1"))
+        assertEquals(link, frameIdentity("$link@t22"))
+        assertFalse(link == frameIdentity(link.replace("kit", "cog")))
+        assertFalse(link == frameIdentity(link.replace("01234567", "76543210") + "@t1"))
+        assertEquals("id:asana-12345678", frameIdentity("id:asana-12345678"))
+        for (key in listOf("kit/t1", "file::*Title", "id:", "")) assertEquals(null, frameIdentity(key))
+    }
+
     @Test fun aQuoteGoesAfterTheDraftAsBoardMjsWritesIt() {
         assertEquals("> Use the cache.\n>\n> Then retry.\n\n", quoteReply("", "Use the cache.\n\nThen retry."))
         assertEquals("Two things.\n\n>   first line\n\n", quoteReply("Two things.  \n", "\n  first line  \n\n"))

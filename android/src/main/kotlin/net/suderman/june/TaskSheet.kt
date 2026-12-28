@@ -596,7 +596,9 @@ internal fun TaskSheet(
     if (d == null) {
         Row(modifier.padding(8.dp)) {
             if (gone) Text("That task is no longer on the boards.", Modifier.weight(1f), style = t.lettering.copy(color = p.muted))
-            TaskbarButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
+            TaskbarButton("Dismiss", "×") {
+                if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
+            }
         }
         return
     }
@@ -632,7 +634,7 @@ internal fun TaskSheet(
     val pager = androidx.compose.runtime.key(slot) { androidx.compose.foundation.pager.rememberPagerState(views.indexOf(opening)) { views.size } }
     val view = views[pager.currentPage]
     androidx.compose.runtime.SideEffect { tabs.at = view; tabs.opening = opening }
-    LaunchedEffect(key, pager.settledPage, foreground) { if (foreground) LastViews[key] = views[pager.settledPage] }
+    LaunchedEffect(key, pager.settledPage, foreground) { if (foreground && context !is FrameActivity) LastViews[key] = views[pager.settledPage] }
     // History (Nav.kt): the view settled on, when not the one it opened on, is part of the place, and a step back or
     // forward that changes it turns the views there.
     LaunchedEffect(key, pager.settledPage, foreground) { if (foreground) views[pager.settledPage].let { onView(if (it == opening) "" else it) } }
@@ -913,7 +915,7 @@ internal fun TaskSheet(
                                 val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
                                 Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                            if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
@@ -925,7 +927,10 @@ internal fun TaskSheet(
                                         }.padding(horizontal = 3.dp, vertical = 14.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
                                 )
-                                TaskbarButton("Dismiss", "×") { sheetPull?.dismiss?.invoke() }
+                                WindowButton(key, p.surfaceInk, view)
+                                TaskbarButton("Dismiss", "×") {
+                                    if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
+                                }
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))

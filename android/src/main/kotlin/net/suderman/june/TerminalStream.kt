@@ -42,7 +42,7 @@ class TerminalStream(
     sealed interface State {
         /** REOPENING: the session had closed, and the daemon is starting it again. */
         data class Connecting(val reopening: Boolean = false) : State
-        data class Attached(val host: String, val terminal: String, val agent: String) : State
+        data class Attached(val host: String, val terminal: String, val agent: String, val session: String = "") : State
         data class Closed(val reason: String) : State
         data class Dropped(val reason: String) : State
     }
@@ -142,7 +142,7 @@ class TerminalStream(
                             if (socket !== webSocket) return@post
                             reopen = false
                             backoffMs = 1_000L
-                            onState(State.Attached(m.optString("host"), m.optString("terminal"), m.optString("agent")))
+                            onState(State.Attached(m.optString("host"), m.optString("terminal"), m.optString("agent"), m.optString("session")))
                             if (focused) webSocket.send(JSONObject().put("op", "focus").put("on", true).toString())
                             // The view may have changed size while attaching.
                             if (view.cols != cols || view.rows != rows) resize(view.cols, view.rows)

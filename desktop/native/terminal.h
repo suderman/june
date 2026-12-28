@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
+#include <QWindow>
 #include <QHash>
 #include <QImage>
 #include <QMutex>
@@ -22,6 +23,17 @@
 #include <vector>
 
 #include <ghostty/vt.h>
+
+// Quickshell only exposes a process-wide app ID. Set the individual Wayland
+// toplevel's ID before its first buffer reaches the compositor.
+class FrameAppId : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+
+public:
+  using QObject::QObject;
+  Q_INVOKABLE void applyTo(QWindow* window);
+};
 
 class TerminalScreen : public QQuickPaintedItem {
   Q_OBJECT

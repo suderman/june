@@ -230,7 +230,7 @@ internal fun TerminalPage(
     }
     DisposableEffect(target) {
         // The Editor page's terminal is not an agent's, for the Terminal page to come back to.
-        if (!editor) Terminals.remember(context, target)
+        if (!editor && context !is FrameActivity) Terminals.remember(context, target)
         view.onGrid = { c, r, _, _ -> grid = c * 10_000 + r }
         view.onFontSize = { sp -> Terminals.setFontSize(context, sp) }
         view.onZooming = { sp -> zoomingSp = sp }
@@ -279,7 +279,7 @@ internal fun TerminalPage(
         onDispose { lifecycle.removeObserver(observer) }
     }
     // June's terminal Emacs has no agents to switch between.
-    val agents = if (editor) emptyList() else agentsOf(link)
+    val agents = if (editor || context is FrameActivity) emptyList() else agentsOf(link)
     val here = agents.firstOrNull { it.matches(target) }
     var picking by remember { mutableStateOf(false) }
     // A long press: the terminal's text in a sheet, to select and copy with Android's own handles, or paste.
@@ -536,7 +536,9 @@ internal fun TerminalPage(
                     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
                     android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                if (attached && !closing) BarIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
+                if (context is FrameActivity) BarIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
+                else TerminalWindowButton(target, state, ink)
+                if (context !is FrameActivity && attached && !closing) BarIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
             }
         }
         if (finding) {
@@ -608,7 +610,11 @@ internal fun TerminalPage(
         // bar expands upward over the bottom of the terminal instead of resizing the grid and forcing the agent to redraw.
         var oneLineBarPx by remember { mutableIntStateOf(0) }
         val oneLineBarDp = with(androidx.compose.ui.platform.LocalDensity.current) { oneLineBarPx.toDp() }
-        var draft by remember(target) {
+        var draft by if (context is FrameActivity) {
+            androidx.compose.runtime.saveable.rememberSaveable(stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) {
+                mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+            }
+        } else remember(target) {
             val saved = Terminals.drafts[target.key] ?: ""
             mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(saved, androidx.compose.ui.text.TextRange(saved.length)))
         }
@@ -623,14 +629,14 @@ internal fun TerminalPage(
         val compose: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
                 value = draft,
-                onValueChange = { draft = it; Terminals.drafts[target.key] = it.text },
+                onValueChange = { draft = it; if (context !is FrameActivity) Terminals.drafts[target.key] = it.text },
                 placeholder = "to $agentName...",
                 palette = palette,
                 canSend = draft.text.isNotBlank() && attached,
                 onSend = {
                     view.send(draft.text.trimEnd())
                     draft = androidx.compose.ui.text.input.TextFieldValue("")
-                    Terminals.drafts.remove(target.key)
+                    if (context !is FrameActivity) Terminals.drafts.remove(target.key)
                     recentAttached.clear()
                 },
                 onRecentImage = {
@@ -652,7 +658,7 @@ internal fun TerminalPage(
                 onSendSuggestion = if (attached) { text ->
                     view.send(text)
                     draft = androidx.compose.ui.text.input.TextFieldValue("")
-                    Terminals.drafts.remove(target.key)
+                    if (context !is FrameActivity) Terminals.drafts.remove(target.key)
                     recentAttached.clear()
                 } else null,
             ) { dismiss ->
@@ -744,7 +750,7 @@ internal fun TerminalPage(
                             if (err != null) {
                                 note = "close failed: $err"
                             } else {
-                                Terminals.drafts.remove(target.key)
+                                if (context !is FrameActivity) Terminals.drafts.remove(target.key)
                                 if (editor) { link.editorClosed(); link.leaveTerminal() }
                                 else if (next != null) link.openTerminal(next, asked = false)
                                 else {
@@ -764,7 +770,7 @@ internal fun TerminalPage(
         androidx.activity.compose.BackHandler { copying = null }
         CopySheet(
             text, view, palette, termBg, termFg, action, Modifier.matchParentSize(),
-            canKill = attached && !closing,
+            canKill = context !is FrameActivity && attached && !closing,
             onKill = { copying = null; confirmClose = true },
             onFind = { copying = null; finding = true },
             close = { copying = null },
@@ -862,6 +868,16 @@ private fun androidx.compose.foundation.layout.BoxScope.TerminalFoot(shared: Boo
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
         if (!shared) own()
     }
+}
+
+@Composable
+private fun TerminalWindowButton(target: TerminalTarget, state: TerminalStream.State, ink: Color) {
+    val session = state as? TerminalStream.State.Attached
+    val key = target.link.ifEmpty {
+        if (session == null || session.session.isEmpty()) return
+        "herdr:${session.host}/${session.agent}:${session.session}"
+    }
+    WindowButton(key, ink)
 }
 
 @Composable
@@ -1036,7 +1052,7 @@ private val AttachIcon by lazy { iconOf("Attach", "M16.5 6v11.5c0 2.21-1.79 4-4 
 private val TrashIcon by lazy { iconOf("ClosePane", "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z") }
 
 /** Material's Open in New: the step out to Emacs, as the desktop's line draws it. */
-private val OpenIcon by lazy { iconOf("OpenInNew", "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z") }
+internal val OpenIcon by lazy { iconOf("OpenInNew", "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z") }
 
 /** Material's Save: the editor's buffer on show, when it has unsaved changes. */
 private val SaveIcon by lazy { iconOf("Save", "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z") }

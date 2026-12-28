@@ -10,7 +10,7 @@ import { PAGE, pageTarget, rest, step, wheel } from "../desktop/scroll.mjs";
 import { CALM_GROUND, PATTERNS, TIMES, WEATHER_MS, backdrop, cutaway, drawerPaper, fallingPath, graded, hourOf, look, moment, patternPath, place, skyLook, sunFor, sunKeys, sunTimes } from "../desktop/light.mjs";
 import { CUTAWAY_PIECES as SCENE_CUTAWAY_PIECES, MAX_PROPS, focusBlur, panelScene, SEASONS as SCENE_SEASONS, SETTINGS as SCENE_SETTINGS, SPOTS, choosePlate, chooseProps, chooseRoom, mergeScenery, placeProps, placeRoom, readScenery, roomPoint, season } from "../desktop/scenery.mjs";
 import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src/avatar.ts";
-import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
+import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, frameIdentity, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
 import { FACES, LOOKS, face, lines as consoleLines } from "../desktop/console.mjs";
 import { LIVE_STATES as LIVE, RECENT_MS, cycleAction, excerpt, idleState, liveState, newReply, nextPatrolStep, patrolSeed, patrolStartX, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
 import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, panelActions, panelCopyText, recallStep, suggestionStep } from "../desktop/keys.mjs";
@@ -2612,4 +2612,18 @@ test("Up and Down step through what was said: from the empty box, at a recalled 
 	assert.deepEqual(recallStep("newestx", 7, history, 0, true), { at: -1, text: null }, "an edited one stays");
 	assert.deepEqual(recallStep("words", 5, history, -1, true), { at: -1, text: null }, "typed words are left alone");
 	assert.deepEqual(recallStep("", 0, [], -1, true), { at: -1, text: null });
+});
+
+
+test("native windows follow the session across moves, never an address or title", () => {
+	const key = "herdr:kit/pi:12345678-abcd-1234-abcd-123456789abc";
+	assert.equal(frameIdentity(key + "@t1"), key);
+	assert.equal(frameIdentity(key + "@t99"), key);
+	assert.notEqual(frameIdentity(key.replace("kit", "cog")), key);
+	assert.notEqual(frameIdentity(key.replace("12345678-", "12345679-") + "@t1"), key);
+	assert.equal(frameIdentity("id:asana-123456789"), "id:asana-123456789");
+	for (const unstable of ["kit/t1", "file::*Work", "id:", undefined]) assert.equal(frameIdentity(unstable), "");
+	assert.equal(findJuneToplevel([{ pid: 42, className: "june-frame" }], 42, "june"), null);
+	assert.equal(findJuneToplevel([{ pid: 42, appId: "june-frame" }], 42, "june"), null);
+	assert.equal(findJuneToplevel([{ pid: 42, title: "June · Task 1234 · 1" }], 42, "june"), null);
 });

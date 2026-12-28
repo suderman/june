@@ -19,6 +19,7 @@
 #include <QRegularExpression>
 #include <QStyleHints>
 #include <QWheelEvent>
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1241,4 +1242,11 @@ void TerminalScreen::paint(QPainter* p) {
       p->fillRect(cell, c);
     }
   }
+}
+
+void FrameAppId::applyTo(QWindow* window) {
+  if (!window) return;
+  auto* wayland = dynamic_cast<QtWaylandClient::QWaylandWindow *>(window->handle());
+  if (wayland && wayland->shellSurface())
+    wayland->shellSurface()->setAppId(QStringLiteral("june-frame"));
 }

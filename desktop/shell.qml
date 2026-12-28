@@ -43,6 +43,37 @@ import "history.mjs" as Hist
 ShellRoot {
   id: root
 
+  // One entry per Org ID or host/harness/session. Only the compositor lookup uses
+  // the per-window serial in our own process's title, never the task or terminal title.
+  property var frames: ({})
+  property int frameSerial: 0
+  Component { id: frameComponent; FrameWindow { } }
+  function forgetFrame(frame) {
+    if (frames[frame.identity] === frame) delete frames[frame.identity];
+    frame.destroy();
+  }
+  function openFrame(key, view = "task") {
+    const identity = Desktop.frameIdentity(key);
+    if (!identity) return;
+    if (shown) hide();
+    const existing = frames[identity];
+    if (existing) {
+      const tl = Hyprland.toplevels.values.find(t => t.lastIpcObject?.pid === Quickshell.processId && t.title === existing.title);
+      if (tl) Hyprland.dispatch(Desktop.focusWindowDispatch(tl.address, Boolean(Hyprland.usingLua)));
+      else existing.contentItem.Window.window?.requestActivate();
+      return;
+    }
+    const frame = frameComponent.createObject(root, { shell: root, identity, serial: ++frameSerial, firstView: view });
+    if (frame) frames[identity] = frame;
+    refreshHyprWindow();
+  }
+  function frameLink(link) {
+    if (Desktop.frameIdentity(link) && (!link.startsWith("id:") || allTasks[link])) { openFrame(link); return; }
+    windowShown = true;
+    focusJuneWindow();
+    openLink(link, true);
+  }
+
   property bool shown: false
   // The windowed strip, and this device's toggles: state while the desktop client runs, never written to config.
   property bool windowShown: false
@@ -131,7 +162,7 @@ ShellRoot {
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (root.windowShown && Desktop.HYPR_REFRESH_EVENTS.includes(event.name)) root.refreshHyprWindow();
+      if ((root.windowShown || Object.keys(root.frames).length > 0) && Desktop.HYPR_REFRESH_EVENTS.includes(event.name)) root.refreshHyprWindow();
     }
   }
   function readJuneWindow() {
@@ -1367,48 +1398,9 @@ ShellRoot {
 
   // Files and screenshots for a task's reply (TaskDetail.qml), by task key: picked or pasted, read by attach.sh as the
   // chat's are, held to what org-edit takes (attach.mjs admitReply), and kept until sent or removed. One object for
-  // every board, so a reply's files stay with its task whichever board or window shows it.
-  readonly property var replyAttach: replyFiles
-  QtObject {
-    id: replyFiles
-    property var byKey: ({})
-    // The task whose files are being read, and why the last ones were not attached ({ key, text }).
-    property string reading: ""
-    property var note: ({ key: "", text: "" })
-    function set(key, files) { const m = Object.assign({}, byKey); if (files.length > 0) m[key] = files; else delete m[key]; byKey = m; }
-    function read(key, paths) {
-      if (paths.length === 0) return;
-      if (replyReader.running) { root.say("still reading the last files; attach these again in a moment"); return; }
-      replyReader.fallback = null; replyReader.forKey = key; reading = key;
-      replyReader.command = Attach.readCommand(root.attachScript, paths);
-      replyReader.running = true;
-    }
-    function paste(key, fallback) {
-      if (replyReader.running) { fallback(); return; }
-      replyReader.fallback = fallback; replyReader.forKey = key; reading = key;
-      replyReader.command = Attach.pasteCommand(root.attachScript);
-      replyReader.running = true;
-    }
-    function remove(key, index) { set(key, (byKey[key] ?? []).filter((_, i) => i !== index)); }
-    function got(key, text) {
-      const read = Attach.parse(text);
-      if (read.items.length === 0 && read.refused.length === 0) return;
-      replyReader.fallback = null;
-      const admitted = Attach.admitReply(byKey[key] ?? [], Draft.keyed(read.items));
-      set(key, admitted.outbox);
-      const refused = read.refused.concat(admitted.refused);
-      note = { key: key, text: refused.length > 0 ? "not attached: " + refused.join("; ") : "" };
-    }
-  }
-  Process {
-    id: replyReader
-    property var fallback: null
-    property string forKey: ""
-    stdout: StdioCollector { onStreamFinished: replyFiles.got(replyReader.forKey, text) }
-    // Exit 1 from a paste: the clipboard holds words, so they go into the reply as words.
-    onExited: (code, status) => { if (code !== 0 && replyReader.fallback) replyReader.fallback(); replyReader.fallback = null; replyFiles.reading = ""; }
-  }
-
+  // every board. Native windows have their own selection so they cannot send an inline draft's files.
+  readonly property QtObject replyAttach: ReplyFiles { shell: root }
+  readonly property QtObject frameAttach: ReplyFiles { shell: root }
   // The words every compose bar shares (Composer.qml). With the outbox they are the draft DraftKeeper keeps on disk, so
   // an unsent message outlasts a restart; it is never sent by itself, only by submit().
   property string draft: ""
@@ -1423,6 +1415,12 @@ ShellRoot {
   // The task sheets' unsent replies, kept on disk by task (ReplyKeeper.qml), so a restart loses none (Jon, 2026-12-18).
   ReplyKeeper { id: replyKeeper }
   readonly property var replyDrafts: replyKeeper
+  // Keep a refused send recoverable even if its window closed while awaiting the reply.
+  readonly property QtObject frameDrafts: QtObject {
+    readonly property bool loaded: replyKeeper.loaded
+    function get(key) { return replyKeeper.get("window|" + key); }
+    function set(key, text) { replyKeeper.set("window|" + key, text); }
+  }
 
   // Offline (see "Offline clients" in docs/interfaces.org): what Jon sent and June has not yet shown, kept on disk and
   // delivered in order on each hello (OutboxKeeper.qml), and what the strip and boards last read, for this pairing

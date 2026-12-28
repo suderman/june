@@ -23,6 +23,7 @@ QtObject {
   property string state: "idle"
   property string reason: ""
   property string agent: ""
+  property string sessionLink: ""
   property string attachedHost: ""
   property string attachedTerminal: ""
   property bool focused: false
@@ -150,6 +151,7 @@ QtObject {
       agent = m.agent ?? "";
       attachedHost = m.host ?? "";
       attachedTerminal = m.terminal ?? "";
+      sessionLink = m.session ? "herdr:" + attachedHost + "/" + agent + ":" + m.session : "";
       state = "attached";
       reason = "";
       if (focused) text({ op: "focus", on: true });

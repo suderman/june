@@ -12,6 +12,7 @@ import "attach.mjs" as Attach
 import "board.mjs" as Board
 import "heading.mjs" as Heading
 import "keys.mjs" as KeyNav
+import "desktop.mjs" as Desktop
 import "terminal.mjs" as Terms
 
 Item {
@@ -1357,6 +1358,7 @@ Item {
         height: 36
         MouseArea {
           anchors.fill: parent
+          enabled: page.sheet !== null
           cursorShape: Qt.OpenHandCursor
           onDoubleClicked: page.sheet.toggleSize()
         }
@@ -1384,10 +1386,17 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
-          TaskTool { label: "Dismiss"; symbol: "×"; onClicked: page.sheet.dismissed() }
+          TaskTool {
+            label: "Open in new window or switch to it"
+            symbol: "↗"
+            visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
+            onClicked: page.threads.openFrame(page.detail.key, page.view)
+          }
+          TaskTool { label: "Dismiss"; symbol: "×"; onClicked: if (page.sheet) page.sheet.dismissed(); else page.back() }
         }
         TaskTool {
           id: grip
+          visible: page.sheet !== null
           objectName: "taskGrip"
           x: ticketBand.middleX
           anchors.verticalCenter: parent.verticalCenter

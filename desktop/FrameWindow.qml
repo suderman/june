@@ -1,0 +1,91 @@
+// One native view, outside both synchronized taskbars. The shell owns the boards and edit queue.
+import QtQuick
+import Quickshell
+import "board.mjs" as Board
+
+FloatingWindow {
+  id: frame
+  required property var shell
+  required property string identity
+  required property int serial
+  property string firstView: "task"
+  readonly property bool task: identity.startsWith("id:")
+  title: "June · " + (task ? "Task " + Board.ticketNo(identity) : identity.slice(6).split(":")[0]) + " · " + serial
+  implicitWidth: task ? 560 : 840
+  implicitHeight: 800
+  minimumSize: Qt.size(340, 400)
+  color: Theme.paper
+  visible: true
+  onVisibleChanged: if (!visible) shell.forgetFrame(frame)
+
+  // Quickshell creates the native window asynchronously. Its Wayland role exists
+  // by the first animation tick, before Hyprland records the initial class.
+  Connections {
+    target: frame.contentItem.Window.window
+    function onAfterAnimating() {
+      enabled = false;
+      // Keep task windows usable with an older wrapper or without JuneTerminal.
+      const component = Qt.createComponent("JuneTerminal", "FrameAppId");
+      if (component.status === Component.Ready) component.createObject(frame)?.applyTo(target);
+    }
+  }
+
+  Loader {
+    anchors.fill: parent
+    focus: true
+    sourceComponent: frame.task ? sheetView : terminalView
+  }
+  Component {
+    id: sheetView
+    TaskDetail {
+      id: page
+      focus: true
+      keyboardFocused: activeFocus
+      Keys.onPressed: event => { if (handleKey(threads.keyEv(event))) event.accepted = true; }
+      threads: frame.shell
+      home: frame.firstView
+      backLabel: ""
+      dispatch: threads.agentsBoard?.dispatch ?? null
+      roster: threads.clankerCards ?? []
+      user: threads.agentsBoard?.user ?? ""
+      today: threads.agendaBoard?.today ?? ""
+      // TaskDetail restores its draft on the first detail change, after the keeper binds.
+      property bool ready: false
+      Component.onCompleted: Qt.callLater(() => ready = true)
+      detail: !ready ? null : Board.taskPage(threads.allTasks, frame.identity, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers)
+      heading: threads.headings[frame.identity] ?? null
+      notice: threads.taskNotice.key === frame.identity ? threads.taskNotice.text : ""
+      undo: threads.taskNotice.key === frame.identity ? threads.taskNotice.undo ?? null : null
+      attach: threads.frameAttach
+      keeper: threads.frameDrafts
+      onWantHeading: key => threads.fetchHeading(key)
+      onEdit: change => threads.editTask(frame.identity, change)
+      onEditTask: (key, change) => threads.editTask(key, change)
+      onCopyText: text => Quickshell.clipboardText = text
+      onOpen: link => frame.shell.frameLink(link)
+      onRestoreFocus: forceActiveFocus()
+      onBack: frame.visible = false
+    }
+  }
+  Component {
+    id: terminalView
+    TerminalOverlay {
+      shell: frame.shell
+      pinned: true
+      docked: true
+      url: shell.url
+      token: () => shell.terminalToken()
+      imageDirs: shell.screenshotDirs
+      fontSize: shell.terminalFontSize
+      onZoom: step => shell.zoomTerminal(step)
+      onOpenLink: link => shell.frameLink(link)
+      onExternal: (host, terminal, link) => shell.openHerdr(host, terminal, link)
+      onClose: frame.visible = false
+      onUnavailable: frame.visible = false
+      Component.onCompleted: {
+        showTarget({host: frame.identity.slice(6).split("/")[0], terminal: "", link: frame.identity});
+        open = true;
+      }
+    }
+  }
+}

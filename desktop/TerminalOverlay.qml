@@ -13,6 +13,7 @@ import QtQuick.Shapes
 import Quickshell
 import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
+import "desktop.mjs" as Desktop
 import "terminal.mjs" as Terms
 import "board.mjs" as Board
 
@@ -51,7 +52,9 @@ Item {
       else close();
     });
   }
-  // A page among the tabs rather than over everything: no dark ground or margins, and no close, since the tabs leave it.
+  // A separate window stays on one session. Its close control can only detach.
+  property bool pinned: false
+  // A page among the tabs rather than over everything: no dark ground or margins.
   property bool docked: false
   // June's terminal Emacs (src/editor.ts), on the Editor tab: one terminal, no agents to switch between and no Herdr;
   // "Open in Emacs" opens GUI Emacs, and q there (LEAVE) goes back to what was on show.
@@ -105,7 +108,7 @@ Item {
     case "pick": choosing = agents.length > 0; break;
     case "task": if ((current?.task ?? "") !== "") openTask(current.task); break;
     case "herdr": if (current) external(current.target.host, current.target.terminal, current.target.link); break;
-    case "closePane": if ((pane?.stream?.attached ?? false) && !closing) confirming = true; break;
+    case "closePane": if (!pinned && (pane?.stream?.attached ?? false) && !closing) confirming = true; break;
     case "help": help(); break;
     case "hint": showHints(); break;
     case "leave": close(); break;
@@ -414,14 +417,22 @@ Item {
         }
         LineButton {
           objectName: "terminalHerdr"
-          icon: "external"
+          svg: "M2 4h20v16H2zM4 6v12h16V6zM6 9l1.4-1.4 4.4 4.4-4.4 4.4L6 15l3-3zM12 14h6v2h-6z"
           label: "Open in Herdr"
           visible: !overlay.editor && (overlay.current !== null || (overlay.target?.link ?? "") !== "")
           onClicked: overlay.current
             ? overlay.external(overlay.current.target.host, overlay.current.target.terminal, overlay.current.target.link)
             : overlay.external(overlay.pane?.stream?.attachedHost ?? "", overlay.pane?.stream?.attachedTerminal ?? "", overlay.target.link)
         }
-        LineButton { objectName: "terminalClose"; label: "✕"; visible: !overlay.docked; onClicked: overlay.close() }
+        LineButton {
+          objectName: "terminalWindow"
+          label: "Open in new window or switch to it"
+          readonly property string identity: Desktop.frameIdentity(overlay.target?.link || (overlay.pane?.stream?.attached ? overlay.pane.stream.sessionLink : ""))
+          svg: "M3 5h9v2H5v12h12v-7h2v9H3zM14 3h7v7h-2V6.4l-9 9L8.6 14l9-9H14z"
+          visible: !overlay.pinned && !overlay.editor && !!overlay.shell && identity !== ""
+          onClicked: overlay.shell.openFrame(identity)
+        }
+        LineButton { objectName: "terminalClose"; label: "✕"; visible: overlay.pinned || !overlay.docked; onClicked: overlay.close() }
         // Closing the pane, at the far end (Jon, 2026-12-10): the phone's trash can; never on the editor, whose frame q
         // closes.
         LineButton {
@@ -429,7 +440,7 @@ Item {
           svg: overlay.closing ? "" : "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z"
           label: overlay.closing ? "Closing…" : "Close terminal"
           danger: true
-          visible: !overlay.editor && ((overlay.pane?.stream?.attached ?? false) || overlay.closing)
+          visible: !overlay.pinned && !overlay.editor && ((overlay.pane?.stream?.attached ?? false) || overlay.closing)
           onClicked: if (!overlay.closing) overlay.confirming = true
         }
       }
@@ -830,6 +841,7 @@ Item {
     color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
     Accessible.role: Accessible.Button
     Accessible.name: label
+    Accessible.onPressAction: clicked()
     ToolTip.visible: iconic && area.containsMouse
     ToolTip.delay: 400
     ToolTip.text: label
