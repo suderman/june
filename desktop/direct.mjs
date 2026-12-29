@@ -362,10 +362,9 @@ export const GAGS = {
 	] },
 	// A party of one. She is not sure it is going well.
 	party: { steps: [
-		{ pose: "idle-party-hat-front", shot: "waist", s: 3.2, cut: "snap", mark: "dots" },
-		{ pose: "idle-party-hat-front", shot: "close", s: 2.4, cut: "same" },
+		{ pose: "idle-party-hat-front", shot: "waist", s: 5, cut: "snap", mark: "dots" },
 		{ pose: "cheering-standing-arms-up", shot: "full", s: 2, cut: "snap", mark: "note" },
-		{ pose: "idle-party-hat-front", shot: "close", s: 2.2, cut: "snap" },
+		{ pose: "idle-party-hat-front", shot: "waist", s: 2.8, cut: "snap" },
 	] },
 	// The sweeping was going well until the second verse.
 	ballad: { steps: [
@@ -417,7 +416,7 @@ export const GAGS = {
 	dance: { steps: [
 		{ pose: "curious-listening-earcup-front", shot: "anchor", s: 2, cut: "blink" },
 		{ pose: "idle-dances-badly-front", shot: "waist", s: 5.8, cut: "snap", move: "groove", mark: "note" },
-		{ pose: "idle-dances-badly-front", shot: "close", s: 2.4, cut: "same", move: "bounce" },
+		{ pose: "idle-dances-happily-front", shot: "waist", s: 3.2, cut: "snap", move: "bounce", mark: "note" },
 		{ pose: "bashful-shy-smile-front", shot: "anchor", s: 2.8, cut: "snap", mark: "sweat" },
 	] },
 	// The guitar solo, on no guitar, to a crowd of robots.
