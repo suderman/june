@@ -14,10 +14,21 @@ test("every shot keeps her face on the stage, clear of the subtitles, and her dr
 			const v = Direct.frame(shot, drawing, place, w, h, foot), at = `${shot} ${drawing.tall} ${w}x${h}`;
 			assert.ok(v.faceX - v.face * 0.4 > 0 && v.faceX + v.face * 0.4 < w, at);
 			assert.ok(v.faceY - v.face / 2 > -v.face * 0.2 && v.faceY + v.face * 0.42 <= place.slot.y + v.face * 0.4, at);
+			assert.ok(Direct.frame(shot, drawing, place, w, h, foot, true).faceY >= Math.min(v.faceY, place.freeY), `${at} quiet`);
 			const bottom = v.faceY + (0.99 - drawing.face[1] - drawing.face[3] / 2) / drawing.face[3] * v.face;
 			if (shot !== "anchor") assert.ok(bottom >= (v.shot === "full" ? h - foot : h) - 60, `${at}: ${bottom}`);
 		}
 	}
+});
+
+test("on a low stage her crown is in the picture while nothing is said, and the words have their place once something is", () => {
+	const w = 360, h = 157, foot = 47, place = layout(w, h, foot), drawing = spec("idle", false);
+	assert.ok(Direct.frame("anchor", drawing, place, w, h, foot, true).faceY >= place.face);
+	assert.equal(Direct.frame("anchor", drawing, place, w, h, foot, false).faceY, place.faceY);
+	assert.equal(Direct.frame("close", drawing, place, w, h, foot, true).shot, "anchor");
+	for (const low of [60, 87, 110, 157]) assert.ok(layout(w, low, foot).faceY >= layout(w, low, foot).face / 2, `${low}: her face is in the picture even over words`);
+	const tall = layout(390, 420, 62);
+	assert.equal(Direct.frame("anchor", drawing, tall, 390, 420, 62, true).faceY, tall.faceY, "elsewhere she stands where she did");
 });
 
 test("the camera cuts for a change of mood or a clanker, and not again at once", () => {

@@ -57,9 +57,10 @@ export function layout(w, h, foot = 0) {
 	const slot = { x: inset, y: h - foot - tall - 12, w: wide, h: tall };
 	const tallness = clamp((h / w - 1) * 2, 0, 1);
 	const face = clamp(Math.min(h * 0.36, w * (0.34 + 0.08 * tallness)), 56, 270 + 70 * tallness);
-	const faceY = Math.min(Math.max(h * 0.42, face * 1.08, h - face * REACH), slot.y - face * 0.5);
+	// Where her face would be with nothing said under it, and where it is above the words: never out of the picture.
+	const freeY = Math.max(h * 0.42, face * 1.08, h - face * REACH), faceY = Math.min(freeY, Math.max(slot.y - face * 0.5, face * 0.5));
 	const crew = clamp(Math.min(face, w * 0.34) * 0.8, 44, 120);
-	return { face, faceX: w * (0.57 + 0.03 * tallness), faceY, size, slot, most: Math.round(clamp((2 * wide * 0.88) / (size * 0.5), 34, 84)), crew, crewX: Math.max(crew * 0.8, w * 0.19), crewY: Math.max(crew * 0.75, Math.min(faceY, slot.y - crew * 0.7 - 24)) };
+	return { face, faceX: w * (0.57 + 0.03 * tallness), faceY, freeY, size, slot, most: Math.round(clamp((2 * wide * 0.88) / (size * 0.5), 34, 84)), crew, crewX: Math.max(crew * 0.8, w * 0.19), crewY: Math.max(crew * 0.75, Math.min(faceY, slot.y - crew * 0.7 - 24)) };
 }
 
 /** One step of a damped spring toward `to`: `v` and `x` in place, `dt` in seconds. */

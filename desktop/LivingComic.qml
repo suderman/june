@@ -154,7 +154,7 @@ Item {
       onFlag: beat => comic.shell.flag(beat, "")
       onQuote: (beat, text) => comic.shell.flag(beat, text)
       sounds: comic.shell.livingSounds
-      insight: comic.insight
+      insight: comic.insight && comic.showing
       hushed: comic.shell.quiet || comic.shell.ear.stage === "recording"
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)

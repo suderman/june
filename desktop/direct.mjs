@@ -15,16 +15,18 @@ const above = (spec) => (spec.face[1] + spec.face[3] / 2 - (spec.figure ? spec.f
 /**
  * Where her face is and how large, for SHOT of the drawing SPEC on a `w` by `h` stage laid out as PLACE (stage.mjs
  * layout), the media keys on its lowest `foot`. `zoom` and `blur` are the room's. Only the shot and the drawing decide,
- * never how much is said. A shot the drawing cannot fill comes as close as it needs to.
+ * never how much is said. A shot the drawing cannot fill comes as close as it needs to. On a low stage the subtitles
+ * push her up out of the picture, so while QUIET, with nothing said, she stands clear of them and nothing is a close-up.
  *   anchor  head and shoulders, where she is most of the time
  *   close   her face, for something that hits her
  *   waist   her hands and what is in them
  *   full    all of her, her boots behind the media keys
  *   two     her and a clanker
  */
-export function frame(shot, spec, place, w, h, foot) {
-	const anchor = { shot: "anchor", face: place.face, faceX: place.faceX, faceY: place.faceY, zoom: 1.06, blur: 0.22 };
+export function frame(shot, spec, place, w, h, foot, quiet) {
+	const anchor = { shot: "anchor", face: place.face, faceX: place.faceX, faceY: quiet ? place.freeY : place.faceY, zoom: 1.06, blur: 0.22 };
 	if (!spec) return anchor;
+	if (shot === "close" && quiet && place.freeY > place.faceY) return anchor;
 	if (shot === "close") {
 		const face = Math.min(place.face * 1.4, w * 0.62, h * 0.5);
 		return { shot, face, faceX: w * 0.53, faceY: Math.min(Math.max(h * 0.44, face * 0.72), place.slot.y - face * 0.42), zoom: 1.24, blur: 0.4 };

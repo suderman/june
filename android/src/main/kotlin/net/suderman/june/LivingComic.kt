@@ -412,9 +412,10 @@ half4 main(float2 at) {
 private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
-    // Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it.
+    // Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. Until she is
+    // heard it is still free: that is where her first reaction goes.
     val clicks = LocalClicks.current
-    val sounds: (String, Boolean) -> Unit = { name, answer -> if (telling.level == null || name == "slide") clicks?.effect(name, answer, if (telling.level == null) 1f else 0.5f) }
+    val sounds: (String, Boolean) -> Unit = { name, answer -> val speaking = telling.speaking; if (!speaking || name == "slide") clicks?.effect(name, answer, if (speaking) 0.5f else 1f) }
     androidx.compose.runtime.SideEffect { acting.sound = sounds }
     val place = stand.getJSONObject("place")
     val room = stand.getJSONObject("scene")
@@ -425,7 +426,9 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
     val frame = acting.frame
     val face = (frame?.face ?: place.getDouble("face").toFloat()) * density
     val faceX = (frame?.x ?: place.getDouble("faceX").toFloat()) * density
-    val faceY = (frame?.y ?: place.getDouble("faceY").toFloat()) * density
+    // Until a frame is made for this size: clear of the words while there are none (direct.mjs frame, QUIET).
+    val still = !fresh && !scene.optBoolean("play") && working.isEmpty()
+    val faceY = (frame?.y ?: place.getDouble(if (still) "freeY" else "faceY").toFloat()) * density
     val listening = remember(scene.optJSONObject("listening")?.toString()) { scene.optJSONObject("listening")?.let(::Drawing) }
     val idle = remember(scene.optJSONObject("idle")?.toString()) { scene.optJSONObject("idle")?.let(::Drawing) }
     val wanted = remember(scene.optJSONObject("pose")?.toString()) { scene.optJSONObject("pose")?.let(::Drawing) }
@@ -449,7 +452,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
     val line = scene.optString("line")
     val playing = scene.optBoolean("play")
     var acted by remember { mutableStateOf("") }
-    val anchored = remember(scene.optString("wants")) { JSONObject().put("wants", scene.optString("wants")).put("shot", "anchor") }
+    val anchored = remember(scene.optString("wants"), still) { JSONObject().put("wants", scene.optString("wants")).put("shot", "anchor").put("quietly", still) }
     var crewed by remember { mutableStateOf("") }
     val june = scene.optString("who") == "june"
     LaunchedEffect(line, wanted) {

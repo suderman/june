@@ -82,6 +82,8 @@ internal class Telling(
 
     /** The mouth of whoever is heard, from 0 to 4; null while nobody is. */
     val level: Int? get() = if (beat.isEmpty() || !aloud) null else if (speech.state == "audio" && said > 0) lips.getOrElse((said * 12).toInt()) { 0 } else 0
+    /** Someone is heard, not only about to be. */
+    val speaking get() = level != null && said > 0
 
     /** The scroll came into sight; what arrives is its own to ask for if it shows the present (NEWS). */
     fun attach(news: Boolean) {

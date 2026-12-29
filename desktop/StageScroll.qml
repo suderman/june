@@ -390,7 +390,7 @@ FocusScope {
   property string effected: ""
   /** One of the effects. Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. */
   function effect(name, answer) {
-    const speaking = voice.beat !== "";
+    const speaking = voice.beat !== "" && voice.seconds() > 0;
     if (!Sounds.may(sounds, answer) || !insight || hushed || (speaking && name !== "slide")) return;
     effected = name;
     clicks.item?.effect(name, speaking ? 0.5 : 1);

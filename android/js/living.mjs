@@ -110,7 +110,7 @@ export function living(art) {
 	/** A reaction with all it takes to draw it, or null. */
 	function sign(name) { const m = marks.MARKS[name]; return m ? { name, moves: m.moves, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
 	/** Where she is seen in a shot, with where a reaction goes beside her there. */
-	function framed(shot, drawing, place, width, height, foot) { const f = direct.frame(shot, drawing, place, width, height, foot); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
+	function framed(shot, drawing, place, width, height, foot, quiet) { const f = direct.frame(shot, drawing, place, width, height, foot, quiet); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
 	/** How a replay is left at line AT: from there on, or held or let go where that line is the one being said. */
 	function replay(t, at) {
@@ -238,17 +238,18 @@ export function living(art) {
 		},
 		/**
 		 * What June does next, for a stage laid out as `stand` has it: { name, steps }, each step with its drawing, the frame it is
-		 * seen in and direct.mjs's timing, or null. WHAT is { shot, wants } for a line, { words, n } for the Nth thing at work,
+		 * seen in and direct.mjs's timing, or null. WHAT is { shot, wants } for a line (QUIETLY when nobody is saying it), { words, n } for the Nth thing at work,
 		 * { poke, asleep }, { crash } for a mishap on the floor behind her, or { done, roll, hour, quiet, where } for a routine (`gag` names one).
 		 */
 		direct(what, width, height, foot = 0) {
 			const place = stage.layout(width, height, foot), all = poses();
+			const quiet = what.quietly === true || (what.wants === undefined && what.words === undefined);
 			let name = "", steps = [];
 			if (what.wants !== undefined) steps = [{ pose: what.wants, shot: what.shot, mark: what.act ? marks.signOf(all[what.wants]?.expression ?? "") : "" }];
 			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
 			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet, what.where); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
-			return { name, steps: steps.map((step, i) => Object.assign({}, step, { cues: sounds.ofStep(name, i, step.mark), answer: Boolean(direct.POKES[name]), asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
+			return { name, steps: steps.map((step, i) => Object.assign({}, step, { cues: sounds.ofStep(name, i, step.mark), answer: Boolean(direct.POKES[name]), asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot, quiet) })) };
 		},
 		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
 		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },

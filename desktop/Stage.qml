@@ -95,7 +95,7 @@ Item {
   property string nextShot: "anchor"
   property real cutAt: -100
   property var before: null
-  readonly property var view: Direct.frame(shot, spec, place, width, height, foot)
+  readonly property var view: Direct.frame(shot, spec, place, width, height, foot, idling)
   function cutTo(to) {
     if (!full) to = "anchor";
     if (Direct.mayCut(shot, to, time - cutAt)) { shot = to; cutAt = time; }
