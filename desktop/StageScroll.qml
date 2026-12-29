@@ -416,7 +416,7 @@ FocusScope {
   /** Play from where the tape stands, or hold it. */
   function press() { if (air) air.press(); else if (holding || talking) pause(); else begin(spot, "playing"); }
   // The day's messages, to go to one: there, or on the tape while it holds a line.
-  readonly property var moments: !choosing ? [] : air ? Talk.moments(t, spot).filter(m => t.beats[m.at].radio).map(m => Object.assign(m, { who: "", text: Radio.titleOf(t.beats[m.at].radio) })) : Talk.moments(t, spot)
+  readonly property var moments: !choosing ? [] : air ? Talk.moments(t, spot).filter(m => t.beats[m.at].radio && t.beats[m.at].unit).map(m => Object.assign(m, { who: "", text: Radio.titleOf(t.beats[m.at].radio) })) : Talk.moments(t, spot)
   function pick(i) {
     choosing = false;
     if (!holding) { landOn(i); return; }

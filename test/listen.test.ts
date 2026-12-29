@@ -400,7 +400,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	const again = sent.at(-1)!.requestId;
 	await voice.receive({ type: "speech", generation: again, state: "loading", item: "3" });
 	await voice.receive({ type: "speech", generation: again, state: "text", ticket: "t3", text: "gone", voices: [away] });
-	assert.deepEqual([told, ended().at(-1)], [[{ over: { item: "3", unsaid: true } }], "t3"]);
+	assert.deepEqual([told, ended().at(-1)], [[{ dropped: 8 }, { over: { item: "3", unsaid: true } }], "t3"]);
 	voice.stop();
 	assert.deepEqual(told.at(-1), { dropped: 6 });
 	await voice.say(["5"], false, 7);

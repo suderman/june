@@ -80,7 +80,7 @@ Item {
     const items = shell.radio.s.heard, of = {};
     for (const item of items) of[item.id] = item.radio;
     let story = 0;
-    const out = History.beatsOf([{ date: "", items: items }], about).map(b => { const radio = of[b.id] ?? null, opens = radio !== null && radio.story !== story; if (radio) story = radio.story; return Object.assign(b, { radio: radio, kind: b.who === "june" ? "assistant" : "worker", still: false }, opens ? { unit: true } : {}); });
+    const out = History.beatsOf([{ date: "", items: items }], about).map(b => { const radio = of[b.id] ?? null, opens = radio !== null && radio.story !== story; if (radio) story = radio.story; return Object.assign(b, { radio: radio, kind: b.who === "june" ? "assistant" : "worker", still: false }, radio?.who && b.who === "clanker" ? { name: radio.who } : {}, opens ? { unit: true } : {}); });
     // She is there before the first story is.
     if (out.length > 0) return out;
     const d = new Date();

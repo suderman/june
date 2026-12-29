@@ -545,6 +545,7 @@ FloatingWindow {
       browser: win.shell
       reading: win.shell.livingShown && living.reading
       at: living.at
+      radio: living.visible && living.air !== null
       showDays: win.layout.columns || win.tab === "chat"
       finding: juneFind.browsing && win.searchBar
       onFindWanted: win.openJuneFind()

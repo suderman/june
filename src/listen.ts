@@ -153,7 +153,8 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	}
 	function choose(next: typeof mode | "quiet", item?: string, restore = false, lines?: { items: string[]; arrived: boolean; ask: number }) {
 		halt();
-		if (staged && !lines) tell({ dropped: carried });
+		// Another request takes its place, which may be someone else's: the radio's lines and June's own are asked for apart.
+		if (staged) tell({ dropped: carried });
 		carried = lines?.ask ?? 0;
 		staged = lines !== undefined;
 		turn = "";
