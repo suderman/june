@@ -313,7 +313,7 @@ export const GAGS = {
 	disco: { steps: [
 		{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 1.8, cut: "blink", move: "groove", mark: "note" },
 		{ pose: "idle-disco-point-front", shot: "waist", s: 1.8, cut: "snap", move: "groove" },
-		{ pose: "idle-twirls-front", shot: "waist", s: 1.8, cut: "snap", move: "sway", mark: "note" },
+		{ pose: "idle-twirls-front", shot: "waist", s: 1.8, cut: "snap", move: "sway", mark: "note", say: "laugh" },
 		{ pose: "idle-disco-point-front", shot: "close", s: 1.8, cut: "snap", mark: "sparkle" },
 		{ pose: "idle-dances-badly-front", shot: "waist", s: 3, cut: "snap", move: "groove", mark: "note" },
 		{ pose: "confused-standing-hand-at-head", shot: "waist", s: 2.4, cut: "blink" },
@@ -369,8 +369,8 @@ export const GAGS = {
 	// The sweeping was going well until the second verse.
 	ballad: { steps: [
 		{ pose: "curious-listening-earcup-front", shot: "anchor", s: 1.8, cut: "blink" },
-		{ pose: "idle-broom-solo-front", shot: "waist", s: 3.8, cut: "snap", move: "sway", mark: "note" },
-		{ pose: "idle-broom-solo-front", shot: "close", s: 2.8, cut: "same", move: "sway", mark: "heart" },
+		{ pose: "idle-broom-solo-front", shot: "waist", s: 3.8, cut: "snap", move: "sway", mark: "note", say: "sing" },
+		{ pose: "idle-broom-solo-front", shot: "close", s: 2.8, cut: "same", move: "sway", mark: "heart", say: "sing" },
 		{ pose: "surprised-startled-front", shot: "close", s: 1.2, cut: "snap", mark: "bang" },
 		{ pose: "idle-feather-duster-left", shot: "waist", s: 3, cut: "snap" },
 	] },
@@ -383,9 +383,9 @@ export const GAGS = {
 	] },
 	// A yawn she does not hide, and what came of it.
 	snore: { late: true, steps: [
-		{ pose: "idle-big-yawn-front", shot: "waist", s: 2.8, cut: "blink" },
-		{ pose: "idle-naps-mouth-open-front", shot: "anchor", s: 4, cut: "blink", move: "slumber" },
-		{ pose: "idle-naps-mouth-open-front", shot: "close", s: 6, cut: "same", mark: "sleep", move: "slumber" },
+		{ pose: "idle-big-yawn-front", shot: "waist", s: 2.8, cut: "blink", say: "yawn" },
+		{ pose: "idle-naps-mouth-open-front", shot: "anchor", s: 4, cut: "blink", move: "slumber", say: "snore" },
+		{ pose: "idle-naps-mouth-open-front", shot: "close", s: 6, cut: "same", mark: "sleep", move: "slumber", say: "snore" },
 		{ pose: "idle-just-woke-front", shot: "close", s: 2.6, cut: "snap" },
 		{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 2.4, cut: "blink" },
 	] },
@@ -393,7 +393,7 @@ export const GAGS = {
 	game: { steps: [
 		{ pose: "idle-handheld-game-front", shot: "waist", s: 4.6, cut: "blink" },
 		{ pose: "idle-handheld-game-front", shot: "close", s: 2.6, cut: "same", move: "tremble" },
-		{ pose: "idle-game-over-left", shot: "waist", s: 2.8, cut: "snap", mark: "anger" },
+		{ pose: "idle-game-over-left", shot: "waist", s: 2.8, cut: "snap", mark: "anger", say: "wail" },
 		{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.4, cut: "blink" },
 		{ pose: "idle-handheld-game-front", shot: "waist", s: 3.6, cut: "snap" },
 	] },
@@ -422,8 +422,8 @@ export const GAGS = {
 	// The guitar solo, on no guitar, to a crowd of robots.
 	solo: { steps: [
 		{ pose: "idle-headset-adjust-front", shot: "anchor", s: 1.8, cut: "blink" },
-		{ pose: "idle-air-guitar-front", shot: "waist", s: 4.6, cut: "snap", move: "groove", mark: "note" },
-		{ pose: "idle-air-guitar-front", shot: "close", s: 2.4, cut: "same", move: "tremble" },
+		{ pose: "idle-air-guitar-front", shot: "waist", s: 4.6, cut: "snap", move: "groove", mark: "note", say: "sing" },
+		{ pose: "idle-air-guitar-front", shot: "close", s: 2.4, cut: "same", move: "tremble", say: "sing" },
 		{ pose: "cheering-triumphant-front", shot: "anchor", s: 2.2, cut: "snap", mark: "bang" },
 		{ pose: "wry-knowing-smile-front", shot: "anchor", s: 2.2, cut: "blink" },
 	] },
@@ -452,8 +452,8 @@ export const GAGS = {
 	] },
 	// A performance review for the plant.
 	plant: { steps: [
-		{ pose: "idle-scolds-the-plant-left", shot: "waist", s: 3.8, cut: "blink" },
-		{ pose: "idle-scolds-the-plant-left", shot: "close", s: 2.4, cut: "same", mark: "anger" },
+		{ pose: "idle-scolds-the-plant-left", shot: "waist", s: 3.8, cut: "blink", say: "rant" },
+		{ pose: "idle-scolds-the-plant-left", shot: "close", s: 2.4, cut: "same", mark: "anger", say: "rant" },
 		{ pose: "bashful-standing-downcast-clasp", shot: "waist", s: 2.2, cut: "blink", mark: "sweat" },
 		{ pose: "gentle-standing-hand-over-heart", shot: "waist", s: 2.8, cut: "blink", mark: "heart" },
 	] },
@@ -509,7 +509,7 @@ export const FIDGETS = {
 	lean: [{ pose: "curious-standing-lean-front", shot: "waist", s: 4, cut: "blink" }],
 	drowse: [{ pose: "idle-attentive", shot: "anchor", s: 2.6, cut: "same", eyes: "half", nod: 0.3 }, { pose: "idle-attentive", shot: "anchor", s: 0.8, cut: "same" }],
 	mug: [{ pose: "content-standing-mug", shot: "waist", s: 5.5, cut: "blink" }],
-	yawn: [{ pose: "idle-big-yawn-front", shot: "anchor", s: 2.6, cut: "blink" }],
+	yawn: [{ pose: "idle-big-yawn-front", shot: "anchor", s: 2.6, cut: "blink", say: "yawn" }],
 	tea: [{ pose: "idle-blows-on-tea-front", shot: "anchor", s: 4.6, cut: "blink" }],
 	read: [{ pose: "idle-peeks-over-novel-front", shot: "waist", s: 6, cut: "blink" }],
 	neat: [{ pose: "idle-straightens-papers-front", shot: "waist", s: 3.6, cut: "blink" }],
@@ -538,6 +538,22 @@ export function curve(move) {
 	if (MOVES[move]) for (let i = 0; i < 32; i++) { const m = moving(move, (i / 32) * MOVES[move]); out.push(m.x, m.y, m.tilt, m.head); }
 	return out;
 }
+
+/**
+ * What her mouth does through a step's `say`: a level a frame, twelve a second, as a clip's own track has it (stage.mjs),
+ * from the moment the step begins and round again. No sound goes with it.
+ */
+export const SAYS = {
+	sing: "444433342244444433221133444444443322",
+	rant: "2341342003413421432000342413",
+	wail: "444444433444443344432233",
+	yawn: "1122334444444444444444443332221111",
+	laugh: "443344334433",
+	snore: "1111122233334444444444444443333222221111111111111111111",
+};
+export function says(say) { return (SAYS[say] || "").split("").map(Number); }
+/** How open her mouth is in STEP, T seconds into it. */
+export function saying(step, t) { const track = SAYS[step?.say]; return track ? Number(track[Math.floor(Math.max(0, t) * 12) % track.length]) : 0; }
 
 /** What a poke gets, each one worse than the last (Jon, 2026-12-28: "poking her awake"). The first is for one who sleeps. */
 export const POKES = {

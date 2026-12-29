@@ -83,3 +83,13 @@ test("a movement comes round without a jump, and stands still when there is none
 	assert.deepEqual(Direct.moving("", 3), { x: 0, y: 0, tilt: 0, head: 0 });
 	assert.deepEqual(Direct.curve(undefined), []);
 });
+
+test("her mouth moves in the routines she makes a noise in", () => {
+	for (const say of Object.keys(Direct.SAYS)) assert.ok(Direct.says(say).length > 0 && Direct.says(say).every((level) => level >= 0 && level <= 4), say);
+	assert.deepEqual(Direct.says(undefined), []);
+	assert.equal(Direct.saying({ say: "yawn" }, 0), 1);
+	assert.equal(Direct.saying({ say: "yawn" }, 1), 4);
+	assert.equal(Direct.saying({ say: "laugh" }, 1), Direct.saying({ say: "laugh" }, 0), "round again");
+	assert.equal(Direct.saying({}, 1), 0);
+	for (const name of [...Object.keys(Direct.GAGS), ...Object.keys(Direct.FIDGETS)]) for (const step of Direct.stepsOf(name)) assert.ok(!step.say || Direct.SAYS[step.say], name);
+});

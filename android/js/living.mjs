@@ -244,7 +244,7 @@ export function living(art) {
 			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
 			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
-			return { name, steps: steps.map((step, i) => Object.assign({}, step, { asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
+			return { name, steps: steps.map((step, i) => Object.assign({}, step, { asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
 		},
 		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
 		onFloor(agents, current) { return floor.onFloor(agents, current); },

@@ -324,7 +324,9 @@ Item {
     // With nothing more to say, a face that cannot blink gives way to one that can.
     if (heard || subtitle !== null || murmur !== "") quietFrom = time;
     else if (gag === "" && !toiling && time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
-    figure.mouth = june && pending === "" ? level : 0;
+    // A routine she sings, scolds or snores through moves it too (direct.mjs SAYS).
+    const act = gag !== "" && step >= 0 && pending === "" ? Direct.stepsOf(gag)[step] : null;
+    figure.mouth = act && act.say ? Direct.saying(act, time - (stepAt - act.s - (act.hidden ?? 0))) : june && pending === "" ? level : 0;
     robot.glow += ((heard && crewSpeaks ? 0.25 + level * 0.19 : 0) - robot.glow) * Math.min(1, dt * 14);
     // Weight.
     const F = view.face;

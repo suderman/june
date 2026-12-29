@@ -41,7 +41,13 @@ On 2026-12-29 eight sources in =source/= were not the drawing in production: =wo
 A comic pose with only an expression can answer a real message: the picker saw a yawn as an ordinary exasperated face. Poses for the living comic's routines carry =activity: idling=, which only =desktop/direct.mjs= uses.
 
 ** Ask for the figure and the headroom outright
-"Modest natural bust like the reference" still drew fuller figures than the canonical sheet in batch 1 on 2026-12-29. "Slim straight torso, small flat natural chest like the reference, loose comfortable blouse", with =tight clothes, shaded chest= among the negatives, came back close to the sheet in every seed. Judge the result, not the words: Jon rejected a flattened figure on 2026-11-08 and an exaggerated one on 2026-11-09, so compare each seed with the sheet and reject both. "Whole head and headset well inside the picture" on a 1088x1408 canvas ended the cut-off crowns.
+"Modest natural bust like the reference" still drew fuller figures than the canonical sheet in batch 1 on 2026-12-29. "Slim straight torso, small flat natural chest like the reference, loose comfortable blouse", with =tight clothes, shaded chest= among the negatives, came back close to the sheet in every seed. Judge the result, not the words: Jon rejected a flattened figure on 2026-11-08 and an exaggerated one on 2026-11-09, so compare each seed with the sheet and reject both. "Whole head and headset well inside the picture" on a 1088x1408 canvas ended the cut-off crowns. That went too far the other way: Jon found her chest flatter than in her older drawings that same morning. Compare the figure with the sheet in both directions before showing a batch, and do not ask for "small" or "flat".
 
 ** Read an approved drawing's note before calling it drift
 Five drawings looked furthest from the sheet in the 2026-12-29 audit and were redrawn, but =source/NAME.json= showed that Jon had approved each one, the stern typing included. Offer such a redraw as a choice beside the approved drawing. Check too that it has the same framings: a thigh-length redraw cannot replace a full figure.
+
+** Move an open mouth by bending the one that is drawn
+A mouth patch in the plain style over a singing, yawning or shouting face looked pasted on, and often cut through a microphone or a chin line. On 2026-12-29 the drawn mouth itself was squeezed towards the line between its corners, with the skin it left carried across from around it and nothing below the lips touched. The widest level is then the drawing as it is. Stretching the skin instead bent the jaw.
+
+** Look for eyes in the upper face only
+The eye finder took a pendant and a plant for an eye on four of the 2026-12-29 drawings and closed only one real one. Limit it to the upper face, look at every pair shut, and leave out a blink behind glasses, shades or a magnifying glass.
