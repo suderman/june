@@ -28,7 +28,7 @@ const stop = (text: string) => (text === "" || /[.!?]$/.test(text.trim()) ? text
 
 /** The lines for a card from set phrases, without a model. LAST is what was said lately, not to say again. */
 export function setPhrases(card: Card, last: readonly string[] = [], random = Math.random): Said[] {
-	const pick = (...lines: string[]) => { const fresh = lines.filter((l) => !last.includes(l)), from = fresh.length > 0 ? fresh : lines; return from[Math.floor(random() * from.length)]!; };
+	const pick = (...lines: string[]) => { const fresh = lines.filter((l) => l === "" || !last.some((t) => t.includes(l))), from = fresh.length > 0 ? fresh : lines; return from[Math.floor(random() * from.length)]!; };
 	const who = card.who ?? pick("One of the crew", "One of the clankers");
 	// Titles open with a verb, so "the job is to" makes a sentence of one.
 	const job = card.title ? `to ${low(stop(card.title))}` : "";

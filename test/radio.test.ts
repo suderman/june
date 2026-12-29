@@ -158,6 +158,9 @@ test("a model that fails is left alone a while, and a question waits for none", 
 	assert.ok(secret.length === 2 && !secret.some((l) => /hunter2/.test(l.text)), "one that may not be read out is still announced");
 	assert.ok(short("word ".repeat(100)).length <= 231);
 	assert.equal(setPhrases(cardOf()).filter((l) => l.who === "clanker").length, 1);
+	const visit = cardOf({ kind: "visit", report: undefined as never }), said: string[] = [];
+	for (let i = 0; i < 3; i++) said.push(setPhrases(visit, said, () => 0)[0]!.text);
+	assert.equal(new Set(said.map((l) => l.split(".")[0])).size, 3, "she does not open two visits in a row alike");
 });
 
 test("a lull has visits, stories and looks around, each once", () => {
