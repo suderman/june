@@ -57,6 +57,16 @@ Item {
   }
   function pause() { if (beat === "") return; if (speech.status.state === "audio") speech.act("pause", beat, undefined, speech.status.pauseTicket); else speech.go(""); }
   function resume() { if (beat === "") return; if (speech.status.state === "paused") speech.act("resume", beat, undefined, speech.status.pauseTicket); else speech.go(beat); }
+  /** Whether line `id` is made as far as `seconds`, with enough behind it that what is there will not move. */
+  function made(id, seconds) { const t = tracks[id]; return t !== undefined && (t.whole || t.parts[t.parts.length - 1].seconds !== undefined || t.seconds > seconds + 0.5); }
+  /** Whether no more words of `line` are to come, as far as its letters tell before it is whole. */
+  function all(line) { const t = tracks[line.id]; return t !== undefined && (t.whole || t.parts.reduce((n, p) => n + p.text.length, 0) >= line.text.length * 0.8); }
+  // The sound goes on elsewhere in the part being said: `skip` to `seconds` into the line, `pass` over the rest of that part,
+  // and until either `cut` is silent.
+  function part() { return (tracks[beat]?.parts.length ?? 0) - 1; }
+  function skip(seconds) { playing = false; if (part() >= 0) speech.skip(beat, part(), Math.max(0, seconds - tracks[beat].parts[part()].from)); }
+  function cut() { playing = false; if (part() >= 0) speech.skip(beat, part()); }
+  function pass() { playing = false; if (part() >= 0) speech.skip(beat, part(), -1); }
   function stop() {
     beat = ""; playing = false;
     if (coming.length === 0) return;

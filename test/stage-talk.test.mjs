@@ -258,6 +258,14 @@ test("words are lit where the voice says each sentence is, while it is still bei
 	assert.deepEqual([Talk.subtitleAt(subs, 1, { at: 1, lit: 3 }), Talk.subtitleAt(subs, 5.1, { at: 1, lit: 3 }).at, Talk.subtitleAt([], 1, { at: 1, lit: 3 }).at], [{ at: 1, lit: 3 }, 2, -1]);
 });
 
+test("skipping a line is on to the next, and one that is held stays held", () => {
+	const s = Talk.from(Talk.open(history), 5);
+	assert.deepEqual([said(s), said(Talk.skip(s, true))], [["c0", "band", "playing", true], ["a3", "band", "playing", true]]);
+	assert.deepEqual(said(Talk.skip(Talk.pause(s), true)), ["a3", "band", "paused", true]);
+	assert.equal(Talk.skip(Talk.from(s, 7, "paused"), true).play.on, "done", "the newest line is the end of it");
+	assert.equal(Talk.skip(Talk.open(history), true).play, null);
+});
+
 test("a replay starts at any line and seeks by exchange, held or playing", () => {
 	const s = Talk.open([["u", "9:00", "user"], ["j", "9:00", "june"], ["c", "9:30", "clanker"], ["k", "9:30", "june"], ["v", "10:00", "user"], ["w", "10:00", "june"]].map(([id, time, who], i) => ({ id, time, who, text: id, day: i < 2 ? "2026-01-01" : "2026-01-02" })));
 	const at = (t) => [t.beats[t.play.list[t.play.k]].id, t.play.on];

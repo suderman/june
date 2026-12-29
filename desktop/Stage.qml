@@ -37,6 +37,8 @@ Item {
   property string pictures: ""
   signal open(var item)
   signal rest()
+  /** The words up have been read: on to the next. */
+  signal skip()
   readonly property bool showing: files.length > 0 && fresh && beat !== null && beat.who === "june"
 
   // ---- What is on the stage ----
@@ -331,6 +333,7 @@ Item {
     if (who === "user") return { family: Theme.caption, size: place.size, weight: Font.Bold, said: "#b4ccff", now: "#ffffff", next: "#c3cce3" };
     return { family: Theme.lettering, size: place.size, weight: Font.DemiBold, said: "#fff6e4", now: "#ffd363", next: "#cbc2cb" };
   }
+  readonly property alias subtitleBox: subs
   Text {
     id: subs
     visible: stage.words !== ""
@@ -351,6 +354,10 @@ Item {
     color: stage.hand.said
     style: Text.Outline; styleColor: "#100c18"
     Accessible.role: Accessible.StaticText; Accessible.name: stage.words
+    Accessible.onPressAction: stage.skip()
+    // A press on them is on to the next words.
+    HoverHandler { margin: 8; cursorShape: Qt.PointingHandCursor }
+    TapHandler { margin: 8; onTapped: stage.skip() }
   }
   // What she is at work on, once her last words have gone by.
   Row {

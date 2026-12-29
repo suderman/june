@@ -397,7 +397,7 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((place.getDouble("size") + slot.getDouble("h") + 12).dp + DeckHeight)
                     .background(Brush.verticalGradient(0f to Dusk.copy(alpha = 0f), 0.4f to Dusk.copy(alpha = 0.35f), 1f to Dusk.copy(alpha = 0.65f))),
             )
-            val at = Modifier.align(Alignment.BottomCenter).padding(bottom = DeckHeight + 12.dp).widthIn(max = slot.getDouble("w").dp)
+            val at = Modifier.align(Alignment.BottomCenter).padding(bottom = DeckHeight + 4.dp).widthIn(max = slot.getDouble("w").dp)
             if (words.isNotEmpty()) {
                 val style = when (scene.optString("who")) {
                     "clanker" -> TextStyle(fontFamily = Style.robot, fontSize = (size * 1.28f).sp, color = Style.color(scene.getJSONObject("crew").getString("subtitle")))
@@ -410,8 +410,9 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
                     "user" -> Color.White to Color(0xFFC3CCE3)
                     else -> Color(0xFFFFD363) to Color(0xFFCBC2CB)
                 }
-                Lettered(words, style, at, if (telling.late) 0 else telling.lit, now, next)
-            } else Lettered(working + " " + ".".repeat(dots), TextStyle(fontFamily = Style.lettering, fontSize = (size * 0.86f).sp, fontStyle = FontStyle.Italic, color = Color(0xFFD6CFDC)), at)
+                // A press on them is on to the next words.
+                Lettered(words, style, at.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Skip") { telling.skip() }.padding(vertical = 8.dp), if (telling.late) 0 else telling.lit, now, next)
+            } else Lettered(working + " " + ".".repeat(dots), TextStyle(fontFamily = Style.lettering, fontSize = (size * 0.86f).sp, fontStyle = FontStyle.Italic, color = Color(0xFFD6CFDC)), at.padding(vertical = 8.dp))
         }
         Box(Modifier.fillMaxSize().border(3.dp, if (palette.neon) palette.balloonLine else Style.ink))
         over()
@@ -766,7 +767,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     /** What a key of the deck does, wherever the reader is. */
     fun press(what: String) {
         when (what) {
-            "now" -> if (reader.atFoot && past == null) act("more") else toNow()
+            "now" -> { if (past == null && (!reader.atFoot || waiting > 0)) wind(1); if (reader.atFoot && past == null) act("more") else toNow() }
             "press" -> if (band) { reader.following = true; act("pause") } else play("replay:$spot")
             "fold" -> if (reader.raised) reader.raised = false else if (band) { reader.raised = true; reader.following = true } else play("hold:$spot")
             else -> {
@@ -775,7 +776,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                 else if (reader.atFoot) { wind(way); play(what) }
                 else scope.launch {
                     val to = decisions.callOrNull("living.beside", screen, spot, if (what == "day") "day" else way).orEmpty()
-                    if (to in ids) land(to) else if (way > 0) toNow()
+                    if (to in ids) land(to) else if (way > 0) { if (past == null) wind(1); toNow() }
                 }
             }
         }

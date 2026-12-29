@@ -114,7 +114,9 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	let freed: (() => void) | undefined;
 	let line = { item: "", part: -1 };
 	let ahead: Made | undefined;
-	let clock: { move(seconds: number): void; hold(on: boolean): void; stop(): void } | undefined;
+	let clock: { move(seconds: number): void; hold(on: boolean): void; seek(at: number): void; stop(): void } | undefined;
+	/** The sound of the part in hand goes on AT seconds into it, or is over with -1, or without AT is silent until then. */
+	let jump: ((at?: number) => void) | undefined;
 	let pauseTicket = "";
 	let timeout: NodeJS.Timeout | undefined;
 	function arm(paused = false) {
@@ -143,6 +145,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		freed = undefined;
 		clock?.stop();
 		clock = undefined;
+		jump = undefined;
 		player?.kill("SIGKILL");
 		player = undefined;
 		playing = "";
@@ -296,6 +299,10 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		turn = item;
 		if (item && item === line.item) freed?.();
 	}
+	/** The reader skips on within what is said: see `jump`. */
+	function skip({ item, part, at }: { item: string; part: number; at?: number }) {
+		if (item === line.item && part === line.part) jump?.(at);
+	}
 	/** Have TEXT made, AS someone else or by June. */
 	function make(text: string, as?: As): Made {
 		const made: Made = { key: JSON.stringify([text, as]), pieces: [], done: false, failed: false, changed() {} };
@@ -310,7 +317,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	function follow(made: Made, { item, part }: typeof line, last: boolean) {
 		const mouth = mouthTrack();
 		let levels = "", starts = [0], seconds = 0, read = 0, over = false;
-		let written = 0, from = 0, since = 0, on = false, held = false;
+		let written = 0, from = 0, since = 0, on = false, held = false, base = 0;
 		const place = () => on && !held ? Math.min(written, from + (performance.now() - since) / 1000) : from;
 		const say = () => tell({ clock: { item, part, at: place(), on: on && !held, when: Date.now() } });
 		return {
@@ -331,7 +338,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 			/** SECONDS more went to the player. One that had run dry goes on from there. */
 			move(seconds: number) {
 				if (!on || place() >= written) {
-					from = on ? written : -STARTS / 1000;
+					from = on ? written : base - STARTS / 1000;
 					since = performance.now();
 					on = true;
 					say();
@@ -344,6 +351,12 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 				held = still;
 				say();
 			},
+			/** What plays next begins AT seconds, and nothing does until then. */
+			seek(at: number) {
+				base = written = from = at;
+				on = held = false;
+				say();
+			},
 			stop() { on = false; over = true; },
 		};
 	}
@@ -354,7 +367,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		if (reply.state !== "audio" && reply.state !== "text") {
 			// A line's own voice may be in the making already.
 			const kept = reply.state === "loading" ? ahead : undefined;
-			if (kept) { clearTimeout(timeout); player = undefined; clock?.stop(); clock = undefined; pauseTicket = ""; }
+			if (kept) { clearTimeout(timeout); player = undefined; clock?.stop(); clock = undefined; jump = undefined; pauseTicket = ""; }
 			else halt();
 			playing = reply.item ?? "";
 			state = reply.state;
@@ -387,9 +400,16 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		ahead = undefined;
 		const heard = staged ? follow(made, now, !reply.more) : undefined;
 		// Start playing on the first piece, once the line's turn has come. Whatever is made before that waits.
-		let out: Writable | undefined, opening = false, next = 0;
+		// After a skip the player is a new one, that begins `from` bytes in.
+		let out: Writable | undefined, opening = false, next = 0, from = 0, silent = false, tries = 0;
 		function pour() {
-			for (; next < made.pieces.length; next++) { out!.write(made.pieces[next]); heard?.move(made.pieces[next]!.length / SECOND); }
+			for (; next < made.pieces.length; next++) {
+				const piece = made.pieces[next]!.subarray(Math.min(from, made.pieces[next]!.length));
+				from -= made.pieces[next]!.length - piece.length;
+				if (piece.length === 0) continue;
+				out!.write(piece);
+				heard?.move(piece.length / SECOND);
+			}
 			if (made.done) out!.end();
 		}
 		made.changed = async () => {
@@ -401,14 +421,42 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 				if (!reply.next.voices || their) ahead = make(reply.next.text, their);
 			}
 			if (out) return pour();
-			if (opening) return;
+			if (opening || silent) return;
 			opening = true;
+			const mine = tries;
 			if (staged && turn !== now.item) await new Promise<void>(free => { freed = free; });
+			if (mine !== tries) return;
 			freed = undefined;
-			out = await open(ticket, reply.pausable, staged ? { item: now.item, more: reply.more === true } : undefined);
-			if (!out) return;
+			const to = await open(ticket, reply.pausable, staged ? { item: now.item, more: reply.more === true } : undefined, () => mine === tries);
+			if (!to) return;
+			out = to;
 			clock = heard;
 			pour();
+		};
+		if (staged) jump = at => {
+			tries++;
+			player?.kill("SIGKILL");
+			player = undefined;
+			out = undefined;
+			opening = false;
+			freed = undefined;
+			// The daemon has the line held as well.
+			if (state === "paused") send({ op: "speech", requestId: randomUUID(), mode: "resume", ticket });
+			state = "loading";
+			pauseTicket = "";
+			arm();
+			const length = made.pieces.reduce((n, piece) => n + piece.length, 0);
+			if (at !== undefined && (at < 0 || (made.done && at * SECOND >= length))) {
+				jump = undefined;
+				made.changed = () => {};
+				if (!made.done) pocket!.cancel();
+				if (!reply.more) tell({ over: { item: now.item } });
+				return ended(ticket);
+			}
+			silent = at === undefined;
+			if (at !== undefined) { next = 0; from = Math.floor(at * SECOND / 2) * 2; heard!.seek(at); }
+			report();
+			made.changed();
 		};
 		if (made.pieces.length > 0 || made.done || made.failed) made.changed();
 	}
@@ -436,11 +484,11 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		send({ op: "speech", requestId: randomUUID(), mode: "ended", ticket });
 	}
 	// A player pinned to the current output, checked just before. Undefined when it or the request has changed.
-	async function open(ticket: string, pausable?: boolean, line?: { item: string; more: boolean }): Promise<Writable | undefined> {
+	async function open(ticket: string, pausable?: boolean, line?: { item: string; more: boolean }, wanted = () => true): Promise<Writable | undefined> {
 		const target = route, current = generation;
 		if (!target) return;
 		const now = await inspect(device);
-		if (current !== generation || route !== target || state !== "loading") return;
+		if (current !== generation || route !== target || state !== "loading" || !wanted()) return;
 		update(now);
 		if (target !== route) return;
 		state = "audio";
@@ -464,20 +512,21 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		});
 		return child.stdin!;
 	}
-	return { start, stop, action, stage, say, go, receive, sample, close() { stop(); pocket?.close(); } };
+	return { start, stop, action, stage, say, go, skip, receive, sample, close() { stop(); pocket?.close(); } };
 }
 
 if (process.argv[2] === "--desktop-speech" && process.argv[1]?.endsWith("/listen.ts")) {
 	const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 	const voice = listener("desktop", req => write({ req }), state => write({ state }), undefined, undefined, sound => write({ sound }));
 	createInterface({ input: process.stdin }).on("line", line => {
-		const { listening, reply, action, item, version, ticket, sample, stage, say, go } = JSON.parse(line);
+		const { listening, reply, action, item, version, ticket, sample, stage, say, go, skip } = JSON.parse(line);
 		// The helper outlives a loss of focus when it holds a loaded voice, so the desktop says when to listen.
 		if (listening !== undefined) listening ? voice.start() : voice.stop();
 		else if (reply) void voice.receive(reply);
 		else if (stage !== undefined) voice.stage(stage.on, stage.news);
 		else if (say) void voice.say(say.items, say.arrived, say.ask).catch(voice.stop);
 		else if (go !== undefined) voice.go(go);
+		else if (skip) voice.skip(skip);
 		else if (sample) void voice.sample(sample).then(pcm => write({ sample: { id: sample.id, pcm: pcm?.toString("base64") } }));
 		else void voice.action(action, item, version, ticket).catch(voice.stop);
 	}).on("close", voice.close);

@@ -28,6 +28,12 @@ Item {
   function pause() { if (beat !== "") player.pause(); }
   function resume() { if (beat !== "") { player.toldAt = 0; player.play(); } }
   function stop() { beat = ""; if (player.playbackState !== MediaPlayer.StoppedState) player.stop(); }
+  /** On to SECONDS into the line, all of which is here; `pass` is on past its end. */
+  function made(id, seconds) { return true; }
+  function all(line) { return true; }
+  function skip(seconds) { player.position = seconds * 1000; player.told = seconds * 1000; player.toldAt = 0; if (beat !== "") player.play(); }
+  function cut() { player.pause(); }
+  function pass() { beat = ""; player.stop(); ended(); }
   function chime() { bell.stop(); bell.play(); chimes++; duck.restart(); }
   /** Seconds into the line as it is heard: 0 until the player has begun, and never by when it was asked to. */
   function seconds() {

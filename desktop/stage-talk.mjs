@@ -155,6 +155,13 @@ export function ended(s, away) {
 	const quiet = set(s, { play: null });
 	return (p.aloud || !s.auto) && !away && s.waiting.length > 0 ? step(quiet, s.auto) : quiet;
 }
+/** The reader is done with the line being said. As when it has gone by, but one that is held stays held on the next. */
+export function skip(s, away) {
+	const p = s.play;
+	if (!p || p.on !== "paused") return ended(s, away);
+	const next = ended(set(s, { play: Object.assign({}, p, { on: "playing" }) }), away);
+	return next.play && next.play.on === "playing" ? set(next, { play: Object.assign({}, next.play, { on: "paused" }) }) : next;
+}
 /** Replay the exchange `list` in the band; a second press on its time pauses it, and starts over what has ended. */
 export function replay(s, list, where = "band") {
 	const p = s.play;

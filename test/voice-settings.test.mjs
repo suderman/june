@@ -229,7 +229,7 @@ Item {
   width: 700; height: 720
   property bool automatic: false
   property var history: Array.from({ length: 85 }, (_, i) => ({
-    id: "m" + i, who: i % 2 ? "user" : "june", text: "Line " + i, time: "12:34",
+    id: "m" + i, who: i % 2 ? "user" : "june", text: "Line " + i + ". It has a second sentence to say. And this one is the third of them, up after it.", time: "12:34",
     day: i < 45 ? "2026-01-01" : "2026-01-02"
   }))
   Loader {
@@ -238,7 +238,7 @@ Item {
     active: false
     sourceComponent: StageScroll {
       auto: root.automatic
-      poses: ({ "gentle-reassuring-smile-front": { url: "", size: [100, 100], face: [0, 0, 1] } })
+      poses: ({ "gentle-reassuring-smile-front": { url: "", size: [100, 100], face: [0, 0, 1] }, "idle-attentive": { url: "", size: [100, 100], face: [0, 0, 1, 1] } })
       day: ({ today: "2026-01-02", history: root.history })
     }
   }
@@ -284,9 +284,35 @@ Item {
       talk.fold();
       tryVerify(() => at().up < 80, 3000);
       verify(at().band, "folded, it plays on");
-      for (let i = 0; i < 10 && !at().atFoot; i++) talk.seekBy(1);
-      tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "winding past the newest line is live");
+      talk.newest();
+      compare(at().tape, 1, "the last key runs the tape on");
+      tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "to live");
       compare(JSON.stringify(talk.keyBoxes()), keys);
+    }
+    function press(at) { mouseClick(root, at[0] + at[2] / 2, at[1] + at[3] / 2); }
+    function test_skip() {
+      root.automatic = false;
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report(), words = () => at().subtitle?.words ?? "";
+      tryCompare(talk, "first", 0);
+      wheel(120);
+      tryVerify(() => !at().atFoot);
+      wait(900);
+      talk.replayAt(81);
+      tryCompare(talk.stage, "words", "Line 81. It has a second sentence to say.", 3000);
+      press(talk.where("subtitle"));
+      compare(words(), "And this one is the third of them, up after it.", "a press on the words is on to the next");
+      compare(at().play.id, "m81");
+      talk.pause();
+      press(talk.where("subtitle"));
+      tryVerify(() => at().play.id === "m82" && at().play.on === "paused", 1000, "past the last is the next line, held as it was");
+      tryCompare(talk.stage, "words", "Line 82. It has a second sentence to say.");
+      press(talk.where("subtitle"));
+      compare(at().play.id, "m82");
+      tryCompare(talk.stage, "words", "And this one is the third of them, up after it.");
+      talk.pause();
+      tryVerify(() => words() !== "", 3000);
+      compare(words(), "And this one is the third of them, up after it.", "and it plays on from there");
     }
     function cleanup() { loader.active = false; }
   }

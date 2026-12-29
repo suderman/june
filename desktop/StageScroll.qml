@@ -158,14 +158,14 @@ FocusScope {
     } else if (p.on === "done") june.hush();
     else if (p.on === "paused" && !same) standAt();
     else if (p.on === "paused") { voice.pause(); leadIn.stop(); june.hush(); }
-    else if (same && q.on === "paused") { if (cold) startLine(0); else if (voice.beat !== "") voice.resume(); else if (!telling) leadIn.restart(); else if (aloud) startLine(0); }
+    else if (same && q.on === "paused") { if (cold) startLine(0); else if (voice.beat !== "") { if (wanted >= 0) goOn(); else voice.resume(); } else if (!telling) leadIn.restart(); else if (aloud) startLine(0); }
     else if (!same) startLine(q !== null && p.where === "live" && p.k === 0 && q.where === "live" ? 380 : tape.running ? tape.lasts : 0);
   }
   // Paused on a line that has not begun: it is there to see, and Play asks for its voice.
   property bool cold: false
   function standAt() {
     hushLine();
-    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; cold = true;
+    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; cold = true; wanted = -1;
     const now = Talk.shown(t);
     june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
     Qt.callLater(reveal);
@@ -177,23 +177,53 @@ FocusScope {
   readonly property bool aloud: t.play !== null && t.play.aloud && line !== null && voice.has(line.id)
   readonly property var subtitles: line ? aloud && spoken ? Talk.spoken(mouths[line.id]?.parts ?? [], june.place.most) : Talk.subtitles(aloud ? line.said ?? line.text : line.text, aloud ? mouths[line.id] : null, june.place.most) : []
   // A line held before it began shows how it starts.
-  readonly property var opener: cold && line ? Talk.subtitles(line.text, null, june.place.most)[0] ?? null : null
+  readonly property var opener: cold && line ? Talk.subtitles(line.text, null, june.place.most)[Math.max(0, wanted)] ?? null : null
   readonly property var ready: line && line.writing ? subtitles.slice(0, -1) : subtitles
   property var up: ({ at: -1, lit: -1 })
   onReadyChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
   onSaidSoFarChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
+  // A press on the subtitle is on to the next: the one WANTED is up at once, and the sound goes on from it as soon as that
+  // much is made. Past the last it is on to the next line. A line that is held stays held.
+  property int wanted: -1
+  function skip() {
+    if (june.subtitle === null || line === null) return;
+    const all = cold ? Talk.subtitles(line.text, null, june.place.most) : ready;
+    const to = Math.max(cold ? 0 : up.at, wanted, 0) + 1;
+    if (line.writing && to >= all.length) return;
+    const held = t.play.on === "paused";
+    if (to >= all.length && (cold || !aloud || held && voice.all(line))) { saidOut(Talk.skip(t, away)); return; }
+    if (cold) { wanted = to; return; }
+    if (to < all.length) up = { at: to, lit: aloud ? 0 : -1 };
+    if (!aloud) { saidSoFar = all[to].at; return; }
+    wanted = to;
+    if (!held) goOn();
+  }
+  property bool silenced: false
+  function goOn() {
+    if (wanted < 0 || !telling || !aloud || t.play.on !== "playing" || voice.beat === "" || subtitles.length === 0) return;
+    const cue = subtitles[wanted];
+    if (cue && voice.made(line.id, cue.at)) { up = { at: wanted, lit: 0 }; wanted = -1; silenced = false; saidSoFar = cue.at; voice.skip(cue.at); return; }
+    if (cue && silenced) return;
+    if (cue) { up = { at: wanted, lit: 0 }; silenced = true; voice.cut(); return; }
+    // The rest of the line is not here yet: this part of it is passed over, and what follows is looked at when it comes.
+    if (passed === subtitles.length) return;
+    passed = subtitles.length; silenced = false;
+    voice.pass();
+  }
+  property int passed: 0
+  onSubtitlesChanged: if (wanted >= 0) Qt.callLater(goOn)
   property bool telling: false
   property real saidSoFar: 0
   property real heard: 0
   // The line has to be made first: worth showing once that takes longer than a breath.
-  readonly property bool loading: telling && aloud && !voice.playing && saidSoFar === 0 && t.play.on === "playing"
+  readonly property bool loading: telling && aloud && !voice.playing && saidSoFar === 0 && up.at < 1 && t.play.on === "playing"
   property bool late: false
   onLoadingChanged: { late = false; if (loading) lateness.restart(); else lateness.stop(); }
   Timer { id: lateness; interval: 300; onTriggered: talk.late = true }
   function startLine(rest) {
     // The voice may have this line in the making behind the last one.
     if (t.play.aloud && spoken) { leadIn.stop(); telling = false; } else hushLine();
-    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; cold = false;
+    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; if (!cold) wanted = -1; cold = false; silenced = false; passed = 0;
     const now = Talk.shown(t);
     const wait = june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
     if (t.play.aloud && (spoken || voice.has(line.id))) voice.open(line.id, t.play.list.slice(t.play.k).map(i => t.beats[i].id), t.play.news === true);
@@ -208,15 +238,15 @@ FocusScope {
       if (!b) return;
       june.begin(!talk.aloud);
       talk.telling = true;
-      if (talk.aloud) voice.say(b.id);
+      if (talk.aloud) { voice.say(b.id); talk.goOn(); }
+      else if (talk.wanted >= 0) { talk.saidSoFar = talk.ready[talk.wanted]?.at ?? 0; talk.wanted = -1; }
     }
   }
   // The voice was cut off: a replay waits to go on, and in the present it is over.
   function cutOff() { if (t.play && t.play.aloud && t.play.on === "playing") take(band ? Talk.pause(t) : Talk.close(t)); }
   Connections { target: talk.speaker; function onEnded() { talk.lineEnded(); } function onDropped() { talk.cutOff(); } }
-  function lineEnded() {
-    heard = 1;
-    const next = Talk.ended(t, away);
+  function lineEnded() { heard = 1; saidOut(Talk.ended(t, away)); }
+  function saidOut(next) {
     // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.
     if (band && next.play !== null && next.play.on === "done" && raised && !past) toNow(); else take(next);
   }
@@ -289,7 +319,7 @@ FocusScope {
     if (atFoot) { const to = by === 1 ? -1 : by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, -1); if (to >= 0) { wind(-1); begin(to, "playing"); } return; }
     if (!band) { step(by); return; }
     const next = Talk.seek(t, by);
-    if (next === null) { toNow(); return; }
+    if (next === null) { newest(); return; }
     following = true;
     wind(by === 1 ? 1 : -1);
     // What was being said stops at once, not when the next is ready.
@@ -301,7 +331,7 @@ FocusScope {
   function wind(way) { wound = t.beats[spot] ?? null; tape.run(way); clicks.item?.wind(way); }
   // Loaded with the page, so the first press is on time. A computer without Qt's sound has none.
   Loader { id: clicks; source: "StageClicks.qml" }
-  function step(by) { const to = by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, by); if (to >= 0) landOn(to); else if (by === 1) toNow(); }
+  function step(by) { const to = by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, by); if (to >= 0) landOn(to); else if (by === 1) newest(); }
   /** Bring June up on her sheet, or fold it down to its keys; what is playing plays on. */
   function fold() {
     if (raised) { raised = false; return; }
@@ -326,6 +356,8 @@ FocusScope {
   }
   function reachLive() { arriveLive(s => band ? Talk.close(s) : s); }
   function toNow() { arriveLive(s => Talk.now(s)); }
+  /** The deck's last key: the tape runs on to June live, or there, to what waits. */
+  function newest() { if (!past && (!atFoot || waiting > 0)) wind(1); if (atFoot) more(); else toNow(); }
   readonly property bool atEnd: atFoot || past && view.contentY > view.last - 90
   /** The end of the list, for a day that has no June live after it. */
   function toLast() { move(() => { cursor = ""; atFoot = false; opening = past; column.forceLayout(); view.go(view.last); }); }
@@ -608,7 +640,7 @@ FocusScope {
       onDown: clicks.item?.key()
       onPress: talk.press()
       onSeek: by => talk.seekBy(by)
-      onNewest: if (talk.atFoot) talk.more(); else talk.toNow()
+      onNewest: talk.newest()
       onFold: talk.fold()
     }
   }
@@ -625,6 +657,7 @@ FocusScope {
     files: beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
     pictures: talk.pictures
     onOpen: item => talk.preview(item)
+    onSkip: talk.skip()
     // Only some of them fit: the rest are with her words in the list.
     onRest: if (talk.atFoot) talk.leave(); else talk.raised = false
     voice: talk.voice
@@ -786,6 +819,7 @@ FocusScope {
   /** Where a row, or part of the page, stands in the page: for a real pointer to press. */
   function where(name) {
     const box = (i, x, y, w, h) => { const p = i.mapToItem(null, x, y); return [p.x, p.y, w, h].map(Math.round); };
+    if (name === "subtitle") { const s = june.subtitleBox; return s.visible ? box(s, 0, 0, s.width, s.height) : null; }
     const i = t.beats.findIndex(b => b.id === name);
     const r = i < 0 ? null : rowOf(i);
     if (!r) return null;

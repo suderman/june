@@ -132,10 +132,10 @@ internal class Tape {
     }
 }
 
-/** The deck's own sounds (desktop/StageClicks.qml): a key going down and the tape winding. They go by the phone's touch sounds, so silent mode silences them. */
+/** The deck's own sounds (desktop/StageClicks.qml): a key going down and the tape winding. They go by the media volume, as June's voice does: a phone on vibrate still plays its tapes. */
 internal class Clicks(context: android.content.Context) {
     private val pool = android.media.SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
-        android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+        android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
     ).build()
     private val made = listOf("key", "back", "on").associateWith { name -> runCatching { context.assets.openFd("sounds/tape-$name.wav").use { pool.load(it, 1) } }.getOrDefault(0) }
     fun play(name: String) { made[name]?.takeIf { it != 0 }?.let { pool.play(it, 1f, 1f, 1, 0, 1f) } }
@@ -173,7 +173,8 @@ private fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, en
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val clicks = LocalClicks.current
-    androidx.compose.runtime.LaunchedEffect(pressed) { if (pressed) clicks?.play("key") }
+    // Each press as it comes: one let go at once would never be seen as held down.
+    androidx.compose.runtime.LaunchedEffect(touch, clicks) { touch.interactions.collect { if (it is androidx.compose.foundation.interaction.PressInteraction.Press) clicks?.play("key") } }
     Box(Modifier.size(across, 50.dp).clickable(touch, null, enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = does }, Alignment.Center) {
         val side = minOf(38.dp, across - 4.dp)
         Canvas(Modifier.size(side + 2.dp).alpha(if (enabled) 1f else 0.55f)) {

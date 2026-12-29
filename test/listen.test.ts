@@ -361,6 +361,39 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	assert.equal(read("asked"), "mine now\nhers\n", "made once");
 	assert.deepEqual(told.map(s => Object.keys(s)[0]), ["lines", "words", "track", "clock", "over", "words", "track", "clock", "over"]);
 	assert.deepEqual([told[0], told[1], told[4]], [{ lines: ["1", "2"], ask: 5 }, { words: { item: "1", part: 0, text: "Mine now" } }, { over: { item: "1" } }]);
+	// The reader skips on: silent while the place is not known, then from there in a new player, or on past the rest of the part.
+	told.length = 0;
+	writeFileSync(file("heard"), "");
+	await voice.say(["6", "7"], false, 8);
+	const skipping = sent.at(-1)!.requestId, bytes = 48000, clocks = () => told.flatMap(s => "clock" in s ? [[s.clock.on, Math.round(s.clock.at * bytes)]] : []);
+	const speak = async (item: string, text: string) => {
+		await voice.receive({ type: "speech", generation: skipping, state: "loading", item });
+		voice.go(item);
+		await voice.receive({ type: "speech", generation: skipping, state: "text", ticket: `s${item}`, pausable: true, text });
+	};
+	await speak("6", "abcd efgh");
+	await until(() => read("heard") === "abcdefgh");
+	voice.skip({ item: "6", part: 1, at: 0 });
+	assert.equal(alive("players"), 1, "not the part in hand");
+	voice.skip({ item: "6", part: 0 });
+	await until(() => !alive("players"));
+	assert.equal(state.state, "loading");
+	voice.skip({ item: "6", part: 0, at: 4 / bytes });
+	await until(() => read("heard") === "abcdefghefgh");
+	assert.deepEqual(clocks().slice(1, 2), [[false, 4]]);
+	await voice.action("pause", "6", state.version, "s6");
+	assert.equal(state.state, "paused");
+	voice.skip({ item: "6", part: 0, at: 6 / bytes });
+	assert.equal(sent.at(-1)!.mode, "resume");
+	await until(() => read("heard") === "abcdefghefghgh");
+	assert.equal(ended().includes("s6"), false);
+	await until(() => ended().at(-1) === "s6");
+	assert.equal(told.filter(s => "over" in s).length, 1, "said once");
+	await speak("7", "ijkl wait");
+	await until(() => read("heard").endsWith("ijkl"));
+	voice.skip({ item: "7", part: 0, at: -1 });
+	assert.deepEqual([ended().at(-1), told.at(-1)], ["s7", { over: { item: "7" } }]);
+	await until(() => !alive("players") && read("asked").endsWith("ijkl wait\ncancel\n"));
 	// One nobody here can say is told as such; anything that cuts the lines off is told too.
 	told.length = 0;
 	await voice.say(["3", "4"], false, 6);

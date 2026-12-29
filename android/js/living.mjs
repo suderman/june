@@ -96,6 +96,8 @@ export function living(art) {
 	function act(t, what, away) {
 		const id = what.slice(what.indexOf(":") + 1), p = t.play;
 		if (what === "ended") return talk.ended(t, away);
+		// The reader skips past what is left of the line.
+		if (what === "skip") return talk.skip(t, away);
 		if (what === "now") return talk.now(t);
 		// Back in the present by hand.
 		if (what === "reach") return p === null && (t.waiting.length > 0 || t.met < t.beats.length) ? talk.reach(t) : t;
@@ -161,7 +163,7 @@ export function living(art) {
 			return { ids, rows, stage: scene(my), working: how.past ? "" : history.atWork(how.state, items, auto) };
 		},
 		/**
-		 * What the reader or the voice did, and what the stage shows of it: "ended" (the line has gone by), "now", "reach", "pause",
+		 * What the reader or the voice did, and what the stage shows of it: "ended" (the line has gone by), "skip" (on past it, still held if it was), "now", "reach", "pause",
 		 * "close", "more" (on to the next that waits), "scene" (say what is on the stage), "before", "after" or "day" (its first
 		 * exchange), "replay:ID" (from that line on, or hold it), or "hold:ID" (stand there, paused).
 		 */

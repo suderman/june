@@ -126,8 +126,55 @@ internal class Telling(
     }
     private fun silent(scene: JSONObject) = cues(scene.optJSONArray("cues"))
 
+    /** The subtitle the reader has skipped to, until the sound goes on from it; -1 for none. */
+    private var wanted = -1
+    private var silenced = false
+    private var passed = 0
+
+    /**
+     * A press on the subtitle is on to the next: that one is up at once, and the sound goes on from it as soon as that much is
+     * made. Past the last it is on to the next line. A line that is held stays held.
+     */
+    fun skip() {
+        val scene = scene ?: return
+        if (on != "playing" && on != "paused" || up < 0 && !late) return
+        val to = maxOf(up, wanted, 0) + 1
+        val held = on == "paused"
+        if (scene.optBoolean("writing") && to >= cues.size) return
+        if (to >= cues.size && (!telling || !aloud || held && all())) return act("skip")
+        // Held before it began: Play begins it there.
+        if (!telling) { wanted = to; up = to; return }
+        if (to < cues.size) { up = to; lit = if (aloud) 0 else -1 }
+        if (!aloud) { said = cues[to].at; return }
+        wanted = to
+        if (!held) goOn()
+    }
+
+    /** No more words of the line are to come, as far as its letters tell before it is whole. */
+    private fun all() = tracks[line]?.let { track -> track.whole || track.parts.sumOf { it.text.length } >= (scene?.optInt("letters") ?: 0) * 0.8 } == true
+
+    private fun goOn() {
+        val track = tracks[line]
+        val part = track?.parts?.lastOrNull()
+        if (wanted < 0 || !telling || !aloud || on != "playing" || beat.isEmpty() || part == null || cues.isEmpty()) return
+        val cue = cues.getOrNull(wanted)
+        if (cue != null) {
+            up = wanted; lit = 0
+            // With enough made behind it, where it begins will not move.
+            if (part.seconds != null || track.seconds > cue.at + 0.5f) {
+                wanted = -1; silenced = false; said = cue.at
+                speech.skip(line, max(0f, cue.at - part.from))
+            } else if (!silenced) { silenced = true; speech.skip(line, null) }
+        } else if (passed != track.parts.size) {
+            // The rest of the line is not here yet: this part of it is passed over, and what follows is looked at when it comes.
+            passed = track.parts.size; silenced = false
+            speech.skip(line, -1f)
+        }
+    }
+
     private fun begin(scene: JSONObject) {
         run?.cancel()
+        wanted = -1; silenced = false; passed = 0
         up = -1; lit = -1; said = 0f; share = 0f; late = false; telling = false; lips = emptyList()
         val id = line
         val rest = strings(scene.optJSONArray("rest"))
@@ -141,9 +188,10 @@ internal class Telling(
             delay(lead)
             if (on == "paused") { while (on == "paused") delay(40); up = -1; cues = if (aloud) emptyList() else silent(scene) }
             telling = true
+            if (!aloud && wanted >= 0) { said = cues.getOrNull(wanted)?.at ?: 0f; wanted = -1 }
             // Cut off while it waited for its turn: once more, and if it fails now the line is read instead.
             if (aloud && id !in coming) ask(rest, news)
-            if (aloud) { beat = id; speech.go(id) }
+            if (aloud) { beat = id; speech.go(id); goOn() }
             tell(id)
         }
     }
@@ -161,7 +209,7 @@ internal class Telling(
             if (aloud) {
                 val part = tracks[id]?.parts?.lastOrNull()
                 val at = speech.along()
-                if (beat != id || part == null || at == null) { late = !heard && now - asked >= 300; continue }
+                if (beat != id || part == null || at == null) { late = !heard && up < 1 && now - asked >= 300; continue }
                 heard = true
                 late = false
                 val track = tracks.getValue(id)
@@ -199,7 +247,8 @@ internal class Telling(
     private fun hold() { if (beat.isNotEmpty()) if (speech.state == "audio") speech.hold() else speech.go("") }
 
     private fun resume() {
-        if (beat.isNotEmpty()) { if (speech.state == "paused") speech.hold() else speech.go(beat) }
+        if (beat.isNotEmpty() && wanted >= 0) goOn()
+        else if (beat.isNotEmpty()) { if (speech.state == "paused") speech.hold() else speech.go(beat) }
         // Cut off meanwhile: from the line's beginning. One that had not begun goes on by itself.
         else if (telling && aloud) scene?.let(::begin)
     }
@@ -288,6 +337,7 @@ internal class Telling(
                     if (id != line || !aloud) continue
                     cues = cues(made.optJSONArray("cues"))
                     lips = made.optJSONArray("lips").let { l -> List(l?.length() ?: 0) { l!!.getInt(it) } }
+                    goOn()
                 }
             } finally { drawing = false }
         }

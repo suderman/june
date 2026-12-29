@@ -125,6 +125,8 @@ test("a replay goes on through the talk, pauses, moves by exchange and closes", 
 	comic.act(me, "ended", true);
 	assert.equal(comic.act(me, "ended", true).on, "done", "the newest line is the end of it");
 	// Held, a step back stands on the opening line of the exchange before without starting it.
+	comic.act(me, "replay:1", true); comic.act(me, "pause", true);
+	assert.deepEqual([comic.act(me, "skip", true)].map((s) => [s.line, s.on]), [["2", "paused"]], "a held line is skipped to the next, held");
 	comic.act(me, "replay:4", true); comic.act(me, "pause", true);
 	assert.deepEqual([comic.act(me, "before", true)].map((s) => [s.line, s.on]), [["1", "paused"]]);
 	assert.deepEqual([comic.act(me, "after", true)].map((s) => [s.line, s.on]), [["3", "paused"]]);

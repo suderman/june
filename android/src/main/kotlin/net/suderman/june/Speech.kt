@@ -302,6 +302,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private var turn = ""
     private var freed: (() -> Unit)? = null
     private var ahead: Made? = null
+    /** The part in hand goes on so many seconds into it, or is over with -1, or without any is silent until then. */
+    private var jump: ((Float?) -> Unit)? = null
     /** Told when a part has been heard, and asked how far along it is. */
     private var heard: (() -> Unit)? = null
     private var along: (() -> Float)? = null
@@ -384,6 +386,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         pauseTrack = null
         pauseTicket = ""
         freed = null
+        jump = null
         heard = null
         along = null
         if (!keep) { ahead = null; pocket.cancel() }
@@ -512,6 +515,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
         turn = item
         if (item.isNotEmpty() && item == line) freed?.let { freed = null; it() }
     }
+
+    /** The reader skips on within ITEM: AT seconds into the part of it in hand, past it with -1, or silent until told with null. */
+    internal fun skip(item: String, at: Float?) { if (item == line) jump?.invoke(at) }
 
     /** Seconds into the part being heard, or null while none is. */
     internal fun along() = if (state == "audio" || state == "paused") along?.invoke() else null
@@ -672,14 +678,19 @@ class Speech(context: Context, private val background: Boolean = false, private 
         }
         var sound: Sound? = null
         var fed = 0
+        // After a skip the sound begins FROM bytes in.
+        var from = 0
+        var silent = false
         fun open() {
             if (route != current()) return refresh()
             state = "audio"
             fed = made.pieces.size
-            val all = Sound(java.io.ByteArrayOutputStream().also { out -> made.pieces.forEach(out::write) }.toByteArray(), ended = made.done)
+            val whole = java.io.ByteArrayOutputStream().also { out -> made.pieces.forEach(out::write) }.toByteArray()
+            val all = Sound(whole.copyOfRange(from, whole.size), ended = made.done)
             sound = all
             heard = { if (last) stage?.over(item, unsaid = false) }
             start(ticket) { all }
+            if (from > 0) along?.let { place -> val before = from / 48000f; along = { before + place() } }
         }
         made.changed = changed@{
             if (made.failed || made.done && made.pieces.isEmpty()) return@changed failed()
@@ -693,8 +704,30 @@ class Speech(context: Context, private val background: Boolean = false, private 
             if (playing != null) {
                 while (fed < made.pieces.size) playing.add(made.pieces[fed++])
                 playing.ended = made.done
-            } else if (stage == null || turn == item) open()
+            } else if (silent || !made.done && made.pieces.sumOf { it.size } <= from) return@changed
+            else if (stage == null || turn == item) open()
             else freed = ::open
+        }
+        jump = { at ->
+            // The daemon has the line held as well.
+            if (state == "paused") send(JSONObject().put("op", "speech").put("mode", "resume").put("ticket", ticket), UUID.randomUUID().toString())
+            quieten()
+            state = "loading"
+            sound = null
+            freed = null
+            pauseTicket = ticket.takeIf { reply.optBoolean("pausable") }.orEmpty()
+            val size = made.pieces.sumOf { it.size }
+            val to = at?.let { (it * 24000).toInt() * 2 }
+            if (at != null && (at < 0 || made.done && to!! >= size)) {
+                made.changed = {}
+                if (!made.done) pocket.cancel()
+                if (last) stage?.over(item, unsaid = false)
+                said(ticket)
+            } else {
+                silent = at == null
+                if (to != null) from = to
+                made.changed()
+            }
         }
         if (made.pieces.isNotEmpty() || made.done || made.failed) made.changed()
     }
@@ -717,6 +750,15 @@ class Speech(context: Context, private val background: Boolean = false, private 
         }
     }
 
+    /** What is heard stops, and the sound stays June's for what comes next. */
+    private fun quieten() {
+        pauseTrack = null
+        heard = null
+        along = null
+        main.removeCallbacksAndMessages(null)
+        track?.let { track = null; runCatching { it.setVolume(0f); it.pause(); it.flush() }; it.release() }
+    }
+
     /** On to whatever comes after TICKET. */
     private fun said(ticket: String) {
         stop(keep = staged)
@@ -729,7 +771,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
         val id = route!!.id
         val device = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).single { it.id == id }
         lateinit var requestFocus: AudioFocusRequest
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        // From a skip within the line, the sound is hers already.
+        val request = focus?.also { requestFocus = it } ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener({ change ->
                 // A notification's sound, her own replies' included, only lowers her for its moment.
@@ -740,7 +783,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 }
             }, main).build()
         requestFocus = request
-        check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        if (focus == null) check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         focus = request
         val player = AudioTrack.Builder().setAudioAttributes(Route.SOUND)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)

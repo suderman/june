@@ -29,6 +29,8 @@ Item {
   /** Have the lines `items` said in order, each once it is let go(). `arrived` as news, which Automatic filters. */
   function say(items, arrived) { helper.write(JSON.stringify({ say: { items: items, arrived: arrived, ask: ++asks } }) + "\n"); return asks; }
   function go(item) { if (helper.running) helper.write(JSON.stringify({ go: item }) + "\n"); }
+  /** Go on AT seconds into PART of the line being said, or with -1 to what follows it; without AT, be silent until told. */
+  function skip(item, part, at) { if (helper.running) helper.write(JSON.stringify({ skip: { item: item, part: part, at: at } }) + "\n"); }
   function stage() { if (helper.running) helper.write(JSON.stringify({ stage: { on: staged && able, news: news } }) + "\n"); }
   onStagedChanged: stage()
   onNewsChanged: stage()
