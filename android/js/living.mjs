@@ -108,7 +108,7 @@ export function living(art) {
 	}
 	function lastFace(t, at) { for (let i = at - 1; i >= 0; i--) if (t.beats[i].who === "june") return poses()[stage.poseOf(t.beats[i])] ?? null; return null; }
 	/** A reaction with all it takes to draw it, or null. */
-	function sign(name) { const m = marks.MARKS[name]; return m ? { name, moves: m.moves, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
+	function sign(name) { const m = marks.MARKS[name]; return m ? { name, sound: sounds.ofMark(name), moves: m.moves, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
 	/** Where she is seen in a shot, with where a reaction goes beside her there. */
 	function framed(shot, drawing, place, width, height, foot, quiet) { const f = direct.frame(shot, drawing, place, width, height, foot, quiet); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));

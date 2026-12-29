@@ -190,6 +190,7 @@ test("a mishap and a feeling bring their sign, with where it goes beside her", (
 	const does = living(() => all).direct({ crash: 0.5 }, 411, 700);
 	assert.equal(does.name, "sigh");
 	assert.equal(does.steps[0].sign.name, "bang");
+	assert.equal(does.steps[0].sign.sound, "startle", "and what it sounds like (desktop/sounds.mjs)");
 	assert.ok(does.steps[0].sign.balloon && does.steps[0].frame.sign.size >= 44);
 	assert.equal(living(() => all).direct({ wants: "exasperated-weary-sigh-front", shot: "anchor", act: true }, 411, 700).steps[0].sign.name, "anger");
 	assert.equal(living(() => all).direct({ wants: "exasperated-weary-sigh-front", shot: "anchor" }, 411, 700).steps[0].sign, null);
