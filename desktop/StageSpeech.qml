@@ -32,6 +32,8 @@ Item {
   // Where the sound is: AT seconds into the line at SINCE, going on from there while it plays.
   property real at: 0
   property real since: 0
+  // Whether a line nobody here asked for is let go here, so that it is heard.
+  property var others: id => true
   signal ended()
   // What was being said was cut off, by the output, the focus or another listener.
   signal dropped()
@@ -101,7 +103,7 @@ Item {
       else if (was !== "" || left.length > 0) dropped();
     } else if (sound.words && !coming.includes(sound.words.item)) {
       // Something else read out, as over a day of the past: nobody here has to come to it.
-      speech.go(sound.words.item);
+      if (others(sound.words.item)) speech.go(sound.words.item);
     } else if (sound.words) {
       const { item, part, text } = sound.words, was = part > 0 ? tracks[item] : undefined;
       const from = was ? Math.ceil(was.seconds * 12) / 12 : 0;

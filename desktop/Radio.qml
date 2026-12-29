@@ -1,0 +1,153 @@
+// Workshop Radio on this computer: one programme, whoever draws it. radio.mjs has the rules and src/radio.ts makes the
+// programme; this file carries them out with a voice of its own, which goes on whether the living comic shows it
+// (`watching`), shows June's chat, or nothing of June is on the screen at all. It never opens the microphone, and gives way
+// to June's own voice, to the user speaking or writing, and to the sound going to another output.
+import QtQuick
+import "radio.mjs" as Rules
+
+Item {
+  id: radio
+  required property var shell
+  required property var speech
+  property var s: Rules.start()
+  // The daemon makes the programme. Whether this computer can say it is known only once its speech helper listens.
+  property bool able: false
+  property bool watching: false
+  // The living comic of June's own chat has a voice too, and lets go of what it asked for itself.
+  property bool chatSpeaks: false
+  readonly property bool on: s.on
+  readonly property bool mine: s.on && s.mine
+  // Its voice is wanted here: the helper listens for as long, focus or not.
+  readonly property bool wanted: s.wanted
+  readonly property var about: Rules.about(s)
+  readonly property string reason: Rules.reason(s)
+  readonly property var line: s.line
+  readonly property bool playing: s.phase === "saying"
+  // Counted up as a line begins, for whoever shows it: the same line may be said twice.
+  property int turn: 0
+  signal changed()
+
+  function carry(next) {
+    s = next;
+    for (const t of next.todo) {
+      if (t.stop) teller.stop();
+      else if (t.pause) { teller.pause(); }
+      else if (t.resume) { if (teller.beat !== "") teller.resume(); else tell(s.line.id, [s.line.id]); }
+      else if (t.send) shell.send(Object.assign({ op: "radio", requestId: shell.rid() }, t.send));
+      else if (t.say) tell(t.say, t.lines);
+      else if (t.read !== undefined) { reading.interval = t.read; reading.restart(); }
+    }
+    const wake = next.todo.find(t => t.wake !== undefined);
+    if (wake) { waking.interval = Math.max(1, wake.wake); waking.restart(); } else waking.stop();
+    if (s.phase !== "saying") reading.stop();
+    // Nothing asked for waits longer than the speech helper lets it, which would give up Automatic with it.
+    if (s.phase !== "saying" && s.phase !== "paused" && (s.paused || Rules.holding(s))) teller.stop();
+    changed();
+  }
+  function tell(id, lines) {
+    turn++;
+    // Asked for in another order, or not yet.
+    if (teller.coming[0] !== id) { teller.stop(); teller.open(id, lines, false); }
+    teller.say(id);
+  }
+  Timer { id: waking; onTriggered: radio.carry(Rules.tick(radio.s, Date.now())) }
+  Timer { id: reading; onTriggered: radio.carry(Rules.ended(radio.s, Date.now())) }
+  // The helper keeps a held player five minutes, and then lets go of the output's setting with it.
+  Timer { interval: 240000; running: radio.s.phase === "paused"; onTriggered: { teller.stop(); radio.carry(Rules.dropped(radio.s, "", Date.now())); } }
+
+  // ---- What the user does ----
+  function start(watch) {
+    if (!shell.linked) { shell.say("the radio needs June's connection"); return; }
+    if (watch) watching = true;
+    if (!able) { shell.say("June has no radio yet; her daemon is older than this window"); watching = false; return; }
+    if (mine) { if (s.paused) press(); return; }
+    carry(Rules.tune(s));
+    silentHere.restart();
+  }
+  // Another device goes on with it, and this one only watches.
+  function watch() { if (s.on) watching = true; else start(true); }
+  function chat() { watching = false; }
+  function press() { if (mine) carry(Rules.press(s, Date.now())); else start(false); }
+  function skip() { carry(Rules.skip(s, Date.now())); }
+  function back() { carry(Rules.back(s, Date.now())); }
+  function pass() { carry(Rules.pass(s, Date.now())); }
+  function replay(id) { carry(Rules.replay(s, id, Date.now())); }
+  function off() { watching = false; carry(Rules.off(s, Date.now())); }
+  /** The user speaks or writes to June: it waits for them to ask for it again, and her chat is up. */
+  function give() { if (mine) carry(Rules.pause(s, true, Date.now(), "talk")); chat(); }
+  Timer {
+    id: silentHere
+    interval: 8000
+    onTriggered: if (radio.s.wanted && radio.shell.linked && !radio.speech.lines) { radio.off(); radio.shell.say(radio.speech.status.ready === false ? "no sound output here for the radio" : "this computer has no voice of its own for the radio"); }
+  }
+
+  // ---- What happens around it ----
+  function receive(reply) {
+    if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); if (able) carry(Rules.linked(s)); return; }
+    if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.on && !s.wanted) watching = false; }
+  }
+  function hold(why, on) { carry(Rules.hold(s, why, on, Date.now())); }
+  readonly property bool linked: shell.linked
+  onLinkedChanged: if (!linked) hold("link", true)
+  readonly property bool voiced: speech.lines && speech.status.ready === true
+  onVoicedChanged: hold("voice", !voiced)
+  Component.onCompleted: hold("voice", !voiced)
+  // June's own words, or a clanker's report read out: anything heard here that is not the programme.
+  readonly property bool juneSpeaks: speech.active && (speech.status.playing ?? "") !== "" && !Rules.isRadio(speech.status.playing) && speech.status.state !== "unavailable"
+  onJuneSpeaksChanged: hold("june", juneSpeaks)
+  // The sound goes to another output, as when headphones are pulled out: it is not played to the room.
+  property string version: ""
+  Connections {
+    target: radio.speech
+    function onStatusChanged() {
+      const now = radio.speech.status.version ?? "";
+      if (now === radio.version) return;
+      const was = radio.version;
+      radio.version = now;
+      if (was !== "" && radio.mine && (radio.s.phase !== "" || radio.s.heard.length > 0)) radio.carry(Rules.pause(radio.s, true, Date.now(), "output"));
+    }
+  }
+  Connections { target: radio.shell; function onSubmitted() { radio.give(); } }
+  readonly property string hears: shell.ear.stage
+  onHearsChanged: if (hears === "opening" || hears === "recording") give()
+
+  StageSpeech {
+    id: teller
+    speech: radio.speech
+    on: radio.mine && radio.speech.lines
+    // A line of the programme waits for its turn, and one of June's for whoever shows her.
+    others: id => !Rules.isRadio(id) && !radio.chatSpeaks
+    onEnded: radio.carry(Rules.ended(radio.s, Date.now()))
+    onDropped: radio.carry(Rules.dropped(radio.s, "", Date.now()))
+    onUnsaidChanged: if (radio.playing && !radio.s.mute && unsaid[radio.s.line.id]) radio.carry(Rules.unsaid(radio.s, 1200 + radio.s.line.text.length * 62))
+  }
+  // Its voice as the living comic's stage takes one (StageScroll.qml speaker), to be followed and not told what to say.
+  readonly property QtObject seen: QtObject {
+    readonly property bool on: teller.on
+    readonly property var tracks: teller.tracks
+    readonly property string beat: teller.beat
+    readonly property bool playing: teller.playing
+    readonly property real position: teller.position
+    readonly property real lag: teller.lag
+    readonly property int started: teller.started
+    readonly property int chimes: 0
+    signal ended()
+    signal dropped()
+    function has(id) { return teller.has(id); }
+    function made(id, seconds) { return teller.made(id, seconds); }
+    function all(line) { return teller.all(line); }
+    function length(id, letters) { return teller.length(id, letters); }
+    function seconds() { return teller.seconds(); }
+    function frame() { return teller.frame(); }
+    function skip(seconds) { teller.skip(seconds); }
+    function cut() { teller.cut(); }
+    function pass() { teller.pass(); }
+    function open() {}
+    function say() {}
+    function pause() {}
+    function resume() {}
+    function stop() {}
+    function chime() {}
+  }
+  function report() { return { able: able, on: s.on, mine: s.mine, wanted: s.wanted, watching: watching, paused: s.paused, phase: s.phase, line: s.line?.id ?? "", text: s.line?.text ?? "", next: s.next.map(i => i.id), heard: s.heard.map(i => i.id), holds: s.holds, reason: reason, about: about, sounding: teller.playing, at: teller.seconds(), lag: teller.lag, turn: turn, coming: teller.coming, status: speech.status }; }
+}

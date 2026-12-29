@@ -4,7 +4,8 @@
 # `live off` keeps live June away until `live on`; `look console` drops the comic for a terminal style, `look comic`
 # brings it back; `quiet on` is do not disturb (mako's mode); `scheme dark` or `light` holds the colour scheme, and
 # `scheme system` follows the desktop again. `light 21.5` previews every panel at that hour, and `light now` puts
-# each back at its own. It ships the base avatar set from templates/avatar; a personal set goes in front of it: one
+# each back at its own. `radio on` plays Workshop Radio, `radio watch` shows it, and `radio pause`, `skip`, `back` and
+# `off` are its keys. It ships the base avatar set from templates/avatar; a personal set goes in front of it: one
 # named in JUNE_DESKTOP_ART, June's data directory's avatar/ when this machine has one, or else the daemon's.
 {
   lib,
@@ -106,6 +107,7 @@ in
       case "''${1:-}" in
         "") exec qs -p "$config" ;;
         cycle | toggle | open | close | mini | talk | elsewhere | window | refresh) exec qs -p "$config" ipc call june "$1" ;;
+        radio) exec qs -p "$config" ipc call june radio "''${2:-pause}" ;;
         light) exec qs -p "$config" ipc call june light "''${2:-now}" ;;
         live) exec qs -p "$config" ipc call june live "''${2:-flip}" ;;
         look) exec qs -p "$config" ipc call june look "''${2:-flip}" ;;
@@ -113,7 +115,7 @@ in
         scheme) exec qs -p "$config" ipc call june scheme "''${2:-system}" ;;
         tab) exec qs -p "$config" ipc call june tab "''${2:-chat}" ;;
         *)
-          echo "usage: june-desktop [cycle|toggle|open|close|mini|talk|elsewhere|window|refresh|light HOUR|live on/off|look comic/console|quiet on/off|scheme system/dark/light|tab terminal/floor/june/desk/editor]" >&2
+          echo "usage: june-desktop [cycle|toggle|open|close|mini|talk|elsewhere|window|refresh|radio on/watch/chat/pause/skip/back/off|light HOUR|live on/off|look comic/console|quiet on/off|scheme system/dark/light|tab terminal/floor/june/desk/editor]" >&2
           exit 2
           ;;
       esac

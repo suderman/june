@@ -16,12 +16,12 @@
 const BREATH = 260;
 /** After June or the user has spoken, before the line that was cut off is taken up again. */
 const SETTLE = 1200;
-/** Lines made ready behind the one being said. */
-const READY = 2;
+/** Lines asked for with the one being said, so each is made while another is heard. */
+const READY = 11;
 const FAILS = 3;
 
 export const isRadio = (id) => /^r\d+$/.test(String(id || ""));
-export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, todo: [] });
+export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, todo: [] });
 const step = (s, more) => Object.assign({}, s, { todo: [] }, more);
 const add = (s, ...todo) => Object.assign({}, s, { todo: s.todo.concat(todo) });
 const say = (s, line, more) => {
@@ -86,10 +86,16 @@ export const linked = (s) => step(s, { holds: Object.assign({}, s.holds, { link:
 export function ended(s, now) {
 	if (s.phase !== "saying" && s.phase !== "paused") return step(s);
 	const rest = s.line.replayed ? (s.again.length > 0 ? undefined : 600) : s.line.radio.rest;
-	return run(step(s, { phase: "over", mute: false, fails: s.mute ? s.fails : 0, until: now + (rest === undefined ? BREATH : rest) }), now);
+	return run(step(s, { phase: "over", mute: false, rests: rest !== undefined && rest > 700, fails: s.mute ? s.fails : 0, until: now + (rest === undefined ? BREATH : rest) }), now);
+}
+/** The user has read the line in hand and wants what follows it. */
+export function pass(s, now) {
+	if (!sounding(s)) return step(s);
+	const next = ended(s, now);
+	return Object.assign(next, { todo: [{ stop: true }].concat(next.todo) });
 }
 /** Nobody here can say the line: it stands to be read for MS, and a voice that keeps failing pauses the programme. */
-export function unsaid(s, ms, now) {
+export function unsaid(s, ms) {
 	if (s.phase !== "saying") return step(s);
 	if (s.fails + 1 >= FAILS) return step(s, { phase: "held", fails: 0, paused: true, why: "voice", todo: [{ send: { action: "pause" } }] });
 	return step(s, { fails: s.fails + 1, mute: true, todo: [{ read: ms }] });
@@ -168,13 +174,36 @@ export function third(line) {
 	if (!radio || radio.kind === "signoff") return null;
 	const steps = radio.steps ? { done: radio.done || 0, all: radio.steps } : null;
 	return {
-		story: radio.story, title: titleOf(radio), who: radio.who || "", state: radio.kind === "question" ? "has a question" : STATES[radio.state] || "", steps,
+		story: radio.story, task: radio.task || "", title: titleOf(radio), who: radio.who || "", state: radio.kind === "question" ? "has a question" : STATES[radio.state] || "", steps,
 		urgent: radio.kind === "question", facts: radio.kind === "aside" || radio.kind === "opening" ? radio.facts || [] : [],
 	};
+}
+/**
+ * The job card that has the stage to itself for part of LINE, so what it is about is seen as well as heard, null for none:
+ * the first line of June's in its story with room for one, HEARD being the lines so far. As a file with slides.mjs slides.
+ */
+export function cutaway(line, heard) {
+	const about = third(line);
+	if (!about || line.kind !== "assistant" || about.title === "" || line.radio.kind === "bridge" || !(line.radio.task || line.radio.kind === "aside" && about.facts.length > 0)) return null;
+	const words = line.text.trim().split(/\s+/).length;
+	if (words < 13) return null;
+	for (const i of heard) { if (i.id === line.id) break; if (i.radio.story === line.radio.story && i.kind === "assistant" && i.text.trim().split(/\s+/).length >= 13) return null; }
+	const slide = (word, file) => ({ word, file, how: "", box: null });
+	// June begins it, and is back for how it ends.
+	return { file: { preview: "picture", name: about.title, ticket: Object.assign({ harness: line.radio.harness || "", org: line.radio.state || "" }, about) }, slides: [slide(4, 0), slide(Math.min(words - 4, 26), -1)] };
+}
+/** How the line in hand stands, for whoever draws it: "playing", "paused", or "done" while the programme rests. */
+export function stands(s) {
+	if (!s.mine) return s.paused ? "paused" : "playing";
+	if (s.phase === "saying") return "playing";
+	if (s.phase === "paused" || s.phase === "held") return "paused";
+	// Between two lines of one story the words stay up.
+	return s.phase === "over" && !s.rests && s.next.length > 0 && !s.paused ? "playing" : "done";
 }
 /** Why it is not heard, in words for the user; "" when it is, or they paused it themselves. */
 export function reason(s) {
 	if (s.on && s.mine && s.paused) return { voice: "The voice here stopped working", output: "The sound went somewhere else", talk: "Paused while you talk", focus: "Another app has the sound" }[s.why] || "";
 	if (s.on && s.mine && s.holds.link) return "Waiting for June's connection";
+	if (s.on && s.mine && s.holds.voice) return "Waiting for the voice here";
 	return s.on && s.mine && s.holds.june ? "June has the floor" : "";
 }

@@ -60,6 +60,15 @@ export function reread(s, beats) {
 	const play = band ? Object.assign({}, s.play, { list }) : on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
 	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
 }
+/**
+ * Workshop Radio as BEATS has it (radio.mjs): line ID is on the live stage, `on` "playing", "paused" or "done", and
+ * everything before it is met. With `anew` the line begins, though it may be the one that was on already. "" is none.
+ */
+export function aired(s, beats, id, on, anew) {
+	const at = id === "" ? -1 : beats.findIndex((b) => b.id === id), was = s.play ? s.beats[s.play.list[s.play.k]] : null;
+	const list = !anew && was && was.id === id && s.play.list[0] === at ? s.play.list : [at];
+	return set(s, { beats, met: beats.length, waiting: [], missed: {}, scene: [at < 0 ? beats.length - 1 : at], play: at < 0 ? null : { list, k: 0, where: "live", on, aloud: true } });
+}
 /** The newest thing June or a clanker said, acted out again live and in silence. */
 export function tell(s) {
 	const at = lastSaid(s.beats);

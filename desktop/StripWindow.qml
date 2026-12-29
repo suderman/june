@@ -35,6 +35,7 @@ FloatingWindow {
   readonly property var layout: Board.boardLayout(width)
   // What shows the conversation: the comic, or the living comic while this device has it on.
   readonly property var talk: shell.livingShown ? living : strip
+  readonly property var belowTalk: radioBar.visible ? radioBar.top : searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
   // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
   // Answering marked messages keeps the compose bar with what is being read (shell.qml flags).
   readonly property bool answering: shell.livingShown && living.reading && shell.answering && shell.flags.length > 0
@@ -684,7 +685,7 @@ FloatingWindow {
       id: strip
       visible: !win.shell.livingShown && (win.layout.columns || win.tab === "chat")
       anchors.top: toggles.bottom
-      anchors.bottom: pendingList.visible ? pendingList.top : composer.top
+      anchors.bottom: win.belowTalk
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.leftMargin: 16
@@ -724,7 +725,7 @@ FloatingWindow {
       // June has the column from edge to edge, and what was said keeps the strip's own margins.
       gutter: 16
       anchors { left: parent.left; right: parent.right; top: toggles.bottom; topMargin: 6 }
-      anchors.bottom: win.searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
+      anchors.bottom: win.belowTalk
       anchors.bottomMargin: 8
       onPreview: item => win.lookAt(item)
       onCopyText: text => Quickshell.clipboardText = text
@@ -758,6 +759,17 @@ FloatingWindow {
       onActed: win.shell.undoToast()
     }
 
+    // Workshop Radio, while it is on and not what the living comic shows.
+    RadioBar {
+      id: radioBar
+      objectName: "radioBar"
+      radio: win.shell.radio
+      shows: win.shell.livingShown
+      visible: win.shell.radio.on && !(living.visible && living.air !== null) && (win.layout.columns || win.tab === "chat")
+      anchors { left: composer.left; right: composer.right; bottomMargin: 8 }
+      anchors.bottom: win.searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
+      onWatch: { if (win.shell.past !== null) win.shell.backToToday(); win.shell.radio.watch(); }
+    }
     // What waits to go to June, just above the compose bar.
     PendingList {
       id: pendingList
@@ -793,6 +805,7 @@ FloatingWindow {
 
     Composer {
       voice: win.shell.voice
+      radio: win.shell.radio
       id: composer
       visible: (win.layout.columns || win.tab === "chat") && !win.searchBar
       normalMode: win.normalMode

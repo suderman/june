@@ -16,7 +16,7 @@ function onAir(...items) {
 test("lines are said in order, each told to the daemon as it begins, with the rest its story asks for", () => {
 	let s = onAir(item(1, 1), item(2, 1, { rest: 3000 }), item(3, 2), item(4, 2));
 	assert.deepEqual(did(s), ["at r1", "say r1"]);
-	assert.deepEqual(s.todo[1].lines, ["r1", "r2", "r3"]);
+	assert.deepEqual(s.todo[1].lines, ["r1", "r2", "r3", "r4"]);
 	assert.deepEqual(s.heard.map((i) => i.id), ["r1"], "only what began was heard");
 	s = Radio.ended(s, 1000);
 	assert.deepEqual(did(s), ["wake"]);
@@ -157,7 +157,7 @@ test("a lost connection holds it, and the same line goes on after", () => {
 
 test("what is on is told in words, with the work it is about", () => {
 	const line = item(1, 1, { who: "Moss", state: "WORK", steps: 9, done: 5 });
-	assert.deepEqual(Radio.third(line), { story: 1, title: "Job 1", who: "Moss", state: "at work", steps: { done: 5, all: 9 }, urgent: false, facts: [] });
+	assert.deepEqual(Radio.third(line), { story: 1, task: "", title: "Job 1", who: "Moss", state: "at work", steps: { done: 5, all: 9 }, urgent: false, facts: [] });
 	assert.deepEqual(Radio.third(item(2, 1, { kind: "aside", title: "", facts: ["It is snowing."] })).facts, ["It is snowing."]);
 	assert.equal(Radio.third(item(3, 1, { kind: "signoff", title: "" })), null);
 	assert.equal(Radio.about(Radio.start()).state, "off");

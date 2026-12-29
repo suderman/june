@@ -53,11 +53,13 @@ Item {
   property var slides: []
   property int slide: -1
   readonly property bool sliding: slide >= 0 && slides[slide] !== undefined && slides[slide].file >= 0
+  // What Workshop Radio is covering (radio.mjs third), null for nothing.
+  property var covering: null
   signal open(var item)
   signal rest()
   /** The words up have been read: on to the next. */
   signal skip()
-  readonly property bool showing: files.length > 0 && fresh && beat !== null && beat.who === "june"
+  readonly property bool showing: files.length > 0 && !files[0].ticket && fresh && beat !== null && beat.who === "june"
 
   // ---- What is on the stage ----
   // The line said now or last, and whoever it answers (the user or a clanker), or null.
@@ -291,7 +293,7 @@ Item {
       spoken = null; marksShown = false;
       turn(wants);
     }
-    if (act && full && crew !== null && crew !== wasCrew) { flight.x = 1; flight.v = 0; landed = false; }
+    if (act && full && crew !== null && crew !== wasCrew && !(covering !== null && wasCrew !== null && wasCrew.name === crew.name)) { flight.x = 1; flight.v = 0; landed = false; }
     if (act && b.who === "user" && full) nod.v = 0.5;
     if (!act || motion === "still") return 60;
     if (going !== null) return Math.max(b.who === "clanker" ? 620 : 380, Moves.lasts(going.legs) * 1000 - 60);
@@ -662,9 +664,23 @@ Item {
       objectName: "stageSlides"
       slides: stage.slides; at: stage.slide; files: stage.files; pictures: stage.pictures
       foot: stage.foot; size: stage.place.size; moves: stage.moving
+      clankers: stage.clankers; time: stage.full ? stage.time : 0
       her: camera; faceX: stage.view.faceX; faceY: stage.view.faceY; face: stage.view.face ?? stage.place.face
       onOpen: item => stage.open(item)
     }
+  }
+
+  // What Workshop Radio is covering, in the corner, unless its card is up.
+  StageCaption {
+    objectName: "stageCaption"
+    x: 14; y: 14
+    most: Math.max(150, Math.min(340, stage.width * 0.5))
+    moves: stage.moving
+    property var last: null
+    readonly property var now: stage.covering
+    onNowChanged: if (now !== null) last = now
+    card: stage.sliding ? null : now
+    onOpen: stage.open({ ticket: now })
   }
 
   // ---- The subtitles ----

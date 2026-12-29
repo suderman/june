@@ -77,6 +77,12 @@ export function frame(slide, pw, ph, w, h, foot, size) {
 	return { x, y, w: width, h: height, part, ring };
 }
 
+/** Where a job card CW by CH is held up, in place of a picture: under the corner June looks on from, clear of the words. */
+export function held(cw, ch, w, h, foot, size) {
+	const top = 14 + Math.min(150, Math.min(w, h) * 0.25) * 0.72, room = Math.max(1, h - foot - size * 3.1 - 10 - top);
+	const scale = Math.min(w * 0.88 / cw, room / ch, 1.25), at = { x: (w - cw * scale) / 2, y: top + (room - ch * scale) / 2, w: cw * scale, h: ch * scale };
+	return Object.assign(at, { part: null, ring: null });
+}
 /** A ring drawn by hand round RING: points of a loop that goes a little past where it began. */
 export function loop(ring) {
 	const out = [], grow = 1.24;
