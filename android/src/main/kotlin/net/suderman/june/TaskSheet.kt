@@ -1989,23 +1989,7 @@ private fun ReplyNotes(pending: androidx.compose.runtime.snapshots.SnapshotState
     val over = tooManyFiles(pending.size)
     if (pending.isEmpty() && picks.reading == 0 && picks.note.isEmpty() && note.isEmpty() && hint.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (pending.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (item in pending.toList()) Row(
-                Modifier.heightIn(min = 44.dp).background(p.field, RoundedCornerShape(8.dp))
-                    .semantics { role = Role.Button; contentDescription = "Remove ${item.name}" }.clickable { pending.remove(item) }.padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val thumb = item.thumb
-                if (thumb != null) {
-                    val image = remember(item) { thumb.asImageBitmap() }
-                    androidx.compose.foundation.Image(image, null, Modifier.size(44.dp).clip(RoundedCornerShape(3.dp)))
-                } else Text(item.name, Modifier.widthIn(max = 160.dp), style = t.meta.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("✕", style = t.meta.copy(color = p.muted))
-            }
-        }
+        if (pending.isNotEmpty()) AttachedChips(pending.toList(), p, Modifier.fillMaxWidth()) { pending.remove(it) }
         if (picks.reading > 0) Text("Reading…", style = t.meta.copy(color = p.muted))
         if (picks.note.isNotEmpty()) Text("Not attached: ${picks.note}", style = t.meta.copy(color = p.accent))
         if (over.isNotEmpty()) Text(over, Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }, style = t.meta.copy(color = p.accent))

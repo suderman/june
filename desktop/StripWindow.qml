@@ -417,7 +417,7 @@ FloatingWindow {
     juneHit: juneFind.searching ? juneFind.currentHit : "",
     terminal: win.shell.windowTerminalOpen ? windowTerminal.targetKey : "",
     terminalTask: win.shell.windowTerminalOpen ? windowTerminal.taskKey : "",
-  }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
+  }, living.place, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
     floorTask: Board.findTask(activeAgentsBoard().tasks, activeAgentsBoard().detailKey)?.title ?? "",
     deskTask: Board.findTask(activeProjectsBoard().agenda?.tasks, activeProjectsBoard().detailKey)?.title ?? "",
     terminal: win.shell.windowTerminalOpen ? windowTerminal.label : "",
@@ -448,6 +448,7 @@ FloatingWindow {
     if (p.moment) { if (at !== p.moment) win.shell.openMoment(Number(p.moment)); }
     else if ((win.shell.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) win.shell.openDay(p.day); else win.shell.backToToday(); }
     masthead.daysLens = p.june === "days";
+    if (win.shell.livingShown) living.revisit(p);
     if (p.juneSearch && win.shell.livingShown) living.readBack();
     if (p.juneSearch) { juneField.text = p.juneQuery ?? ""; juneFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
     if (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen) win.keysBack();

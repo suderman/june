@@ -19,6 +19,9 @@ Item {
   property var scenery: ({ rooms: [], plates: [], props: [] })
   property var clankers: null
   property real hour: 10
+  // The moment she is in, for the season, and the sun's times that day (light.mjs sunFor) where the daemon says where home is.
+  property real moment: 0
+  property var sun: null
   // The weather and season outside her window, when the daemon says.
   property var weather: null
   // full, gentle (breath and blinks only) or still (nothing moves by itself, every change a clean cut).
@@ -215,10 +218,10 @@ Item {
   // ---- The picture ----
   readonly property var place: Stage.layout(width, height, foot)
   readonly property var spec: poses[pose]
-  readonly property var light: Light.look(hour, null)
+  readonly property var light: Light.look(hour, sun)
   readonly property var room: Scenery.chooseRoom(scenery.rooms, "desk", 0, Theme.neon)
   readonly property var roomPlace: room && width > 0 && height > 0 ? placeRoom(width, height) : null
-  readonly property var plate: room ? Scenery.choosePlate(scenery.plates, Scenery.season(new Date()), 0) : null
+  readonly property var plate: room ? Scenery.choosePlate(scenery.plates, Scenery.season(moment > 0 ? new Date(moment) : new Date()), 0) : null
   readonly property var sky: Light.skyLook(light, weather)
   function placeRoom(w, h) { return Scenery.placeRoom(room, w, h, "right"); }
   clip: true

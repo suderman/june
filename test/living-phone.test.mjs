@@ -117,6 +117,7 @@ test("a replay goes on through the talk, pauses, moves by exchange and closes", 
 	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: false };
 	comic.read(me, [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0)), user("3", "Tea?", at(9, 30)), june("4", "Yes please.", at(9, 30))], how);
 	const one = comic.act(me, "replay:1", true);
+	assert.deepEqual([one.visit, one.visits], ["1", 1], "a step for back and forward");
 	assert.deepEqual([one.line, one.band, one.aloud, one.rest, one.first, one.news], ["1", true, true, ["1", "2"], true, false]);
 	assert.deepEqual([comic.act(me, "replay:1", true)].map((s) => [s.on, s.turn]), [["paused", one.turn]]);
 	assert.deepEqual([comic.act(me, "pause", true)].map((s) => [s.on, s.turn]), [["playing", one.turn]]);
@@ -144,4 +145,16 @@ test("a replay goes on through the talk, pauses, moves by exchange and closes", 
 	assert.equal(heard.cues[0].starts.length, 3);
 	assert.equal(heard.lips.length, 4);
 	assert.equal(comic.act(me, "replay:gone", false).play, false);
+});
+
+test("a replay has the light of when it was said, and no guess at weather long gone", () => {
+	const comic = living(() => art), me = comic.open(), home = { latitude: 51, longitude: -new Date(at(12, 0)).getTimezoneOffset() / 4, condition: "cloudy" };
+	comic.read(me, [user("1", "Lunch?", at(12, 8)), june("2", "Soup.", at(12, 8))], { ...HOW, now: at(23, 0) });
+	const { said, visit } = comic.act(me, "hold:1", true);
+	assert.deepEqual([said, visit], [at(12, 8), "1"]);
+	const sky = (moment, now) => comic.stand(me, 400, 700, moment, home, false, 60, now).scene.sky;
+	const noon = sky(said, at(23, 0)), night = sky(at(23, 0), at(23, 0)), midday = sky(said, at(13, 0));
+	assert.equal(noon.stars, 0);
+	assert.ok(night.stars > 0);
+	assert.notEqual(noon.top, midday.top, "within three hours the weather still holds");
 });

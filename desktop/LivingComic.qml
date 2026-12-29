@@ -5,7 +5,9 @@
 // (StripList.qml), so a window's keys work on whichever comic shows.
 import QtQuick
 import "stage-history.mjs" as History
+import "stage-talk.mjs" as Talk
 import "compose.mjs" as Compose
+import "light.mjs" as Light
 import "strip.mjs" as Strip
 
 Item {
@@ -34,6 +36,21 @@ Item {
     return i >= 0;
   }
 
+  // The tape's part of the window's place, for back and forward (history.mjs): the line it was last taken to, whether it plays or is held there, and its time and words for the menu.
+  readonly property var place: {
+    const s = scroll.item, b = s && s.visit !== "" ? s.t.beats.find(b => b.id === s.visit) : null;
+    if (!b) return ({ talk: "" });
+    return { talk: b.id, talkHeld: s.visitHeld ? "1" : "", talkTime: Talk.clock(b.time), talkWords: (b.day && b.day !== shell.today ? Talk.dayName(b.day, shell.today) + " · " : "") + (b.text || "a file").replace(/\s+/g, " ").slice(0, 80) };
+  }
+  // A visit to put back, until the talk that has it is here: a past day comes from the daemon.
+  property var wanted: null
+  function revisit(p) { wanted = { id: p.talk ?? "", held: p.talkHeld === "1" }; tryVisit(); }
+  function tryVisit() {
+    const w = wanted, s = scroll.item;
+    if (!w || !s || !s.revisit(w.id, w.held)) return;
+    wanted = null;
+  }
+
   readonly property var past: shell.past
   readonly property var cast: {
     const out = History.stagePoses(shell.poses, shell.cels, shell.celsBase);
@@ -47,6 +64,10 @@ Item {
     return Compose.choosePose(shell.poses, { expression: item.expression }, "", item.id)?.id ?? "idle-attentive";
   }
   readonly property var marksArt: shell.poses.length > 0 ? shell.poses[0].faceMarks ?? ({}) : ({})
+
+  // The moment the room shows: when the line of a replay was said (Jon, 2026-12-28), noon of a day opened alone, or now.
+  readonly property var sky: shell.view.state.sky ?? null
+  readonly property real moment: scroll.item?.saidThen > 0 ? scroll.item.saidThen : past !== null ? new Date(past.date + "T12:00").getTime() : shell.now
 
   // The conversation: the day opened from June's history alone, else the day before and today with the live view.
   property var beats: []
@@ -72,6 +93,7 @@ Item {
     if (next.length === beats.length && next.every((b, i) => b === beats[i])) return;
     beats = next;
     if (scroll.item && next.length > 0) scroll.item.reread(next, news);
+    if (wanted) Qt.callLater(tryVisit);
   }
   // What a new connection or a whole new view brings was said while nobody was here to hear it: none of it is news.
   property bool fresh: false
@@ -101,6 +123,7 @@ Item {
     id: scroll
     anchors.fill: parent
     active: comic.showing && comic.opened && comic.beats.length > 0
+    onLoaded: if (comic.wanted) Qt.callLater(comic.tryVisit)
     sourceComponent: StageScroll {
       day: ({ today: comic.shell.today, history: comic.beats })
       today: comic.shell.today
@@ -114,8 +137,11 @@ Item {
       marksArt: comic.marksArt
       scenery: comic.shell.scenery
       clankers: comic.shell.scenery.clankers ?? null
-      hour: comic.shell.lightHour >= 0 ? comic.shell.lightHour : comic.past ? 12 : new Date(comic.shell.now).getHours() + new Date(comic.shell.now).getMinutes() / 60
-      weather: comic.past ? null : comic.shell.view.state.sky?.condition ?? null
+      hour: comic.shell.lightHour >= 0 ? comic.shell.lightHour : Light.hourOf(comic.moment)
+      then: comic.moment
+      sun: Light.sunFor(comic.moment, comic.sky)
+      // Weather is not kept, so an older moment has a clear sky rather than a guess, as a panel of the comic does.
+      weather: Math.abs(comic.shell.now - comic.moment) < Light.WEATHER_MS ? comic.sky?.condition ?? null : null
       working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
@@ -157,5 +183,7 @@ Item {
     const id = String(panel), exact = beats.findIndex(b => b.id === id);
     const at = id === "" ? -1 : exact >= 0 ? exact : beats.findIndex(b => b.id === id.split("#")[0] || (b.files ?? []).some(f => f.from === id));
     if (at < 0) landOnNewest(); else s.landOn(at);
+    // The moment opened is a place already.
+    if (past) s.visit = "";
   }
 }

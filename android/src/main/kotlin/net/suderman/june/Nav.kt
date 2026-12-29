@@ -22,7 +22,7 @@ import kotlin.reflect.KProperty
  * the menu's title and detail for it ([describe]), which are not part of it: a long press on an arrow lists the places
  * that way ([menu]) to jump straight to one ([jump]). June's search is a place too, as on the desktop: its words, the day
  * it keeps and the hit last opened ride along ([ASIDE]), so typing updates one place, and a moment opened is part of its
- * place, so back from it returns to the hits.
+ * place, so back from it returns to the hits. In the living comic each time the tape is taken to is a place ("talk").
  *
  * What the user did to a task is a step too ("act", Jon, 2026-12-14; board.mjs actOf's JSON, made by Acts.kt): the entry
  * it led to carries it, stepping back over that entry undoes it and forward over it makes it again ([onCross]).
@@ -269,10 +269,10 @@ class Nav {
         const val LIMIT = 100
         private const val PENDING_MS = 1500L
         /** What Conversation reads into the place from outside the parts, and puts back itself. */
-        val OUTSIDE = setOf("page", "day", "terminal", "moment", "juneSearch")
+        val OUTSIDE = setOf("page", "day", "terminal", "moment", "juneSearch", "talk")
 
         /** What names a place without being part of it: the menu's title and detail, and June's search words, day and hit. */
-        val ASIDE = setOf("title", "detail", "juneQuery", "juneFilter", "juneHit", "act")
+        val ASIDE = setOf("title", "detail", "juneQuery", "juneFilter", "juneHit", "act", "talkHeld", "talkTime", "talkWords")
 
         /** The parts that name a task by its key. */
         private val TASKS = setOf("floorTask", "deskTask", "terminalTask")
@@ -319,6 +319,7 @@ class Nav {
                 place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)
                 place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
                 place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"]), Trail.reading(place["deskTaskDocs"])) else "Desk" to deskLens
+                has("talk") -> (place["talkTime"].orEmpty().ifEmpty { "June" }) to place["talkWords"].orEmpty()
                 else -> "June" to join(day.ifEmpty { "today" }, if (has("moment")) "a moment" else "")
             }
             return place + mapOf("title" to line.first, "detail" to line.second)

@@ -4,27 +4,36 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Base64
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -37,21 +46,28 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -62,19 +78,26 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** One recent gallery image: its MediaStore row ID (so repeated taps skip already-attached ones) and content URI. */
 data class GalleryImage(val id: Long, val uri: Uri)
@@ -112,7 +135,8 @@ object RecentGallery {
  * empty and ON_SEND_SUGGESTION is given (Jon, 2026-12-21): its arrow sends it as it is, a tap on its words puts it in the
  * box to edit with the keyboard up, ✕ puts it away for this turn, and typing ignores it. The box is never filled.
  *
- * With DICTATING and an empty field, the microphone shares the bar with Send when files are attached. A recording takes the whole bar.
+ * With DICTATING and an empty field, the microphone has Send's place, and the page puts Send beside what is attached
+ * (SendArrow; Jon, 2026-12-28). A recording takes the whole bar.
  *
  * Words that fit on one line stand between the buttons. Longer ones get the bar's whole width, and the buttons a row
  * below them (Jon, 2026-12-27: "kinda cramped").
@@ -284,17 +308,71 @@ internal fun ComposeBar(
                 },
             contentAlignment = Alignment.Center,
         ) { Icon(MicrophoneIcon, "Record a message", Modifier.size(20.dp), tint = actionInk) }
-        if (!microphone || canSend) Box(
-            Modifier
-                .size(SLOT)
-                .background(if (canSend) action else pillBg, CircleShape)
-                .clickable(enabled = canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(UpArrowIcon, "Send", Modifier.size(20.dp), tint = if (canSend) actionInk else muted)
-        }
+        if (!microphone) SendArrow(palette, canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() }
         }
     }
+    }
+}
+
+/** The round arrow that sends, dim while there is nothing to. */
+@Composable
+internal fun SendArrow(palette: Style.Palette, canSend: Boolean, onSend: () -> Unit) = Box(
+    Modifier.size(SLOT).background(if (canSend) palette.action else palette.pill, CircleShape).clickable(enabled = canSend, onClick = onSend),
+    contentAlignment = Alignment.Center,
+) { Icon(UpArrowIcon, "Send", Modifier.size(20.dp), tint = if (!canSend) palette.muted else if (palette.dark) palette.page else Color.White) }
+
+/**
+ * What waits to go with a message, in a row that scrolls: a tap on a picture shows it whole, and its ✕ takes it off
+ * (Jon, 2026-12-28). A file has no picture to show, so a tap anywhere on it takes it off.
+ */
+@Composable
+internal fun AttachedChips(items: List<Attachment>, palette: Style.Palette, modifier: Modifier = Modifier, enabled: Boolean = true, remove: (Attachment) -> Unit) {
+    var shown by remember { mutableStateOf<Attachment?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (item in items) androidx.compose.runtime.key(item.key) {
+            Row(Modifier.height(56.dp).clip(RoundedCornerShape(8.dp)).background(palette.field), verticalAlignment = Alignment.CenterVertically) {
+                val thumb = item.thumb
+                val off = Modifier.clickable(enabled, onClickLabel = "Remove ${item.name}", role = Role.Button) { remove(item) }
+                if (thumb != null) {
+                    val image = remember(item) { thumb.asImageBitmap() }
+                    Box(Modifier.size(56.dp).clickable(enabled, role = Role.Button) { keyboard?.hide(); shown = item }, contentAlignment = Alignment.Center) {
+                        Image(image, "Preview ${item.name}", Modifier.size(44.dp).clip(RoundedCornerShape(3.dp)))
+                    }
+                    Box(off.size(40.dp, 56.dp), contentAlignment = Alignment.Center) { Icon(ChipCross, "Remove ${item.name}", Modifier.size(18.dp), tint = palette.muted) }
+                } else Row(off.fillMaxHeight().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(item.name, Modifier.widthIn(max = 160.dp), style = TextStyle(color = palette.pageInk, fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(ChipCross, "Remove ${item.name}", Modifier.size(18.dp), tint = palette.muted)
+                }
+            }
+        }
+    }
+    val pictures = items.filter { it.picture }
+    shown?.let { now -> if (now in pictures) AttachedPreview(pictures, now, { shown = it }) { shown = null } else shown = null }
+}
+
+/** One of PICTURES over everything, as it will be sent. A popup, since the assistant sheet's window can hold no dialog. */
+@Composable
+private fun AttachedPreview(pictures: List<Attachment>, now: Attachment, show: (Attachment) -> Unit, close: () -> Unit) {
+    val at = pictures.indexOf(now)
+    val picture by produceState<ImageBitmap?>(null, now) {
+        value = null
+        value = withContext(Dispatchers.Default) { runCatching { Base64.decode(now.data, Base64.NO_WRAP).let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }.getOrNull() } ?: now.thumb?.asImageBitmap()
+    }
+    // From the window's corner, not from the row it was opened in.
+    val corner = remember { object : PopupPositionProvider { override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset.Zero } }
+    Popup(corner, onDismissRequest = close, properties = PopupProperties(focusable = true, clippingEnabled = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f)).clickable(remember { MutableInteractionSource() }, null, onClick = close).safeDrawingPadding()) {
+            Box(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 60.dp, bottom = 60.dp).clipToBounds(), contentAlignment = Alignment.Center) {
+                picture?.let { androidx.compose.runtime.key(now.key) { ZoomPicture(it, now.name, close) } }
+            }
+            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { PreviewButton("✕", onClick = close) }
+            if (pictures.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                PreviewButton("‹", enabled = at > 0) { show(pictures[at - 1]) }
+                BasicText("${at + 1} of ${pictures.size}", style = TextStyle(color = Color.White, fontSize = 14.sp))
+                PreviewButton("›", enabled = at < pictures.size - 1) { show(pictures[at + 1]) }
+            }
+        }
     }
 }
 
@@ -479,6 +557,7 @@ private fun composeIcon(name: String, path: String): ImageVector =
         .build()
 
 private val PlusIcon by lazy { composeIcon("Plus", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
+private val ChipCross by lazy { composeIcon("Remove", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
 private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z") }
 private val MicrophoneIcon by lazy {
     composeIcon("Microphone", "M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z")

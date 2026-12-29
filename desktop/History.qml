@@ -62,8 +62,8 @@ QtObject {
     }
     if (pending !== null || relayout) {
       history = Hist.settle(history, place);
-      // Only June's day comes later; anything else the window could not show (a task gone) it will not show later.
-      if (pending !== null && (pending.day ?? "") === (place.day ?? "")) pending = null;
+      // Only June's day, and her tape's place in it, come later; anything else the window could not show (a task gone) it will not show later.
+      if (pending !== null && (pending.day ?? "") === (place.day ?? "") && (pending.talk ?? "") === (place.talk ?? "")) pending = null;
       return;
     }
     history = Hist.record(history, place);

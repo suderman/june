@@ -61,12 +61,16 @@ export function living(art) {
 		my.t = next;
 	}
 	/** Who stands on the stage, what they say, and how it goes by. */
-	function scene({ t, about, most, turn }) {
+	function scene({ t, about, most, turn, visit, visits }) {
 		const now = talk.shown(t), b = t.beats[now.at], p = t.play, lead = now.lead >= 0 ? t.beats[now.lead] : null;
 		const wants = stage.poseOf(b), pose = poses()[wants] ?? null;
 		const other = b.who === "clanker" ? b : lead !== null && lead.who === "clanker" ? lead : null;
 		const cues = t.play ? talk.subtitles(b.text, null, most) : [];
 		return {
+			// Where the tape was last taken by hand, and how many times it was, for back and forward.
+			visit, visits,
+			// When the line was said, for a replay to have the light of then.
+			said: talk.saidAt(b),
 			line: b.id, who: b.who, time: talk.clock(b.time), wants, pose,
 			// A drawing whose mouth cannot move gives way to one that can, once she speaks.
 			speaks: b.who === "june" && pose && pose.eyes && !pose.mouth ? { wants: stage.LISTENING, pose: poses()[stage.LISTENING] } : null,
@@ -120,7 +124,7 @@ export function living(art) {
 		/** June's moving drawings (cels.json), or null without any. */
 		setCels(made) { cels = made ?? {}; castOf = null; return Object.keys(cels).length; },
 		/** A screen of its own, by the number it asks with; it has none of the lines yet. */
-		open() { screens[++opened] = { t: null, day: null, days: {}, sent: {}, about: {}, most: 72, turn: 0 }; return opened; },
+		open() { screens[++opened] = { t: null, day: null, days: {}, sent: {}, about: {}, most: 72, turn: 0, visit: "", visits: 0 }; return opened; },
 		close(id) { return delete screens[id]; },
 		/**
 		 * For screen ID, the conversation as ITEMS (the live view, or a past day's) have it: every line's id in order, the lines that
@@ -172,6 +176,8 @@ export function living(art) {
 			if (my.t === null) return null;
 			const next = act(my.t, what, away === true);
 			take(my, next === my.t && next.ring ? Object.assign({}, next, { ring: false }) : next);
+			const p = my.t.play;
+			if (p !== null && p.where === "band" && (what === "before" || what === "after" || what === "day" || what.startsWith("replay:") || what.startsWith("hold:"))) { my.visit = my.t.beats[p.list[0]].id; my.visits++; }
 			return scene(my);
 		},
 		/** A voice's words so far, PARTS as talk.spoken() takes them, as subtitles for screen ID, and her mouth in each twelfth of a second. */
@@ -188,15 +194,15 @@ export function living(art) {
 			const { t, about } = screens[id], i = t === null ? -1 : t.beats.findIndex((b) => b.id === from);
 			return i < 0 ? null : { day: talk.dayName(t.beats[i].day, about.today), list: talk.moments(t, i).map((m) => Object.assign(m, { id: t.beats[m.at].id })) };
 		},
-		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her, for the strip's own SceneView. */
-		stand(id, width, height, now, hour, sky, dark, foot = 0) {
+		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her at MOMENT, for the strip's own SceneView. The weather is NOW's, so a moment hours from it has a clear sky. */
+		stand(id, width, height, moment, sky, dark, foot = 0, now = moment) {
 			const place = stage.layout(width, height, foot), rooms = art().rooms;
-			const L = light.look(hour >= 0 ? hour : light.hourOf(now), light.sunFor(now, sky));
+			const L = light.look(light.hourOf(moment), light.sunFor(moment, sky));
 			screens[id].most = place.most;
 			const room = scenery.chooseRoom(rooms.rooms, "desk", 0, dark === true);
 			const at = room && width > 0 && height > 0 ? scenery.placeRoom(room, width, height, "right") : null;
-			const plate = room ? scenery.choosePlate(rooms.plates, scenery.season(new Date(now)), 0) : null;
-			const outside = light.skyLook(L, sky && sky.condition ? sky.condition : ""), win = at ? at.window : null;
+			const plate = room ? scenery.choosePlate(rooms.plates, scenery.season(new Date(moment)), 0) : null;
+			const outside = light.skyLook(L, sky && sky.condition && Math.abs(now - moment) < light.WEATHER_MS ? sky.condition : ""), win = at ? at.window : null;
 			return {
 				place,
 				scene: {

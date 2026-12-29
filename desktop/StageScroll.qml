@@ -28,7 +28,11 @@ FocusScope {
   property var scenery: ({ rooms: [], plates: [], props: [] })
   property var clankers: null
   property real hour: 10
+  property real then: 0
+  property var sun: null
   property var weather: null
+  // When the line of a replay was said, in ms, for the room to have the light of then; 0 with June live.
+  readonly property real saidThen: band ? Talk.saidAt(t.beats[t.play.list[t.play.k]]) : 0
   property string motion: "full"
   property bool auto: true
   property string today: day.today
@@ -301,6 +305,24 @@ FocusScope {
     if (band && p.on !== "done" && (p.list[p.k] === i || Talk.exchangeOf(t.beats, i)[0] === i && Talk.linesFrom(t, i).includes(p.list[p.k]))) { raised = true; pause(); }
     else begin(i, "playing");
   }
+  // Where the tape was last taken by hand, by line, for the window's back and forward (LivingComic place): played or held there (`visitHeld`), or gone to in the list. Scrolling and playing on by itself are no visits; June live is none, "".
+  property string visit: ""
+  property bool visitHeld: false
+  function visited(i, held) { visitHeld = held; visit = t.beats[i]?.id ?? ""; }
+  onAtFootChanged: if (atFoot) visit = ""
+  /** Back or forward to a visit: on the tape there, playing only if it plays now, or in the list. False while the talk does not have it. */
+  function revisit(id, held) {
+    if (id === visit) return true;
+    if (id === "") { visit = ""; if (past) { if (band) closeBand(); } else if (!atFoot) reachLive(); return true; }
+    const i = t.beats.findIndex(b => b.id === id);
+    if (i < 0) return false;
+    if (!held) { if (band) closeBand(); landOn(i); return true; }
+    const on = holding && t.play.on === "playing" ? "playing" : "paused", up = raised || !band;
+    wind(i < spot ? -1 : 1);
+    begin(i, on);
+    raised = up;
+    return true;
+  }
   function begin(i, on) {
     going = true;
     if (held) { held.deselect(); held = null; }
@@ -308,6 +330,7 @@ FocusScope {
     if (atFoot) { atFoot = false; view.snap(view.last); }
     hushLine();
     take(Talk.from(t, i, on));
+    visited(i, true);
     going = false;
   }
   function pause() { following = true; take(Talk.pause(t)); if (band) Qt.callLater(reveal); }
@@ -330,6 +353,7 @@ FocusScope {
     wind(i < spot ? -1 : 1);
     hushLine();
     take(Talk.from(t, i, t.play.on === "paused" ? "paused" : "playing"));
+    visited(i, true);
   }
   /** An exchange back (-1) or on (1), or to the beginning of the day ("day"). Past the newest is live, and back from there is the newest itself. */
   function seekBy(by) {
@@ -342,6 +366,7 @@ FocusScope {
     // What was being said stops at once, not when the next is ready.
     hushLine();
     take(next);
+    visited(next.play.list[0], true);
   }
   // The line the tape last left, for the clock to run from.
   property var wound: null
@@ -357,8 +382,10 @@ FocusScope {
   /** From June to the end of the list; and back to her, by hand, or by the button, when what was missed is said. */
   function leave() {
     if (!atFoot) return;
-    cursor = ""; atFoot = false; raised = false;
-    view.snap(view.last);
+    move(() => {
+      cursor = ""; atFoot = false; raised = false;
+      view.snap(view.last);
+    });
   }
   function arriveLive(change) {
     if (past) { leavePast(); return; }
@@ -401,7 +428,7 @@ FocusScope {
     view.go(Math.min(view.last, y));
   }
   function setFilter(kind) { if (atFoot) toLast(); cursor = ""; sort(() => { filter = filter === kind ? "" : kind; }); }
-  function landOn(i) { move(() => land(i)); }
+  function landOn(i) { move(() => land(i)); visited(i, false); }
   function land(i) {
     keep = null; filter = ""; choosing = false; opening = false;
     atFoot = false;
@@ -506,7 +533,8 @@ FocusScope {
       property real placed: 0
       onContentYChanged: {
         Qt.callLater(look);
-        if (ours || slide.running || !handled || Math.abs(contentY - placed) <= 1) return;
+        // Nor is the page shifting as the bars around it change with June live or the list.
+        if (ours || talk.going || slide.running || !handled || Math.abs(contentY - placed) <= 1) return;
         placed = -1e9;
         talk.opening = false;
         if (talk.atFoot) { if (contentY < end - give) talk.leave(); return; }
@@ -641,6 +669,8 @@ FocusScope {
     scenery: talk.scenery
     clankers: talk.clankers
     hour: talk.hour
+    moment: talk.then
+    sun: talk.sun
     weather: talk.weather
     working: talk.working
     motion: talk.motion

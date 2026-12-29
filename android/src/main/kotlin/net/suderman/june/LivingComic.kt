@@ -722,18 +722,21 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val news = if (waiting > 0) "$waiting new" else "Now"
     // How the exchange that is said stands, by the line that opens it.
     val replays = if (stage.near) Replays(scene?.optString("opener").orEmpty(), scene?.optString("on") == "paused") { play("replay:$it") } else null
-    androidx.activity.compose.BackHandler(seen && !reader.atFoot && past == null) { live() }
-    androidx.activity.compose.BackHandler(seen && band) { if (reader.raised && !landscape) reader.raised = false else act("close") }
+    // Back steps through where the tape has been (Conversation.kt); with no steps to take it closes the replay, then goes live.
+    val steps = hold.steps && hold.visitOn(past?.date).isNotEmpty()
+    androidx.activity.compose.BackHandler(seen && !steps && !reader.atFoot && past == null) { live() }
+    androidx.activity.compose.BackHandler(seen && !steps && band) { if (reader.raised && !landscape) reader.raised = false else act("close") }
     // Back leaves a list of finds before it leaves June, and a day opens whole.
     if (sorting) androidx.activity.compose.BackHandler { whole() }
     LaunchedEffect(link.landing) { whole() }
     var landed by remember { mutableIntStateOf(-1) }
     val opened = remember { landing }
     var goingTo by remember { mutableStateOf("") }
-    fun land(id: String) {
+    fun land(id: String, visits: Boolean = true) {
         val at = ids.indexOf(id)
         if (at < 0) return
         reader.land(id); lit = id
+        if (visits) hold.visited(id, false, past?.date)
         // At the top, where the tape finds it.
         scope.launch { reader.place { list.scrollToItem(at + 1, -reader.bar) }; delay(2600); if (lit == id) lit = "" }
     }
@@ -745,7 +748,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val moment = past?.at.orEmpty()
         if (moment.isNotEmpty() && moment !in ids) return@LaunchedEffect
         landed = landing
-        if (moment.isNotEmpty()) return@LaunchedEffect land(moment)
+        if (moment.isNotEmpty()) return@LaunchedEffect land(moment, visits = false)
         // Back from a page over this one, the reader is where they were: in the list, or with June.
         if (past != null || hold.reading && landing == opened) { reader.leave(); reader.snap(false) } else { reader.live(); reader.snap(false) }
     }
@@ -796,6 +799,37 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         hold.land = { id -> (past == null && id in ids).also { if (it) { whole(); land(id) } } }
     }
     LaunchedEffect(reader.atFoot) { if (reader.atFoot) held.choose("") }
+    // The visits, for back and forward: each time a key, a time or the counter takes the tape somewhere. Live is none.
+    val visits = scene?.optInt("visits") ?: 0
+    LaunchedEffect(stage, visits) { if (visits > 0) hold.visited(scene?.optString("visit").orEmpty(), true, past?.date) }
+    LaunchedEffect(reader.atFoot, past == null) { if (reader.atFoot && past == null) hold.visited("", false, null) }
+    LaunchedEffect(hold.visit, rows[hold.visit]) {
+        val row = rows[hold.visit]
+        hold.visitLine = if (row == null) "" to "" else {
+            val day = row.optString("date")
+            row.optString("time") to (if (day.isEmpty() || day == link.today) "" else Nav.dayName(day) + " · ") + row.optString("text").ifEmpty { "a file" }.replace(Regex("\\s+"), " ").take(80)
+        }
+    }
+    // A step's visit: on the tape there, playing only if it plays now, or in the list.
+    LaunchedEffect(hold.wanted, ids, sorting, landed, displayed) {
+        val (id, tape) = hold.wanted ?: return@LaunchedEffect
+        if (displayed != landing || landed != landing || ids.isEmpty()) return@LaunchedEffect
+        when {
+            id == hold.visitOn(past?.date) -> Unit
+            id.isEmpty() -> { hold.visited("", false, past?.date); if (past != null) act("close") else if (!reader.atFoot) live() }
+            sorting -> { whole(); return@LaunchedEffect }
+            id !in ids -> return@LaunchedEffect
+            !tape -> { act("close"); land(id) }
+            else -> {
+                val folded = band && !reader.raised
+                wind(if (ids.indexOf(id) < ids.indexOf(spot)) -1 else 1)
+                if (!(holding && scene?.optString("on") == "playing")) play("hold:$id") else if (scene?.optString("line") != id) play("replay:$id")
+                if (folded) reader.raised = false
+                hold.visited(id, true, past?.date)
+            }
+        }
+        hold.wanted = null
+    }
 
     val openMedia = LocalOpenMedia.current
     CompositionLocalProvider(
@@ -821,8 +855,11 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             )
         }
         val sky = link.state.raw.optJSONObject("sky")
+        // The moment the room shows: when the line of a replay was said (Jon, 2026-12-28), noon of a day opened alone, or now.
+        val moment = if (band) scene?.optLong("said") ?: minute
+            else past?.let { runCatching { java.time.LocalDate.parse(it.date).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull() } ?: (minute / 60_000 * 60_000)
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
-            if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), (minute / 60_000 * 60_000).toDouble(), if (past != null) 12 else -1, sky, palette.neon, DeckHeight.value.toDouble())?.let(::JSONObject) else null
+            if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble())?.let(::JSONObject) else null
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
@@ -842,8 +879,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
         }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
-        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, listOf(art, screen, minute / 60_000, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
+        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }
@@ -860,6 +897,23 @@ internal class LivingHold {
     /** The day the reader has scrolled to, "" with June live or on a past day; and to the beginning of one, false when the list does not hold it. */
     var at by mutableStateOf("")
     var toDay: (String) -> Boolean = { false }
+    /**
+     * Where the tape was last taken by hand, by line, "" for none: a step of back and forward (Nav.kt), as the desktop's
+     * StageScroll.qml visit. Whether it was played or held there rather than gone to in the list, and its time and words.
+     */
+    var visit by mutableStateOf("")
+        private set
+    var visitHeld by mutableStateOf(false)
+        private set
+    // The past day it was on, "" for the talk itself: on another day it is no visit.
+    private var visitDay by mutableStateOf("")
+    fun visited(id: String, held: Boolean, day: String?) { visitHeld = held; visitDay = day.orEmpty(); visit = id }
+    fun visitOn(day: String?) = if (visitDay == day.orEmpty()) visit else ""
+    var visitLine by mutableStateOf("" to "")
+    /** A step's visit to put back, and whether held, once the page that has it shows. */
+    var wanted by mutableStateOf<Pair<String, Boolean>?>(null)
+    /** The back gesture steps through the visits, where the screen has places to step to. */
+    var steps by mutableStateOf(false)
     /** Go to a line by id; false when the list does not hold it. */
     var land: (String) -> Boolean = { false }
 }

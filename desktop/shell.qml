@@ -2207,7 +2207,7 @@ ShellRoot {
       juneHit: overlayFind.searching ? overlayFind.currentHit : "",
       terminal: root.terminalOpen ? terminalOverlay.targetKey : "",
       terminalTask: root.terminalOpen ? terminalOverlay.taskKey : "",
-    }, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
+    }, livingTalk.place, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
       floorTask: Board.findTask(activeAgentsBoard().tasks, activeAgentsBoard().detailKey)?.title ?? "",
       deskTask: Board.findTask(activeProjectsBoard().agenda?.tasks, activeProjectsBoard().detailKey)?.title ?? "",
       terminal: root.terminalOpen ? terminalOverlay.label : "",
@@ -2238,6 +2238,7 @@ ShellRoot {
       if (p.moment) { if (at !== p.moment) root.openMoment(Number(p.moment)); }
       else if ((root.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) root.openDay(p.day); else root.backToToday(); }
       masthead.daysLens = p.june === "days";
+      if (root.livingShown) livingTalk.revisit(p);
       if (p.juneSearch && root.livingShown) livingTalk.readBack();
       if (p.juneSearch) { overlayField.text = p.juneQuery ?? ""; overlayFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
       if (root.terminalOpen || root.editorOpen) return;

@@ -210,6 +210,18 @@ test("June's search is one place, its words and marked hit carried along, and ba
 	assert.equal(describe(at("chat", { day: "2026-11-17", moment: "38039" })).detail, "Nov 17 · a moment");
 });
 
+test("each time the tape is taken to is a step, and June live is the one before them", () => {
+	const visit = (talk, more) => at("chat", { talk, talkHeld: "1", talkTime: "8:59", talkWords: "The bins", ...more });
+	let h = walk(at("chat"), visit("40"), visit("38"), visit("31"));
+	assert.equal(h.entries.length, 4);
+	// Held or only gone to, it is the same place.
+	assert.equal(record(h, visit("31", { talkHeld: "" })).entries.length, 4);
+	const b = back(h);
+	assert.deepEqual([b.place.talk, back(b.history).place.talk, back(back(b.history).history).place.talk ?? ""], ["38", "40", ""]);
+	assert.deepEqual([describe(visit("31")).title, describe(visit("31")).detail], ["8:59", "The bins"]);
+	assert.equal(describe({ ...visit("31"), page: "columns", focus: "chat" }).title, "8:59");
+});
+
 const act = (id, key, title = "Fix it") => ({ id, key, title, did: "DONE" });
 const ids = (acts) => acts.map((a) => a.id);
 

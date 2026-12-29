@@ -503,6 +503,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 "juneQuery" to (if (juneQuery.isNotBlank()) juneQuery.trim() else ""),
                 "juneFilter" to (if (juneQuery.isNotBlank()) juneFilter else ""),
                 "juneHit" to (if (juneQuery.isNotBlank() && juneMarked != 0L) juneMarked.toString() else ""),
+                // Where the living comic's tape was last taken, with its line in the menu.
+                "talk" to living.visitOn(link.past?.date),
+                "talkHeld" to (if (living.visitHeld) "1" else ""),
+                "talkTime" to living.visitLine.first,
+                "talkWords" to living.visitLine.second,
                 "terminal" to (if (onTerminal) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
             )
             // Its line in the arrows' menu: the open tasks' titles and the session's name.
@@ -524,6 +529,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val at = link.past?.at.orEmpty()
         if (moment.isNotEmpty()) { if (at != moment) moment.toLongOrNull()?.let(link::openMoment) }
         else if ((link.past?.date ?: "") != day || at.isNotEmpty()) { if (day.isEmpty()) link.backToToday() else link.openDay(day) }
+        if (StyleChoice.living && !StyleChoice.console) living.wanted = (t["talk"] ?: "") to (t["talkHeld"] == "1")
         juneOpening = -1
         if (t["juneSearch"] == "1") {
             juneQuery = t["juneQuery"] ?: ""
@@ -971,34 +977,26 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val chatAttachments: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
                 Pending(Delivery.entries, Delivery.paused, palette)
-                if (offered != null) Row(
-                    Modifier.padding(top = 8.dp)
-                        .then(if (attach) Modifier.background(palette.field, RoundedCornerShape(8.dp)) else Modifier.border(1.dp, palette.muted, RoundedCornerShape(8.dp)))
-                        .clickable(enabled = dictation.stage == Dictating.Stage.Idle) { attach = !attach }.padding(6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (attach) {
-                        val thumb = remember(offered) { offered.picture.asImageBitmap() }
-                        androidx.compose.foundation.Image(thumb, null, Modifier.size(width = 22.dp, height = 44.dp).clip(RoundedCornerShape(3.dp)))
-                        Text("screen from ${offered.app}", fontSize = 13.sp, color = palette.pageInk)
-                        Text("✕", fontSize = 15.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 8.dp))
-                    } else Text("+ add screen from ${offered.app}", fontSize = 13.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 4.dp))
-                }
-                if (waiting.isNotEmpty()) Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (item in waiting) Row(
-                        Modifier.background(palette.field, RoundedCornerShape(8.dp)).clickable(enabled = dictation.stage == Dictating.Stage.Idle) { Outbox.remove(item) }.padding(6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        val thumb = item.thumb
-                        if (thumb != null) {
-                            val image = remember(item) { thumb.asImageBitmap() }
-                            androidx.compose.foundation.Image(image, null, Modifier.size(44.dp).clip(RoundedCornerShape(3.dp)))
-                        } else Text(item.name, fontSize = 13.sp, color = palette.pageInk, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
-                        Text("✕", fontSize = 15.sp, color = palette.muted)
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        if (offered != null) Row(
+                            Modifier.padding(top = 8.dp)
+                                .then(if (attach) Modifier.background(palette.field, RoundedCornerShape(8.dp)) else Modifier.border(1.dp, palette.muted, RoundedCornerShape(8.dp)))
+                                .clickable(enabled = dictation.stage == Dictating.Stage.Idle) { attach = !attach }.padding(6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (attach) {
+                                val thumb = remember(offered) { offered.picture.asImageBitmap() }
+                                androidx.compose.foundation.Image(thumb, null, Modifier.size(width = 22.dp, height = 44.dp).clip(RoundedCornerShape(3.dp)))
+                                Text("screen from ${offered.app}", fontSize = 13.sp, color = palette.pageInk)
+                                Text("✕", fontSize = 15.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 8.dp))
+                            } else Text("+ add screen from ${offered.app}", fontSize = 13.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                        }
+                        if (waiting.isNotEmpty()) AttachedChips(waiting, palette, Modifier.fillMaxWidth().padding(top = 8.dp), dictation.stage == Dictating.Stage.Idle) { Outbox.remove(it) }
                     }
+                    // With no words the microphone has Send's place in the bar, so what is attached is sent from here.
+                    if (canSend && !onDays && hears && Outbox.draft.isEmpty() && dictation.stage == Dictating.Stage.Idle)
+                        Box(Modifier.padding(end = 4.dp, bottom = 8.dp)) { SendArrow(palette, true, send) }
                 }
                 if (spokenNotice.isNotEmpty()) Text(
                     spokenNotice, color = palette.accent, fontSize = 13.sp,
@@ -1111,6 +1109,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             // Back goes back through the places (Nav.kt); with nowhere before, from the terminal or the editor to the board
             // last settled on, as it did. An open sheet's own Back (Sheet.kt DetailSheet) steps back the same way.
+            androidx.compose.runtime.SideEffect { living.steps = places.canLeave }
             androidx.activity.compose.BackHandler(enabled = places.canLeave || board < 0 || board == editorRel) {
                 if (!places.leave()) pages.launch { settleOn(lastBoard) }
             }

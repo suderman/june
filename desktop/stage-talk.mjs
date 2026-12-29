@@ -413,9 +413,11 @@ export function subtitleAt(list, seconds, was = { at: -1, lit: -1 }) {
 /** How long June stays in the present with what she said and showed before she idles, in minutes (Jon, 2026-12-28). */
 export const PRESENTS = 5;
 /** When she is done with line B, as the clock counts. */
-export function until(b) {
+export const until = (b) => saidAt(b) + (PRESENTS + 1) * 60_000;
+/** The moment a line was said, to the minute, in ms: a replay has the light of then. */
+export function saidAt(b) {
 	const [h, m] = b.time.split(":").map(Number), [y, mo, d] = b.day.split("-").map(Number);
-	return new Date(y, mo - 1, d, h, m + PRESENTS + 1).getTime();
+	return new Date(y, mo - 1, d, h, m).getTime();
 }
 export const fresh = (b, now) => Boolean(b) && now < until(b);
 /** The files June has shown in the exchange line AT belongs to, up to that line. */

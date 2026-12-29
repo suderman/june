@@ -655,7 +655,7 @@ internal fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString 
 }
 
 @Composable
-private fun PreviewButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun PreviewButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier.alpha(if (enabled) 1f else 0.4f).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(50)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
     ) { Text(label, style = noteBody.copy(fontSize = 14.sp, color = Style.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)) }
