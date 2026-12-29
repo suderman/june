@@ -272,7 +272,7 @@ private class Acting {
             val n = ((time - doneFrom) / act.each).toInt()
             if (quiet && n < act.frames) { passing = act to n; return }
             doing = null; passing = null; blinkAt = max(blinkAt, time + 0.8f)
-            doAt = time + if (waiting) 5f + Math.random().toFloat() * 12f else 0.4f + Math.random().toFloat() * 1.1f
+            doAt = time + if (waiting) 3f + Math.random().toFloat() * 8f else 0.4f + Math.random().toFloat() * 1.1f
             return
         }
         if (!quiet || absent || going != null || pending != null || lids.isNotEmpty() || time < doAt || waiting && drawing != idle) return
