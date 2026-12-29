@@ -211,7 +211,7 @@ test("a question breaks in, and the story goes on from the line it cut", async (
 	const s = station(tmp.dir, [told("gate"), task("door")]);
 	const me = s.join("desk");
 	me.do("on");
-	await me.ready(4);
+	await me.ready(3);
 	while (me.at().next![0]!.radio.kind !== "recap") me.say();
 	const cut = me.say(), rest = me.at().next!.filter((i) => i.radio.story === cut.radio.story).map((i) => i.id);
 	assert.ok(rest.length > 0);
@@ -248,7 +248,8 @@ test("skip leaves the story, pause makes nothing more, and a story just in goes 
 	const s = station(tmp.dir, [told("gate"), told("shed"), task("door")]);
 	const me = s.join("desk");
 	me.do("on");
-	await me.ready(5);
+	// Two stories, however many lines each has.
+	await until(() => new Set(me.at().next!.map((i) => i.radio.story)).size >= 2);
 	const first = me.say();
 	me.do("skip");
 	assert.ok(me.at().next!.every((i) => i.radio.story !== first.radio.story));
