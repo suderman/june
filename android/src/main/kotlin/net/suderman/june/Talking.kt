@@ -116,7 +116,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         var full = false
         /** He stopped it. */
         var dropped = false
-        /** He ended it with a hold. */
+        /** He ended it with a hold or tap. */
         var ended = false
         /** June closed it. What he says while it closes is cut off. */
         var shut = false
@@ -128,7 +128,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         fun leave() = turn.leave()
 
         override fun opened() {
-            if (ear !== this || stage != Stage.Listening) return
+            if (ear !== this || ended || stage != Stage.Listening) return
             phone.play(Tone.Listening) {}
             after(TWICE) { settled = true }
         }
@@ -151,7 +151,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 
         override fun over() { if (ear === this) heard(this) else settle(message) }
 
-        /** A hold at both ends also sends the first message without a voice detection. */
+        /** An explicit finish also sends the first message without a voice detection. */
         fun goes(message: Message): Boolean {
             if (!message.holds) return false
             if (message.text.recording!!.voiced) return !(shut && !ended && message === this.message)
@@ -209,9 +209,10 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     private var wait: (() -> Unit)? = null
     private var lull: (() -> Unit)? = null
     private var stale: (() -> Unit)? = null
-    /** Since he last held an earbud: how often the microphone opened by itself, and whether that is too long ago. */
+    /** How often the microphone opened by itself since he last held an earbud. */
     private var often = 0
-    private var long = false
+    /** A tap or the time limit rules out another automatic opening. */
+    private var lastTurn = false
     private var limit: (() -> Unit)? = null
     /** Which exchange this is, so that nothing late from one reaches the next. */
     private var round = 0
@@ -228,9 +229,9 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     /** A touch and hold on an earbud. */
     fun held() {
         often = 0
-        long = false
+        lastTurn = false
         limit?.invoke()
-        limit = later.after(LONG) { long = true }
+        limit = later.after(LONG) { lastTurn = true }
         when {
             stage == Stage.Idle -> {
                 if (phone.refuses() != null) return end(Tone.Closed)
@@ -247,6 +248,18 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
                 listen(FIRST)
             }
         }
+    }
+
+    /** A tap on the buds can send. An Android media controller can only stop us. */
+    fun earbudTap() {
+        val current = ear
+        if (current == null) {
+            if (stage == Stage.Listening || stage == Stage.Speaking) end(null)
+            return
+        }
+        lastTurn = true
+        current.ended = true
+        current.close()
     }
 
     /** Keep the media button for the automatic question after her answer, until he sends or stops. */
@@ -495,7 +508,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
             }
             her == Her.Elsewhere -> end(Tone.Closed)
             her == Her.Done && answered -> {
-                if (long || often++ >= OFTEN) return end(Tone.Closed)
+                if (lastTurn || often++ >= OFTEN) return end(Tone.Closed)
                 mine.clear()
                 listen(AGAIN)
             }
