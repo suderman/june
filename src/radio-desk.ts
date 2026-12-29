@@ -138,11 +138,11 @@ export function doing(steps: readonly Step[]): string[] {
 	return [`Lately it has mostly been ${most}.`, ...(kinds.at(-1) !== most ? [`The latest was ${kinds.at(-1)}.`] : [])];
 }
 /** What a clanker at work is up to. */
-function visit(job: Job, now: number): Card {
+export function visit(job: Job, now: number): Card {
 	const next = job.boxes.find((b) => !b.done);
 	return card(job, "visit", `visit:${job.key}`, now, job.boxes.length === 0 ? [] : [
-		`${cap(count(ticked(job)))} of ${count(job.boxes.length)} steps are done.`,
-		...(next ? [`The step after that: ${next.words}`] : []),
+		`${ticked(job) === 0 ? "None" : cap(count(ticked(job)))} of ${count(job.boxes.length)} steps are done.`,
+		...(next ? [`${ticked(job) === 0 ? "The first" : "The step after that"}: ${next.words}`] : []),
 	]);
 }
 

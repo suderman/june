@@ -7,7 +7,7 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import type { Agenda, Agents, Task } from "../src/board.ts";
 import { Client, type Reply } from "../src/protocol.ts";
-import { ago, boxesOf, type Card, changed, count, Desk, doing, jobOf, oclock, onAir, type Job } from "../src/radio-desk.ts";
+import { ago, boxesOf, type Card, changed, count, Desk, doing, jobOf, oclock, onAir, type Job, visit } from "../src/radio-desk.ts";
 import { type Ask, numbers, sayable, setPhrases, short, unsupported, Writer } from "../src/radio-script.ts";
 import { createRadio, type RadioItem } from "../src/radio.ts";
 import { speechHub } from "../src/speech.ts";
@@ -68,6 +68,7 @@ test("a move on the board is news, once and of the right kind", () => {
 	const steps = (n: number): Job => { const { unread: _, ...read } = job("WORK"); return { ...read, boxes: [0, 1, 2].map((i) => ({ done: i < n, words: `step ${i}` })) }; };
 	assert.deepEqual(changed(steps(1), steps(2), NOW)?.facts, ["Just ticked off: step 1", "That makes two of three steps done."]);
 	assert.equal(changed(steps(2), steps(1), NOW), undefined, "a step taken back is no news");
+	assert.deepEqual([visit(steps(0), NOW).facts, visit(steps(1), NOW).facts], [["None of three steps are done.", "The first: step 0"], ["One of three steps are done.", "The step after that: step 1"]]);
 	assert.equal(changed(job("WORK"), steps(2), NOW), undefined, "nor are those done before its list could be read");
 	const again = [job("LOOK", { asked: "[1]" }), job("WORK", { asked: "[1]" }), job("LOOK", { asked: "[1]" }), job("LOOK", { asked: "[2]" })];
 	assert.equal(changed(again[1], again[2]!, NOW + 1)!.key, changed(undefined, again[0]!, NOW)!.key, "a question put back after a turn is the same one");
