@@ -14,6 +14,8 @@ Item {
   readonly property bool recording: ear?.stage === "recording"
   focus: visible
   onVisibleChanged: if (visible) forceActiveFocus()
+  // Escape is this row's before it is a window's.
+  Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true; }
   Keys.onPressed: event => {
     if (event.key === Qt.Key_Escape) ear.cancel();
     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) ear.finish(false);

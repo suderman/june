@@ -133,11 +133,11 @@ export function nextPatrolStep(key, currentX, trackWidth, botWidth, step) {
 }
 
 /**
- * What `june-desktop cycle` (Left Alt tap) should do: go to June's window when it is in sight already or live June
- * is off, else bring live June, open her compose bar when she popped up without it, or put her away.
+ * What `june-desktop cycle` (Left Alt tap) should do: bring live June, whether or not her window is in sight (Jon,
+ * 2026-12-29), open her compose bar when she popped up without it, or put her away. With live June off it is her window's.
  */
-export function cycleAction({ windowVisible, liveEnabled, miniShown, miniInput }) {
-	if (windowVisible || !liveEnabled) return "window";
+export function cycleAction({ liveEnabled, miniShown, miniInput }) {
+	if (!liveEnabled) return "window";
 	if (miniShown && miniInput) return "hideMini";
 	if (miniShown) return "answerMini";
 	return "showMini";

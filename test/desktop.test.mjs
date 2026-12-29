@@ -1810,18 +1810,16 @@ test("shelf clanker patrol stays within track bounds, alternates direction, and 
 	assert.equal(nextPatrolStep("kit|t1", 0, 30, 40, 0).targetX, 0, "tiny track clamps safely");
 });
 
-test("live June suppresses popups and Left Alt focuses the June window when it is visibly shown at a usable size on any monitor", () => {
+test("no reply pops up while the June window is visibly shown at a usable size on any monitor, and Left Alt is always live June", () => {
 	assert.equal(shouldPopReply({ windowVisible: false, liveEnabled: true, quiet: false }), true);
 	assert.equal(shouldPopReply({ windowVisible: true, liveEnabled: true, quiet: false }), false, "no popup when June window is visible");
 	assert.equal(shouldPopReply({ windowVisible: false, liveEnabled: false, quiet: false }), false);
 	assert.equal(shouldPopReply({ windowVisible: false, liveEnabled: true, quiet: true }), false);
 
-	assert.equal(cycleAction({ windowVisible: true, liveEnabled: true, miniShown: false, miniInput: false }), "window");
-	assert.equal(cycleAction({ windowVisible: true, liveEnabled: false, miniShown: false, miniInput: false }), "window");
-	assert.equal(cycleAction({ windowVisible: false, liveEnabled: true, miniShown: false, miniInput: false }), "showMini");
-	assert.equal(cycleAction({ windowVisible: false, liveEnabled: true, miniShown: true, miniInput: false }), "answerMini");
-	assert.equal(cycleAction({ windowVisible: false, liveEnabled: true, miniShown: true, miniInput: true }), "hideMini");
-	assert.equal(cycleAction({ windowVisible: false, liveEnabled: false, miniShown: false, miniInput: false }), "window");
+	assert.equal(cycleAction({ liveEnabled: true, miniShown: false, miniInput: false }), "showMini");
+	assert.equal(cycleAction({ liveEnabled: true, miniShown: true, miniInput: false }), "answerMini");
+	assert.equal(cycleAction({ liveEnabled: true, miniShown: true, miniInput: true }), "hideMini");
+	assert.equal(cycleAction({ liveEnabled: false, miniShown: false, miniInput: false }), "window");
 
 	assert.equal(isUsableWindowSize(MIN_USABLE_WINDOW_WIDTH, MIN_USABLE_WINDOW_HEIGHT), true);
 	assert.equal(isUsableWindowSize(MIN_USABLE_WINDOW_WIDTH - 1, 800), false);

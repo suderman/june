@@ -219,7 +219,8 @@ ShellRoot {
     stripWindow.focusComposer(true);
   }
   onQuietChanged: if (quiet && miniShown && !miniSummoned) hideMini()
-  onWindowVisibleChanged: if (windowVisible && miniShown && !miniSummoned) hideMini()
+  // News that came up by itself is in the window too; an answer to what he said to her here is given here.
+  onWindowVisibleChanged: if (windowVisible && miniShown && !miniSummoned && spokeAt === 0) hideMini()
   onSystemModesChanged: if (askedQuiet !== null && !quietSetter.running && systemModes !== null && Desktop.quietIn(systemModes) === askedQuiet) askedQuiet = null
   function setQuiet(on) {
     if (systemModes === null) { localQuiet = on; return; }
@@ -1015,6 +1016,8 @@ ShellRoot {
   property bool miniSummoned: false
   property bool miniInput: false
   property bool miniMessage: false
+  // When he spoke to her from here, until she goes: she stays for the answer and, on Automatic, says it, with the keyboard his again.
+  property real spokeAt: 0
   property string miniText: ""
   // When her latest desktop reply arrived; a recent one shows again above the note when she is summoned.
   property real miniTextAt: 0
@@ -1038,8 +1041,10 @@ ShellRoot {
     onTriggered: {
       if (live.hovered || root.miniInput) { restart(); return; }
       // Not in the middle of a sentence, unless it is a long one.
-      if (live.midway && Date.now() - root.miniTextAt < 60000) { interval = 3000; restart(); return; }
+      const answering = root.spokeAt > 0 && root.miniTextAt < root.spokeAt && Date.now() - root.spokeAt < 60000;
+      if (answering || live.midway && (root.spokeAt > 0 || Date.now() - root.miniTextAt < 60000)) { interval = 3000; restart(); return; }
       root.miniMessage = false;
+      root.spokeAt = 0;
       if (!root.miniSummoned) root.miniShown = false;
     }
   }
@@ -1080,6 +1085,7 @@ ShellRoot {
   function hideMini() {
     // Put away by hand, her news has been seen.
     miniTextAt = 0;
+    spokeAt = 0;
     miniShown = false;
     miniSummoned = false;
     miniInput = false;
@@ -1110,7 +1116,8 @@ ShellRoot {
     seenReply = latest.id;
     miniText = Live.excerpt(latest.text);
     miniTextAt = Date.now();
-    if (Live.shouldPopReply({ windowVisible: root.readJuneWindow().visible, liveEnabled: liveEnabled, quiet: quiet })) popReply(latest);
+    // Over her window she is there because he called her.
+    if (miniShown || Live.shouldPopReply({ windowVisible: root.readJuneWindow().visible, liveEnabled: liveEnabled, quiet: quiet })) popReply(latest);
   }
   // Turning live June off puts her away at once.
   onLiveEnabledChanged: if (!liveEnabled) hideMini()
@@ -1128,8 +1135,15 @@ ShellRoot {
     function open(): void { root.toWindow(); }
     function refresh(): void { root.refresh(); }
     function close(): void { root.hideMini(); }
-    // The other size (Hyprland's long press of Alt while live June shows): her window; with nothing showing, live June comes.
+    // The other size : her window; with nothing showing, live June comes.
     function mini(): void { if (root.miniShown) root.toWindow(); else root.showMini(); }
+    // Speak to live June (Hyprland's long press of Alt while she shows; Jon, 2026-12-29): she comes if need be, and listens.
+    // The tap of the key sends it, as Enter does, and Escape throws it away.
+    function talk(): void {
+      if (!root.liveEnabled || live.speaking) return;
+      if (!root.miniShown) root.showMini(); else if (!root.miniInput) root.answerMini();
+      if (!live.listen()) root.say(root.ear.able ? "send or clear what is written first" : "no microphone is set up here");
+    }
     // Lights every panel as if at this hour (0 to 24, fractional), to preview the day's light; a negative hour or
     // "now" goes back to each panel's own.
     function light(hour: string): void { const h = Number(hour); root.lightHour = hour === "now" || isNaN(h) ? -1 : h; }
@@ -1158,14 +1172,10 @@ ShellRoot {
     function look(name: string): void { root.look = Console.LOOKS.includes(name) ? name : root.look === "console" ? "comic" : "console"; }
     // The Alt tap (Jon, 2026-11-26): live June on and off, her compose bar open; Tab there goes to June's window. When
     // she has popped up by herself, the tap opens her compose bar under her news, as if she had been summoned. With live
-    // June off, or June's window in sight, it goes to the window.
+    // June off, it goes to the window.
     function cycle(): void {
-      const action = Live.cycleAction({
-        windowVisible: root.readJuneWindow().visible,
-        liveEnabled: root.liveEnabled,
-        miniShown: root.miniShown,
-        miniInput: root.miniInput,
-      });
+      if (live.speaking && root.ear.stage !== "opening") { root.ear.finish(false); return; }
+      const action = Live.cycleAction({ liveEnabled: root.liveEnabled, miniShown: root.miniShown, miniInput: root.miniInput });
       if (action === "window") root.toWindow();
       else if (action === "hideMini") root.hideMini();
       else if (action === "answerMini") root.answerMini();
@@ -1176,6 +1186,7 @@ ShellRoot {
   LiveWindow {
     id: live
     voice: root.voice
+    ear: root.ear
     screen: root.miniScreen
     shown: root.miniShown && root.liveEnabled
     panelJson: root.newestPanel
@@ -1210,8 +1221,9 @@ ShellRoot {
     attached: root.attached
     inputShown: root.miniInput
     // Sent from her compose bar: it closes, and she stays a while to show the answer coming.
-    send: (text, followUp) => {
-      if (!root.submit(text, followUp)) return false;
+    send: (text, followUp, voice) => {
+      if (!root.submit(text, followUp, voice)) return false;
+      root.spokeAt = voice === true ? Date.now() : 0;
       root.miniInput = false; root.miniMessage = false; root.miniSummoned = false;
       tuckAway.interval = 8000; tuckAway.restart();
       return true;
@@ -1254,7 +1266,7 @@ ShellRoot {
   Speech {
     id: speech
     link: connection
-    listening: root.linked && (stripWindow.focused || (live.shown && live.inputShown))
+    listening: root.linked && (stripWindow.focused || (live.shown && (live.inputShown || root.spokeAt > 0)))
     items: root.past ? root.past.items : root.view.items
     staged: root.stageInWindow || root.stageInMini
     news: root.past === null

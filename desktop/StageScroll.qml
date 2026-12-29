@@ -96,7 +96,7 @@ FocusScope {
   property bool lingers: false
   readonly property real lineEnd: Math.max(0.9, ready.length > 0 ? ready[ready.length - 1].until : 0)
   /** Whether she still has something to say, live. */
-  readonly property bool midway: line !== null && t.play.where === "live" && (line.writing || t.play.k + 1 < t.play.list.length || saidSoFar < lineEnd)
+  readonly property bool midway: line !== null && t.play.where === "live" && (aloud || line.writing || t.play.k + 1 < t.play.list.length || saidSoFar < lineEnd)
   /** Her newest words again, live and in silence. */
   function tell() { if (t.play === null && atFoot) take(Talk.tell(t)); }
   // Something else is read over it, as what a search found.

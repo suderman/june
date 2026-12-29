@@ -29,7 +29,9 @@ PanelWindow {
   property bool inputShown: false
   // The compose bar's hooks, as the strip's has them.
   property var voice: null
-  property var send: (text, followUp) => true
+  // The microphone, for her compose bar (Hearing.qml).
+  property var ear: null
+  property var send: (text, followUp, voice) => true
   // What the user said to June, newest first, for Up in the compose bar.
   property var history: []
   property var stop: () => {}
@@ -202,7 +204,10 @@ PanelWindow {
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.namespace: "june-live"
   WlrLayershell.keyboardFocus: inputShown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-  function takeKeys() { if (!inputShown) return; if (normalMode) normalCatcher.forceActiveFocus(); else composer.focusInput(); }
+  /** Her microphone, as a press on it; false where there is none, or something is written already. */
+  function listen() { if (!composer.hears) { composer.flash(); return false; } if (normalMode) enterInsert(); ear.start(composer); return true; }
+  readonly property bool speaking: composer.speaking
+  function takeKeys() { if (!inputShown || speaking) return; if (normalMode) normalCatcher.forceActiveFocus(); else composer.focusInput(); }
   // Only what is drawn takes the mouse; the rest lets clicks through to the desktop.
   mask: Region { item: drawn }
 
@@ -311,6 +316,7 @@ PanelWindow {
       Composer {
         id: composer
         voice: win.voice
+        ear: win.ear
         visible: win.inputShown
         normalMode: win.normalMode
         x: win.margin
