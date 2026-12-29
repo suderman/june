@@ -339,7 +339,7 @@ FloatingWindow {
       if (!(windowTasks.hasKeys && windowTasks.current.page.attachFiles())) windowPicker.open();
       return;
     }
-    win.shell.runLeaderCommand(res.action, res.app ?? "", false);
+    win.shell.runLeaderCommand(res.action, res.app ?? "");
   }
 
   Shortcut { sequence: "Ctrl+N"; onActivated: win.talk.page(1) }

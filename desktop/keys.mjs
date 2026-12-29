@@ -1,4 +1,4 @@
-// Modal keyboard navigation for June's desktop client (live June over the desktop, and June's window): INSERT vs NORMAL
+// Modal keyboard navigation for June's desktop client (June's window; live June over the desktop only takes typing): INSERT vs NORMAL
 // toggled by Tab, hjkl + n/p + N/P + Z (toggle bottom/top) + [ / ] sub-sections + SPC leader + ? cheatsheet,
 // aligned with Jon's custom Meow Emacs bindings. Plain JS (QML engine safe: no Array.prototype.at, Object.hasOwn,
 // or object spread).
@@ -577,29 +577,6 @@ export const LEADER_HINTS = [
 
 /** Context-aware cheatsheet sections for `?`. */
 export function helpSections(surface, column, sheet) {
-	if (surface === "mini") {
-		return [
-			{
-				title: "Mini June",
-				rows: [
-					["i / a", "back to Insert"],
-					["Tab", "to June's window"],
-					["k / p / z", "to June's window"],
-					["SPC", "leader toggles"],
-					["q / Esc", "dismiss mini June"],
-				],
-			},
-			{
-				title: "Actions",
-				rows: [
-					["RET", "open link or expand"],
-					["m", "hint links / files / tools / speech"],
-					["c", "copy newest reply"],
-					["1–9", "visit working clanker"],
-				],
-			},
-		];
-	}
 	if (column === "terminal" && !sheet) {
 		return [
 			{
@@ -789,7 +766,6 @@ export function dispatchNormalKey(ev, ctx) {
 	const shift = Boolean(ev.shift);
 	const ctrl = Boolean(ev.ctrl);
 	const alt = Boolean(ev.alt);
-	const surface = ctx.surface || "window";
 	const column = ctx.column || "chat";
 
 	// Let Alt+* / Ctrl+* shortcuts pass through unless explicitly handled (Ctrl+N/P handled by window shortcuts too).
@@ -850,20 +826,10 @@ export function dispatchNormalKey(ev, ctx) {
 	if (key === "Space" || text === " ") return { action: "openLeader" };
 	if (text === "?") return { action: "toggleHelp" };
 	if (key === "Escape") return { action: "escape" };
-	if (key === "Backspace" && surface !== "mini") return { action: "escape" };
+	if (key === "Backspace") return { action: "escape" };
 	if (text === "q") return { action: "quit" };
 
-	// Mini June NORMAL mode.
-	if (surface === "mini") {
-		if (text === "k" || text === "p" || text === "z" || key === "Up") return { action: "openWindow" };
-		if (text === "m") return { action: "hint" };
-		if (text === "c") return { action: "copyNewest" };
-		if (key === "Return" || key === "Enter") return { action: "activateNewest" };
-		if (text >= "1" && text <= "9") return { action: "visitPatrol", index: Number(text) - 1 };
-		return null;
-	}
-
-	// Overlay & Window NORMAL mode.
+	// Window NORMAL mode.
 	if (text === "h" || key === "Left") return { action: "moveColumn", delta: -1 };
 	if (text === "l" || key === "Right") return { action: "moveColumn", delta: 1 };
 	if (text === "1") return { action: "setColumn", column: "agents" };

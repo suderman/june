@@ -1761,14 +1761,6 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, { ...win, previewOpen: true }), { action: "previewCopy" });
 	assert.equal(dispatchNormalKey({ text: "n", ctrl: true }, win), null, "Ctrl+N passes through to window shortcut");
 
-	const mini = { surface: "mini", column: "chat", leader: false, helpOpen: false, previewOpen: false };
-	assert.deepEqual(dispatchNormalKey({ text: "k" }, mini), { action: "openWindow" });
-	assert.deepEqual(dispatchNormalKey({ text: "z" }, mini), { action: "openWindow" });
-	assert.deepEqual(dispatchNormalKey({ text: "1" }, mini), { action: "visitPatrol", index: 0 });
-	assert.deepEqual(dispatchNormalKey({ text: "3" }, mini), { action: "visitPatrol", index: 2 });
-	assert.deepEqual(dispatchNormalKey({ text: "c" }, mini), { action: "copyNewest" });
-	assert.deepEqual(dispatchNormalKey({ key: "Return" }, mini), { action: "activateNewest" });
-
 	const panel = {
 		id: "p1",
 		elements: [
@@ -1785,7 +1777,7 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	const long = panelActions({ id: "p2", elements: [{ kind: "user", text: wall }] }, "");
 	assert.deepEqual(long.map((a) => [a.kind, a.label, a.item.text, a.item.note]), [["artifact", "your message", wall, true]]);
 	assert.deepEqual(panelActions({ id: "p3", elements: [{ kind: "user", text: "short" }] }, ""), []);
-	assert.ok(LEADER_HINTS.length >= 6 && helpSections("mini", "chat").length === 2 && helpSections("window", "chat").length === 2);
+	assert.ok(LEADER_HINTS.length >= 6 && helpSections("window", "chat").length === 2);
 });
 
 test("shelf clanker patrol stays within track bounds, alternates direction, and varies by session key", () => {
@@ -2058,7 +2050,6 @@ test("Avy/Vimium hint mode labels, prefix matching, and shown/user media extract
 
 	// m hints (Meow's m selects); f and b went to forward and back (Jon, 2026-12-11).
 	assert.deepEqual(K.dispatchNormalKey({ text: "m" }, { surface: "window", column: "chat" }), { action: "hint" });
-	assert.deepEqual(K.dispatchNormalKey({ text: "m" }, { surface: "mini", column: "chat" }), { action: "hint" });
 	for (const column of ["chat", "agents", "projects"]) {
 		assert.deepEqual(K.dispatchNormalKey({ text: "b" }, { surface: "window", column }), { action: "history", delta: -1 });
 		assert.deepEqual(K.dispatchNormalKey({ text: "f" }, { surface: "overlay", column }), { action: "history", delta: 1 });

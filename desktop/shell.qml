@@ -106,17 +106,15 @@ ShellRoot {
       alt: Boolean(event.modifiers & Qt.AltModifier),
     };
   }
-  function runLeaderCommand(action, arg, fromMini) {
+  function runLeaderCommand(action, arg) {
     if (action === "toggleQuiet") setQuiet(!quiet);
     else if (action === "toggleLook") look = look === "console" ? "comic" : "console";
     else if (action === "cycleScheme") scheme = Desktop.SCHEMES[(Desktop.SCHEMES.indexOf(scheme) + 1) % Desktop.SCHEMES.length];
     else if (action === "toggleLive") liveEnabled = !liveEnabled;
     else if (action === "refresh") refresh();
-    else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(!fromMini);
-    else if (action === "openApp" && arg === "editor" && editorReady()) openEditor(!fromMini);
-    else if (action === "openApp" && arg) {
-      if (openApp(arg) && fromMini) hideMini();
-    }
+    else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(true);
+    else if (action === "openApp" && arg === "editor" && editorReady()) openEditor(true);
+    else if (action === "openApp" && arg) openApp(arg);
   }
   // Live June over the desktop: off, she never pops up and the key goes to June's window.
   property bool liveEnabled: true
@@ -1073,12 +1071,11 @@ ShellRoot {
   }
   /**
    * All of June is one place, her own window (Jon, 2026-12-29: a second one over the whole screen was taken for it): it
-   * comes forward with the keyboard and whatever was being written. To its NORMAL keys when READING.
+   * comes forward with the keyboard and whatever was being written.
    */
-  function toWindow(reading) {
+  function toWindow() {
     windowShown = true;
     focusJuneWindow();
-    if (reading === true) stripWindow.enterNormal();
   }
   /** A picture, file or piece of code from her small window wants more room than she has there. */
   function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
@@ -1239,11 +1236,7 @@ ShellRoot {
     }
     paste: fallback => root.pasteInto(fallback)
     pick: () => { root.toWindow(); stripWindow.pickFiles(); }
-    onOpenWindow: reading => root.toWindow(reading)
-    onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-    onOpenLink: url => { if (root.openLink(url)) root.hideMini(); }
-    onVisitPatrol: idx => { if (patrolWindow.visitIndex(idx)) root.hideMini(); }
-    onLeaderCommand: (action, arg) => root.runLeaderCommand(action, arg, true)
+    onOpenWindow: root.toWindow()
     onDismissed: root.hideMini()
   }
 
@@ -1256,7 +1249,6 @@ ShellRoot {
     active: root.liveEnabled && (live.visible || !root.focusedFullscreen)
     perched: live.shown
     perchBottom: live.panelTopFromBottom
-    showKeyBadges: live.shown && live.normalMode
     onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
   }
 

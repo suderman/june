@@ -8,8 +8,6 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
-import "keys.mjs" as KeyNav
-import "hints.mjs" as Hints
 
 PanelWindow {
   id: win
@@ -49,132 +47,9 @@ PanelWindow {
   // The draft every compose bar shares (Composer.qml), so it goes to June's window with the user.
   property string draft: ""
   property var setDraft: null
-  // Modal keyboard state: INSERT (typing) ↔ NORMAL (navigating mini June & jumping to patrolling clankers 1–9).
-  property bool normalMode: false
-  property bool leader: false
-  property bool helpOpen: false
-  property var hints: []
-  property string hintTyped: ""
-
-  // June's window is wanted, in its NORMAL keys when READING.
-  signal openWindow(bool reading)
+  // June's window is wanted.
+  signal openWindow()
   signal dismissed()
-  signal copyText(string text)
-  signal openLink(string url)
-  signal visitPatrol(int index)
-  signal leaderCommand(string action, string arg)
-
-  function enterNormal() {
-    normalMode = true;
-    leader = false;
-    hints = [];
-    hintTyped = "";
-    composer.blurInput();
-    normalCatcher.forceActiveFocus();
-  }
-  function enterInsert() {
-    normalMode = false;
-    leader = false;
-    helpOpen = false;
-    hints = [];
-    hintTyped = "";
-    composer.focusInput();
-  }
-  function clearHints() { hints = []; hintTyped = ""; }
-  function activateHint(h) {
-    if (!h) return;
-    if (h.kind === "link" && h.url) openLink(h.url);
-    else if (h.kind === "press") h.press();
-    else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
-    else openWindow(true);
-  }
-  function keyEv(event) {
-    const k = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab ? "Tab"
-      : event.key === Qt.Key_Escape ? "Escape"
-      : event.key === Qt.Key_Return || event.key === Qt.Key_Enter ? "Return"
-      : event.key === Qt.Key_Space ? "Space"
-      : event.key === Qt.Key_Up ? "Up"
-      : event.key === Qt.Key_Down ? "Down"
-      : event.key === Qt.Key_Left ? "Left"
-      : event.key === Qt.Key_Right ? "Right" : "";
-    return {
-      key: k,
-      text: event.text || "",
-      shift: Boolean(event.modifiers & Qt.ShiftModifier),
-      ctrl: Boolean(event.modifiers & Qt.ControlModifier),
-      alt: Boolean(event.modifiers & Qt.AltModifier),
-    };
-  }
-  function handleNormalKey(event) {
-    const ev = keyEv(event);
-    if (hints.length > 0) {
-      event.accepted = true;
-      if (ev.key === "Escape") { clearHints(); return; }
-      if (event.key === Qt.Key_Backspace) { hintTyped = hintTyped.slice(0, -1); return; }
-      if (ev.text && ev.text.length === 1 && /^[a-zA-Z]$/.test(ev.text)) {
-        const next = hintTyped + ev.text.toLowerCase();
-        const m = KeyNav.matchHint(hints, next);
-        if (m.kind === "exact") { clearHints(); activateHint(m.hint); }
-        else if (m.kind === "prefix") hintTyped = next;
-        else clearHints();
-        return;
-      }
-      clearHints();
-      return;
-    }
-    const res = KeyNav.dispatchNormalKey(ev, {
-      surface: "mini",
-      column: "chat",
-      leader: leader,
-      helpOpen: helpOpen,
-      previewOpen: false,
-    });
-    if (!res) return;
-    event.accepted = true;
-    if (res.action === "noop") return;
-    if (res.action === "closeHelp") { helpOpen = false; return; }
-    if (res.action === "toggleHelp") { helpOpen = !helpOpen; leader = false; return; }
-    if (res.action === "openHelp") { helpOpen = true; leader = false; return; }
-    if (res.action === "openLeader") { leader = true; return; }
-    if (res.action === "cancelLeader") { leader = false; return; }
-    leader = false;
-    if (res.action === "enterInsert") { enterInsert(); return; }
-    if (res.action === "fold" || res.action === "cycleFold" || res.action === "cycleAll") {
-      if (!(cell.item && typeof cell.item.toggleTools === "function" && cell.item.toggleTools())) openWindow(true);
-      return;
-    }
-    if (res.action === "quit" || res.action === "escape") { dismissed(); return; }
-    if (res.action === "openWindow") { openWindow(true); return; }
-    if (res.action === "hint") {
-      const raw = living !== null ? Hints.clickables(cell, panel) : cell.item && typeof cell.item.collectHints === "function" ? cell.item.collectHints(panel, win.attached) : [];
-      if (raw.length > 0) {
-        const codes = KeyNav.hintLabels(raw.length);
-        for (let i = 0; i < raw.length; i++) raw[i].code = codes[i];
-        hints = raw; hintTyped = "";
-      }
-      return;
-    }
-    if (res.action === "copyNewest") {
-      try {
-        const p = JSON.parse(panelJson);
-        const txt = KeyNav.panelCopyText(p);
-        if (txt !== "") copyText(txt);
-      } catch (e) {}
-      return;
-    }
-    if (res.action === "activateNewest") {
-      try {
-        const p = JSON.parse(panelJson);
-        const acts = KeyNav.panelActions(p, attached);
-        const link = acts.find(a => a.kind === "link");
-        if (link) { openLink(link.url); return; }
-      } catch (e) {}
-      openWindow(true);
-      return;
-    }
-    if (res.action === "visitPatrol") { visitPatrol(res.index); return; }
-    leaderCommand(res.action, res.app ?? "");
-  }
 
   // The strip's width and side margins, and the compose bar's place at the bottom.
   readonly property int margin: 16
@@ -192,8 +67,7 @@ PanelWindow {
   visible: shown || rise > 0.001
   onShownChanged: {
     rise = shown ? 1 : 0;
-    if (!shown) { normalMode = false; leader = false; helpOpen = false; clearHints(); }
-    else if (inputShown) Qt.callLater(takeKeys);
+    if (shown && inputShown) Qt.callLater(takeKeys);
   }
 
   anchors { bottom: true }
@@ -205,23 +79,19 @@ PanelWindow {
   WlrLayershell.namespace: "june-live"
   WlrLayershell.keyboardFocus: inputShown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   /** Her microphone, as a press on it; false where there is none, or something is written already. */
-  function listen() { if (!composer.hears) { composer.flash(); return false; } if (normalMode) enterInsert(); ear.start(composer); return true; }
+  function listen() { if (!composer.hears) { composer.flash(); return false; } ear.start(composer); return true; }
   readonly property bool speaking: composer.speaking
-  function takeKeys() { if (!inputShown || speaking) return; if (normalMode) normalCatcher.forceActiveFocus(); else composer.focusInput(); }
+  function takeKeys() { if (inputShown && !speaking) composer.focusInput(); }
   // Only what is drawn takes the mouse; the rest lets clicks through to the desktop.
   mask: Region { item: drawn }
 
-  onInputShownChanged: if (inputShown) { normalMode = false; composer.focusInput(); }
+  onInputShownChanged: if (inputShown) composer.focusInput()
 
-  Item {
-    id: normalCatcher
-    focus: win.normalMode
-    Keys.onPressed: event => { if (win.normalMode) win.handleNormalKey(event); }
-  }
+  // There is only typing here: Escape puts her away, whatever has the keys, and what was being written is kept.
   Shortcut {
     sequence: "Escape"
-    enabled: win.inputShown && !win.normalMode
-    onActivated: win.enterNormal()
+    enabled: win.inputShown
+    onActivated: win.dismissed()
   }
 
   HoverHandler { id: hover }
@@ -309,16 +179,15 @@ PanelWindow {
         }
       }
       // A press on live June is hers: a poke, her keys, a clanker.
-      TapHandler { enabled: win.living === null; onTapped: win.openWindow(false) }
+      TapHandler { enabled: win.living === null; onTapped: win.openWindow() }
     }
 
-      // Her compose bar. Esc enters Normal mode; Tab in Insert goes to June's window.
+      // Her compose bar. Esc puts her away; Tab goes to June's window.
       Composer {
         id: composer
         voice: win.voice
         ear: win.ear
         visible: win.inputShown
-        normalMode: win.normalMode
         x: win.margin
         width: parent.width - 2 * win.margin
         anchors.bottom: parent.bottom
@@ -333,20 +202,8 @@ PanelWindow {
         preview: win.preview
         paste: win.paste
         pick: win.pick
-        tabAction: () => win.openWindow(false)
-        escAction: () => win.enterNormal()
-        onEnteredInsert: win.enterInsert()
-      }
-
-      KeyOverlay {
-        anchors.fill: panel
-        leader: win.leader
-        helpOpen: win.helpOpen
-        hints: win.hints
-        hintTyped: win.hintTyped
-        surface: "mini"
-        column: "chat"
-        onCloseHelp: win.helpOpen = false
+        tabAction: () => win.openWindow()
+        escAction: () => win.dismissed()
       }
   }
 }
