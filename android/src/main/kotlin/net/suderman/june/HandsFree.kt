@@ -123,8 +123,20 @@ internal object HandsFree {
                     exchange.held()
                 }
             },
+            pressed = { key ->
+                awake.acquire(10_000)
+                main.post { press(manager, exchange, key) }
+            },
             changed = { buds = it; Log.i(TAG, "hands-free: buds $it") })
         manager.registerAudioDeviceCallback(devices, main)
+    }
+
+    /** A tap, passed on as the button the buds would press without June. In an exchange it is hers, and in a call it is nobody's: there it could hang up. */
+    private fun press(manager: AudioManager, exchange: Talking, key: Int) {
+        Log.i(TAG, "hands-free: ${KeyEvent.keyCodeToString(key)}, ${exchange.stage}")
+        if (exchange.stage != Talking.Stage.Idle) { if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) exchange.tapped(); return }
+        if (manager.mode != AudioManager.MODE_NORMAL) return
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) manager.dispatchMediaKeyEvent(KeyEvent(action, key))
     }
 
     private fun stop() {

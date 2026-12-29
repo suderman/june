@@ -1,5 +1,6 @@
 package net.suderman.june
 
+import android.view.KeyEvent
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -23,12 +24,26 @@ internal object Assistant {
     private const val GESTURE = 0x0109
     private val HELD = bytes("0a0101")
 
+    /**
+     * What one tap (12 while nothing plays, 13 while something does), two and three ask for. A swipe tells nothing. With
+     * the channel open the buds tell only it, and no longer press the button themselves.
+     */
+    private val KEYS = mapOf(
+        "0a030b0612" to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        "0a030b0613" to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        "0a030b0616" to KeyEvent.KEYCODE_MEDIA_NEXT,
+        "0a030b0615" to KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+    )
+
     /** The hold is taken, and the buds' own microphone stream is not wanted. */
     val ANSWER = message(0x0811) + message(0x0806, bytes("08001001"))
 
     class Message(val kind: Int, val body: ByteArray) {
         /** A finger rested on an earbud long enough. A mere touch comes before it, and before every tap. */
         val held get() = kind == GESTURE && body.contentEquals(HELD)
+
+        /** The media button that a tap stands for, if this is one. */
+        val key get() = if (kind == GESTURE) KEYS[body.joinToString("") { "%02x".format(it) }] else null
     }
 
     fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -75,7 +90,8 @@ internal interface Channel {
  * The assistant channels of the headphones that are on, kept open to hear a hold. Nothing here asks again and again: a
  * thread sleeps in a read until the buds speak. A lost connection is tried again a few times, less and less often, and
  * then only once the headphones connect anew. OPEN connects to an address or throws, off the main thread; POST runs on the
- * main thread, where everything else here is called. HELD comes from the reading thread, before the phone can doze off.
+ * main thread, where everything else here is called. HELD, and PRESSED with the media button a tap stands for, come from
+ * the reading thread, before the phone can doze off.
  */
 internal class Buds(
     private val open: (String) -> List<Channel>,
@@ -84,6 +100,7 @@ internal class Buds(
     private val clock: () -> Long,
     private val opening: () -> List<Pair<ByteArray, Long>>,
     private val held: () -> Unit,
+    private val pressed: (Int) -> Unit,
     private val changed: (State) -> Unit = {},
 ) {
     enum class State { Off, Connecting, Ready, Lost }
@@ -155,7 +172,10 @@ internal class Buds(
         run("buds voice") { runCatching { val piece = ByteArray(4096); while (voice.input.read(piece) >= 0) Unit } }
         run("buds opening") { runCatching { for ((message, wait) in opening()) { say(message); Thread.sleep(wait) } } }
         val input = DataInputStream(control.input)
-        while (true) if (Assistant.read(input).held) { held(); say(Assistant.ANSWER) }
+        while (true) {
+            val message = Assistant.read(input)
+            if (message.held) { held(); say(Assistant.ANSWER) } else message.key?.let(pressed)
+        }
     }
 
     private fun lost() {

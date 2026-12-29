@@ -1,5 +1,6 @@
 package net.suderman.june
 
+import android.view.KeyEvent
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -30,12 +31,13 @@ class BudsTest {
     private val time = FakeTime()
     private val posted = LinkedBlockingQueue<() -> Unit>()
     private val holds = LinkedBlockingQueue<Int>()
+    private val keys = LinkedBlockingQueue<Int>()
     private val opened = ArrayList<List<Pipe>>()
     private val asked = LinkedBlockingQueue<String>()
     @Volatile private var fails = false
     private val states = ArrayList<Buds.State>()
     private val buds = Buds({ address -> asked += address; if (fails) throw IOException("no") else listOf(Pipe(), Pipe()).also { synchronized(opened) { opened += it } } },
-        time, { posted += it }, { time.now }, { listOf(Assistant.message(0x0411) to 0L) }, { holds += 1 }, { states += it })
+        time, { posted += it }, { time.now }, { listOf(Assistant.message(0x0411) to 0L) }, { holds += 1 }, { keys += it }, { states += it })
 
     /** What reached the main thread, waiting for the first of it. */
     private fun settle() { posted.poll(5, TimeUnit.SECONDS)?.invoke() ?: fail("nothing happened"); while (true) (posted.poll(50, TimeUnit.MILLISECONDS) ?: break)() }
@@ -76,6 +78,24 @@ class BudsTest {
         opened.last()[1].fromBuds.run { repeat(100) { write(ByteArray(4096)) }; flush() }
         control.fromBuds.run { write(Assistant.bytes("010900030a0101")); flush() }
         assertNotNull(holds.poll(5, TimeUnit.SECONDS))
+    }
+
+    /** As the buds told taps, a swipe and a hold on gem, 2026-12-28. */
+    @Test fun tapsArePassedOnAndAHoldIsNot() {
+        fun say(vararg gestures: String) = control.fromBuds.run { gestures.forEach { write(Assistant.message(0x0109, Assistant.bytes(it))) }; flush() }
+        buds.on("A"); settle()
+        for (tap in listOf("0a030b0613", "0a030b0612", "0a030b0613")) {
+            say("0a0103", "0a0105"); assertNull("not told yet", keys.poll(100, TimeUnit.MILLISECONDS))
+            say(tap); assertEquals(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, keys.poll(5, TimeUnit.SECONDS))
+        }
+        say("0a0103", "0a0105", "0a0103", "0a0105", "0a030b0616"); assertEquals(KeyEvent.KEYCODE_MEDIA_NEXT, keys.poll(5, TimeUnit.SECONDS))
+        say("0a0103", "0a0105", "0a0103", "0a0105", "0a0103", "0a0105", "0a030b0615"); assertEquals(KeyEvent.KEYCODE_MEDIA_PREVIOUS, keys.poll(5, TimeUnit.SECONDS))
+        say("0a0103", "0a0105"); assertNull("a swipe", keys.poll(200, TimeUnit.MILLISECONDS))
+        assertTrue(holds.isEmpty())
+        say("0a0103", "0a0101", "0a0121")
+        assertNotNull(holds.poll(5, TimeUnit.SECONDS))
+        assertNull(keys.poll(200, TimeUnit.MILLISECONDS))
+        assertNull("another message with that body", Assistant.Message(0x0107, Assistant.bytes("0a030b0613")).key)
     }
 
     @Test fun aLostConnectionIsTriedAgainLessAndLess() {
