@@ -13,6 +13,7 @@ import { type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
 import { accountBatteries, type AccountBattery, agyLaunchModel, assignClankers, boardQuota, computeStanding, dispatchActive, harnessBatteries, impliedHost, ownersOf, parseAgySettings, readClankers, type ClankerBattery, type Standing } from "./clankers.ts";
 import { activeRunsByTask, statsByAgent } from "./runs.ts";
 import { type AgentSummary, Herdr, type Run, runProcess } from "./tools/herdr.ts";
+import { answerable, permissionAsk } from "./answer.ts";
 import { SAID_AGENTS, type Limit, type Said } from "./said.ts";
 import { type Suggest, suggestionKey, wantsSuggestion } from "./suggest.ts";
 import { orgTime } from "./tools/org.ts";
@@ -1258,7 +1259,9 @@ export class Boards {
 						const workers = await Promise.all(found.map(async (w) => {
 							if (w.status !== "working" && w.status !== "blocked") return w;
 							const screen = await Promise.resolve().then(() => herdr.read(host, w.terminal, 40)).catch(() => undefined);
-							return screen === undefined ? w : { ...w, ...narration(screen) };
+							if (screen === undefined) return w;
+							const ask = answerable(w.dialog) ? permissionAsk(screen) : undefined;
+							return { ...w, ...narration(screen), ...(ask ? { ask: { id: ask.id, text: ask.text.length > 4_000 ? `${ask.text.slice(0, 4_000)}…` : ask.text } } : {}) };
 						}));
 						await this.#readSaid(host, workers);
 						return { host, ok: true, workers, ...(load ? { load } : {}) };

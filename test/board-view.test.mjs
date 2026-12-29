@@ -256,6 +256,10 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	const claude = { ...agents, workers: [{ ...agents.workers[0], agent: "claude", dialog: { app: "claude-code", kind: "permission", msg: "approve Bash: date > now.txt" } }, ...agents.workers.slice(1)] };
 	const asked = agentsView(claude, now, "2026-11-21", "Alex").needs[0];
 	assert.deepEqual([asked.line, asked.answer], ["Bash: date > now.txt", { host: "kit", terminal: "t7", expect: "approve Bash: date > now.txt" }]);
+	// A long command, which hc does not name, is shown from its screen and answered by its id.
+	const long = { ...agents, workers: [{ ...claude.workers[0], dialog: { app: "claude-code", kind: "permission", msg: "permission prompt" }, ask: { id: "f00", text: "touch a b c" } }, ...agents.workers.slice(1)] };
+	const longAsked = agentsView(long, now, "2026-11-21", "Alex").needs[0];
+	assert.deepEqual([longAsked.line, longAsked.answer], ["touch a b c", { host: "kit", terminal: "t7", expect: "permission prompt", prompt: "f00" }]);
 	const question = { ...agents, workers: [{ ...agents.workers[0], agent: "claude", dialog: { app: "claude-code", kind: "question", msg: "answer: Tea or coffee?" } }, ...agents.workers.slice(1)] };
 	assert.equal(agentsView(question, now, "2026-11-21", "Alex").needs[0].answer, undefined, "a question still opens its terminal");
 	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest.map((h) => [h.harness, h.mood, h.terminal])], [["alert", "alert", "alert"], [["claude", "work", ""]], [["pi", "rest", "t2"]]], "the rail: who wants the user, who works, and who rests");

@@ -39,6 +39,21 @@ class FloorNoticeTest {
         assertEquals(null, second.to)
     }
 
+    @Test fun aPermissionShowsWhatItAsksAndOnlyAWholeOneIsAllowed() {
+        fun asked(text: String) = FloorNotice.read(JSONObject().put("tasks", JSONObject("""{"id:1":{"title":"Shed"}}""")).put("needs", org.json.JSONArray("""[{"kind":"blocked","worker":{"host":"a","terminal":"t1"},"task":"id:1"}]"""))
+            .put("workers", org.json.JSONArray().put(JSONObject("""{"host":"a","terminal":"t1","agent":"claude","status":"blocked","dialog":{"app":"claude-code","kind":"permission","msg":"permission prompt"}}""").put("ask", JSONObject().put("id", "f00").put("text", text))))).third.single()
+        val short = asked("touch one.txt\nrm two.txt\n\nTidy up")
+        assertEquals("Claude asks permission · Shed", short.title)
+        assertEquals("touch one.txt\nrm two.txt\n\nTidy up", short.text)
+        assertEquals(listOf("Allow once" to "allow", "Deny" to "deny"), short.answers.map { it.label to it.text })
+        assertEquals("f00", short.to!!.getString("prompt"))
+        for (long in listOf("x".repeat(321), "a\n".repeat(12) + "rm -rf b")) {
+            val ask = asked(long)
+            assertEquals(listOf("deny"), ask.answers.map { it.text })
+            assertEquals(true, ask.text.startsWith("Too long to show here"))
+        }
+    }
+
     @Test fun aWatchsButtonAndItsPush() {
         assertEquals("Send it", button("Send it"))
         assertEquals("No, I'll write to them…", button("No, I'll write to them myself later this week."))

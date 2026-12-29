@@ -133,8 +133,9 @@ export type Request =
 	| { op: "unarchive"; requestId: string; file: string; heading: string }
 	/** The watch star on a task's sheet: June follows the task by KEY (it needs an ID), or with ON false stops. */
 	| { op: "watch"; requestId: string; key: string; on: boolean }
-	/** The user's answer to a blocked session's dialog (src/answer.ts), if it still asks EXPECT, the prompt the floor showed. */
-	| { op: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny"; expect: string }
+	/** The user's answer to a blocked session's dialog (src/answer.ts), if it still asks EXPECT, the prompt the floor showed,
+	 * and is PROMPT, the id of what it asked (the worker's `ask`). */
+	| { op: "answer"; requestId: string; host: string; terminal: string; answer: "allow" | "deny"; expect: string; prompt?: string }
 	/**
 	 * An agent session's thread (src/thread.ts) for the task sheet: the live session in TERMINAL on HOST, or a past one
 	 * its herdr: link names by AGENT and SESSION.

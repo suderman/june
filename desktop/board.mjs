@@ -1651,7 +1651,10 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 			};
 			// Claude Code's permission prompt is answered here (src/answer.ts), and says what it asks to do.
 			if (w?.dialog?.app === "claude-code" && w.dialog.kind === "permission")
-				Object.assign(need, { answer: { host: w.host, terminal: w.terminal, expect: w.dialog.msg }, line: w.dialog.msg.replace(/^approve /, "") });
+				Object.assign(need, {
+					answer: Object.assign({ host: w.host, terminal: w.terminal, expect: w.dialog.msg }, w.ask ? { prompt: w.ask.id } : {}),
+					line: w.dialog.msg === "permission prompt" && w.ask ? w.ask.text : w.dialog.msg.replace(/^approve /, ""),
+				});
 			return need;
 		}
 		const w = workerOf(n.task);

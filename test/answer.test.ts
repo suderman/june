@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerDialog, answerable, permissionPrompt } from "../src/answer.ts";
+import { answerDialog, answerable, permissionAsk, permissionPrompt } from "../src/answer.ts";
 
 // Claude Code v2.1's permission prompt as hc read it on kit, 2026-12-11 (the rules shortened).
 const PROMPT = [
@@ -56,4 +56,32 @@ test("an answer presses 1 to allow once or Esc to deny, only while the prompt th
 	status = { state: "working", app: "claude-code" };
 	await assert.rejects(answerDialog(herdr, "cog", "t7", "allow", msg), /no longer waiting/);
 	assert.equal(pressed.length, 2, "a refused answer presses nothing");
+});
+
+// Claude Code v2.1.358's prompts as hc read them on kit, 2026-12-29: a bar beside a command, a file's lines numbered.
+const framed = (head: string[], body: string[], question = "Do you want to proceed?") => ["● Working on it", "─".repeat(60), ...head.map((l) => ` ${l}`), "╌".repeat(60), ...body, "╌".repeat(60), ` ${question}`, " ❯ 1. Yes", "   2. Yes, and switch to auto mode", "   3. No", " tab to amend · esc to cancel"].join("\n");
+
+test("a permission prompt is read whole from its screen, and told from another", () => {
+	const bash = framed(["Bash command", "Make one, then tidy"], [" │ touch one.txt", " │ ────────────────────────────", " │ rm two.txt"]);
+	assert.equal(permissionAsk(bash)?.text, "touch one.txt\n────────────────────────────\nrm two.txt\n\nMake one, then tidy", "a rule in the command is not the frame's");
+	assert.equal(permissionAsk(framed(["Create file", "hello.txt"], ["  1 alpha", "  2 beta"], "Do you want to create hello.txt?"))?.text, "Create file hello.txt\n\n 1 alpha\n 2 beta");
+	assert.equal(permissionAsk(PROMPT)?.text, "date > now.txt\n\nWrite current date to now.txt", "the older prompt, without the bar");
+	const wide = framed(["Bash command"], [" │ rm one.txt two.txt"]);
+	assert.equal(permissionAsk(wide)?.id, permissionAsk(framed(["Bash command"], [" │ rm one.txt", " │  two.txt"]))?.id, "wrapped elsewhere it is the same");
+	assert.notEqual(permissionAsk(wide)?.id, permissionAsk(framed(["Bash command"], [" │ rm one.txt six.txt"]))?.id);
+	assert.equal(permissionAsk(bash.split("\n").slice(2).join("\n")), undefined, "one whose top is off the screen is not all there");
+	assert.equal(permissionAsk(QUESTION), undefined);
+});
+
+test("a prompt hc does not name is answered only by its id, and never in place of the next one", async () => {
+	const first = framed(["Bash command"], [" │ touch a b c"]);
+	let screen = first;
+	const pressed: string[] = [];
+	const herdr = { terminal: async () => ({ state: "live", status: { state: "blocked", app: "claude-code", kind: "permission", msg: "permission prompt" } }) as any, read: async () => screen, keys: async (_h: string, _t: string, keys: readonly string[]) => { pressed.push(...keys); } };
+	const id = permissionAsk(first)!.id;
+	await assert.rejects(answerDialog(herdr, "cog", "t7", "allow", "permission prompt"), /too long to answer/);
+	await answerDialog(herdr, "cog", "t7", "allow", "permission prompt", id);
+	screen = framed(["Bash command"], [" │ rm a b c"]);
+	await assert.rejects(answerDialog(herdr, "cog", "t7", "allow", "permission prompt", id), /The prompt has changed/);
+	assert.deepEqual(pressed, ["1"]);
 });

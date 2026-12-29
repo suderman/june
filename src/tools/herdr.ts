@@ -375,6 +375,8 @@ export type AgentSummary = {
 	/** The dialog a blocked session shows, as hc reads it: its app (claude-code), kind (permission, question) and what
 	 * it asks ("approve Bash: date > now.txt"). */
 	dialog?: { app: string; kind: string; msg: string };
+	/** What a permission prompt asks, whole, from its screen (src/answer.ts permissionAsk); the board adds it. */
+	ask?: { id: string; text: string };
 	/** Its foreground program's process, which finds a Claude session's file when it has no session label. */
 	pid?: number;
 	/** What it said when its latest turn ended, from its session file (src/said.ts); the board adds it. */

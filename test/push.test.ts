@@ -117,6 +117,8 @@ test("the floor pushes when its counts or waiting permissions and questions chan
 test("a floor's signature counts work and needs, and names the permissions and questions waiting", () => {
 	const at = floorSignature({ workers: [{ status: "working" }, { status: "idle" }] as never, needs: [{ level: 2, kind: "review", task: "a" }, { level: 2, kind: "asks", task: "b" }, { level: 1, kind: "blocked", worker: { host: "kit", terminal: "t2" } }] });
 	assert.deepEqual(JSON.parse(at), [1, 3, ["kit/t2", "task:b"]]);
+	const prompt = (id: string) => floorSignature({ workers: [{ host: "kit", terminal: "t2", status: "blocked", ask: { id, text: "date" } }] as never, needs: [{ level: 1, kind: "blocked", worker: { host: "kit", terminal: "t2" } }] });
+	assert.notEqual(prompt("a"), prompt("b"), "a terminal's next permission is news");
 });
 
 test("a reply's number goes to phones that speak replies, and to no other, after a restart too", async (t) => {

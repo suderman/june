@@ -550,12 +550,12 @@ class Link(private val context: Context) {
     var answerSupported: Boolean by mutableStateOf(false)
         private set
     private val answerAsks = mutableMapOf<String, String>()
-    /** Answer the prompt a floor need shows: REQUEST is its { host, terminal, expect }, ANSWER allow or deny. */
+    /** Answer the prompt a floor need shows: REQUEST is its { host, terminal, expect, prompt }, ANSWER allow or deny. */
     fun answerDialog(request: JSONObject, answer: String) {
         if (!answerSupported || status !is LinkStatus.Linked) { notice = "needs a connection"; return }
         val id = requestId()
         val op = JSONObject().put("op", "answer").put("host", request.optString("host")).put("terminal", request.optString("terminal"))
-            .put("answer", answer).put("expect", request.optString("expect"))
+            .put("answer", answer).put("expect", request.optString("expect")).put("prompt", request.optString("prompt").ifEmpty { null })
         if (send(op, id)) answerAsks[id] = answer
     }
 

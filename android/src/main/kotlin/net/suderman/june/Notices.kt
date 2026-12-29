@@ -81,7 +81,8 @@ internal object Notices {
 
     /**
      * A question from TITLE, answered to TO: June, with what it answers, or a clanker's session. Two answers and Reply are
-     * what a phone shows; the third answer comes after them for a watch, and is one of the reply's suggestions here.
+     * what a phone shows; the third answer comes after them for a watch, and is one of the reply's suggestions here. A
+     * permission (TO has its prompt) takes only its own answers.
      */
     fun show(context: Context, tag: String?, id: Int, channel: String, title: String, text: String, at: Long, answers: List<Prepared>, to: JSONObject?, open: Uri, problem: String = "") {
         val spec = JSONObject().put("tag", tag ?: "").put("id", id).put("channel", channel).put("title", title).put("text", text).put("at", at).put("open", open.toString()).put("to", to)
@@ -105,7 +106,7 @@ internal object Notices {
             val reply = Notification.Action.Builder(null, "Reply", intent(null, 9, PendingIntent.FLAG_MUTABLE))
                 .addRemoteInput(RemoteInput.Builder(WORDS).setLabel("Answer ${title.substringBefore(" · ")}").setChoices(answers.map { it.text }.toTypedArray()).build())
                 .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).setAuthenticationRequired(true).build()
-            builder.setActions(*(taps.take(2) + reply + taps.drop(2)).toTypedArray())
+            builder.setActions(*(if (to.has("prompt")) taps else taps.take(2) + reply + taps.drop(2)).toTypedArray())
         }
         context.getSystemService(NotificationManager::class.java).notify(tag, id, builder.build())
     }
@@ -138,11 +139,18 @@ class NoticeReceiver : BroadcastReceiver() {
             pending.finish()
         } else Thread {
             try {
-                val why = runCatching { ClankerWords.tell(app, to.getString("host"), to.getString("terminal"), to.getString("agent"), words) }.getOrElse { it.message ?: it.toString() }
+                val why = runCatching { if (to.has("prompt")) permit(app, to, words) else ClankerWords.tell(app, to.getString("host"), to.getString("terminal"), to.getString("agent"), words) }.getOrElse { it.message ?: it.toString() }
                 if (why == null) gone() else Notices.again(app, spec, "Not sent: $why")
             } finally {
                 pending.finish()
             }
         }.start()
+    }
+
+    /** Allows once or denies the permission TO; June presses nothing unless that very prompt still waits (src/answer.ts). Why it could not, or null. */
+    private fun permit(context: Context, to: JSONObject, answer: String): String? {
+        val reply = DaemonCall.request(context, JSONObject().put("op", "answer").put("host", to.getString("host")).put("terminal", to.getString("terminal"))
+            .put("answer", answer).put("expect", to.getString("expect")).put("prompt", to.getString("prompt")))
+        return if (reply?.optString("type") == "answer") null else reply?.optString("message")?.ifEmpty { null } ?: "June could not be reached"
     }
 }

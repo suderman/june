@@ -43,10 +43,12 @@ export type PushesOptions = {
 export function floorSignature(agents: Pick<Agents, "workers" | "needs">): string {
 	// A question's prepared answers come some seconds after it, and belong on its notification.
 	const answers = (task: string | undefined) => agents.workers.reduce((n, w) => (task && w.taskKey === task ? n + (w.suggestions?.length ?? (w.suggestion ? 1 : 0)) : n), 0);
+	// The next prompt of the same terminal is another one to answer.
+	const asked = (at: { host: string; terminal: string }) => agents.workers.find((w) => w.host === at.host && w.terminal === at.terminal)?.ask?.id;
 	const working = agents.workers.filter((w) => w.status === "working").length;
 	const alerts = agents.needs
 		.filter((n) => n.kind === "blocked" || n.kind === "asks")
-		.map((n) => (n.kind === "blocked" && n.worker ? `${n.worker.host}/${n.worker.terminal}` : `task:${n.task ?? ""}${answers(n.task) > 0 ? ` ${answers(n.task)}` : ""}`))
+		.map((n) => (n.kind === "blocked" && n.worker ? `${n.worker.host}/${n.worker.terminal}${asked(n.worker) ? ` ${asked(n.worker)}` : ""}` : `task:${n.task ?? ""}${answers(n.task) > 0 ? ` ${answers(n.task)}` : ""}`))
 		.sort();
 	return JSON.stringify([working, agents.needs.length, alerts]);
 }

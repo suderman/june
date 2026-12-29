@@ -929,7 +929,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 			case "answer": {
 				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("answer needs a host and terminal");
 				scope.log.info("board_answer", { host: request.host, terminal: request.terminal, answer: request.answer, device: device ?? "socket" });
-				await answerDialog(scope.boards.herdr, request.host, request.terminal, request.answer, request.expect);
+				await answerDialog(scope.boards.herdr, request.host, request.terminal, request.answer, request.expect, typeof request.prompt === "string" ? request.prompt : undefined);
 				send({ type: "answer", requestId: request.requestId, host: request.host, terminal: request.terminal, answer: request.answer });
 				// The floor shows it working again soon after, rather than at the next look.
 				void scope.boards.agents(0).catch(() => {});

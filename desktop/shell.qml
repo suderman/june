@@ -1564,13 +1564,13 @@ ShellRoot {
     const a = Object.assign({}, boardAsks); a[id] = "settled"; boardAsks = a;
   }
   // A blocked session's permission prompt answered from the floor (src/answer.ts): REQUEST is the need's
-  // { host, terminal, expect }. The daemon presses the key only while that prompt is still on the session's screen.
+  // { host, terminal, expect, prompt }. The daemon presses the key only while that prompt is still on the session's screen.
   readonly property bool answerSupported: linked && (features ?? []).indexOf("answer") >= 0
   property var answerAsks: ({})
   function answerDialog(request, answer) {
     if (!answerSupported || !request) { say("answering needs a connection to a newer June"); return; }
     const id = rid();
-    if (send({ op: "answer", requestId: id, host: request.host, terminal: request.terminal, answer: answer, expect: request.expect })) {
+    if (send({ op: "answer", requestId: id, host: request.host, terminal: request.terminal, answer: answer, expect: request.expect, prompt: request.prompt })) {
       const a = Object.assign({}, answerAsks); a[id] = answer; answerAsks = a;
     }
   }
