@@ -14,7 +14,7 @@ PanelWindow {
 
   // Each working session from agentsView.working ({ key, name, agent, harness, title }).
   property var agents: []
-  // Whether the patrol should be shown at all (enabled, overlay closed, not over a fullscreen window).
+  // Whether the patrol should be shown at all (enabled, not over a fullscreen window).
   property bool active: false
   // Whether minimised June is currently up, so the patrol perches atop her panel instead of the bottom screen gap.
   property bool perched: false

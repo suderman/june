@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Board from "../desktop/board.mjs";
-import { HARNESS, actOf, applyEntry, canRevert, revertEdit, agoWords, HARNESS_TONES, CLANKER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, overlayBoards, dayHeading, dayWord, dialogBlocks, dialogKind, ticketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, clankersView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
+import { HARNESS, actOf, applyEntry, canRevert, revertEdit, agoWords, HARNESS_TONES, CLANKER_HARNESSES, deskView, captureWhere, agentsView, boardLayout, colours, dayHeading, dayWord, dialogBlocks, dialogKind, ticketNo, entryMeta, findTask, harnessOf, lastReply, taskPage, taskThreads, threadRows, threadFold, threadHtml, looksOrg, threadBlocks, loadout, monthDays, pendingTask, pickerStart, quickDays, resetIn, clankersView, serviceNo, stampOf, stampShort, startOf, startsAt, stateRows, taskDetail, taskLink, undoOf, quotaWhy, batteryView, heatOf, loadTone, accountCaptions, railFit } from "../desktop/board.mjs";
 import { HARNESSES as HARNESS_TABLE, HARNESS_NAMES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 
 /** A quota line with its no-break spaces (kept phrases) read as plain ones. */
@@ -32,11 +32,6 @@ test("three columns start at 1200 px, grow together toward comfortable caps, and
 		prev = cur;
 	}
 	// Overlay side boards also scale between MIN_SIDE and MAX_SIDE.
-	// The overlay: half the width beside the centred strip on each side, the same 836 px threshold as one side had.
-	assert.deepEqual(overlayBoards(835), { fits: false, side: 0, width: 0 });
-	assert.deepEqual(overlayBoards(836), { fits: true, side: 368, width: 408 });
-	assert.deepEqual(overlayBoards(872), { fits: true, side: 386, width: 426 });
-	assert.deepEqual(overlayBoards(1740), { fits: true, side: 460, width: 500 });
 });
 
 const task = (key, extra = {}) => ({ key, file: "projects/demo/demo.org", line: 7, level: 1, title: key, tags: [], path: [], project: "Demo", sessions: [], ...extra });

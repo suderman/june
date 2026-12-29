@@ -1,14 +1,15 @@
 // Live June: the desktop client's minimised form, the bottom of the strip on its own (see "Live June, the minimised
-// form" in docs/interfaces.org). Her newest panel, the strip's own at the strip's width, sits at the middle of the focused
-// screen's bottom; summoned, the strip's compose bar is under it, where the strip has it, so neither moves when the full
-// strip grows up out of them. Above the panel, the patrol holds one small clanker for each session at work. She rises from
-// below the screen's edge when she shows and sinks back into it. Only what is drawn takes the mouse; the keyboard only
-// while the compose bar is open, where Tab opens the full strip. The shell decides when she shows (see live.mjs).
+// form" in docs/interfaces.org). June herself in her room with the living comic on (LivingComic.qml), else her newest
+// panel, sits at the middle of the focused screen's bottom; summoned, her compose bar is under it. Above it, the patrol
+// holds one small clanker for each session at work. She rises from below the screen's edge when she shows and sinks back
+// into it. Only what is drawn takes the mouse; the keyboard only while the compose bar is open. She never grows: whatever
+// wants more room, Tab among them, goes to June's window. The shell decides when she shows (see live.mjs).
 import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import "keys.mjs" as KeyNav
+import "hints.mjs" as Hints
 
 PanelWindow {
   id: win
@@ -16,6 +17,8 @@ PanelWindow {
   property bool shown: false
   // The strip's newest panel (shell.qml strip.get(0).json), and what Panel draws it with.
   property string panelJson: ""
+  // The living comic to show in the panel's place (shell.qml), or null for the panel.
+  property Component living: null
   property string activity: ""
   property var poses: []
   property real now: Date.now()
@@ -31,15 +34,17 @@ PanelWindow {
   property var history: []
   property var stop: () => {}
   property var attachments: []
-  // Her bar is too small to show a picture in: the full strip opens with it.
+  // Her bar is too small to show a picture in: June's window opens with it.
   property var preview: null
   property var unattach: (index) => {}
   property var paste: (fallback) => fallback()
   property var pick: () => {}
   readonly property bool hovered: hover.hovered
+  // Whether June, live, is still saying something.
+  property bool midway: false
   // Height from the screen's bottom edge to the top of June's panel, for PatrolWindow to perch right on it.
   readonly property real panelTopFromBottom: (cell.item ? panel.height : 0) + (inputShown ? gap + composer.height : 0) + dock + gap
-  // The draft every compose bar shares (Composer.qml), so it moves to the strip's compose bar and back.
+  // The draft every compose bar shares (Composer.qml), so it goes to June's window with the user.
   property string draft: ""
   property var setDraft: null
   // Modal keyboard state: INSERT (typing) ↔ NORMAL (navigating mini June & jumping to patrolling clankers 1–9).
@@ -49,8 +54,8 @@ PanelWindow {
   property var hints: []
   property string hintTyped: ""
 
-  signal openStrip()
-  signal openStripNormal()
+  // June's window is wanted, in its NORMAL keys when READING.
+  signal openWindow(bool reading)
   signal dismissed()
   signal copyText(string text)
   signal openLink(string url)
@@ -79,7 +84,7 @@ PanelWindow {
     if (h.kind === "link" && h.url) openLink(h.url);
     else if (h.kind === "press") h.press();
     else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
-    else openStripNormal();
+    else openWindow(true);
   }
   function keyEv(event) {
     const k = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab ? "Tab"
@@ -133,17 +138,17 @@ PanelWindow {
     leader = false;
     if (res.action === "enterInsert") { enterInsert(); return; }
     if (res.action === "fold" || res.action === "cycleFold" || res.action === "cycleAll") {
-      if (!(cell.item && typeof cell.item.toggleTools === "function" && cell.item.toggleTools())) openStripNormal();
+      if (!(cell.item && typeof cell.item.toggleTools === "function" && cell.item.toggleTools())) openWindow(true);
       return;
     }
     if (res.action === "quit" || res.action === "escape") { dismissed(); return; }
-    if (res.action === "expandOverlay") { openStripNormal(); return; }
+    if (res.action === "openWindow") { openWindow(true); return; }
     if (res.action === "hint") {
-      if (cell.item && typeof cell.item.collectHints === "function") {
-        const raw = cell.item.collectHints(panel, win.attached);
+      const raw = living !== null ? Hints.clickables(cell, panel) : cell.item && typeof cell.item.collectHints === "function" ? cell.item.collectHints(panel, win.attached) : [];
+      if (raw.length > 0) {
         const codes = KeyNav.hintLabels(raw.length);
         for (let i = 0; i < raw.length; i++) raw[i].code = codes[i];
-        if (raw.length > 0) { hints = raw; hintTyped = ""; }
+        hints = raw; hintTyped = "";
       }
       return;
     }
@@ -162,34 +167,31 @@ PanelWindow {
         const link = acts.find(a => a.kind === "link");
         if (link) { openLink(link.url); return; }
       } catch (e) {}
-      openStripNormal();
+      openWindow(true);
       return;
     }
     if (res.action === "visitPatrol") { visitPatrol(res.index); return; }
     leaderCommand(res.action, res.app ?? "");
   }
 
-  // The strip's measures (shell.qml page): its width, its side margins, and the compose bar's place at the bottom.
+  // The strip's width and side margins, and the compose bar's place at the bottom.
   readonly property int margin: 16
-  // 22, or above the tab bar where the strip has one (a screen too narrow for the boards beside it).
-  property int dock: 22
+  readonly property int dock: 22
   readonly property int gap: 8
   // Room around what is drawn for the shadow behind her panel and the patrol, as far as the screen allows; the content
-  // sits inside it, so the panel and the compose bar stay where the strip has them.
+  // sits inside it, so the panel and the compose bar stay in their place.
   readonly property int halo: 28
   readonly property real stripSpan: Math.min(Theme.stripWidth, (win.screen ? win.screen.width : Theme.stripWidth + 32) - 32)
   readonly property real side: Math.max(0, Math.min(halo, ((win.screen ? win.screen.width : stripSpan) - stripSpan) / 2))
 
-  // Rising from below the edge, and sinking back before the window goes; INSTANT skips it, when she trades places
-  // with the full strip (shell.qml miniBridge).
+  // Rising from below the edge, and sinking back before the window goes.
   property real rise: 0
-  property bool instant: false
-  Behavior on rise { enabled: !win.instant; NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
+  Behavior on rise { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
   visible: shown || rise > 0.001
   onShownChanged: {
     rise = shown ? 1 : 0;
     if (!shown) { normalMode = false; leader = false; helpOpen = false; clearHints(); }
-    else if (inputShown) Qt.callLater(() => { if (normalMode) normalCatcher.forceActiveFocus(); else composer.focusInput(); });
+    else if (inputShown) Qt.callLater(takeKeys);
   }
 
   anchors { bottom: true }
@@ -199,15 +201,8 @@ PanelWindow {
   color: "transparent"
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.namespace: "june-live"
-  WlrLayershell.keyboardFocus: inputShown && !regrab ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-  // Ask for the keyboard again, as when the full strip, which held it, has just gone: Hyprland does not hand it on to a
-  // layer that asked while another held it (Jon, 2026-11-26: the third Tab went nowhere).
-  property bool regrab: false
-  function refocus() {
-    if (!inputShown) return;
-    regrab = true;
-    Qt.callLater(() => { regrab = false; if (normalMode) normalCatcher.forceActiveFocus(); else composer.focusInput(); });
-  }
+  WlrLayershell.keyboardFocus: inputShown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+  function takeKeys() { if (!inputShown) return; if (normalMode) normalCatcher.forceActiveFocus(); else composer.focusInput(); }
   // Only what is drawn takes the mouse; the rest lets clicks through to the desktop.
   mask: Region { item: drawn }
 
@@ -239,7 +234,8 @@ PanelWindow {
   Item {
     id: content
     x: win.side
-    width: parent.width - 2 * win.side
+    // Its own from the start: the window itself is 100 wide until it is up.
+    width: win.stripSpan
     height: parent.height
     implicitHeight: win.halo + panel.height + (win.inputShown ? win.gap + composer.height : 0) + win.dock
     transform: Translate { y: (1 - win.rise) * (content.implicitHeight + 24) }
@@ -257,7 +253,7 @@ PanelWindow {
       color: Qt.rgba(0, 0, 0, 0.42)
     }
 
-    // Her newest panel, the strip's own; a click opens the full strip around it.
+    // Her newest panel, or June live; a click on a panel opens her window.
     Item {
       id: panel
       x: win.margin
@@ -268,8 +264,18 @@ PanelWindow {
       Loader {
         id: cell
         width: parent.width
-        active: win.panelJson !== ""
-        sourceComponent: Theme.consoleStyle ? consoleCell : comicCell
+        sourceComponent: win.living !== null ? livingCell : win.panelJson === "" ? null : Theme.consoleStyle ? consoleCell : comicCell
+      }
+      Component {
+        id: livingCell
+        Rectangle {
+          // Half as tall as it is wide shows June and some of her room, where the screen has that much.
+          implicitHeight: Math.round(Math.min(width / 2, (win.screen ? win.screen.height : 900) - 260))
+          color: Theme.paper
+          Loader { anchors.fill: parent; sourceComponent: win.living }
+          // The panel's own frame, over her picture's edges.
+          Rectangle { anchors.fill: parent; color: "transparent"; border.color: Theme.ink; border.width: 3 }
+        }
       }
       Component {
         id: comicCell
@@ -297,10 +303,11 @@ PanelWindow {
           activity: win.activity
         }
       }
-      TapHandler { onTapped: win.openStrip() }
+      // A press on live June is hers: a poke, her keys, a clanker.
+      TapHandler { enabled: win.living === null; onTapped: win.openWindow(false) }
     }
 
-      // The strip's compose bar, where the strip has it. Esc enters Normal mode; Tab in Insert unfolds the full strip.
+      // Her compose bar. Esc enters Normal mode; Tab in Insert goes to June's window.
       Composer {
         id: composer
         voice: win.voice
@@ -320,7 +327,7 @@ PanelWindow {
         preview: win.preview
         paste: win.paste
         pick: win.pick
-        tabAction: () => win.openStrip()
+        tabAction: () => win.openWindow(false)
         escAction: () => win.enterNormal()
         onEnteredInsert: win.enterInsert()
       }

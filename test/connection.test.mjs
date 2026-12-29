@@ -1688,7 +1688,7 @@ Item {
  property var syncedTaskbar: null
  property var sentTaskbar: []
  function sendTaskbar(edit) { sentTaskbar = sentTaskbar.concat([edit]) }
- function taskbarFileFor(inWindow) { return root }
+ function taskbarFile(inWindow) { return root }
  function text() { return stored }
  function setText(value) { stored=value }
  Component {

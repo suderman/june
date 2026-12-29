@@ -259,6 +259,27 @@ Item {
       compare(talk.rowOf(84).beat.id, "m84");
     }
     function wheel(by) { mouseWheel(root, 350, 300, 0, by); }
+    // In a window that is away she is made and laid out, so the key that brings her finds her there, at once.
+    function test_ready_out_of_sight() {
+      root.automatic = false;
+      loader.visible = false;
+      loader.height = 0;
+      loader.anchors.fill = undefined;
+      loader.width = 700;
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report();
+      talk.resting = true;
+      tryCompare(talk, "first", 0);
+      loader.height = 500;
+      compare(at().y, at().end, "she keeps her place as the window takes its size");
+      talk.resting = false;
+      loader.visible = true;
+      compare(at().y, at().end);
+      let off = 0;
+      for (let i = 0; i < 12; i++) { wait(16); off = Math.max(off, Math.abs(at().y - at().end)); }
+      compare(off, 0, "and nothing of the list shows as she comes");
+      loader.anchors.fill = root;
+    }
     // Two resting places, June live and the list, with the media keys in one place throughout.
     function test_live_and_history() {
       root.automatic = false;

@@ -1762,8 +1762,8 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.equal(dispatchNormalKey({ text: "n", ctrl: true }, win), null, "Ctrl+N passes through to window shortcut");
 
 	const mini = { surface: "mini", column: "chat", leader: false, helpOpen: false, previewOpen: false };
-	assert.deepEqual(dispatchNormalKey({ text: "k" }, mini), { action: "expandOverlay" });
-	assert.deepEqual(dispatchNormalKey({ text: "z" }, mini), { action: "expandOverlay" });
+	assert.deepEqual(dispatchNormalKey({ text: "k" }, mini), { action: "openWindow" });
+	assert.deepEqual(dispatchNormalKey({ text: "z" }, mini), { action: "openWindow" });
 	assert.deepEqual(dispatchNormalKey({ text: "1" }, mini), { action: "visitPatrol", index: 0 });
 	assert.deepEqual(dispatchNormalKey({ text: "3" }, mini), { action: "visitPatrol", index: 2 });
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, mini), { action: "copyNewest" });
@@ -1811,19 +1811,17 @@ test("shelf clanker patrol stays within track bounds, alternates direction, and 
 });
 
 test("live June suppresses popups and Left Alt focuses the June window when it is visibly shown at a usable size on any monitor", () => {
-	assert.equal(shouldPopReply({ overlayShown: false, windowVisible: false, liveEnabled: true, quiet: false }), true);
-	assert.equal(shouldPopReply({ overlayShown: false, windowVisible: true, liveEnabled: true, quiet: false }), false, "no popup when June window is visible");
-	assert.equal(shouldPopReply({ overlayShown: true, windowVisible: false, liveEnabled: true, quiet: false }), false, "no popup over overlay");
-	assert.equal(shouldPopReply({ overlayShown: false, windowVisible: false, liveEnabled: false, quiet: false }), false);
-	assert.equal(shouldPopReply({ overlayShown: false, windowVisible: false, liveEnabled: true, quiet: true }), false);
+	assert.equal(shouldPopReply({ windowVisible: false, liveEnabled: true, quiet: false }), true);
+	assert.equal(shouldPopReply({ windowVisible: true, liveEnabled: true, quiet: false }), false, "no popup when June window is visible");
+	assert.equal(shouldPopReply({ windowVisible: false, liveEnabled: false, quiet: false }), false);
+	assert.equal(shouldPopReply({ windowVisible: false, liveEnabled: true, quiet: true }), false);
 
-	assert.equal(cycleAction({ overlayShown: true, windowVisible: true, liveEnabled: true, miniShown: false, miniInput: false }), "hide");
-	assert.equal(cycleAction({ overlayShown: false, windowVisible: true, liveEnabled: true, miniShown: false, miniInput: false }), "focusWindow");
-	assert.equal(cycleAction({ overlayShown: false, windowVisible: true, liveEnabled: false, miniShown: false, miniInput: false }), "focusWindow");
-	assert.equal(cycleAction({ overlayShown: false, windowVisible: false, liveEnabled: true, miniShown: false, miniInput: false }), "showMini");
-	assert.equal(cycleAction({ overlayShown: false, windowVisible: false, liveEnabled: true, miniShown: true, miniInput: false }), "answerMini");
-	assert.equal(cycleAction({ overlayShown: false, windowVisible: false, liveEnabled: true, miniShown: true, miniInput: true }), "hideMini");
-	assert.equal(cycleAction({ overlayShown: false, windowVisible: false, liveEnabled: false, miniShown: false, miniInput: false }), "show");
+	assert.equal(cycleAction({ windowVisible: true, liveEnabled: true, miniShown: false, miniInput: false }), "window");
+	assert.equal(cycleAction({ windowVisible: true, liveEnabled: false, miniShown: false, miniInput: false }), "window");
+	assert.equal(cycleAction({ windowVisible: false, liveEnabled: true, miniShown: false, miniInput: false }), "showMini");
+	assert.equal(cycleAction({ windowVisible: false, liveEnabled: true, miniShown: true, miniInput: false }), "answerMini");
+	assert.equal(cycleAction({ windowVisible: false, liveEnabled: true, miniShown: true, miniInput: true }), "hideMini");
+	assert.equal(cycleAction({ windowVisible: false, liveEnabled: false, miniShown: false, miniInput: false }), "window");
 
 	assert.equal(isUsableWindowSize(MIN_USABLE_WINDOW_WIDTH, MIN_USABLE_WINDOW_HEIGHT), true);
 	assert.equal(isUsableWindowSize(MIN_USABLE_WINDOW_WIDTH - 1, 800), false);
@@ -2088,28 +2086,26 @@ test("Avy/Vimium hint mode labels, prefix matching, and shown/user media extract
 	assert.equal(acts[3].item.text, "echo hi");
 });
 
-test("boards and Terminal use one workspace per desktop surface to fetch headings", async () => {
-	for (const file of ["../desktop/shell.qml", "../desktop/StripWindow.qml"]) {
-		const qml = await readFile(new URL(file, import.meta.url), "utf8");
-		// Each board's own block, by counting its braces.
-		const boards = [];
-		for (const m of qml.matchAll(/\b(?:AgentsBoard|ProjectsBoard|TerminalOverlay) \{/g)) {
-			let depth = 0, end = m.index;
-			for (let i = m.index; i < qml.length; i++) {
-				if (qml[i] === "{") depth++;
-				else if (qml[i] === "}" && --depth === 0) { end = i + 1; break; }
-			}
-			boards.push(qml.slice(m.index, end));
+test("boards and Terminal use one workspace to fetch headings", async () => {
+	const qml = await readFile(new URL("../desktop/StripWindow.qml", import.meta.url), "utf8");
+	// Each board's own block, by counting its braces.
+	const boards = [];
+	for (const m of qml.matchAll(/\b(?:AgentsBoard|ProjectsBoard|TerminalOverlay) \{/g)) {
+		let depth = 0, end = m.index;
+		for (let i = m.index; i < qml.length; i++) {
+			if (qml[i] === "{") depth++;
+			else if (qml[i] === "}" && --depth === 0) { end = i + 1; break; }
 		}
-		assert.equal(boards.length, 6, file + " has four boards and two terminal surfaces");
-		const workspace = /TaskWorkspace \{\s+id: (\w+)/.exec(qml)?.[1];
-		assert.ok(workspace);
-		for (const b of boards) assert.equal(/workspace: (\w+)/.exec(b)?.[1], workspace);
-		assert.match(qml, /TaskWorkspace \{[^}]*shell: (?:root|win\.shell)\n/);
+		boards.push(qml.slice(m.index, end));
 	}
-	const workspace = await readFile(new URL("../desktop/TaskWorkspace.qml", import.meta.url), "utf8");
-	assert.match(workspace, /heading: threads\.headings\[/);
-	assert.match(workspace, /onWantHeading: key => threads\.fetchHeading\(key\)/);
+	assert.equal(boards.length, 6, "four boards and two terminal surfaces");
+	const workspace = /TaskWorkspace \{\s+id: (\w+)/.exec(qml)?.[1];
+	assert.ok(workspace);
+	for (const b of boards) assert.equal(/workspace: (\w+)/.exec(b)?.[1], workspace);
+	assert.match(qml, /TaskWorkspace \{[^}]*shell: (?:root|win\.shell)\n/);
+	const file = await readFile(new URL("../desktop/TaskWorkspace.qml", import.meta.url), "utf8");
+	assert.match(file, /heading: threads\.headings\[/);
+	assert.match(file, /onWantHeading: key => threads\.fetchHeading\(key\)/);
 });
 
 test("the terminal switcher lists the board's agents as the phone does: working, blocked, then the most recently changed", async () => {

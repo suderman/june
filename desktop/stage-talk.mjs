@@ -60,6 +60,11 @@ export function reread(s, beats) {
 	const play = band ? Object.assign({}, s.play, { list }) : on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
 	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
 }
+/** The newest thing June or a clanker said, acted out again live and in silence. */
+export function tell(s) {
+	const at = lastSaid(s.beats);
+	return !s.beats[at] || s.beats[at].who === "user" || s.beats[at].text === "" ? s : set(s, { scene: sceneOf(s.beats, at), play: { list: [at], k: 0, where: "live", on: "playing", aloud: false } });
+}
 const of = (b) => b.id.split("#")[0];
 /** Where each line of `s` stands in `beats`, -1 for gone. June's line has another name once it is written. */
 export function moved(s, beats) {

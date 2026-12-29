@@ -286,3 +286,14 @@ test("she holds what she said and showed for five minutes, and the clock runs wi
 	assert.deepEqual([0, 1, 2].map((i) => Talk.brought(s, i).map((f) => f.name)), [[], ["a"], ["a"]]);
 	assert.deepEqual([Talk.between({ ...b, time: "8:00" }, b, 0.5), Talk.between({ ...b, day: "2026-01-01" }, b, 0.5)], ["8:30", "9:00"]);
 });
+
+test("a window that comes up with her news has her say it again, live and in silence", () => {
+	const line = (id, who, text) => ({ id, who, text, time: "9:00", day: "2026-12-27" });
+	const beats = [line("1", "user", "Is it ready?"), line("2", "june", "It is. Come and see."), { ...line("3", "note", "a task was moved") }];
+	const s = Talk.close(Talk.reread(Talk.open(beats, false), beats)), told = Talk.tell(s);
+	assert.equal(s.play, null);
+	assert.deepEqual([told.play.list, told.play.where, told.play.aloud], [[1], "live", false]);
+	assert.equal(Talk.ended(told, false).play, null, "once");
+	const mine = Talk.open(beats.slice(0, 1), false);
+	assert.equal(Talk.tell(mine), mine, "the user's own words are not hers to say");
+});

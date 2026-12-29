@@ -69,12 +69,12 @@ export function liveState({ view, linked, now, idleSince, once }) {
 }
 
 /**
- * Whether live June should pop up with a newly finished desktop reply: not when the full overlay is open, June's
+ * Whether live June should pop up with a newly finished desktop reply: not when June's
  * window is visibly shown at a usable size on any current workspace, live June is off, or do-not-disturb is on.
  */
-export function shouldPopReply({ overlayShown, windowVisible, windowFocused, liveEnabled, quiet }) {
+export function shouldPopReply({ windowVisible, windowFocused, liveEnabled, quiet }) {
 	const visible = windowVisible !== undefined ? Boolean(windowVisible) : Boolean(windowFocused);
-	return !overlayShown && !visible && Boolean(liveEnabled) && !quiet;
+	return !visible && Boolean(liveEnabled) && !quiet;
 }
 
 /**
@@ -133,13 +133,11 @@ export function nextPatrolStep(key, currentX, trackWidth, botWidth, step) {
 }
 
 /**
- * What `june-desktop cycle` (Left Alt tap) should do: hide the full overlay, focus an already-visible June window
- * instead of spawning a second minimised June, or toggle minimised June as usual.
+ * What `june-desktop cycle` (Left Alt tap) should do: go to June's window when it is in sight already or live June
+ * is off, else bring live June, open her compose bar when she popped up without it, or put her away.
  */
-export function cycleAction({ overlayShown, windowVisible, liveEnabled, miniShown, miniInput }) {
-	if (overlayShown) return "hide";
-	if (windowVisible) return "focusWindow";
-	if (!liveEnabled) return "show";
+export function cycleAction({ windowVisible, liveEnabled, miniShown, miniInput }) {
+	if (windowVisible || !liveEnabled) return "window";
 	if (miniShown && miniInput) return "hideMini";
 	if (miniShown) return "answerMini";
 	return "showMini";

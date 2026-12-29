@@ -88,6 +88,17 @@ FocusScope {
   readonly property bool sorting: filter !== ""
   property var held: null
   readonly property bool selecting: held !== null
+  // Kept ready in a window that is away: its lines are laid out, June keeps still, and nothing is said to nobody. Whoever
+  // brings it back finds her there live.
+  property bool resting: false
+  onRestingChanged: if (resting) { if (t.play && t.play.where === "live") take(Talk.close(t)); if (!atFoot || band) { reachLive(); view.go(view.end); } }
+  // The last of what she says in silence stays up, as on a window that is there only to show it.
+  property bool lingers: false
+  readonly property real lineEnd: Math.max(0.9, ready.length > 0 ? ready[ready.length - 1].until : 0)
+  /** Whether she still has something to say, live. */
+  readonly property bool midway: line !== null && t.play.where === "live" && (line.writing || t.play.k + 1 < t.play.list.length || saidSoFar < lineEnd)
+  /** Her newest words again, live and in silence. */
+  function tell() { if (t.play === null && atFoot) take(Talk.tell(t)); }
   // Something else is read over it, as what a search found.
   property bool covered: false
   readonly property bool away: covered || !atFoot || sorting || band || selecting || choosing
@@ -131,7 +142,7 @@ FocusScope {
     if (!atFoot && !opening) view.shift(foot.y - was);
   }
   // They wait while a hand is on the page, whose glide any placing of the page would end, unless it is near their edge.
-  Timer { interval: 16; repeat: true; running: talk.first > 0 && talk.visible && (!view.handled || view.contentY < view.height); onTriggered: talk.layOlder(0, 8) }
+  Timer { interval: 16; repeat: true; running: talk.first > 0 && (!view.handled || view.contentY < view.height); onTriggered: talk.layOlder(0, 8) }
 
   /**
    * June's conversation as her daemon has it now. With her voice, what is new is said in its turn or waits, unless it was
@@ -141,6 +152,7 @@ FocusScope {
     moment = Date.now();
     const was = t, top = was.beats[first]?.id, to = Talk.moved(was, beats), stood = was.beats.indexOf(june.beat);
     t = spoken ? Talk.follow(was, beats, away, fresh) : Talk.reread(was, beats);
+    if (resting) t = Talk.close(t);
     if (t.ring) voice.chime();
     // Older lines may have come in front: the rows stay with the lines they show, and the rest are made behind them.
     const at = top === undefined ? -1 : beats.findIndex(b => b.id === top);
@@ -301,9 +313,9 @@ FocusScope {
         talk.saidSoFar = voice.seconds(); talk.heard = Math.min(1, talk.saidSoFar / voice.length(voice.beat, talk.line.text.length));
         return;
       }
-      const end = talk.ready.length > 0 ? talk.ready[talk.ready.length - 1].until : 0;
-      talk.saidSoFar = Math.min(talk.saidSoFar + interval / 1000, Math.max(end, 0.9));
-      if (!talk.line.writing && talk.saidSoFar >= Math.max(end, 0.9)) talk.lineEnded();
+      talk.saidSoFar = Math.min(talk.saidSoFar + interval / 1000, talk.lineEnd);
+      if (!talk.line.writing && !talk.midway && talk.lingers) return;
+      if (!talk.line.writing && talk.saidSoFar >= talk.lineEnd) talk.lineEnded();
     }
   }
 
@@ -565,7 +577,15 @@ FocusScope {
       }
       WheelHandler { target: null; blocking: false; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => { view.fingers = event.phase !== Qt.NoScrollPhase; view.wheeled = Date.now(); hand.restart(); } }
       // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
-      onEndChanged: follow()
+      // Lines made or grown above June, live, carry her place with them: she stays put, and a slide to her goes on.
+      property real ended: 0
+      onEndChanged: {
+        const by = end - ended;
+        ended = end;
+        if (!talk.atFoot || handled) follow();
+        else if (slide.running) { slide.from += by; slide.to += by; shift(by); }
+        else go(end);
+      }
       onLastChanged: follow()
       function home() { if (talk.atFoot && !handled && !snapping) snap(end); }
       function follow() {
@@ -757,7 +777,7 @@ FocusScope {
     onSounded: (name, answer) => talk.effect(name, answer)
     anchors.fill: parent
     // Out of sight she stands still, whatever is said.
-    visible: talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2
+    visible: !talk.resting && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
     foot: keys.height
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
     files: beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))

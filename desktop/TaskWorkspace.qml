@@ -12,7 +12,6 @@ Item {
   required property real centerWidth
   required property real sideWidth
   property real split: 0
-  property bool inWindow: false
   property bool active: true
   property int maxWarmMinimized: 3
   property bool commandPending: false
@@ -86,7 +85,7 @@ Item {
   }
   Component.onDestruction: if (saveSoon.running && taskbarFile) taskbarFile.setText(savedTasks + "\n")
   Component.onCompleted: {
-    const file = shell.taskbarFileFor(inWindow);
+    const file = shell.taskbarFile();
     if (file) {
       restoreTaskbar(file.text());
       taskbarFile = file;
@@ -811,7 +810,7 @@ Item {
             if (opened && opened !== card) workspaceRoot.minimize(card);
           }
           onBack: card.dismissed()
-          onOpen: link => { if (threads.openLink(link, workspaceRoot.inWindow, card.column) && !workspaceRoot.inWindow) threads.hide(); }
+          onOpen: link => threads.openLink(link, true, card.column)
           onCopyText: text => workspaceRoot.copyText(text)
           onRestoreFocus: card.focusKeys()
           onEdit: change => workspaceRoot.edited(threads.editTask(taskPage.detail?.key ?? card.key, change))

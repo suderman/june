@@ -1,4 +1,4 @@
-// Modal keyboard navigation for June's desktop client (mini overlay, full overlay, windowed app): INSERT vs NORMAL
+// Modal keyboard navigation for June's desktop client (live June over the desktop, and June's window): INSERT vs NORMAL
 // toggled by Tab, hjkl + n/p + N/P + Z (toggle bottom/top) + [ / ] sub-sections + SPC leader + ? cheatsheet,
 // aligned with Jon's custom Meow Emacs bindings. Plain JS (QML engine safe: no Array.prototype.at, Object.hasOwn,
 // or object spread).
@@ -583,8 +583,8 @@ export function helpSections(surface, column, sheet) {
 				title: "Mini June",
 				rows: [
 					["i / a", "back to Insert"],
-					["Tab", "toggle tools / expand"],
-					["k / p / z", "expand full overlay"],
+					["Tab", "to June's window"],
+					["k / p / z", "to June's window"],
 					["SPC", "leader toggles"],
 					["q / Esc", "dismiss mini June"],
 				],
@@ -719,10 +719,10 @@ export function helpSections(surface, column, sheet) {
 		["N / P", "page down / up"],
 		["Z", "bottom ↔ top"],
 		["Tab / o", "cycle fold / toggle one"],
-		["z", surface === "overlay" ? "shrink to mini June" : "toggle settings"],
+		["z", "toggle settings"],
 		["m", "a letter on everything clickable: type it to click"],
 		["SPC", "leader toggles"],
-		["q", surface === "overlay" ? "close sheet / dismiss" : "close open sheet"],
+		["q", "close open sheet"],
 		["Esc / Bksp", "cancel / close sheet"],
 	];
 	const ctx = column === "chat"
@@ -855,7 +855,7 @@ export function dispatchNormalKey(ev, ctx) {
 
 	// Mini June NORMAL mode.
 	if (surface === "mini") {
-		if (text === "k" || text === "p" || text === "z" || key === "Up") return { action: "expandOverlay" };
+		if (text === "k" || text === "p" || text === "z" || key === "Up") return { action: "openWindow" };
 		if (text === "m") return { action: "hint" };
 		if (text === "c") return { action: "copyNewest" };
 		if (key === "Return" || key === "Enter") return { action: "activateNewest" };

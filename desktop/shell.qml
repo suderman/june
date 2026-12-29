@@ -10,9 +10,9 @@
 // Environment, set by the june-desktop wrapper: JUNE_DESKTOP_URL (the listener address), JUNE_DESKTOP_TOKEN_FILE (a 0600
 // file holding this device's token), JUNE_DESKTOP_FONTS (a directory of the strip's fonts), and JUNE_DESKTOP_ART (avatar
 // set directories, colon-separated, a personal set before the base one; see "Poses" in docs/interfaces.org).
-// One key cycles the desktop client (`june-desktop cycle`, for an Alt tap): hidden, live June in the corner with her note
-// open, the full strip, hidden again; if she popped up by herself, the first press opens her note. Esc dismisses either. `toggle`, `open`, `close`, and `mini` reach each directly.
-// `window` opens the same strip in an ordinary window with this device's toggles (StripWindow.qml).
+// One key brings live June and puts her away (`june-desktop cycle`, for an Alt tap): June over the desktop, small, with her
+// compose bar (LiveWindow.qml); if she popped up by herself, the first press opens the bar. All of her is one ordinary
+// window (StripWindow.qml), which `window`, `open` and any expanding of live June bring forward.
 // Shared modules must run in QML's JS engine too. Node-only array helpers can blank both looks.
 import QtQuick
 import QtQuick.Controls
@@ -37,9 +37,6 @@ import "flags.mjs" as Flags
 import "outbox.mjs" as Outbox
 import "readcache.mjs" as Cache
 import "board.mjs" as Board
-import "hints.mjs" as Hints
-import "keys.mjs" as KeyNav
-import "history.mjs" as Hist
 import "sounds.mjs" as Sounds
 
 ShellRoot {
@@ -57,7 +54,6 @@ ShellRoot {
   function openFrame(key, view = "task") {
     const identity = Desktop.frameIdentity(key);
     if (!identity) return;
-    if (shown) hide();
     const existing = frames[identity];
     if (existing) {
       const tl = Hyprland.toplevels.values.find(t => t.lastIpcObject?.pid === Quickshell.processId && t.title === existing.title);
@@ -76,28 +72,18 @@ ShellRoot {
     openLink(link, true);
   }
 
-  property bool shown: false
   // The windowed strip, and this device's toggles: state while the desktop client runs, never written to config.
   property bool windowShown: false
-  // In a narrow window or narrow overlay, which of chat and the two boards shows: chat, agents, or projects.
+  // In a narrow window, which of chat and the two boards shows: chat, agents, or projects.
   property string windowTab: "chat"
-  property string overlayTab: "chat"
   // The Terminal tab: an agent's live terminal inside June (TerminalOverlay.qml). Off for good once its native module
   // fails to load, and the Terminal icon opens Herdr as before.
-  property bool terminalOpen: false
-  // The same in the windowed strip (StripWindow.qml), which has its own.
   property bool windowTerminalOpen: false
   // The Editor tab: June's terminal Emacs (src/editor.ts) inside June, a surface of its own beside the agents' Terminal
-  // tab, in the panel and the window. EDITORASK is its terminal ({host, terminal, edit, seq}) once the daemon names it.
-  property bool editorOpen: false
+  // tab. EDITORASK is its terminal ({host, terminal, edit, seq}) once the daemon names it.
   property bool windowEditorOpen: false
   property var editorAsk: null
   property bool embeddedTerminal: true
-  // Full overlay modal keyboard state (INSERT ↔ NORMAL toggled by Tab).
-  property bool overlayNormal: false
-  property string overlayColumn: "chat"
-  property bool overlayLeader: false
-  property bool overlayHelp: false
 
   function keyEv(event) {
     const k = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab ? "Tab"
@@ -120,19 +106,19 @@ ShellRoot {
       alt: Boolean(event.modifiers & Qt.AltModifier),
     };
   }
-  function runLeaderCommand(action, arg, dismissOverlay) {
+  function runLeaderCommand(action, arg, fromMini) {
     if (action === "toggleQuiet") setQuiet(!quiet);
     else if (action === "toggleLook") look = look === "console" ? "comic" : "console";
     else if (action === "cycleScheme") scheme = Desktop.SCHEMES[(Desktop.SCHEMES.indexOf(scheme) + 1) % Desktop.SCHEMES.length];
     else if (action === "toggleLive") liveEnabled = !liveEnabled;
     else if (action === "refresh") refresh();
-    else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(!dismissOverlay);
-    else if (action === "openApp" && arg === "editor" && editorReady()) openEditor(!dismissOverlay);
+    else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(!fromMini);
+    else if (action === "openApp" && arg === "editor" && editorReady()) openEditor(!fromMini);
     else if (action === "openApp" && arg) {
-      if (openApp(arg) && dismissOverlay) { hide(); hideMini(); }
+      if (openApp(arg) && fromMini) hideMini();
     }
   }
-  // Live June in the corner: off, she never pops up and the key goes straight between hidden and the strip.
+  // Live June over the desktop: off, she never pops up and the key goes to June's window.
   property bool liveEnabled: true
   // The comic strip, or the console style for when June should look professional (a client meeting).
   property string look: "comic"
@@ -283,7 +269,7 @@ ShellRoot {
   // Opens a link from June's words as Strip.linkKind allows: a web page in the browser, a file in Emacs through
   // emacsclient. Returns whether it opened outside, so the desktop client can step aside for what did. A session link opens the embedded terminal and a link to a task its sheet, both here; Herdr and Emacs are a step
   // further, from there. "external:" (Strip.EXTERNAL) marks a link for its app straight away, as the sheet's Emacs
-  // link is. INWINDOW: the link came from the ordinary window, which shows the terminal itself.
+  // link is. INWINDOW: the link came from June's window; from anywhere else the window comes forward to show it.
   function openLink(url, inWindow, column = "chat") {
     url = String(url ?? "");
     if (url.startsWith(Strip.EDIT)) return editInTerminal(url.slice(Strip.EDIT.length), inWindow);
@@ -295,8 +281,8 @@ ShellRoot {
     const cited = Evidence.evidenceOf(url);
     if (!outside && cited !== null && root.evidence !== "") {
       const item = { kind: "evidence", url: Evidence.evidenceUrl(root.evidence, cited), name: "Recall" };
-      if (inWindow === true) stripWindow.showMedia(item, column);
-      else { overlayTasks.openMedia(item, column); if (!shown && !windowShown) show(); }
+      if (inWindow !== true) toWindow();
+      stripWindow.showMedia(item, column);
       return false;
     }
     if (!outside && kind === "herdr" && embeddedTerminal) {
@@ -307,16 +293,16 @@ ShellRoot {
       if (kind !== "notmuch") {
         const key = Strip.taskKeyOfLink(url, Object.assign({}, agendaBoard?.tasks ?? {}, agentsBoard?.tasks ?? {}));
         if (key !== "") {
-          openAgents(key, inWindow, column);
-          if (!shown && !windowShown) show();
+          if (inWindow !== true) toWindow();
+          openAgents(key, column);
           return false;
         }
         const mediaPath = url.replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
         if (kind === "file" && root.media !== "" && (mediaPath.startsWith("/") || mediaPath.startsWith("~/")) && Board.mediaKind(mediaPath) !== "") {
           const ref = { path: mediaPath, kind: Board.mediaKind(mediaPath), name: mediaPath.slice(mediaPath.lastIndexOf("/") + 1) };
           const mediaItem = Board.mediaPreview(ref, Board.mediaUrl(root.media, "any", mediaPath));
-          if (inWindow === true) stripWindow.showMedia(mediaItem, column);
-          else { overlayTasks.openMedia(mediaItem, column); if (!shown && !windowShown) show(); }
+          if (inWindow !== true) toWindow();
+          stripWindow.showMedia(mediaItem, column);
           return false;
         }
       }
@@ -325,8 +311,8 @@ ShellRoot {
     }
     // A moment in June's history opens here, in the strip, which stays.
     if (kind === "moment") {
+      if (inWindow !== true) toWindow();
       openMoment(Strip.momentOf(url));
-      if (!shown && !windowShown) show();
       return false;
     }
     if (kind === null || linker.running) return false;
@@ -342,7 +328,6 @@ ShellRoot {
     onTriggered: { modesReader.running = true; schemeReader.running = true; }
   }
   property alias stripModel: strip
-  property var targetScreen: Quickshell.screens[0]
   property var view: Strip.emptyView()
   property alias linked: connection.linked
   property var taking: ({})
@@ -454,30 +439,15 @@ ShellRoot {
       if (code !== 0) console.warn("showing", showing, "failed with", code + ":", showerErrors.text.trim());
     }
   }
-  // The overlay's floor, June or desk (Alt+2 to 4): out of a terminal or editor over it, onto that tab when narrow, or
-  // giving that column the keys when wide.
-  // Alt+N in the overlay, from its boards or from inside its terminal or editor: the terminal, floor, June, desk or editor.
-  function overlayPageKey(n) {
-    if (n === 1) openTerminal();
-    else if (n === 5) { if (openApp("editor")) hide(); }
-    else overlayPage(["agents", "chat", "projects"][n - 2]);
-  }
-  function overlayPage(name) {
-    terminalOpen = false;
-    editorOpen = false;
-    if (boardsPaper.fits) overlayColumn = name; else overlayTab = name;
-  }
-  // The Terminal icon and Alt+1: the embedded terminal when this desktop has it, else the Herdr app. INWINDOW for the
-  // windowed strip's, which stays open when Herdr opens.
+  // The Terminal icon and Alt+1: the embedded terminal when this desktop has it, else the Herdr app. Not INWINDOW, June's
+  // window comes forward with it.
   function openTerminal(inWindow) {
-    if (embeddedTerminal) {
-      if (inWindow) { windowEditorOpen = false; windowTerminalOpen = true; }
-      else { editorOpen = false; terminalOpen = true; if (!shown) show(false); }
-      return;
-    }
-    if (openApp("terminal") && !inWindow) hide();
+    if (!embeddedTerminal) { openApp("terminal"); return; }
+    if (inWindow !== true) toWindow();
+    windowEditorOpen = false;
+    windowTerminalOpen = true;
   }
-  // The session a link, an agent's row or a start names, asked of both terminal overlays ({host, terminal, link, seq}).
+  // The session a link, an agent's row or a start names, asked of the terminal ({host, terminal, link, seq}).
   property var terminalAsk: null
   // A session in the embedded terminal: by HOST and TERMINAL, or by its herdr: LINK; Herdr itself without the module.
   function visitSession(host, terminal, link, inWindow, edit) {
@@ -525,15 +495,16 @@ ShellRoot {
     editorBuffers = [];
     editInTerminal("", inWindow, target);
   }
-  // The editor surface on show, in the window (INWINDOW) or the panel, in place of the agents' terminal.
+  // The editor surface on show in place of the agents' terminal.
   function showEditor(inWindow) {
-    if (inWindow) { windowTerminalOpen = false; windowEditorOpen = true; }
-    else { terminalOpen = false; editorOpen = true; if (!shown) show(false); }
+    if (inWindow !== true) toWindow();
+    windowTerminalOpen = false;
+    windowEditorOpen = true;
   }
   // The Editor icon and Alt+5: the editor surface at once when its terminal is known, and the daemon asked to bring
   // the terminal up (again, when its frame was closed).
   function openEditor(inWindow) {
-    if (!editorReady()) { if (launchApp("editor") && !inWindow) hide(); return; }
+    if (!editorReady()) { launchApp("editor"); return; }
     if (editorAsk) showEditor(inWindow);
     editInTerminal("", inWindow, editorHost);
   }
@@ -560,7 +531,7 @@ ShellRoot {
   }
   Timer {
     interval: 3000; repeat: true; triggeredOnStart: true
-    running: root.linked && ((root.windowEditorOpen && root.windowShown) || (root.editorOpen && root.shown))
+    running: root.linked && root.windowEditorOpen && root.windowShown
     onTriggered: root.askBuffers("", false)
   }
   // The step out from the terminal: the session in the Herdr app.
@@ -569,7 +540,7 @@ ShellRoot {
     if (!link || linker.running) return;
     linker.command = ["herdr-link", "jump", link];
     linker.running = true;
-    hide();
+    hideMini();
   }
   // Where screenshots land (printscreen in Jon's NixOS config writes ~/media/screenshots), newest first for the
   // terminal compose bar's picture button.
@@ -656,21 +627,13 @@ ShellRoot {
     scrollDays = next;
     return true;
   }
-  // The overlay and the ordinary window have independent taskbars.
-  component TaskbarFile: FileView {
-    __printErrors: false
-    blockLoading: true
-    atomicWrites: true
-  }
-  TaskbarFile { id: windowTaskbar }
-  TaskbarFile { id: overlayTaskbar }
-  function taskbarFileFor(inWindow) {
+  FileView { id: windowTaskbar; __printErrors: false; blockLoading: true; atomicWrites: true }
+  function taskbarFile() {
     const owner = pairingKey();
     if (!owner) return null;
-    const file = inWindow ? windowTaskbar : overlayTaskbar;
     const base = Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state";
-    file.path = base + "/june-desktop/tasks-" + (inWindow ? "window-" : "overlay-") + owner + ".json";
-    return file;
+    windowTaskbar.path = base + "/june-desktop/tasks-window-" + owner + ".json";
+    return windowTaskbar;
   }
   // The sections the user left open on each task's desk (TaskDetail), by task then section key; kept across restarts,
   // for the 200 tasks touched last.
@@ -693,14 +656,12 @@ ShellRoot {
   // The device token, read afresh for each terminal stream's hello.
   function terminalToken() { tokenFile.reload(); return tokenFile.text().trim(); }
   // The module could not load: Herdr from now on.
-  function terminalUnavailable(inWindow) {
+  function terminalUnavailable() {
     console.warn("embedded terminal unavailable: this june-desktop has no JuneTerminal module; Terminal opens Herdr");
     embeddedTerminal = false;
-    terminalOpen = false;
     windowTerminalOpen = false;
-    editorOpen = false;
     windowEditorOpen = false;
-    if (openApp("terminal") && !inWindow) hide();
+    openApp("terminal");
   }
   function showSession(host, terminal) {
     if (shower.running) {
@@ -711,7 +672,7 @@ ShellRoot {
     shower.showing = host + "/" + terminal;
     shower.command = Desktop.showStartedCommand(host, terminal);
     shower.running = true;
-    hide();
+    hideMini();
   }
   Timer { id: clankerNoticeFade; interval: 4000; onTriggered: if (root.clankerNotice.text === "saved") root.clankerNotice = { text: "", busy: false, seq: root.clankerNotice.seq + 1, saved: "", deleted: false } }
   property bool agentsFetching: false
@@ -953,20 +914,17 @@ ShellRoot {
   function closeIdentity() { identity = { name: "", text: "", revision: "", truncated: false, busy: false, notice: "" }; identityPendingId = ""; }
   // A row on the page opens a task on the Agents board, or the Needs You list; the boards act on AGENTSREQUEST.
   property var agentsRequest: null
-  signal taskRequested(string key, bool inWindow, string column)
-  function openAgents(task, inWindow, column = "chat") {
+  signal taskRequested(string key, string column)
+  function openAgents(task, column = "chat") {
     if (task) {
       pageOpen = false;
-      taskRequested(task, inWindow ?? (windowShown && !shown), column);
+      taskRequested(task, column);
       return;
     }
     agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
-    terminalOpen = false;
     windowTerminalOpen = false;
-    editorOpen = false;
     windowEditorOpen = false;
     windowTab = "agents";
-    overlayTab = "agents";
     pageOpen = false;
     wantBoards();
   }
@@ -1051,75 +1009,8 @@ ShellRoot {
     return Quickshell.screens.find(s => s.name === name) || Quickshell.screens[0];
   }
   readonly property bool focusedFullscreen: Boolean(Hyprland.focusedWorkspace && Hyprland.focusedWorkspace.hasFullscreen)
-  function focusedScreen() {
-    return currentScreen;
-  }
-  // The unfold: 0 is live June alone (her newest panel and compose bar), 1 the full strip around them. About a quarter
-  // second either way.
-  property real unfold: 0
-  // The compose bar stays put through the unfold when it is already on screen, coming from live June.
-  property bool cardSteady: false
-  // Between live June and the full strip both show for the length of the unfold, her panel and compose bar where the
-  // strip's are, so nothing blinks: she goes once the strip has grown around her, and comes at once as it shrinks.
-  property bool miniBridge: false
-  NumberAnimation {
-    id: unfolding
-    target: root
-    property: "unfold"
-    duration: 220
-    easing.type: Easing.OutQuart
-    onFinished: {
-      if (root.unfold > 0.001) {
-        if (root.miniBridge) { root.miniBridge = false; live.instant = true; root.hideMini(); Qt.callLater(() => live.instant = false); }
-        return;
-      }
-      root.shown = false;
-      if (root.miniBridge) { root.miniBridge = false; live.refocus(); Qt.callLater(() => live.instant = false); }
-    }
-  }
-  function unfoldTo(target) {
-    unfolding.stop();
-    unfolding.from = unfold;
-    unfolding.to = target;
-    unfolding.start();
-  }
-  function show(startNormal) {
-    const fromMini = miniShown;
-    targetScreen = fromMini ? miniScreen : focusedScreen();
-    cardSteady = fromMini;
-    if (fromMini) miniBridge = true;
-    else hideMini();
-    overlayLeader = false;
-    overlayHelp = false;
-    overlayNormal = Boolean(startNormal) || KeyNav.initialNormalMode({ tab: overlayTab, narrow: !boardsPaper.fits, past: past !== null });
-    shown = true;
-    window.talk.landOnNewest();
-    unfoldTo(1);
-    if (overlayNormal) Qt.callLater(() => window.enterNormal());
-  }
-  function hide() {
-    if (!shown) return;
-    cardSteady = false;
-    miniBridge = false;
-    unfoldTo(0);
-  }
-  // Tab in the strip's compose bar: shrink back into live June, her compose bar open with any draft.
-  function toMini() {
-    if (!shown) return;
-    if (!liveEnabled) { hide(); return; }
-    miniScreen = targetScreen;
-    live.instant = true;
-    miniShown = true;
-    miniSummoned = true;
-    miniInput = true;
-    miniBridge = true;
-    cardSteady = true;
-    unfoldTo(0);
-  }
-
-
   // Live June, the minimised form. Summoned by the first Alt tap, she opens with the user's note ready; she also pops
-  // up by herself with a reply that finishes while the strip is hidden, and tucks herself away after a while.
+  // up by herself with a reply that finishes while June's window is out of sight, and tucks herself away after a while.
   property bool miniShown: false
   property bool miniSummoned: false
   property bool miniInput: false
@@ -1146,6 +1037,8 @@ ShellRoot {
     interval: 8000
     onTriggered: {
       if (live.hovered || root.miniInput) { restart(); return; }
+      // Not in the middle of a sentence, unless it is a long one.
+      if (live.midway && Date.now() - root.miniTextAt < 60000) { interval = 3000; restart(); return; }
       root.miniMessage = false;
       if (!root.miniSummoned) root.miniShown = false;
     }
@@ -1158,15 +1051,14 @@ ShellRoot {
     oneShotEnd.restart();
   }
   function showMini() {
-    if (shown) return;
-    if (!liveEnabled) { show(); return; }
+    if (!liveEnabled) { toWindow(); return; }
     wantBoards();
-    miniScreen = focusedScreen();
+    miniScreen = currentScreen;
     if (liveState === "snoozing") playOnce("waking", 1500);
+    miniMessage = miniText !== "" && Live.recent(miniTextAt, Date.now());
     miniShown = true;
     miniSummoned = true;
     miniInput = true;
-    miniMessage = miniText !== "" && Live.recent(miniTextAt, Date.now());
   }
   // Open the note under whatever she is showing, and keep her until the user sends or dismisses it.
   function answerMini() {
@@ -1174,7 +1066,20 @@ ShellRoot {
     miniInput = true;
     tuckAway.stop();
   }
+  /**
+   * All of June is one place, her own window (Jon, 2026-12-29: a second one over the whole screen was taken for it): it
+   * comes forward with the keyboard and whatever was being written. To its NORMAL keys when READING.
+   */
+  function toWindow(reading) {
+    windowShown = true;
+    focusJuneWindow();
+    if (reading === true) stripWindow.enterNormal();
+  }
+  /** A picture, file or piece of code from her small window wants more room than she has there. */
+  function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
   function hideMini() {
+    // Put away by hand, her news has been seen.
+    miniTextAt = 0;
     miniShown = false;
     miniSummoned = false;
     miniInput = false;
@@ -1184,7 +1089,7 @@ ShellRoot {
   function popReply(item) {
     miniMessage = true;
     if (!miniShown) {
-      miniScreen = focusedScreen();
+      miniScreen = currentScreen;
       miniShown = true;
       miniSummoned = false;
       playOnce("pop-in", 1800);
@@ -1192,8 +1097,8 @@ ShellRoot {
     tuckAway.interval = Live.readingTime(miniText);
     tuckAway.restart();
   }
-  // After each view change: note when a run ends, and pop up for a newly finished desktop reply while the strip is
-  // hidden.
+  // After each view change: note when a run ends, and pop up for a newly finished desktop reply while June's
+  // window is out of sight.
   function watchLive() {
     const running = Boolean(view.state.running || view.state.compacting);
     if (wasRunning && !running) idleSince = Date.now();
@@ -1205,7 +1110,7 @@ ShellRoot {
     seenReply = latest.id;
     miniText = Live.excerpt(latest.text);
     miniTextAt = Date.now();
-    if (Live.shouldPopReply({ overlayShown: shown, windowVisible: root.readJuneWindow().visible, liveEnabled: liveEnabled, quiet: quiet })) popReply(latest);
+    if (Live.shouldPopReply({ windowVisible: root.readJuneWindow().visible, liveEnabled: liveEnabled, quiet: quiet })) popReply(latest);
   }
   // Turning live June off puts her away at once.
   onLiveEnabledChanged: if (!liveEnabled) hideMini()
@@ -1218,17 +1123,13 @@ ShellRoot {
 
   IpcHandler {
     target: "june"
-    function toggle(): void { root.shown ? root.hide() : root.show(); }
-    function open(): void { root.show(); }
+    // June's window, in front with the keyboard (Alt+Tab in Jon's Hyprland).
+    function toggle(): void { root.toWindow(); }
+    function open(): void { root.toWindow(); }
     function refresh(): void { root.refresh(); }
-    function close(): void { root.hide(); }
-    // The other size (Hyprland's long press of Alt while June shows, Jon 2026-11-26): the full strip shrinks into live
-    // June and she grows into it, as Tab does; with neither showing, live June comes.
-    function mini(): void {
-      if (root.shown) root.toMini();
-      else if (root.miniShown && root.liveEnabled) root.show();
-      else root.showMini();
-    }
+    function close(): void { root.hideMini(); }
+    // The other size (Hyprland's long press of Alt while live June shows): her window; with nothing showing, live June comes.
+    function mini(): void { if (root.miniShown) root.toWindow(); else root.showMini(); }
     // Lights every panel as if at this hour (0 to 24, fractional), to preview the day's light; a negative hour or
     // "now" goes back to each panel's own.
     function light(hour: string): void { const h = Number(hour); root.lightHour = hour === "now" || isNaN(h) ? -1 : h; }
@@ -1255,20 +1156,17 @@ ShellRoot {
     function scheme(name: string): void { if (Desktop.SCHEMES.includes(name)) root.scheme = name; }
     // The comic strip or the console style; anything else flips between them.
     function look(name: string): void { root.look = Console.LOOKS.includes(name) ? name : root.look === "console" ? "comic" : "console"; }
-    // The Alt tap (Jon, 2026-11-26): live June on and off, her compose bar open; Tab there opens the full strip. When
-    // she has popped up by herself, the tap opens her compose bar under her news, as if she had been summoned; from
-    // the full strip it puts everything away. With live June off, it opens and closes the strip.
+    // The Alt tap (Jon, 2026-11-26): live June on and off, her compose bar open; Tab there goes to June's window. When
+    // she has popped up by herself, the tap opens her compose bar under her news, as if she had been summoned. With live
+    // June off, or June's window in sight, it goes to the window.
     function cycle(): void {
       const action = Live.cycleAction({
-        overlayShown: root.shown,
         windowVisible: root.readJuneWindow().visible,
         liveEnabled: root.liveEnabled,
         miniShown: root.miniShown,
         miniInput: root.miniInput,
       });
-      if (action === "hide") root.hide();
-      else if (action === "focusWindow") root.focusJuneWindow();
-      else if (action === "show") root.show();
+      if (action === "window") root.toWindow();
       else if (action === "hideMini") root.hideMini();
       else if (action === "answerMini") root.answerMini();
       else root.showMini();
@@ -1279,8 +1177,29 @@ ShellRoot {
     id: live
     voice: root.voice
     screen: root.miniScreen
-    shown: root.miniShown && (!root.shown || root.miniBridge) && root.liveEnabled
+    shown: root.miniShown && root.liveEnabled
     panelJson: root.newestPanel
+    living: root.livingShown ? liveTalk : null
+    Binding { target: root; property: "stageInMini"; value: live.living !== null && live.visible }
+    Component {
+      id: liveTalk
+      LivingComic {
+        shell: root
+        showing: live.visible
+        // The key that brings her finds her there, in her room, rather than being made.
+        ready: root.liveEnabled
+        present: true
+        tells: root.miniMessage
+        Binding { target: live; property: "midway"; value: midway }
+        insight: live.shown
+        gutter: 16
+        // A picture or file wants more room than she has here.
+        onPreview: item => root.lookIn(item)
+        onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
+        onLink: url => { if (root.openLink(url)) root.hideMini(); }
+        onLetGo: live.takeKeys()
+      }
+    }
     history: root.youSaid
     activity: root.activity
     poses: root.poses
@@ -1290,8 +1209,6 @@ ShellRoot {
     sky: root.view.state.sky ?? null
     attached: root.attached
     inputShown: root.miniInput
-    // Where the strip's compose bar is on her screen: on its tab bar when the boards do not fit beside the strip.
-    dock: Board.overlayBoards((root.miniScreen ? root.miniScreen.width : 1920) - Math.min(Theme.stripWidth, (root.miniScreen ? root.miniScreen.width : 1920) - 32)).fits ? 22 : 10 + 46 + 8
     // Sent from her compose bar: it closes, and she stays a while to show the answer coming.
     send: (text, followUp) => {
       if (!root.submit(text, followUp)) return false;
@@ -1306,11 +1223,11 @@ ShellRoot {
     unattach: index => root.unattach(index)
     preview: QtObject {
       readonly property bool open: false
-      function show(item) { root.show(false); preview.show(item); }
+      function show(item) { root.lookIn(item); }
     }
     paste: fallback => root.pasteInto(fallback)
-    onOpenStrip: root.show(false)
-    onOpenStripNormal: root.show(true)
+    pick: () => { root.toWindow(); stripWindow.pickFiles(); }
+    onOpenWindow: reading => root.toWindow(reading)
     onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
     onOpenLink: url => { if (root.openLink(url)) root.hideMini(); }
     onVisitPatrol: idx => { if (patrolWindow.visitIndex(idx)) root.hideMini(); }
@@ -1324,7 +1241,7 @@ ShellRoot {
     id: patrolWindow
     screen: live.visible ? root.miniScreen : root.currentScreen
     agents: root.agentsView.working ?? []
-    active: root.liveEnabled && !root.shown && (live.visible || !root.focusedFullscreen)
+    active: root.liveEnabled && (live.visible || !root.focusedFullscreen)
     perched: live.shown
     perchBottom: live.panelTopFromBottom
     showKeyBadges: live.shown && live.normalMode
@@ -1337,17 +1254,17 @@ ShellRoot {
   Speech {
     id: speech
     link: connection
-    listening: root.linked && (stripWindow.focused || root.shown || (live.shown && live.inputShown))
+    listening: root.linked && (stripWindow.focused || (live.shown && live.inputShown))
     items: root.past ? root.past.items : root.view.items
-    staged: root.stageInWindow || root.stageInOverlay
+    staged: root.stageInWindow || root.stageInMini
     news: root.past === null
   }
   // The microphone in the compose bars, June's and the clankers'. She is quiet while he speaks.
   property alias ear: hearing
   Hearing { id: hearing; hush: () => { if (speech.status.playing) speech.act("stop"); } }
-  // Where the living comic is in sight. Over the ordinary window, the overlay's is the one that speaks.
+  // Where the living comic is in sight. Live June's is the one that speaks while she shows, else the window's.
   property bool stageInWindow: false
-  property bool stageInOverlay: false
+  property bool stageInMini: false
   // The recording she speaks with, chosen on the settings page.
   property alias juneVoice: voiceKeeper
   JuneVoice { id: voiceKeeper; link: connection; speech: root.voice; hush: () => root.voice.act("stop") }
@@ -1846,7 +1763,7 @@ ShellRoot {
       startPendingId = "";
       startNotice = { text: "", busy: false };
       fetchBoards(false, true);
-      visitSession(reply.host, reply.terminal, "", windowShown && !shown);
+      visitSession(reply.host, reply.terminal, "", windowShown);
       return;
     }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === startPendingId) {
@@ -2105,1102 +2022,4 @@ ShellRoot {
   function retryPending(id) { if (outboxKeeper.retry(id) && !linked) say("it goes when June is reachable"); }
   function deletePending(id) { handoff.remove(id); }
   StripWindow { id: stripWindow; shell: root }
-
-  // Max mode: the strip at the screen's right edge, full height, unfolding out of live June's card, which stays in the
-  // same corner as in min mode. See "Live June" in docs/interfaces.org.
-  PanelWindow {
-    id: window
-    visible: root.shown
-    screen: root.targetScreen
-    // The screen's size, which the window takes once mapped; the layout keys on it rather than the window's own, which is
-    // 100 × 100 while hidden and 0 for a moment each time it maps (see page).
-    readonly property real screenWidth: root.targetScreen ? root.targetScreen.width : width
-    readonly property real screenHeight: root.targetScreen ? root.targetScreen.height : height
-    anchors { top: true; bottom: true; left: true; right: true }
-    exclusionMode: ExclusionMode.Ignore
-    color: "transparent"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "june-desktop"
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
-    // What shows the conversation: the comic, or the living comic while this device has it on.
-    readonly property var talk: root.livingShown ? livingTalk : list
-    // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
-    readonly property bool answering: root.livingShown && livingTalk.reading && root.answering && root.flags.length > 0
-    readonly property bool searchBar: !answering && (masthead.onDays || (root.livingShown && livingTalk.reading))
-    onAnsweringChanged: if (answering && root.shown && !root.overlayNormal) Qt.callLater(() => composer.focusInput())
-    readonly property string activeColumn: boardsPaper.fits ? root.overlayColumn : root.overlayTab
-    property var hints: []
-    property string hintTyped: ""
-    function clearHints() { hints = []; hintTyped = ""; }
-    // A terminal put away (q, ✕, a tab) takes the keyboard with it as it hides: back to the mode on show, or
-    // nothing has it and neither NORMAL's keys nor typing work.
-    function keysBack() {
-      if (!root.shown) return;
-      if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
-      else if (window.searchBar) window.enterNormal();
-      else composer.focusInput();
-    }
-    // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
-    function openJuneFind() { carried = false; Qt.callLater(() => overlayField.focusField()); }
-    // The keys came to the field along with the list: the month does not come up over it until the field is pressed.
-    property bool carried: false
-    function carryToFind() { carried = true; overlayField.focusField(); }
-    function putAwayFind() { hitOpening = false; overlayField.text = ""; overlayFind.filter = ""; overlayField.letGo(); }
-    // A hit chosen, its moment on the way (JuneFind onChooseHit).
-    property bool hitOpening: false
-    // The reader was writing to June when they went back to read, so the keys return to that with her.
-    property bool typedLive: false
-    Connections { target: root; function onLanded(panel) { if (window.hitOpening) window.putAwayFind(); } }
-    // The living comic went from June live to what was said, or back, as in the window (StripWindow.qml).
-    Connections {
-      target: livingTalk
-      function onReadingChanged() {
-        if (!root.shown || !root.livingShown) return;
-        const typing = !root.overlayNormal && !overlayTasks.hasKeys && window.activeColumn === "chat";
-        root.answering = false;
-        if (livingTalk.reading) { window.typedLive = typing; if (typing && !masthead.chosen) Qt.callLater(() => { if (window.searchBar) window.carryToFind(); }); return; }
-        masthead.daysLens = false; window.putAwayFind();
-        if (typing || window.typedLive) Qt.callLater(() => { if (!window.searchBar) composer.focusInput(); });
-      }
-    }
-    Connections {
-      target: masthead
-      function onOnDaysChanged() { if (root.livingShown && root.past === null && masthead.onDays) livingTalk.readBack(); }
-      function onLiveWanted() { if (livingTalk.reading) livingTalk.landOnNewest(); }
-    }
-    function enterNormal() {
-      root.overlayNormal = true;
-      root.overlayLeader = false;
-      clearHints();
-      composer.blurInput();
-      overlayNormalCatcher.forceActiveFocus();
-    }
-    function enterInsert() {
-      // Typing is talking to her: from the days lens, back to chat.
-      if (masthead.onDays && !window.answering) masthead.toChat();
-      if (window.searchBar) livingTalk.landOnNewest();
-      if (!boardsPaper.fits && root.overlayTab !== "chat") root.overlayTab = "chat";
-      root.overlayNormal = false;
-      root.overlayLeader = false;
-      root.overlayHelp = false;
-      clearHints();
-      root.overlayColumn = "chat";
-      composer.focusInput();
-    }
-    function pointColumn(name, moving, at) {
-      if (moving && !overlayTasks.followColumn(at)) return;
-      if (moving && (overlayTasks.hasKeys || root.overlayColumn !== name)) enterNormal();
-      if (root.overlayColumn === name) return;
-      root.overlayColumn = name;
-      if (moving) overlayHistory.followFocus();
-    }
-    function activeAgentsBoard() { return boardsPaper.fits ? wideAgents : overlayAgents; }
-    // h or l from COLUMN, or from the terminal's NORMAL (its onMove): the page beside it, as the navbar lays them out.
-    function moveFrom(column, delta) {
-      const ab = activeAgentsBoard();
-      const pb = activeProjectsBoard();
-      const dest = KeyNav.stepHorizontal({ column, agentSection: ab.mode, projectSection: pb.mode, delta });
-      if (dest.column === column && dest.section === "") return;
-      if (dest.column === "terminal" || dest.column === "editor") { root.overlayPageKey(dest.column === "terminal" ? 1 : 5); return; }
-      const out = column === "terminal" || column === "editor";
-      if (out) root.overlayPage(dest.column);
-      else if (boardsPaper.fits) root.overlayColumn = dest.column; else root.overlayTab = dest.column;
-      if (dest.section !== "") {
-        if (dest.column === "agents") ab.setSection(dest.section);
-        else if (dest.column === "projects") pb.setSection(dest.section);
-      }
-      if (out) window.enterNormal();
-    }
-    function activeProjectsBoard() { return boardsPaper.fits ? wideProjects : overlayProjects; }
-    // A page's icon pressed where that page already shows: a sheet up on it goes away (Jon, 2026-12-11); with none, the
-    // page goes home as before.
-    function pageAgain(name) {
-      if (name === "chat") {
-        if (root.pageOpen || masthead.browseOpen) { masthead.closeBrowse(); root.pageOpen = false; }
-        else masthead.toChat();
-        return;
-      }
-      const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
-      if (board.sheetOpen) { while (board.dismissSheet()) {} }
-      else board.resetHome();
-    }
-    // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
-    function openLens(page, lens) {
-      // Any choice but search puts the calendar and search away.
-      if (lens !== "search") masthead.closeBrowse();
-      root.overlayPage(page);
-      if (page === "agents") activeAgentsBoard().setSection(lens);
-      else if (page === "projects") activeProjectsBoard().setSection(lens);
-      else if (lens === "chat") { root.pageOpen = false; masthead.toChat(); }
-      else if (lens === "search") { root.pageOpen = false; masthead.openBrowse(); }
-      else { root.pageTab = lens === "settings" ? "settings" : "now"; root.pageOpen = true; }
-      window.enterNormal();
-    }
-    // Where the overlay is, for back and forward (History.qml, history.mjs): its page, its boards' lenses, sheets and
-    // pick, June's day and the terminal's session. Wide, the three columns are one page, the one with the keys its focus.
-    readonly property var place: Hist.describe(Object.assign({
-      page: root.terminalOpen ? "terminal" : root.editorOpen ? "editor" : boardsPaper.fits ? "columns" : root.overlayTab,
-      focus: boardsPaper.fits ? root.overlayColumn : "",
-      day: root.past?.date ?? "",
-      juneSheet: root.pageOpen ? (root.pageTab === "settings" ? "settings" : "open") : "",
-      june: masthead.chosen ? "days" : "",
-      moment: root.past && root.past.at !== "" ? String(root.past.at) : "",
-      juneSearch: overlayFind.searching ? "1" : "",
-      juneQuery: overlayFind.searching ? overlayFind.query.trim() : "",
-      juneFilter: overlayFind.searching ? overlayFind.filter : "",
-      juneHit: overlayFind.searching ? overlayFind.currentHit : "",
-      terminal: root.terminalOpen ? terminalOverlay.targetKey : "",
-      terminalTask: root.terminalOpen ? terminalOverlay.taskKey : "",
-    }, livingTalk.place, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
-      floorTask: Board.findTask(activeAgentsBoard().tasks, activeAgentsBoard().detailKey)?.title ?? "",
-      deskTask: Board.findTask(activeProjectsBoard().agenda?.tasks, activeProjectsBoard().detailKey)?.title ?? "",
-      terminal: root.terminalOpen ? terminalOverlay.label : "",
-    })
-    History {
-      id: overlayHistory
-      place: window.place
-      layout: boardsPaper.fits ? "wide" : "narrow"
-      onRestore: p => window.goTo(p)
-      onRevert: (acts, again) => root.revertActs(acts, again)
-      changes: root
-    }
-    // Back or forward to P: the page, then the boards, June's day and the session.
-    function goTo(p) {
-      if (p.page === "terminal") {
-        root.openTerminal();
-        if (p.terminal) terminalOverlay.showTarget(JSON.parse(p.terminal));
-        overlayTasks.restore("terminal", p.terminalTask);
-      } else if (p.page === "editor") {
-        if (root.editorAsk) root.showEditor(false); else root.overlayPageKey(5);
-      } else root.overlayPage(p.page === "columns" ? (p.focus || "chat") : p.page);
-      if (p.juneSheet) root.pageTab = p.juneSheet === "settings" ? "settings" : "now";
-      root.pageOpen = p.juneSheet === "open" || p.juneSheet === "settings";
-      if (boardsPaper.fits && p.focus) root.overlayColumn = p.focus;
-      Hist.restoreBoards(activeAgentsBoard(), activeProjectsBoard(), p);
-      // June's day, or the moment a search opened in it; then her lens and the search itself, with its words, day and hit.
-      const at = root.past && root.past.at !== "" ? String(root.past.at) : "";
-      if (p.moment) { if (at !== p.moment) root.openMoment(Number(p.moment)); }
-      else if ((root.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) root.openDay(p.day); else root.backToToday(); }
-      masthead.daysLens = p.june === "days";
-      if (root.livingShown) livingTalk.revisit(p);
-      if (p.juneSearch && root.livingShown) livingTalk.readBack();
-      if (p.juneSearch) { overlayField.text = p.juneQuery ?? ""; overlayFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
-      if (root.terminalOpen || root.editorOpen) return;
-      if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
-    }
-    function activateFocusedPanel() {
-      const p = window.talk.focusedPanel();
-      if (!p) return;
-      const acts = KeyNav.panelActions(p, root.attached);
-      if (acts.length === 0) return;
-      const first = acts[0];
-      if (first.kind === "artifact" || first.kind === "file") preview.show(first.item);
-      else if (first.kind === "link" && root.openLink(first.url)) root.hide();
-    }
-    function activateHint(h) {
-      if (!h) return;
-      if (h.kind === "artifact" || h.kind === "file") preview.show(h.item);
-      else if (h.kind === "link" && h.url && root.openLink(h.url)) root.hide();
-      else if (h.kind === "toggleTool" && typeof h.toggle === "function") h.toggle();
-      else if (h.kind === "press") h.press();
-    }
-    function altNormal(key, text) { window.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
-    // m and B, F, as the window has them (StripWindow.qml).
-    function showHints() {
-      const to = window.contentItem;
-      const board = window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null;
-      const found = overlayTasks.hasKeys ? Hints.clickables(overlayTasks.current, to) : board ? Hints.clickables(board, to) : (window.talk.visible && !root.pageOpen ? window.talk.collectVisibleHints(to) : []).concat(Hints.clickables(page, to, list));
-      if (found.length === 0) { root.say("nothing to click in view"); return; }
-      const codes = KeyNav.hintLabels(found.length);
-      found.forEach((h, i) => { h.code = codes[i]; });
-      window.hints = found; window.hintTyped = "";
-    }
-    function historyMenu(delta) {
-      if ((delta < 0 ? overlayHistory.backMenu : overlayHistory.forwardMenu).length === 0) { root.say(delta < 0 ? "nowhere to go back to" : "nowhere to go forward to"); return; }
-      overlayTabBar.openHistory(delta, overlayTabBar.visible ? overlayTabBar : composer);
-    }
-    function handleNormalKey(event) {
-      if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier)) {
-        if (!event.isAutoRepeat) overlayTasks.previewRow(window.activeColumn === "agents" ? activeAgentsBoard() : window.activeColumn === "projects" ? activeProjectsBoard() : null);
-        event.accepted = true;
-        return;
-      }
-      const ev = root.keyEv(event);
-      if (window.hints.length > 0) {
-        event.accepted = true;
-        const r = KeyNav.typeHint(window.hints, window.hintTyped, ev);
-        if (!r.done) { window.hintTyped = r.typed; return; }
-        window.clearHints();
-        window.activateHint(r.hint);
-        return;
-      }
-      if (!root.overlayHelp && !root.overlayLeader && !preview.open) {
-        if (juneSheet.handleKey(ev)) { event.accepted = true; return; }
-        if (window.activeColumn === "agents") {
-          const ab = activeAgentsBoard();
-          if (ab.sheetOpen && ab.handleSheetKey(ev)) { event.accepted = true; return; }
-          if (!ab.sheetOpen && ab.handleBoardKey(ev)) { event.accepted = true; return; }
-        } else if (window.activeColumn === "projects") {
-          const pb = activeProjectsBoard();
-          if (pb.sheetOpen && pb.handleSheetKey(ev)) { event.accepted = true; return; }
-          if (!pb.sheetOpen && pb.handleBoardKey(ev)) { event.accepted = true; return; }
-        }
-      }
-      const res = KeyNav.dispatchNormalKey(ev, {
-        surface: "overlay",
-        column: window.activeColumn,
-        leader: root.overlayLeader,
-        helpOpen: root.overlayHelp,
-        previewOpen: preview.open,
-        previewZoomed: preview.zoom > 1,
-      });
-      if (!res) return;
-      event.accepted = true;
-      if (res.action === "noop") return;
-      if (res.action === "closeHelp") { root.overlayHelp = false; return; }
-      if (res.action === "toggleHelp") { root.overlayHelp = !root.overlayHelp; root.overlayLeader = false; return; }
-      if (res.action === "openHelp") { root.overlayHelp = true; root.overlayLeader = false; return; }
-      if (res.action === "openLeader") { root.overlayLeader = true; return; }
-      if (res.action === "cancelLeader") { root.overlayLeader = false; return; }
-      root.overlayLeader = false;
-      if (preview.run(res)) return;
-      if (boardsPaper.fits && window.activeColumn !== "chat" && (res.action === "enterInsert" || res.action === "search")) {
-        (window.activeColumn === "agents" ? wideAgents : wideProjects).focusFind();
-        return;
-      }
-      if (res.action === "enterInsert") { window.enterInsert(); return; }
-      // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
-      if (window.activeColumn === "chat" && overlayFind.visible && overlayFind.searching) {
-        if (res.action === "step") { overlayFind.stepHit(res.delta); return; }
-        if (res.action === "page") { overlayFind.stepHit(res.delta * 5); return; }
-        if (res.action === "activate") { overlayFind.openSelected(); return; }
-        if (res.action === "escape") { window.putAwayFind(); return; }
-      }
-      if (res.action === "escape" || res.action === "quit") {
-        if (preview.open) { preview.close(); return; }
-        if (window.activeColumn === "agents" && activeAgentsBoard().dismissSheet()) return;
-        if (window.activeColumn === "agents" && activeAgentsBoard().clearFind()) return;
-        if (window.activeColumn === "projects" && activeProjectsBoard().dismissSheet()) return;
-        if (window.activeColumn === "projects" && activeProjectsBoard().clearFind()) return;
-        if (!window.dismissHoveredSheet() && res.action === "quit") root.hide();
-        return;
-      }
-      if (res.action === "moveColumn") {
-        window.moveFrom(window.activeColumn, res.delta);
-        return;
-      }
-      if (res.action === "setColumn") {
-        if (boardsPaper.fits) root.overlayColumn = res.column; else root.overlayTab = res.column;
-        return;
-      }
-      if (res.action === "lens") {
-        if (window.activeColumn === "agents") activeAgentsBoard().cycleSection(res.delta);
-        else if (window.activeColumn === "projects") activeProjectsBoard().cycleSection(res.delta);
-        else masthead.cycleSection();
-        return;
-      }
-      if (res.action === "flag") { if (root.livingShown) livingTalk.flagSpot(); return; }
-      if (res.action === "jumpHeading") {
-        if (window.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
-        else if (window.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
-        else window.talk.stepExchange(res.delta);
-        return;
-      }
-      if (res.action === "tradeSize") { root.toMini(); return; }
-      if (res.action === "toggleBottomTop") {
-        if (window.activeColumn === "chat") window.talk.toggleBottomTop();
-        else if (window.activeColumn === "agents") activeAgentsBoard().toggleBottomTop();
-        else activeProjectsBoard().toggleBottomTop();
-        return;
-      }
-      if (res.action === "step") {
-        if (window.activeColumn === "chat") window.talk.stepPanel(res.delta);
-        else if (window.activeColumn === "agents") activeAgentsBoard().stepRow(res.delta);
-        else activeProjectsBoard().stepRow(res.delta);
-        return;
-      }
-      if (res.action === "page") {
-        if (window.activeColumn === "chat") window.talk.page(res.delta);
-        else if (window.activeColumn === "agents") activeAgentsBoard().pageRows(res.delta);
-        else activeProjectsBoard().pageRows(res.delta);
-        return;
-      }
-      if (res.action === "copy") {
-        const txt = KeyNav.panelCopyText(window.talk.focusedPanel());
-        if (txt !== "") { Quickshell.clipboardText = txt; root.say("copied"); }
-        return;
-      }
-      if (res.action === "activate") {
-        if (window.activeColumn === "chat") activateFocusedPanel();
-        else if (window.activeColumn === "agents") activeAgentsBoard().activateCurrent();
-        else activeProjectsBoard().activateCurrent();
-        return;
-      }
-      if (res.action === "fold") {
-        if (window.activeColumn === "chat") window.talk.toggleFocusedTools();
-        else if (window.activeColumn === "agents") activeAgentsBoard().foldCurrent();
-        else if (window.activeColumn === "projects") activeProjectsBoard().foldCurrent();
-        return;
-      }
-      if (res.action === "cycleFold" || res.action === "cycleAll") {
-        const all = res.action === "cycleAll";
-        if (window.activeColumn === "chat") window.talk.toggleFocusedTools();
-        else if (window.activeColumn === "agents") activeAgentsBoard().cycleFold(all);
-        else if (window.activeColumn === "projects") activeProjectsBoard().cycleFold(all);
-        return;
-      }
-      if (res.action === "history") { if (res.delta < 0) overlayHistory.back(); else overlayHistory.forward(); return; }
-      if (res.action === "hint") { window.showHints(); return; }
-      if (res.action === "historyMenu") { window.historyMenu(res.delta); return; }
-      if (res.action === "helpScroll") { keyOverlay.scrollHelp(res.delta); return; }
-      if (res.action === "search" && root.livingShown && !masthead.chosen) { livingTalk.readBack(); Qt.callLater(window.carryToFind); return; }
-      if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
-      if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
-      if (res.action === "today") { root.backToToday(); return; }
-      if (res.action === "undo") {
-        if (root.taskNotice?.undo && root.taskNotice?.key) overlayHistory.did(root.editTask(root.taskNotice.key, root.taskNotice.undo));
-        return;
-      }
-      if (res.action === "attach") {
-        if (!(overlayTasks.hasKeys && overlayTasks.current.page.attachFiles())) filePicker.open();
-        return;
-      }
-      root.runLeaderCommand(res.action, res.app ?? "", true);
-    }
-
-    Item {
-      id: overlayNormalCatcher
-      Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) overlayTasks.endPeek(); }
-      focus: root.overlayNormal
-      Keys.onPressed: event => { if (root.overlayNormal) window.handleNormalKey(event); }
-    }
-
-    onVisibleChanged: {
-      if (visible) {
-        if (root.overlayNormal) window.enterNormal();
-        else if (boardsPaper.fits || root.overlayTab === "chat") composer.focusInput();
-        else window.enterNormal();
-        root.wantBoards();
-      } else {
-        root.overlayLeader = false;
-        root.overlayHelp = false;
-        window.clearHints();
-      }
-    }
-    Connections {
-      target: root
-      // Her page takes the keys while it is up (JuneSheet handleKey).
-      function onPageOpenChanged() { if (root.pageOpen && window.visible) { window.enterNormal(); Qt.callLater(() => { if (root.pageOpen) window.enterNormal(); }); } }
-      function onOverlayTabChanged() {
-        if (!boardsPaper.fits && root.overlayTab !== "chat") window.enterNormal();
-        else if (window.visible && !root.overlayNormal && !window.searchBar) composer.focusInput();
-      }
-    }
-
-    // Esc closes a preview first, then the sheet open on the board under the pointer, then hides from anywhere in the
-    // desktop client, even after a click put the focus in a balloon to select its words.
-    function dismissHoveredSheet() {
-      if (root.pageOpen) { if (root.identity.name !== "") root.closeIdentity(); else root.pageOpen = false; return true; }
-      for (const b of [overlayAgents, overlayProjects, wideAgents, wideProjects])
-        if (b.visible && b.hovered && b.dismissSheet()) return true;
-      if (livingTalk.visible && window.activeColumn === "chat" && livingTalk.out()) return true;
-      return false;
-    }
-    Connections {
-      target: masthead
-      function onBrowseOpenChanged() {
-        if (!masthead.browseOpen && window.visible) Qt.callLater(() => {
-          if (root.overlayNormal || window.searchBar) window.enterNormal();
-          else composer.focusInput();
-        });
-      }
-    }
-    Shortcut {
-      sequence: "Escape"
-      enabled: !root.overlayNormal && !masthead.browseOpen && !overlayTasks.hasKeys
-      onActivated: {
-        if (preview.open) preview.close();
-        else if (root.pageOpen) window.enterNormal();
-        else if (!window.dismissHoveredSheet()) window.enterNormal();
-      }
-    }
-    // The arrow keys turn a PDF's pages in the preview, then step through what the message brought.
-    Shortcut { sequences: ["Right", "PgDown"]; enabled: preview.paging || preview.stepping; onActivated: preview.next() }
-    Shortcut { sequences: ["Left", "PgUp"]; enabled: preview.paging || preview.stepping; onActivated: preview.previous() }
-    // Page through the strip: Ctrl+N toward newer panels, Ctrl+P toward earlier ones.
-    Shortcut { sequence: "Ctrl+N"; onActivated: window.talk.page(1) }
-    Shortcut { sequence: "Ctrl+P"; onActivated: window.talk.page(-1) }
-    Shortcut { sequence: "Ctrl+R"; onActivated: root.refresh() }
-    Shortcut { sequence: "Alt+1"; onActivated: root.overlayPageKey(1) }
-    // Floor, June and desk: a tab when narrow, the column's keys when the boards stand beside the strip.
-    Shortcut { sequence: "Alt+2"; onActivated: root.overlayPageKey(2) }
-    Shortcut { sequence: "Alt+3"; onActivated: root.overlayPageKey(3) }
-    Shortcut { sequence: "Alt+4"; onActivated: root.overlayPageKey(4) }
-    Shortcut { sequence: "Alt+5"; onActivated: root.overlayPageKey(5) }
-    // Back and forward, as a browser's (Jon, 2026-12-10); inside the terminal the program keeps Alt+← and Alt+→.
-    // Alt+b and Alt+f as well, Emacs's back and forward (Jon, 2026-12-11); the terminal and editor take them from their
-    // program (TerminalPane.appKey), and b and f do the same in NORMAL.
-    Shortcut { sequences: ["Alt+Left", "Alt+B"]; onActivated: overlayHistory.back() }
-    Shortcut { sequences: ["Alt+Right", "Alt+F"]; onActivated: overlayHistory.forward() }
-    // Alt+h, j, k and l: NORMAL's own keys from anywhere, a field being typed in too (Jon, 2026-12-11); the terminal and
-    // editor take them from their program instead (TerminalPane.appKey), so these stand aside while either is on show.
-    Shortcut { sequence: "Alt+H"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_H, "h") }
-    Shortcut { sequence: "Alt+J"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_J, "j") }
-    Shortcut { sequence: "Alt+K"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_K, "k") }
-    Shortcut { sequence: "Alt+L"; enabled: !root.terminalOpen && !root.editorOpen; onActivated: window.altNormal(Qt.Key_L, "l") }
-
-    // The backdrop dims as the strip unfolds; a click on it puts everything away.
-    Rectangle { anchors.fill: parent; color: Theme.backdrop; opacity: root.unfold }
-    MouseArea { anchors.fill: parent; onClicked: root.hide() }
-    // A mouse's back and forward buttons, anywhere in the overlay; other buttons pass on.
-    Item {
-      anchors.fill: parent
-      TapHandler {
-        acceptedButtons: Qt.BackButton | Qt.ForwardButton
-        onTapped: (point, button) => { if (button === Qt.BackButton) overlayHistory.back(); else overlayHistory.forward(); }
-      }
-    }
-
-    // The strip in the middle of the screen, as the window and the phone have it, the boards either side.
-    Item {
-      id: page
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.top: parent.top
-      // The screen's size, not the window's: the window measures 0 for a moment each time it maps, before the compositor
-      // sizes it, and the strip would then throw away its panels and draw them again, June's poses and all.
-      height: window.screenHeight
-      width: Math.min(Theme.stripWidth, window.screenWidth - 32)
-      FocusTap { anchors.fill: parent; enabled: boardsPaper.fits && !root.terminalOpen && !root.editorOpen; followMouse: overlayTasks.followMouse; onTouched: (moving, at) => window.pointColumn("chat", moving, at) }
-      // A picker for +, drawn inside the desktop client: as a window of its own it would open under the desktop client's layer.
-      FileDialog {
-        id: filePicker
-        title: "Attach for June"
-        fileMode: FileDialog.OpenFiles
-        popupType: Popup.Item
-        onAccepted: root.attachPaths(root.pathsOf(selectedFiles))
-      }
-      // Files dropped anywhere on the strip go with the next message.
-      DropArea {
-        anchors.fill: parent
-        keys: ["text/uri-list"]
-        onDropped: drop => { root.attachPaths(root.pathsOf(drop.urls)); drop.accept(Qt.CopyAction); }
-      }
-      // The unfold in two overlapping beats: the input grows out of her card, then the strip fades in, rising a little.
-      readonly property real inputPhase: Math.min(1, root.unfold / 0.4)
-      readonly property real stripPhase: Math.max(0, Math.min(1, (root.unfold - 0.2) / 0.8))
-
-      // The paper fades in behind the input, rising the last few dozen pixels into place: a short, soft move rather than
-      // a wipe across the whole screen.
-      Rectangle {
-        id: paper
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: page.height
-        color: Theme.paper
-        clip: true
-        opacity: page.stripPhase
-        transform: Translate { y: (1 - page.stripPhase) * 56 }
-        MouseArea { anchors.fill: parent } // clicks on the page stay on it
-
-        // Laid out at full height, so the strip does not re-lay itself out as it moves.
-        Item {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          height: page.height
-
-          Masthead {
-            id: masthead
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 16
-            anchors.topMargin: 16 + overlayTasks.taskbarHeight
-            linked: root.linked
-            refusals: root.refusals
-            offline: root.offlineLine
-            host: root.host
-            presence: root.presence.text
-            you: root.presence.you
-            working: root.view.state.running === true || root.view.state.compacting === true
-            pageOpen: root.pageOpen
-            onTogglePage: root.pageOpen = !root.pageOpen
-            quiet: root.quiet
-            browser: root
-            reading: root.livingShown && livingTalk.reading
-            at: livingTalk.at
-            showDays: boardsPaper.fits || root.overlayTab === "chat"
-            finding: overlayFind.browsing && window.searchBar
-            onFindWanted: window.openJuneFind()
-            onFindDone: window.putAwayFind()
-          }
-
-          // Her rail, over the chat: promised, watching, next look; it opens her page.
-          JuneRail {
-            id: overlayRail
-            visible: root.linked && (boardsPaper.fits || root.overlayTab === "chat") && !masthead.onDays
-            anchors.top: masthead.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            anchors.topMargin: 6
-            view: root.juneRail
-            says: root.livingShown
-            onOpened: root.pageOpen = !root.pageOpen
-          }
-
-          // Her days lens's rail in its place: a week, the day on show marked.
-          JuneDays {
-            id: overlayDays
-            visible: masthead.onDays && (boardsPaper.fits || root.overlayTab === "chat")
-            anchors.top: masthead.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            anchors.topMargin: 6
-            browser: root
-            hits: overlayFind.searching ? root.hits : null
-            filter: overlayFind.filter
-            at: livingTalk.at
-            onPicked: date => { if (overlayFind.searching) overlayFind.filter = overlayFind.filter === date ? "" : date; else if (!root.livingShown || !livingTalk.toDay(date)) root.openDay(date); }
-          }
-
-          // June's pages, Plans and Settings, risen as a sheet over the chat from under her name and its line (JuneSheet.qml);
-          // higher, the sheet's dimmed gap cut that line in half (Jon, 2026-12-15).
-          JuneSheet {
-            id: juneSheet
-            z: 20
-            shell: root
-            anchors.fill: parent
-            anchors.topMargin: masthead.y + masthead.height + 2
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-          }
-
-          AgentsBoard {
-            workspace: overlayTasks
-            id: overlayAgents
-            compact: true
-            visible: !boardsPaper.fits && root.overlayTab === "agents"
-            active: root.shown && visible
-            motionActive: active
-            anchors.top: masthead.bottom
-            anchors.bottom: overlayTabBar.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 16
-            anchors.bottomMargin: 8
-            view: root.agentsView
-      request: root.agentsRequest
-            clankerNotice: root.clankerNotice
-            onClankerEdit: edit => root.editClankerCard(edit)
-            juneVoice: root.juneVoice
-            startNotice: root.startNotice
-            onStart: request => root.startAgent(request)
-            onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
-            canAnswer: root.answerSupported
-            onAnswer: (request, answer) => root.answerDialog(request, answer)
-            canSettle: root.settleSupported
-            canSnooze: root.snoozeSupported
-            onSettle: (host, terminal) => root.settleSession(host, terminal)
-            onSnooze: (task, until) => root.snoozeTask(task, until)
-            onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
-            tasks: root.allTasks
-            loaded: root.agentsBoard !== null
-            keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "agents"
-            onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-            onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-            onOpen: link => { if (root.openLink(link, false, "floor")) root.hide(); }
-          }
-
-          ProjectsBoard {
-            workspace: overlayTasks
-            id: overlayProjects
-            onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
-            compact: true
-            visible: !boardsPaper.fits && root.overlayTab === "projects"
-            active: root.shown && visible
-            anchors.top: masthead.bottom
-            anchors.bottom: overlayTabBar.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 16
-            anchors.bottomMargin: 8
-            agents: root.agentsBoard
-            found: root.found
-            onFind: query => root.findTasks(query)
-            archived: root.archived
-            archive: root.archiveSupported
-            trash: root.trashSupported
-            shelf: root.archivedShelf
-            onWantArchived: shelf => root.fetchArchived(shelf)
-            onRestore: (file, heading) => root.restoreTask(file, heading)
-            onCapture: (text, where) => root.captureTask(text, where)
-            canCreate: root.createSupported
-            createNotice: root.createNotice
-            roster: root.clankerCards
-            onCreateTask: spec => root.createTask(spec)
-            pending: root.pendingEdits
-            user: root.agentsBoard?.user ?? ""
-            agenda: root.agendaBoard
-            loaded: root.agendaBoard !== null
-            host: root.host
-            generatedAt: root.agendaBoard?.generatedAt ?? 0
-            keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "projects"
-            onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-            onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-            onOpen: link => { if (root.openLink(link, false, "desk")) root.hide(); }
-          }
-
-          StripList {
-            voice: root.voice
-            id: list
-            visible: !root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
-            anchors.top: overlayRail.visible ? overlayRail.bottom : overlayDays.visible ? overlayDays.bottom : masthead.bottom
-            anchors.bottom: parent.bottom
-            // Its newest panel ends just above the compose bar, as live June's does, and the outbox above that.
-            anchors.bottomMargin: page.height - (pendingList.visible ? pendingList.y : window.searchBar ? overlayField.y : composer.y) + 8
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            anchors.topMargin: 16
-            model: root.shown && !root.livingShown ? strip : null
-            activity: root.activity
-            poses: root.poses
-            now: root.now
-            hourOverride: root.lightHour
-            scenery: root.scenery
-            sky: root.view.state.sky ?? null
-            linked: root.linked
-            taking: root.taking
-            onTake: action => root.take(action)
-            attached: root.attached
-            onPreview: item => {
-              if (item && !item.note && ["picture", "pdf", "video", "audio", "file"].includes(item.kind)) overlayTasks.openMedia(item, "chat");
-              else preview.show(item);
-            }
-        onCopyText: text => Quickshell.clipboardText = text
-            onLink: url => { if (root.openLink(url)) root.hide(); }
-            marked: root.markedPanel
-            keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "chat"
-            Connections { target: root; function onLanded(panel) { list.land(panel); } }
-          }
-          StripFade { list: list }
-          LivingComic {
-            id: livingTalk
-            shell: root
-            showing: visible && root.shown
-            covered: overlayFind.visible
-            lids: [terminalOverlay, editorOverlay, juneSheet, preview]
-            tasks: overlayTasks
-            Binding { target: root; property: "stageInOverlay"; value: livingTalk.showing }
-            visible: root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
-            // June has the column from edge to edge, and what was said keeps the strip's own margins.
-            gutter: 16
-            anchors { top: list.top; topMargin: -8; bottom: list.bottom; left: parent.left; right: parent.right }
-            onPreview: item => {
-              if (["picture", "pdf", "video", "audio", "file"].includes(item.kind)) overlayTasks.openMedia(item, "chat");
-              else preview.show(item);
-            }
-            onCopyText: text => Quickshell.clipboardText = text
-            onLink: url => { if (root.openLink(url)) root.hide(); }
-            onLetGo: if (root.overlayNormal) window.enterNormal(); else composer.focusInput()
-          }
-
-          // Her search over the strip while it has the field or words (JuneFind.qml).
-          JuneFind {
-            id: overlayFind
-            z: 2
-            visible: window.searchBar && window.talk.visible && browsing
-            calendar: masthead.onDays && !window.carried
-            anchors.fill: list
-            browser: root
-            query: overlayField.text
-            focused: overlayField.focused
-            onChooseDay: date => { window.putAwayFind(); root.openDay(date); }
-            // The search a place of its own before the hit opens, typed or walked, so back returns to it (history.mjs).
-            // The search stays until the moment's day lands, so the two change together and back has one place to return to.
-            onChooseHit: id => { overlayField.letGo(); overlayHistory.take(); window.hitOpening = true; root.openMoment(id); }
-            onToList: { overlayField.letGo(); if (boardsPaper.fits) root.overlayColumn = "chat"; window.enterNormal(); }
-          }
-
-          Toast {
-            anchors.bottom: list.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottomMargin: 6
-            text: root.toast
-            actionText: root.toastUndo ? "undo" : ""
-            onActed: root.undoToast()
-          }
-
-          NavBar {
-            id: overlayTabBar
-            taskFocused: overlayTasks.hasKeys
-            visible: !boardsPaper.fits
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            anchors.bottomMargin: 10
-            height: 46
-            tab: root.overlayTab
-            needs: root.agentsView.needs.length
-            terminalOn: root.terminalOpen
-            editorOn: root.editorOpen
-            canBack: overlayHistory.canBack
-            canForward: overlayHistory.canForward
-            onBack: overlayHistory.back()
-            onForward: overlayHistory.forward()
-            backMenu: overlayHistory.backMenu
-            backNote: overlayHistory.backNote
-            forwardNote: overlayHistory.forwardNote
-            forwardMenu: overlayHistory.forwardMenu
-            onJump: i => overlayHistory.jump(i)
-            onLens: (page, lens) => window.openLens(page, lens)
-            scheme: root.scheme
-            onAppear: to => root.scheme = to
-            onConsoled: root.flipLook()
-            onChooseTab: name => {
-          overlayTasks.leavePage();
-              // From the terminal, a tab only leaves it for that page.
-              if (root.terminalOpen || root.editorOpen) { root.terminalOpen = false; root.editorOpen = false; root.overlayTab = name; }
-              else if (root.overlayTab === name) window.pageAgain(name);
-              else root.overlayTab = name;
-            }
-            onLaunch: app => { overlayTasks.leavePage(); if (app === "terminal") root.openTerminal(); else if (root.openApp(app)) root.hide(); }
-          }
-        }
-      }
-
-      // What waits to go to June, just above the compose bar.
-      PendingList {
-        id: pendingList
-        anchors.left: composer.left
-        anchors.right: composer.right
-        anchors.bottom: composer.top
-        anchors.bottomMargin: 8
-        visible: root.pending.length > 0 && composer.visible
-        opacity: composer.opacity
-        entries: root.pending
-        onRetry: id => root.retryPending(id)
-        onEdit: id => root.editPending(id)
-        onRemove: id => root.deletePending(id)
-      }
-
-      // The compose bar across the strip, where live June has hers: the strip grows up out of it and her newest panel,
-      // and shrinks back down into them. In the narrow layout it sits on the tab bar.
-      // Where the compose bar is, in the days lens: her search (JuneFind.qml), as the floor's and the desk's finds.
-      FindField {
-        id: overlayField
-        objectName: "juneSearch"
-        visible: window.searchBar && (boardsPaper.fits || root.overlayTab === "chat")
-        opacity: composer.opacity
-        anchors.left: composer.left
-        anchors.right: composer.right
-        anchors.bottom: composer.bottom
-        placeholder: "search what you and June said…"
-        takesUp: true
-        onAccepted: overlayFind.accept()
-        onEscaped: { if (text === "" && !overlayFind.visible && livingTalk.out()) return; window.typedLive = false; window.putAwayFind(); if (window.searchBar) window.enterNormal(); }
-        onPressed: window.carried = false
-        onFocusedChanged: if (!focused) window.carried = false
-        tools: [SiftKey { comic: livingTalk; kind: "files" }, SiftKey { comic: livingTalk; kind: "crew" }]
-        onDown: overlayFind.stepHit(1)
-        onUp: overlayFind.stepHit(-1)
-      }
-
-      Composer {
-        voice: root.voice
-        id: composer
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: (boardsPaper.fits ? 22 : 10 + 46 + 8)
-        visible: (boardsPaper.fits || root.overlayTab === "chat") && !window.searchBar
-        normalMode: root.overlayNormal
-        // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
-        opacity: root.cardSteady ? 1 : page.inputPhase
-        ear: root.ear
-        send: (text, followUp, voice) => { const there = window.answering; if (!root.submit(text, followUp, voice)) return false; if (there) livingTalk.landOnNewest(); return true; }
-        history: root.youSaid
-        stop: () => root.stopJune()
-        turn: root.offers?.for ?? ""
-        suggestions: root.offered
-        suggestion: root.offered[0] ?? ""
-        draft: root.draft
-        setDraft: text => root.draft = text
-        attachments: root.outbox
-        unattach: index => root.unattach(index)
-        flags: root.flags
-        unflag: id => root.unflag(id)
-        preview: preview
-        paste: fallback => root.pasteInto(fallback)
-        pick: () => filePicker.open()
-        imageDirs: root.screenshotDirs
-        recent: url => root.attachPaths(root.pathsOf([url]))
-        noted: words => root.say(words)
-        tabAction: () => root.toMini()
-        escAction: () => window.enterNormal()
-        onEnteredInsert: window.enterInsert()
-      }
-      // A swipe on either goes between chat and days.
-      BarSwipe {
-        objectName: "juneBarSwipe"
-        anchors.fill: bar
-        bar: window.searchBar ? overlayField : composer
-        visible: bar.visible && masthead.daysShown
-        enabled: bar.text === ""
-        can: way => way === (masthead.onDays ? -1 : 1)
-        onStep: way => masthead.pickLens(way > 0 ? "days" : "chat")
-      }
-    }
-
-    // A wide screen has room either side of the strip for the boards, agents on the left and projects on the right, on
-    // paper that unfolds with it (see "Agents and projects" in docs/interfaces.org). What a board opens takes the
-    // desktop client away, as a link does.
-    Rectangle {
-      id: boardsPaper
-      readonly property var layout: Board.overlayBoards(window.screenWidth - page.width)
-      readonly property bool fits: layout.fits
-      visible: fits && page.stripPhase > 0
-      anchors.right: page.left
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      width: layout.width
-      color: Theme.paper
-      opacity: page.stripPhase
-      transform: Translate { y: (1 - page.stripPhase) * 56 }
-      MouseArea { anchors.fill: parent } // clicks on the boards stay on them
-      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayTasks.followMouse; onTouched: (moving, at) => window.pointColumn("agents", moving, at) }
-      onFitsChanged: if (fits && root.shown) root.wantBoards()
-      Rectangle { anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
-      Item {
-        anchors.fill: parent
-        anchors.margins: Board.GAP
-        anchors.topMargin: 16 + overlayTasks.taskbarHeight
-        // The compose bar's line, so the section bars end where it does.
-        anchors.bottomMargin: 22
-        AgentsBoard {
-          workspace: overlayTasks
-          id: wideAgents
-          active: root.shown && boardsPaper.fits
-          motionActive: active
-          onFindLeft: window.keysBack()
-          width: boardsPaper.layout.side
-          height: parent.height
-          view: root.agentsView
-      request: root.agentsRequest
-    clankerNotice: root.clankerNotice
-    onClankerEdit: edit => root.editClankerCard(edit)
-            juneVoice: root.juneVoice
-            startNotice: root.startNotice
-            onStart: request => root.startAgent(request)
-            onVisit: (host, terminal) => root.visitSession(host, terminal, "", false)
-            canAnswer: root.answerSupported
-            onAnswer: (request, answer) => root.answerDialog(request, answer)
-            canSettle: root.settleSupported
-            canSnooze: root.snoozeSupported
-            onSettle: (host, terminal) => root.settleSession(host, terminal)
-            onSnooze: (task, until) => root.snoozeTask(task, until)
-            onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "agents"; window.enterNormal(); }
-    tasks: root.allTasks
-          loaded: root.agentsBoard !== null
-          keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "agents"
-          onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-          onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onOpen: link => { if (root.openLink(link, false, "floor")) root.hide(); }
-        }
-      }
-    }
-    Rectangle {
-      id: projectsPaper
-      visible: boardsPaper.visible
-      anchors.left: page.right
-      anchors.top: parent.top
-      anchors.bottom: parent.bottom
-      width: boardsPaper.layout.width
-      color: Theme.paper
-      opacity: page.stripPhase
-      transform: Translate { y: (1 - page.stripPhase) * 56 }
-      MouseArea { anchors.fill: parent } // clicks on the boards stay on them
-      FocusTap { anchors.fill: parent; enabled: !root.terminalOpen && !root.editorOpen; followMouse: overlayTasks.followMouse; onTouched: (moving, at) => window.pointColumn("projects", moving, at) }
-      Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1.5; color: Theme.pageInk; opacity: 0.25 }
-      Item {
-        anchors.fill: parent
-        anchors.margins: Board.GAP
-        anchors.topMargin: 16 + overlayTasks.taskbarHeight
-        // The compose bar's line, so the section bars end where it does.
-        anchors.bottomMargin: 22
-        ProjectsBoard {
-          workspace: overlayTasks
-          id: wideProjects
-          active: root.shown && boardsPaper.fits
-          onFindLeft: window.keysBack()
-          onFindToRows: { if (boardsPaper.fits) root.overlayColumn = "projects"; window.enterNormal(); }
-          width: boardsPaper.layout.side
-          height: parent.height
-          agents: root.agentsBoard
-          found: root.found
-          onFind: query => root.findTasks(query)
-          archived: root.archived
-          archive: root.archiveSupported
-          trash: root.trashSupported
-          shelf: root.archivedShelf
-          onWantArchived: shelf => root.fetchArchived(shelf)
-          onRestore: (file, heading) => root.restoreTask(file, heading)
-          onCapture: (text, where) => root.captureTask(text, where)
-          canCreate: root.createSupported
-          createNotice: root.createNotice
-          roster: root.clankerCards
-          onCreateTask: spec => root.createTask(spec)
-    pending: root.pendingEdits
-    user: root.agentsBoard?.user ?? ""
-          agenda: root.agendaBoard
-          loaded: root.agendaBoard !== null
-          host: root.host
-          generatedAt: root.agendaBoard?.generatedAt ?? 0
-          keyboardFocused: overlayNormalCatcher.activeFocus && window.activeColumn === "projects"
-          onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-          onRestoreFocus: if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus()
-          onOpen: link => { if (root.openLink(link, false, "desk")) root.hide(); }
-        }
-      }
-    }
-
-    // Subtle top focus rail showing which wide column owns NORMAL-mode keys.
-    Rectangle {
-      visible: overlayNormalCatcher.activeFocus && boardsPaper.visible
-      y: 0; height: 3; z: 25
-      x: root.overlayColumn === "agents" ? boardsPaper.x : root.overlayColumn === "projects" ? projectsPaper.x : page.x
-      width: root.overlayColumn === "agents" ? boardsPaper.width : root.overlayColumn === "projects" ? projectsPaper.width : page.width
-      color: Theme.accent
-      Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-      Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-    }
-
-    Connections {
-      target: root
-      function onTaskRequested(key, inWindow, column) { if (!inWindow) overlayTasks.open(key, column === "desk" ? "desk" : "floor", false, column); }
-    }
-    TaskWorkspace {
-      id: overlayTasks
-      active: root.shown
-      columnFocused: overlayNormalCatcher.activeFocus || composer.fieldFocused || overlayField.focused || wideAgents.findFocused || wideProjects.findFocused
-      columnsVisible: boardsPaper.fits && !root.terminalOpen && !root.editorOpen
-      history: overlayHistory
-      commandPending: root.overlayLeader || root.overlayHelp || window.hints.length > 0
-      anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-      anchors.bottomMargin: boardsPaper.fits ? 0 : overlayTabBar.height + overlayTabBar.anchors.bottomMargin
-      width: boardsPaper.fits ? parent.width : Math.min(parent.width, page.width)
-      z: 30
-      shell: root
-      wide: boardsPaper.fits
-      floorBoard: window.activeAgentsBoard()
-      centerWidth: page.width
-      sideWidth: boardsPaper.layout.side
-      onEdited: act => overlayHistory.did(act)
-      onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-      onReleaseKeys: if (terminalOverlay.open) terminalOverlay.focusScreen(); else if (editorOverlay.open) editorOverlay.focusScreen(); else window.keysBack()
-      onUnhandled: event => window.handleNormalKey(event)
-    }
-
-    // The Terminal tab (TerminalOverlay.qml): with the boards beside the strip, over everything until closed; without
-    // them, a page in the strip above its tab bar, the composer under it.
-    TerminalOverlay {
-      workspace: overlayTasks
-      id: terminalOverlay
-      docked: !boardsPaper.fits
-      parent: docked ? page : window.contentItem
-      z: 10
-      anchors.fill: parent
-      anchors.topMargin: overlayTasks.taskbarHeight
-      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0)
-      ask: root.terminalAsk
-      imageDirs: root.screenshotDirs
-      fontSize: root.terminalFontSize
-      onZoom: step => root.zoomTerminal(step)
-      onPage: n => root.overlayPageKey(n)
-      onEdited: act => overlayHistory.did(act)
-      onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
-      onMove: delta => window.moveFrom("terminal", delta)
-      helpOpen: root.overlayHelp
-      onHelp: root.overlayHelp = !root.overlayHelp
-      onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
-      url: root.url
-      token: () => root.terminalToken()
-      board: root.agentsBoard
-      shell: root
-      open: root.terminalOpen && root.shown
-      live: root.shown
-      onVisibleChanged: if (!visible) window.keysBack()
-      onClose: root.terminalOpen = false
-      onExternal: (host, terminal, link) => root.openHerdr(host, terminal, link)
-      onUnavailable: root.terminalUnavailable(false)
-    }
-    // The Editor tab's surface: June's terminal Emacs; q there goes back to what was on show, often the task sheet.
-    TerminalOverlay {
-      workspace: overlayTasks
-      id: editorOverlay
-      editor: true
-      docked: !boardsPaper.fits
-      parent: docked ? page : window.contentItem
-      z: 10
-      anchors.fill: parent
-      anchors.topMargin: overlayTasks.taskbarHeight
-      anchors.bottomMargin: (docked ? overlayTabBar.height + overlayTabBar.anchors.bottomMargin : 0)
-      ask: root.editorAsk
-      imageDirs: root.screenshotDirs
-      fontSize: root.terminalFontSize
-      onZoom: step => root.zoomTerminal(step)
-      onPage: n => root.overlayPageKey(n)
-      onEdited: act => overlayHistory.did(act)
-      onHistory: d => { if (d < 0) overlayHistory.back(); else overlayHistory.forward(); }
-      onMove: delta => window.moveFrom("editor", delta)
-      onOpenLink: url => { if (root.openLink(url, false)) root.hide(); }
-      onGuiEditor: { if (root.launchApp("editor")) root.hide(); }
-      buffers: root.editorBuffers
-      hosts: root.editorHosts
-      activeHost: root.editorAsk?.host || root.editorHost
-      onSwitchHost: host => root.switchEditorHost(host, false)
-      onBuffer: (name, save) => root.askBuffers(name, save)
-      onEditorCommand: name => root.askBuffers("", false, name)
-      url: root.url
-      token: () => root.terminalToken()
-      shell: root
-      open: root.editorOpen && root.shown
-      live: root.shown
-      onVisibleChanged: if (!visible) window.keysBack()
-      onClose: root.editorOpen = false
-      onLeave: root.editorOpen = false
-      onUnavailable: root.terminalUnavailable(false)
-    }
-
-    // A picture or file a note brought, over everything in the desktop client until closed.
-    Preview {
-      id: preview
-      anchors.fill: parent
-      onExternal: url => { preview.close(); Qt.openUrlExternally(url); }
-      onCopyText: text => { Quickshell.clipboardText = text; root.say("copied"); }
-    }
-
-    KeyOverlay {
-      id: keyOverlay
-      anchors.fill: parent
-      leader: root.overlayLeader
-      helpOpen: root.overlayHelp
-      hints: window.hints
-      hintTyped: window.hintTyped
-      surface: "overlay"
-      column: root.terminalOpen ? "terminal" : window.activeColumn
-      sheet: preview.open ? "preview" : overlayTasks.hasKeys ? (overlayTasks.current?.page?.helpSheet ?? "") : root.terminalOpen ? terminalOverlay.helpSheet : window.activeColumn === "agents" ? window.activeAgentsBoard().helpSheet : window.activeColumn === "projects" ? window.activeProjectsBoard().helpSheet : ""
-      onCloseHelp: root.overlayHelp = false
-    }
-  }
 }

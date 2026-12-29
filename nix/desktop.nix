@@ -1,6 +1,6 @@
 # june-desktop: June's desktop client (desktop/), run from the checkout every June command selects (source.nix), else the store. `june-desktop` runs it;
-# `june-desktop cycle` steps the running one through live June, the full strip, and hidden, for a single compositor
-# bind; `toggle`, `open`, `close`, and `mini` reach each directly; `window` opens the strip in an ordinary window;
+# `june-desktop cycle` brings live June over the desktop and puts her away, for a single compositor bind;
+# `toggle` and `open` bring June's window forward, `mini` trades live June for it, `close` puts live June away; `window` opens it;
 # `live off` keeps live June away until `live on`; `look console` drops the comic for a terminal style, `look comic`
 # brings it back; `quiet on` is do not disturb (mako's mode); `scheme dark` or `light` holds the colour scheme, and
 # `scheme system` follows the desktop again. `light 21.5` previews every panel at that hour, and `light now` puts

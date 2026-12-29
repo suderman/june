@@ -408,7 +408,7 @@ FloatingWindow {
     win.shell.windowEditorOpen = false;
     if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
   }
-  // Where the window is, for back and forward (History.qml, history.mjs), as the overlay keeps its own (shell.qml).
+  // Where the window is, for back and forward (History.qml, history.mjs).
   readonly property var place: Hist.describe(Object.assign({
     page: win.shell.windowTerminalOpen ? "terminal" : win.shell.windowEditorOpen ? "editor" : win.layout.columns ? "columns" : win.tab,
     focus: win.layout.columns ? win.focusColumn : "",
@@ -702,10 +702,7 @@ FloatingWindow {
       taking: win.shell.taking
       onTake: action => win.shell.take(action)
       attached: win.shell.attached
-      onPreview: item => {
-        if (item && !item.note && ["picture", "pdf", "video", "audio", "file"].includes(item.kind)) windowTasks.openMedia(item, "chat");
-        else preview.show(item);
-      }
+      onPreview: item => win.lookAt(item)
       onCopyText: text => Quickshell.clipboardText = text
       onLink: url => win.shell.openLink(url, true)
       marked: win.shell.markedPanel
@@ -717,8 +714,8 @@ FloatingWindow {
       id: living
       shell: win.shell
       showing: visible && win.visible
-      voiced: showing && !win.shell.stageInOverlay
-      insight: win.shell.windowVisible && !win.shell.stageInOverlay
+      voiced: showing && !win.shell.stageInMini
+      insight: win.shell.windowVisible && !win.shell.stageInMini
       covered: juneFind.visible
       lids: [windowTerminal, windowEditor, juneSheet, preview]
       tasks: windowTasks
@@ -729,10 +726,7 @@ FloatingWindow {
       anchors { left: parent.left; right: parent.right; top: toggles.bottom; topMargin: 6 }
       anchors.bottom: win.searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
       anchors.bottomMargin: 8
-      onPreview: item => {
-        if (["picture", "pdf", "video", "audio", "file"].includes(item.kind)) windowTasks.openMedia(item, "chat");
-        else preview.show(item);
-      }
+      onPreview: item => win.lookAt(item)
       onCopyText: text => Quickshell.clipboardText = text
       onLink: url => win.shell.openLink(url, true)
       onLetGo: win.keysBack()
@@ -1033,7 +1027,7 @@ FloatingWindow {
 
   Connections {
     target: win.shell
-    function onTaskRequested(key, inWindow, column) { if (inWindow) windowTasks.open(key, column === "desk" ? "desk" : "floor", false, column); }
+    function onTaskRequested(key, column) { windowTasks.open(key, column === "desk" ? "desk" : "floor", false, column); }
   }
   TaskWorkspace {
     id: windowTasks
@@ -1042,7 +1036,6 @@ FloatingWindow {
     columnsVisible: win.columnTaps
     history: windowHistory
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
-    inWindow: true
     anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
     width: win.layout.columns ? parent.width : Math.min(parent.width, column.width)
@@ -1087,7 +1080,7 @@ FloatingWindow {
     helpOpen: win.helpOpen
     onHelp: win.helpOpen = !win.helpOpen
     onOpenLink: url => win.shell.openLink(url, true)
-    onUnavailable: win.shell.terminalUnavailable(true)
+    onUnavailable: win.shell.terminalUnavailable()
   }
   // The Editor tab's surface, as in the panel.
   TerminalOverlay {
@@ -1122,11 +1115,17 @@ FloatingWindow {
     onSwitchHost: host => win.shell.switchEditorHost(host, true)
     onBuffer: (name, save) => win.shell.askBuffers(name, save)
     onEditorCommand: name => win.shell.askBuffers("", false, name)
-    onUnavailable: win.shell.terminalUnavailable(true)
+    onUnavailable: win.shell.terminalUnavailable()
   }
 
   // Something to look at over this window, as the shell opens it (Recall evidence from a link clicked here).
   function showMedia(item, column = "chat") { windowTasks.openMedia(item, column); }
+  function pickFiles() { windowPicker.open(); }
+  /** A picture, file or piece of code June or the user sent, larger. */
+  function lookAt(item) {
+    if (item && !item.note && ["picture", "pdf", "video", "audio", "file"].includes(item.kind)) showMedia(item);
+    else preview.show(item);
+  }
   // A picture or file a note brought, over the whole window until closed.
   Preview {
     id: preview

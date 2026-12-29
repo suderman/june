@@ -16,6 +16,13 @@ Item {
   required property var shell
   // Whether its window shows it: nothing is made or read otherwise.
   property bool showing: false
+  // Out of sight it can be kept ready to show at once: made, still and silent, and read again only now and then.
+  property bool ready: false
+  // Only ever the present, whatever day her other window is on.
+  property bool present: false
+  // It came up with something she has said, which is told again if need be, and whose last words stay up.
+  property bool tells: false
+  readonly property bool midway: scroll.item?.midway ?? false
   // Whether it is the one that speaks, when two windows show it.
   property bool voiced: showing
   property bool covered: false
@@ -52,7 +59,7 @@ Item {
     wanted = null;
   }
 
-  readonly property var past: shell.past
+  readonly property var past: present ? null : shell.past
   readonly property var cast: {
     const out = History.stagePoses(shell.poses, shell.cels, shell.celsBase);
     // She listens in one pose; art without it lends its nearest.
@@ -83,7 +90,9 @@ Item {
   // The conversation: the day opened from June's history alone, else the day before and today with the live view.
   property var beats: []
   function read() {
-    if (!showing || shell.poses.length === 0) return;
+    if (!(showing || ready) || shell.poses.length === 0) return;
+    // Out of sight a reply is read once it is whole.
+    if (!showing && scroll.item && shell.view.state.running) { soon.restart(); return; }
     const about = { attached: shell.attached, today: shell.today, now: Date.now(), pose: poseOf };
     const days = [];
     if (past) days.push({ date: past.date, items: past.items });
@@ -110,9 +119,17 @@ Item {
   property bool fresh: false
   StageSpeech { id: teller; speech: comic.shell.voice; on: comic.voiced && comic.shell.voice.lines; bell: comic.shell.livingBell }
   // A reply being written changes the view many times a second.
-  Timer { id: soon; interval: 50; onTriggered: comic.read() }
-  function again() { if (showing && !soon.running) soon.start(); }
-  onShowingChanged: if (showing) { read(); shell.wantBoards(); }
+  Timer { id: soon; interval: comic.showing ? 50 : 2000; onTriggered: comic.read() }
+  function again() { if ((showing || ready) && !soon.running) soon.start(); }
+  onShowingChanged: if (showing) {
+    // What was said while it was away is not news to be read aloud now.
+    if (scroll.item) fresh = false;
+    read();
+    if (tells) scroll.item?.tell();
+    shell.wantBoards();
+  }
+  onReadyChanged: again()
+  Component.onCompleted: again()
   // Another day is another talk: it starts at its own end.
   onPastChanged: { opened = false; beats = []; read(); opened = true; }
   property bool opened: true
@@ -135,7 +152,7 @@ Item {
   Loader {
     id: scroll
     anchors.fill: parent
-    active: comic.showing && comic.opened && comic.beats.length > 0
+    active: (comic.showing || comic.ready) && comic.opened && comic.beats.length > 0
     onLoaded: if (comic.wanted) Qt.callLater(comic.tryVisit)
     sourceComponent: StageScroll {
       day: ({ today: comic.shell.today, history: comic.beats })
@@ -146,6 +163,8 @@ Item {
       gutter: comic.gutter
       onLeavePast: comic.shell.backToToday()
       covered: comic.covered
+      resting: !comic.showing
+      lingers: comic.tells
       poses: comic.cast
       marksArt: comic.marksArt
       scenery: comic.shell.scenery
