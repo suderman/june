@@ -464,6 +464,26 @@ private fun BarLayout(text: String, content: @Composable () -> Unit) {
     }
 }
 
+/**
+ * Holding power on June's sheet, as on her full screen: the hold that brings her up starts a recording if the message is
+ * empty, and the next one stops and sends it. Without leave to use the microphone she only comes up: its own button asks.
+ */
+@Composable
+internal fun PowerKey(showChat: () -> Unit) {
+    val context = LocalContext.current
+    val show by androidx.compose.runtime.rememberUpdatedState(showChat)
+    LaunchedEffect(PowerHold.held) {
+        if (!PowerHold.take(android.os.SystemClock.elapsedRealtime())) return@LaunchedEffect
+        val message = Dictation.shown(context)
+        message.power {
+            if (Outbox.draft.isNotEmpty() || Outbox.items.isNotEmpty() || !Ear.installed(context) || Dictation.recording ||
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@power
+            show()
+            message.start()
+        }
+    }
+}
+
 /** Only the resumed full screen owns these shortcuts. A volume hold never waits for a permission answer. */
 @Composable
 internal fun MicrophoneKeys(showChat: () -> Unit) {
@@ -489,6 +509,17 @@ internal fun MicrophoneKeys(showChat: () -> Unit) {
     }
     androidx.lifecycle.compose.LifecycleStartEffect(Unit) {
         onStopOrDispose { asking = false }
+    }
+    // Held over the lock screen, and unlocked into this screen: as soon as it can hear, and not before, since the page may
+    // still give way to the prompt.
+    LaunchedEffect(PowerHold.held) {
+        while (PowerHold.waits(android.os.SystemClock.elapsedRealtime())) {
+            val power = ConversationActivity.power
+            if (power != null && view.hasWindowFocus() && unlocked()) {
+                PowerHold.drop()
+                if (Dictation.shown(context).stage == Dictating.Stage.Idle) power()
+            } else delay(100)
+        }
     }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         val audio = context.getSystemService(AudioManager::class.java)
@@ -533,6 +564,8 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
     val stage = dictating.stage
     val recording = stage == Dictating.Stage.Recording
     val kept = stage == Dictating.Stage.Kept
+    // Back while it listens is its ✕ (Jon, 2026-12-29). What is kept, back leaves alone.
+    androidx.activity.compose.BackHandler(dictating.open) { dictating.cancel() }
     // The last few seconds' loudness, a bar for each tenth, and the time.
     var levels by remember { mutableStateOf(emptyList<Float>()) }
     var seconds by remember { mutableStateOf(0L) }

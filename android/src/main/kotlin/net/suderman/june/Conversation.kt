@@ -793,11 +793,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 }
             }
         }
-        if (!fromSheet) MicrophoneKeys {
+        val toTalk = {
             juneSheet = ""
             if (onDays || reading) juneToChat()
             if (boards && board != chatPage) link.requested = "chat" to ""
         }
+        if (fromSheet) PowerKey(toTalk) else MicrophoneKeys(toTalk)
         // Plans or Settings, as a sheet over the chat (the desktop's JuneSheet): what she does behind the scenes, or the
         // appearance, this device's settings and her identity files.
         val juneSheet: @Composable () -> Unit = {

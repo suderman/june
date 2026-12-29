@@ -107,6 +107,18 @@ class DictationTest {
         assertEquals(Dictating.Stage.Idle, dictating.stage)
     }
 
+    @Test fun aPowerHoldIsAnsweredOnceAndNotLongAfter() {
+        assertFalse(PowerHold.take(0))
+        PowerHold.hold(1_000)
+        assertTrue("over the lock screen it waits for the unlock", PowerHold.take(21_000))
+        assertFalse(PowerHold.take(21_001))
+        PowerHold.hold(30_000)
+        assertFalse("nobody is waited for that long", PowerHold.take(95_000))
+        PowerHold.hold(100_000)
+        PowerHold.drop()
+        assertFalse(PowerHold.take(100_001))
+    }
+
     @Test fun powerCannotSendAnInterruptedRecording() {
         speak()
         microphone.stopped!!("Call")

@@ -512,6 +512,23 @@ internal class PhoneAlert(private val context: Context) : Alert {
     override fun seen() { notices.cancel(NOTICE); notices.cancel(GOES) }
 }
 
+/**
+ * A hold of the power button that called June up over the phone, until her chat is there to record it: at once on her sheet,
+ * or once the phone is unlocked. Each is answered once, and one that waits longer than a minute is let go.
+ */
+internal object PowerHold {
+    /** Bumped by each hold, for the chat to look. */
+    var held by mutableStateOf(0)
+        private set
+    private var at: Long? = null
+    fun hold(now: Long) { at = now; held++ }
+    /** She was put away without it. */
+    fun drop() { at = null }
+    fun waits(now: Long): Boolean = at?.let { now - it < 60_000 } == true
+    /** Whether one waits; it is answered now. */
+    fun take(now: Long): Boolean = waits(now).also { at = null }
+}
+
 /** The phone's dictations: the one June's screens share as they do the draft (Outbox.kt), and hands-free ones (HandsFree.kt). */
 internal object Dictation {
     private var made: Dictating? = null

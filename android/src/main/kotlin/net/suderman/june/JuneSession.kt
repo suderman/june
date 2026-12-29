@@ -67,6 +67,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
 
     // Summoned over June's own full screen: no sheet over her, the full screen takes the words instead.
     private var overJune = false
+    private var unlocking = false
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         super.onPrepareShow(args, showFlags)
@@ -85,6 +86,8 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
             hide()
             return
         }
+        // A power hold means to talk, here as over her full screen: her chat records once it is there (PowerKey).
+        if (args?.getInt("invocation_type") == 6) PowerHold.hold(android.os.SystemClock.elapsedRealtime()) else PowerHold.drop()
         keepStill()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         // Opening June lets her hands act again after Jon stopped them; while she shows, her hands may close her.
@@ -139,6 +142,7 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
      * honours an unlock request only from an opaque activity that covers the lock screen.
      */
     private fun unlock() {
+        unlocking = true
         context.startActivity(Intent(context, ConversationActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         hide()
     }
@@ -175,6 +179,9 @@ class JuneSession(context: Context) : VoiceInteractionSession(context), Lifecycl
         dark?.let { runCatching { context.unregisterReceiver(it) } }
         dark = null
         stopWatchingUnlock()
+        // One on its way to her full screen through the unlock goes on waiting there.
+        if (!unlocking) PowerHold.drop()
+        unlocking = false
         // Over June's own full screen the sheet never showed, and what is being said there goes on.
         if (!overJune) Dictation.left()
         Speaking.leave(context, link)
