@@ -268,7 +268,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         awaitDispose { value?.close() }
     }
     val pictureStamp = link.pictureStamp
-    val avatar = remember(pictureStamp) { runCatching { Avatar(context, pictureStamp) }.onFailure { Log.w(TAG, "avatar set did not load: $it") }.getOrNull() }
+    val avatar = remember(pictureStamp) { runCatching { Avatar(context.applicationContext, pictureStamp) }.onFailure { Log.w(TAG, "avatar set did not load: $it") }.getOrNull() }
+    // The small clankers of every board, before June's own page has loaded her art.
+    LaunchedEffect(avatar, link.avatarPath) { if (avatar != null) SmallClankers.use(avatar, avatar.daemonManifest(link.avatarPath)) }
 
     val palette = pagePalette()
     val leave = LocalLeave.current

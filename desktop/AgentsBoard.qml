@@ -799,6 +799,7 @@ Item {
         Clanker {
           size: 34
           harness: card.need.harness
+          mood: "alert"
           mark: card.need.kind === "blocked" ? "!" : card.need.kind === "asks" ? "?" : ""
           markColor: card.need.kind === "blocked" ? Theme.tone("TODO") : Theme.accent
         }

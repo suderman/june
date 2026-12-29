@@ -1,6 +1,9 @@
 package net.suderman.june
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,11 +35,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -62,6 +73,7 @@ internal class Colours(json: JSONObject) {
     private val aliases = json.getJSONObject("aliases")
     val harnesses: List<String> = json.getJSONArray("harnesses").strings()
     val efforts: List<String> = json.optJSONArray("efforts").strings().ifEmpty { listOf("", "low", "medium", "high", "xhigh", "max") }
+    fun named(name: String): String = aliases.optString(name, name)
     fun chip(state: String): Pair<Color, Color>? = chips.optJSONObject(state)?.let { Style.color(it.optString("fill")) to Style.color(it.optString("ink")) }
     fun clanker(name: String): Pair<Color, Color> = (harness.optJSONObject(name) ?: harness.getJSONObject("other"))
         .let { Style.color(it.getString("eye")) to Style.color(it.getString("band")) }
@@ -73,11 +85,46 @@ internal class Colours(json: JSONObject) {
 }
 
 /**
- * A placeholder clanker: round body, one large eye in its harness's colour, claws, antenna, hover glow. In neon it
+ * The small painted clankers of the daemon's set, for every board (desktop/clankers.mjs smallClanker): each a file per harness,
+ * mood, arms and the way it faces, since a mirrored one would have the mark on its chest backwards. Loaded as they are first
+ * drawn: the copy kept on the phone at once, then the daemon's if it has changed.
+ */
+internal object SmallClankers {
+    private var avatar: Avatar? = null
+    private var starts by mutableStateOf<Map<String, String>>(emptyMap())
+    /** Counts the sets used, so what is on the screen asks again when the daemon is reached. */
+    var set by mutableIntStateOf(0); private set
+    /** What has loaded; null for one that could not be. */
+    val pictures = mutableStateMapOf<String, ImageBitmap?>()
+
+    fun use(from: Avatar, manifest: JSONObject?) {
+        val small = manifest?.optJSONObject("clankers")?.optJSONObject("small")
+        if (avatar !== from) pictures.clear()
+        avatar = from
+        starts = small?.keys()?.asSequence()?.associateWith { small.getString(it) } ?: emptyMap()
+        set++
+    }
+
+    fun file(harness: String, mood: String, arms: Boolean, right: Boolean): String? {
+        val start = starts[harness] ?: starts["generic"] ?: return null
+        return start + "-" + (if (mood == "alert" || mood == "rest") mood else "work") + (if (arms) "-arms" else "") + (if (right) "-right" else "-left") + ".webp"
+    }
+
+    suspend fun load(file: String) {
+        val from = avatar ?: return
+        if (pictures[file] == null) from.kept(file)?.let { if (avatar === from) pictures[file] = it }
+        val fresh = from.whole(file)
+        if (avatar === from && (fresh != null || file !in pictures)) pictures[file] = fresh
+    }
+}
+
+/**
+ * A small clanker: the set's painted one, turning round to face the way it goes (FACING, 1 right and -1 left), or where
+ * there is none, drawn here: round body, one large eye in its harness's colour, claws, antenna, hover glow. In neon it
  * is drawn in light lines on a dark body; the console has no art, only a glyph.
  */
 @Composable
-internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "") {
+internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "", facing: Int = -1) {
     val p = LocalPalette.current
     if (p.console) {
         // The glyph follows its mood, as desktop/Clanker.qml's: (!) wanting the user, (-) at rest.
@@ -87,8 +134,19 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
     val (eye, band) = colours.clanker(harness)
     val ink = if (p.neon) colours.frame(harness, p) else Style.ink
     val body = if (p.neon) Color(0xFF2A2347) else Color(0xFFF3E3D3)
+    // It turns on the spot rather than flipping over at once.
+    val turn = animateFloatAsState(facing.toFloat(), tween(260), label = "turn")
+    val right by remember { derivedStateOf { turn.value > 0f } }
+    val named = colours.named(harness)
+    val pose = if (mark.isNotEmpty()) "alert" else mood
+    val file = SmallClankers.file(named, pose, claws, right)
+    if (file != null) LaunchedEffect(file, SmallClankers.set) { SmallClankers.load(file) }
+    // Until the other way's has loaded it keeps the one it has.
+    val painted = file?.let { SmallClankers.pictures[it] ?: SmallClankers.pictures[SmallClankers.file(named, pose, claws, !right)] }
     Box(Modifier.size(size.dp)) {
-        Canvas(Modifier.size(size.dp)) {
+        if (painted != null) Image(painted, null, Modifier.size(size.dp).graphicsLayer { scaleX = abs(turn.value).coerceAtLeast(0.2f) }, filterQuality = FilterQuality.High)
+        // Nothing for the moment one is loading; drawn when there is none.
+        else if (file == null || file in SmallClankers.pictures) Canvas(Modifier.size(size.dp)) {
             scale(this.size.width / 64f, this.size.height / 64f, pivot = Offset.Zero) {
                 val line = Stroke(2.5f, cap = StrokeCap.Round)
                 drawOval(eye.copy(alpha = if (p.neon) 0.55f else 0.4f), Offset(17f, 56f), Size(30f, 6f))

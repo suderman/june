@@ -12,6 +12,8 @@ import "shared/harnesses.mjs" as Harnesses
 Singleton {
   property bool consoleStyle: false
   property bool dark: false
+  // The sets' clankers (clankers.mjs mergeClankers), for the small ones every board draws; null until the art loads.
+  property var clankers: null
 
   // A token by look and scheme: the comic's light and dark, the console's dark and light.
   function pick(comic, comicDark, console_, consoleLight) {

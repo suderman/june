@@ -20,7 +20,7 @@ import { fold } from "../src/transcript.ts";
 import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
-import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, mergeClankers, readClankers } from "../desktop/clankers.mjs";
+import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, mergeClankers, readClankers, smallClanker } from "../desktop/clankers.mjs";
 import { HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
@@ -2290,6 +2290,16 @@ test("a clanker's selected image keeps its source's facing, size and geometry", 
 		"older/idle.png", "idle", "right", [400, 400], [0.5, 0.44], [0.2, 0.18, 0.6, 0.6],
 	]);
 	assert.equal(clankerArt(mergeClankers([base, personal]), "pi", "reporting").url, "base/clankers/pi/reporting.svg");
+});
+
+test("the boards' small clanker is the painted one for its harness, mood, arms and the way it faces, or none", () => {
+	const set = readClankers({ clankers: { small: { pi: "clankers/pi/small", generic: "clankers/generic/small" }, harnesses: {} } }, "mine/");
+	const all = mergeClankers([set, readClankers(manifest, "base/")]);
+	assert.equal(smallClanker(all, "pi", "work", false, 1), "mine/clankers/pi/small-work-right.webp");
+	assert.equal(smallClanker(all, "pi", "alert", true, -1), "mine/clankers/pi/small-alert-arms-left.webp");
+	assert.equal(smallClanker(all, "other", "", false, -1), "mine/clankers/generic/small-work-left.webp", "without its own, the gray one; no mood is at work");
+	assert.equal(smallClanker(CLANKERS, "pi", "work", false, 1), "", "the base set has none: the client draws its own");
+	assert.equal(smallClanker(null, "pi", "work", false, 1), "");
 });
 
 test("a worker's clanker hovers clear of June and the words, facing her, its balloon's tail at its eye, at desktop and phone widths", () => {

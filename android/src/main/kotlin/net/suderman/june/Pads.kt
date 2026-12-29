@@ -84,7 +84,7 @@ internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer:
     Column(Modifier.fillMaxWidth().inked(edge = if (urgent) p.tone("TODO") else if (kind == "asks") p.accent else null, lift = 3.dp, width = if (urgent) 2.5.dp else 2.dp).combinedClickable(onClick = page, onLongClickLabel = "Add to taskbar", onLongClick = { taskbar.addMinimized(n.optString("task"), "floorTask") })) {
         Band(n.optString("label"), "") { Text(n.optString("where"), Modifier.padding(end = 6.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1) }
         Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Clanker(n.optString("harness"), colours, 38, if (kind == "blocked") "!" else if (kind == "asks") "?" else "", if (kind == "blocked") p.tone("TODO") else p.accent)
+            Clanker(n.optString("harness"), colours, 38, if (kind == "blocked") "!" else if (kind == "asks") "?" else "", if (kind == "blocked") p.tone("TODO") else p.accent, mood = "alert")
             Text(n.optString("title"), Modifier.weight(1f), style = p.type.row.copy(color = p.surfaceInk))
         }
         val line = n.optString("line")

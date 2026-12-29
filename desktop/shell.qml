@@ -988,6 +988,7 @@ ShellRoot {
     const ordered = Object.keys(sources).map(Number).sort((a, b) => a - b).map(k => sources[k]);
     // The workers' clankers ride along with the scenery, which reaches every panel.
     scenery = Object.assign(Scenery.mergeScenery(ordered.map(s => s.scenery)), { clankers: Clankers.mergeClankers(ordered.map(s => s.clankers)) });
+    Theme.clankers = scenery.clankers;
     // Real art only, once there is any: the base set's drawn placeholders are left out (Compose.mergePoses).
     poses = Compose.mergePoses(ordered.map(s => s.poses));
     sync();

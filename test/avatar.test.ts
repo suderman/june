@@ -210,3 +210,9 @@ test("bad backgrounds name each problem", () => {
 	assert.throws(bad({ lawns: {} }), /backgrounds: unknown field lawns/);
 	assert.throws(() => parseManifest({ version: 1, size: [64, 64], expressions: idle, poses: { "idle-sat": { file: "a.svg", size: [10, 10], expression: "idle", face: [0, 0, 1, 1], mouth: [0.5, 0.5], facing: "front", setting: "garden" } } } as never), /setting must be one of/);
 });
+
+test("the small clankers' files stay inside the set", () => {
+	const with_ = (small: unknown) => ({ version: 1, size: [8, 8], expressions: {}, clankers: { size: [8, 8], states: {}, harnesses: {}, small } });
+	assert.doesNotThrow(() => parseManifest(with_({ pi: "clankers/pi/small" })));
+	for (const bad of [{ pi: "../small" }, { pi: "/small" }, { pi: 3 }, "clankers"]) assert.throws(() => parseManifest(with_(bad)), /clankers small/);
+});

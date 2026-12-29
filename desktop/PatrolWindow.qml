@@ -144,7 +144,7 @@ PanelWindow {
 
           readonly property bool expanded: win.perched || botHover.hovered
           readonly property real botSize: expanded ? 30 : 21
-          property int facing: 1
+          property int facing: -1
           property bool cruising: false
           property int step: 0
           // Vertical hop offset for arrive/leave: > 0 tucks the bot below the window/screen edge.

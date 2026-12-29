@@ -19,6 +19,7 @@ class RailFitTest {
     @Test fun crowdedSidesFanSoWalkersKeepALane() {
         val f = railFit(360f, 46f, 4f, 8f, 3, 2, 3)
         assertTrue(f.step < 50f && f.step >= 46f * 0.45f)
+        assertTrue(f.restStep < f.step)
         assertFalse(f.named)
         assertTrue(f.pace)
     }

@@ -1,6 +1,8 @@
 package net.suderman.june
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -59,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import org.json.JSONObject
 
@@ -91,19 +95,22 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
             // Where each fits, as board.mjs railFit: crowded, the sides fan together, names put away, so each walker
             // keeps a lane; walkers still without one stand side by side in the middle.
             val fit = railFit(maxWidth.value, head.value, 4f, 8f, move.size, walk.size, rest.size)
-            move.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomStart).offset(x = (fit.step * i).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
-            rest.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomEnd).offset(x = -(fit.step * (rest.size - 1 - i)).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
+            // The first in front: each one's mark shows whole and the next one's raised hand goes behind it.
+            move.forEachIndexed { i, h -> Box(Modifier.zIndex(-i.toFloat()).align(Alignment.BottomStart).offset(x = (fit.step * i).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
+            rest.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomEnd).offset(x = -(fit.restStep * (rest.size - 1 - i)).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
             if (walk.isNotEmpty()) {
                 val pace = if (moving && fit.pace) rememberInfiniteTransition(label = "pace") else null
                 walk.forEachIndexed { i, h ->
-                    val tState = pace?.animateFloat(0f, 1f, infiniteRepeatable(tween(5200 + i * 900), RepeatMode.Reverse), label = "walker$i")
+                    val tState = pace?.animateFloat(0f, 2f, infiniteRepeatable(tween(2 * (5200 + i * 900), easing = LinearEasing), RepeatMode.Restart), label = "walker$i")
+                    // There in the first half and back in the second, facing the way it goes.
+                    val right by remember(tState) { derivedStateOf { (tState?.value ?: 1f) < 1f } }
                     val travel = (fit.lane - head.value).coerceAtLeast(0f)
                     val base = if (fit.pace) fit.laneStart + fit.lane * i else fit.walkStart + fit.walkStep * i
                     // Read animated progress inside the offset lambda so pacing updates layout without recomposing.
                     Box(Modifier.align(Alignment.BottomStart).offset {
-                        val xDp = if (fit.pace) base + travel * (tState?.value ?: 0.5f) else base
+                        val xDp = if (fit.pace) base + travel * (tState?.value?.let { FastOutSlowInEasing.transform(if (it < 1f) it else 2f - it) } ?: 0.5f) else base
                         IntOffset(xDp.dp.toPx().roundToInt(), 0)
-                    }) { RailHead(h, colours, head, onPick, fit.walkNamed) }
+                    }) { RailHead(h, colours, head, onPick, fit.walkNamed, if (right) 1 else -1) }
                 }
             }
         }
@@ -112,31 +119,34 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
 }
 
 /** The crew rail's room, as board.mjs railFit (its tests state it), in dp. */
-internal data class RailFit(val step: Float, val named: Boolean, val laneStart: Float, val laneEnd: Float, val lane: Float, val pace: Boolean, val walkStep: Float, val walkStart: Float, val walkNamed: Boolean)
+internal data class RailFit(val step: Float, val restStep: Float, val named: Boolean, val laneStart: Float, val laneEnd: Float, val lane: Float, val pace: Boolean, val walkStep: Float, val walkStart: Float, val walkNamed: Boolean)
 
 internal fun railFit(width: Float, head: Float, gap: Float, margin: Float, move: Int, walk: Int, rest: Int): RailFit {
     val full = head + gap
     val roomy = maxOf(full, head * 1.6f)
     fun side(n: Int, step: Float) = if (n > 0) head + (n - 1) * step else 0f
     val walkers = walk * roomy
-    val fanned = maxOf(0, move - 1) + maxOf(0, rest - 1)
+    // The resting ones closest: the waiting ones hold a hand up beside them.
+    val fanned = 1.4f * maxOf(0, move - 1) + maxOf(0, rest - 1)
     var step = full
-    if (fanned > 0 && side(move, full) + side(rest, full) + walkers + 2 * margin > width) {
+    var restStep = full
+    if (fanned > 0f && side(move, full) + side(rest, full) + walkers + 2 * margin > width) {
         val room = width - walkers - 2 * margin - (if (move > 0) head else 0f) - (if (rest > 0) head else 0f)
-        step = maxOf(head * 0.45f, minOf(full, room / fanned))
+        restStep = maxOf(head * 0.45f, minOf(full, room / fanned))
+        step = maxOf(head * 0.45f, minOf(full, 1.4f * room / fanned))
     }
     val laneStart = side(move, step) + if (move > 0) margin else 0f
-    val laneEnd = width - side(rest, step) - if (rest > 0) margin else 0f
+    val laneEnd = width - side(rest, restStep) - if (rest > 0) margin else 0f
     val span = maxOf(0f, laneEnd - laneStart)
     val lane = if (walk > 0) span / walk else 0f
     val pace = walk > 0 && lane >= full
     val walkStep = if (pace) lane else maxOf(head * 0.45f, if (walk > 1) minOf(full, (span - head) / (walk - 1)) else full)
     val group = if (walk > 0) head + (walk - 1) * walkStep else 0f
-    return RailFit(step, step >= full, laneStart, laneEnd, lane, pace, walkStep, if (pace) laneStart else laneStart + (span - group) / 2, (if (pace) lane else walkStep) >= roomy)
+    return RailFit(step, restStep, step >= full && restStep >= full, laneStart, laneEnd, lane, pace, walkStep, if (pace) laneStart else laneStart + (span - group) / 2, (if (pace) lane else walkStep) >= roomy)
 }
 
 @Composable
-private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true) {
+private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true, facing: Int = -1) {
     val p = LocalPalette.current
     val mood = h.optString("mood")
     val mark = h.optString("mark")
@@ -144,7 +154,7 @@ private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONOb
         Modifier.width(width).semantics { role = Role.Button }.clickable { onPick(h) }.padding(bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood)
+        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood, facing = facing)
         Text(
             if (named) h.optString("name") else "", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = if (mood == "rest") p.muted else p.pageInk, fontWeight = if (mood == "alert") FontWeight.Bold else FontWeight.Medium),
             maxLines = 1, overflow = TextOverflow.Ellipsis,

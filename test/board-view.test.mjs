@@ -939,6 +939,7 @@ test("the crew rail fans its sides together when crowded so walkers keep a lane,
 	assert.deepEqual([roomy.step, roomy.named, roomy.pace, roomy.walkNamed], [50, true, true, true], "room for all: a head and a gap each, walkers pacing");
 	const crowded = railFit({ width: 360, head: 46, gap: 4, move: 3, walk: 2, rest: 3 });
 	assert.ok(crowded.step < 50 && crowded.step >= 46 * 0.45, "three either side fan together");
+	assert.ok(crowded.restStep < crowded.step, "the resting ones closest: the waiting ones hold a hand up");
 	assert.equal(crowded.named, false, "fanned, their names go");
 	assert.equal(crowded.pace, true, "so the two walkers each keep a lane");
 	assert.ok(crowded.lane >= 46 * 1.6 && crowded.walkNamed, "with room for their names");

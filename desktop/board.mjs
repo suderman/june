@@ -1762,29 +1762,31 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
  * The crew rail's room (FloorRail.qml, the phone's Floor.kt FloorRail): MOVE heads waiting at the left, WALK pacing the
  * middle, REST at the right, each HEAD wide with GAP between and MARGIN either side of the walkers. With room for all,
  * each side steps a head and a gap. Crowded (Jon, 2026-12-11: three either side and two patrolling sat on each other),
- * the sides fan together first, down to under half a head a step, their names put away, so each walker keeps a lane
+ * the sides fan together first, down to under half a head a step, the resting ones closest, since the waiting ones hold a
+ * hand up beside them (Jon, 2026-12-29), their names put away, so each walker keeps a lane
  * with room for its name (1.6 heads); a walker's name shows only with that room; walkers whose lanes are still
- * narrower than a head and a gap stand side by side, centred, rather than pace into each other. Returns { step, named, laneStart, laneEnd, lane, pace, walkStep, walkStart, walkNamed }.
+ * narrower than a head and a gap stand side by side, centred, rather than pace into each other. Returns { step, restStep, named, laneStart, laneEnd, lane, pace, walkStep, walkStart, walkNamed }.
  */
 export function railFit({ width, head, gap, margin = 8, move = 0, walk = 0, rest = 0 }) {
 	const full = head + gap;
 	const roomy = Math.max(full, head * 1.6);
 	const side = (n, step) => (n > 0 ? head + (n - 1) * step : 0);
 	const walkers = walk * roomy;
-	const fanned = Math.max(0, move - 1) + Math.max(0, rest - 1);
-	let step = full;
+	const fanned = 1.4 * Math.max(0, move - 1) + Math.max(0, rest - 1);
+	let step = full, restStep = full;
 	if (fanned > 0 && side(move, full) + side(rest, full) + walkers + 2 * margin > width) {
 		const room = width - walkers - 2 * margin - (move > 0 ? head : 0) - (rest > 0 ? head : 0);
-		step = Math.max(head * 0.45, Math.min(full, room / fanned));
+		restStep = Math.max(head * 0.45, Math.min(full, room / fanned));
+		step = Math.max(head * 0.45, Math.min(full, (1.4 * room) / fanned));
 	}
 	const laneStart = side(move, step) + (move > 0 ? margin : 0);
-	const laneEnd = width - side(rest, step) - (rest > 0 ? margin : 0);
+	const laneEnd = width - side(rest, restStep) - (rest > 0 ? margin : 0);
 	const span = Math.max(0, laneEnd - laneStart);
 	const lane = walk > 0 ? span / walk : 0;
 	const pace = walk > 0 && lane >= full;
 	const walkStep = pace ? lane : Math.max(head * 0.45, walk > 1 ? Math.min(full, (span - head) / (walk - 1)) : full);
 	const group = walk > 0 ? head + (walk - 1) * walkStep : 0;
-	return { step, named: step >= full, laneStart, laneEnd, lane, pace, walkStep, walkStart: pace ? laneStart : laneStart + (span - group) / 2, walkNamed: (pace ? lane : walkStep) >= roomy };
+	return { step, restStep, named: step >= full && restStep >= full, laneStart, laneEnd, lane, pace, walkStep, walkStart: pace ? laneStart : laneStart + (span - group) / 2, walkNamed: (pace ? lane : walkStep) >= roomy };
 }
 
 /**

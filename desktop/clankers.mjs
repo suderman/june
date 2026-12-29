@@ -56,7 +56,12 @@ export function readClankers(manifest, base) {
 			harnesses[name][state] = { url: base + file, size, facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body, glass: geometry.glass ?? null, disc: geometry.disc ?? null };
 		}
 	}
-	return { harnesses };
+	const out = { harnesses };
+	if (c.small && typeof c.small === "object") {
+		out.small = {};
+		for (const name of Object.keys(c.small)) if (typeof c.small[name] === "string") out.small[name] = base + c.small[name];
+	}
+	return out;
 }
 
 /** Merge each harness's states in priority order, keeping the winning image's metadata. */
@@ -66,7 +71,22 @@ export function mergeClankers(sets) {
 	const harnesses = {};
 	for (const set of present.slice().reverse())
 		for (const name of Object.keys(set.harnesses)) harnesses[name] = Object.assign({}, harnesses[name] ?? {}, set.harnesses[name]);
-	return { harnesses };
+	const out = { harnesses };
+	for (const set of present.slice().reverse()) if (set.small) out.small = Object.assign({}, out.small ?? {}, set.small);
+	return out;
+}
+
+/**
+ * The small clanker for the boards and rails (Clanker.qml, the phone's Clankers.kt), painted like the ones in the comic: its
+ * file for a HARNESS at "work", "alert" (it wants the user: a hand up) or "rest" (its shutter down, its light low), with its arms or
+ * without, facing left or right (FACING under or over 0). Each way has its own picture, since a mirrored one would have the
+ * mark on its chest backwards. "" where no set has them, and the client draws its own.
+ */
+export function smallClanker(clankers, harness, mood, arms, facing) {
+	const small = clankers?.small;
+	const at = small?.[harnessName(harness)] ?? small?.[GENERIC.name];
+	if (!at) return "";
+	return `${at}-${mood === "alert" || mood === "rest" ? mood : "work"}${arms ? "-arms" : ""}-${facing > 0 ? "right" : "left"}.webp`;
 }
 
 /**

@@ -31,7 +31,6 @@ Item {
   // left of the resting ones, and whether they pace or stand.
   readonly property var fit: Board.railFit({ width: width - 4, head: size, gap: gap, margin: 16, move: (heads.move ?? []).length, walk: walk.length, rest: (heads.rest ?? []).length })
   readonly property real laneStart: fit.laneStart + 2
-  readonly property real laneEnd: fit.laneEnd + 2 - size
 
   // The rule under it, as the desk's keys and June's rail have theirs.
   Rectangle { x: 0; y: rail.height - height; width: rail.width; height: Theme.consoleStyle ? 1 : 2; color: Theme.consoleStyle ? Theme.edge : Theme.rule }
@@ -39,7 +38,7 @@ Item {
   component Head: Item {
     id: head
     property var spec
-    property int facing: 1
+    property int facing: -1
     // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
     readonly property real bob: {
       if (!rail.moving || !spec || spec.mood === "rest") return 0;
@@ -67,7 +66,7 @@ Item {
       mark: head.spec.mark ?? ""
       markColor: head.spec.mark === "?" ? Theme.accent : Theme.tone("TODO")
       facing: head.facing
-      claws: true
+      claws: false
     }
     Words {
       id: label
@@ -87,13 +86,14 @@ Item {
     id: moveRow
     x: 2; y: rail.ground - rail.size - 4
     spacing: rail.fit.named ? rail.gap : rail.fit.step - rail.size
-    Repeater { model: rail.heads.move ?? []; delegate: Head { required property var modelData; spec: modelData; named: rail.fit.named } }
+    // Fanned, the first stands in front: each one's mark shows whole and the next one's raised hand goes behind it.
+    Repeater { model: rail.heads.move ?? []; delegate: Head { required property var modelData; required property int index; z: -index; spec: modelData; named: rail.fit.named } }
   }
   Row {
     id: restRow
     anchors.right: parent.right; anchors.rightMargin: 2
     y: rail.ground - rail.size - 4
-    spacing: rail.fit.named ? rail.gap : rail.fit.step - rail.size
+    spacing: rail.fit.named ? rail.gap : rail.fit.restStep - rail.size
     Repeater { model: rail.heads.rest ?? []; delegate: Head { required property var modelData; spec: modelData; named: rail.fit.named } }
   }
   // Each walker has its own lane, so two never cross: the middle split evenly, the walker pacing its share; with lanes
@@ -105,10 +105,8 @@ Item {
       required property var modelData
       required property int index
       spec: modelData
-      readonly property real span: Math.max(0, rail.laneEnd - rail.laneStart)
-      readonly property real laneWidth: rail.walk.length > 0 ? span / rail.walk.length : 0
-      readonly property real from: rail.laneStart + index * laneWidth
-      readonly property real to: from + Math.max(0, laneWidth - rail.size - 8)
+      readonly property real from: rail.laneStart + index * rail.fit.lane
+      readonly property real to: from + Math.max(0, rail.fit.lane - rail.size - 8)
       readonly property real legMs: 9000 + walker.index * 2300
       property real walkMs: 0
       readonly property bool pacing: rail.moving && rail.fit.pace && walker.to > walker.from
@@ -119,7 +117,7 @@ Item {
       named: rail.fit.walkNamed
       x: rail.fit.pace ? from + (to - from) * t : 2 + rail.fit.walkStart + index * rail.fit.walkStep
       y: rail.ground - rail.size - 4
-      facing: !pacing || phase < legMs ? 1 : -1
+      facing: pacing && phase < legMs ? 1 : -1
       Connections {
         target: rail
         function onClockMsChanged() {

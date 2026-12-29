@@ -1,9 +1,11 @@
-// A placeholder clanker, until the art lands (see the clanker threads in art.org): a round hovering body with one
+// A small clanker, for the boards and rails: the set's painted one, which turns round to face the way it goes (clankers.mjs
+// smallClanker), or, where no set has one, drawn here: a round hovering body with one
 // large eye in its harness's colour, two claws, an antenna and a hover glow, drawn on a 64-unit square. A mark in its
 // corner says what it needs: "!" blocked, "?" asking, "new" for review. At rest (`mood`) its lid is down. In neon it is
 // drawn in its harness's light on a dark body; the console has no art, only a glyph that follows its mood.
 import QtQuick
 import "board.mjs" as Board
+import "clankers.mjs" as Clankers
 
 Item {
   id: clanker
@@ -15,8 +17,12 @@ Item {
   property color markColor: "#b3311f"
   property bool claws: true
   property real size: 40
-  // Horizontal gaze direction: 1 looks right, -1 looks left.
-  property int facing: 1
+  // The way it faces: 1 right, -1 left.
+  property int facing: -1
+  // It turns on the spot rather than flipping over at once.
+  property real turn: facing
+  Behavior on turn { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 260; easing.type: Easing.InOutSine } }
+  readonly property string painted: Theme.consoleStyle ? "" : Clankers.smallClanker(Theme.clankers, harness, mark !== "" ? "alert" : mood, claws, turn)
 
   width: size
   height: size
@@ -30,9 +36,19 @@ Item {
     font.family: "monospace"; font.pixelSize: 11; font.bold: true
     color: clanker.mood === "alert" ? clanker.markColor : clanker.mood === "rest" ? Theme.muted : Theme.pageInk
   }
+  Image {
+    id: art
+    visible: !Theme.consoleStyle && status === Image.Ready
+    anchors.fill: parent
+    source: clanker.painted
+    // Read at twice the pixels it is shown at, which halve cleanly; shrunk from its full size it came out soft.
+    sourceSize.width: Math.round(clanker.size * 2 * Screen.devicePixelRatio)
+    smooth: true
+    transform: Scale { origin.x: art.width / 2; xScale: Math.max(0.2, Math.abs(clanker.turn)) }
+  }
   Canvas {
     id: canvas
-    visible: !Theme.consoleStyle
+    visible: !Theme.consoleStyle && !art.visible
     // Drawn at twice its size and shown at half: the canvas keeps whole-number pixel ratios, so on a display scaled
     // by 1.33 its art was stretched and soft (Jon, 2026-12-10); shrinking a sharper drawing keeps it crisp.
     width: clanker.width * 2
