@@ -721,6 +721,7 @@ FocusScope {
     clankers: talk.clankers
     hour: talk.hour
     moment: talk.then
+    said: beat === null ? 0 : Talk.saidAt(beat)
     sun: talk.sun
     weather: talk.weather
     working: talk.working

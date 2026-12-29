@@ -301,6 +301,80 @@ export const GAGS = {
 		{ pose: "content-holding-mug", shot: "waist", s: 2.6, cut: "blink" },
 		{ pose: "smug-eyes-closed-grin-front", shot: "close", s: 2.4, cut: "blink" },
 	] },
+	// Found asleep at her post in the morning, by whoever is up first. Coffee is offered at once.
+	morning: { early: true, late: true, steps: [
+		{ pose: "idle-attentive", shot: "close", s: 4.6, cut: "blink", eyes: "shut", nod: 1, mark: "sleep" },
+		{ pose: "surprised-startled-front", shot: "close", s: 1.2, cut: "snap", mark: "bang" },
+		{ pose: "warm-standing-small-wave-front", shot: "full", s: 3, cut: "snap" },
+		{ pose: "gentle-offering-mug-front", shot: "waist", s: 4.4, cut: "blink" },
+		{ pose: "wry-playful-wink-front", shot: "close", s: 2, cut: "blink" },
+	] },
+	// Disco, by somebody who has only read about it.
+	disco: { steps: [
+		{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 1.8, cut: "blink", move: "groove", mark: "note" },
+		{ pose: "idle-disco-point-front", shot: "waist", s: 1.8, cut: "snap", move: "groove" },
+		{ pose: "idle-twirls-front", shot: "waist", s: 1.8, cut: "snap", move: "sway", mark: "note" },
+		{ pose: "idle-disco-point-front", shot: "close", s: 1.8, cut: "snap", mark: "sparkle" },
+		{ pose: "idle-dances-badly-front", shot: "waist", s: 3, cut: "snap", move: "groove", mark: "note" },
+		{ pose: "confused-standing-hand-at-head", shot: "waist", s: 2.4, cut: "blink" },
+	] },
+	// She is extremely cool, for about eight seconds.
+	cool: { steps: [
+		{ pose: "idle-too-cool-shades-front", shot: "waist", s: 3.4, cut: "snap" },
+		{ pose: "idle-too-cool-shades-front", shot: "close", s: 2.8, cut: "same", mark: "sparkle" },
+		{ pose: "wry-playful-wink-front", shot: "close", s: 1.8, cut: "blink" },
+		{ pose: "laughing-soft-chuckle-front", shot: "anchor", s: 2.4, cut: "snap", move: "giggle" },
+	] },
+	// The duck has heard the whole problem and has nothing to add.
+	consult: { steps: [
+		{ pose: "confused-puzzled-front", shot: "anchor", s: 2, cut: "blink", mark: "dots" },
+		{ pose: "idle-consults-duck-left", shot: "waist", s: 4.6, cut: "blink" },
+		{ pose: "idle-consults-duck-left", shot: "close", s: 2.4, cut: "same", mark: "dots" },
+		{ pose: "surprised-hands-up-front", shot: "anchor", s: 1.4, cut: "snap", mark: "bulb" },
+		{ pose: "working-writing-notes-front", shot: "waist", s: 3.4, cut: "snap" },
+	] },
+	// On the case. The case is you.
+	detective: { steps: [
+		{ pose: "skeptical-raised-eyebrow", shot: "anchor", s: 1.8, cut: "blink" },
+		{ pose: "idle-magnifying-glass-front", shot: "waist", s: 2.8, cut: "blink" },
+		{ pose: "idle-magnifying-glass-front", shot: "close", s: 3, cut: "same", mark: "what" },
+		{ pose: "wry-knowing-smile-front", shot: "anchor", s: 2.4, cut: "blink" },
+	] },
+	// Lunch, interrupted.
+	noodles: { steps: [
+		{ pose: "idle-slurps-noodles-front", shot: "waist", s: 3.6, cut: "blink" },
+		{ pose: "idle-slurps-noodles-front", shot: "close", s: 2, cut: "same", mark: "bang" },
+		{ pose: "bashful-shy-smile-front", shot: "anchor", s: 2.4, cut: "blink", mark: "sweat" },
+	] },
+	// It gets bigger than she planned.
+	gum: { steps: [
+		{ pose: "idle-attentive-neutral-front", shot: "anchor", s: 1.8, cut: "blink" },
+		{ pose: "idle-bubblegum-front", shot: "waist", s: 2.8, cut: "snap" },
+		{ pose: "idle-bubblegum-front", shot: "close", s: 1.8, cut: "same", move: "tremble" },
+		{ pose: "surprised-startled-front", shot: "close", s: 1.2, cut: "snap", mark: "bang" },
+		{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.8, cut: "blink" },
+	] },
+	// Wrapped up warm, and not available for comment.
+	burrito: { steps: [
+		{ pose: "idle-attentive", shot: "anchor", s: 1.8, cut: "blink", eyes: "half" },
+		{ pose: "idle-blanket-burrito-front", shot: "waist", s: 5, cut: "blink" },
+		{ pose: "idle-blanket-burrito-front", shot: "anchor", s: 4, cut: "same", mark: "heart" },
+	] },
+	// A party of one. She is not sure it is going well.
+	party: { steps: [
+		{ pose: "idle-party-hat-front", shot: "waist", s: 3.2, cut: "snap", mark: "dots" },
+		{ pose: "idle-party-hat-front", shot: "close", s: 2.4, cut: "same" },
+		{ pose: "cheering-standing-arms-up", shot: "full", s: 2, cut: "snap", mark: "note" },
+		{ pose: "idle-party-hat-front", shot: "close", s: 2.2, cut: "snap" },
+	] },
+	// The sweeping was going well until the second verse.
+	ballad: { steps: [
+		{ pose: "curious-listening-earcup-front", shot: "anchor", s: 1.8, cut: "blink" },
+		{ pose: "idle-broom-solo-front", shot: "waist", s: 3.8, cut: "snap", move: "sway", mark: "note" },
+		{ pose: "idle-broom-solo-front", shot: "close", s: 2.8, cut: "same", move: "sway", mark: "heart" },
+		{ pose: "surprised-startled-front", shot: "close", s: 1.2, cut: "snap", mark: "bang" },
+		{ pose: "idle-feather-duster-left", shot: "waist", s: 3, cut: "snap" },
+	] },
 	// Five minutes with her cheek on her hand. It was not five minutes.
 	nap: { late: true, steps: [
 		{ pose: "idle-attentive", shot: "anchor", s: 2.2, cut: "blink", eyes: "half", nod: 0.35 },
@@ -522,7 +596,9 @@ export function nextGag(poses, done, roll, hour, quiet) {
 	const gags = able(GAGS), fidgets = able(FIDGETS), last = done.length > 0 ? done[done.length - 1] : "";
 	const wasGag = Boolean(GAGS[last]) && fidgets.length > 0, all = wasGag || gags.length === 0 ? fidgets : gags;
 	const sleepy = !wasGag && (isLate(hour) || quiet > 1800);
-	const late = gags.filter((name) => GAGS[name].late && done.slice(-3).indexOf(name) < 0);
+	// The first thing seen in the morning, after a night with nobody about.
+	if (!wasGag && hour >= 5 && hour < 11 && quiet > 3 * 3600 && gags.indexOf("morning") >= 0 && done.indexOf("morning") < 0) return "morning";
+	const late = gags.filter((name) => GAGS[name].late && !GAGS[name].early && done.slice(-3).indexOf(name) < 0);
 	if (sleepy && late.length > 0 && roll < 1 / 3) return late[Math.floor(roll * 3 * late.length)];
 	const open = all.filter((name) => !(GAGS[name] && GAGS[name].late));
 	if (open.length === 0) return "";

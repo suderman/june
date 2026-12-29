@@ -64,3 +64,9 @@ When nails was re-staged with seed 115501 on 2026-11-09, =run masks --force= seg
 
 ** A wrong-metal buckle needs a mask and flat colour
 =skeptical-standing-raised-eyebrow='s silver buckle came out pale champagne with the plain =belt-hardware= target, because near-grey metal hits the saturation cap. A step with ="segment": "belt buckle"=, =hueKeep: 0= and =satKeep: 0= found it without coordinates and gave the library's gold (2026-11-09).
+
+** Teal shadows sit in the darks, not in a garment
+A measure of the whole library on 2026-12-29 found cool dark pixels in belts, headsets and even hair shadows, up to 13% of a figure, where the canonical sheet has a warm charcoal. No garment mask covers them. Nothing else on June is a cold dark, so moving hue 130 to 262, value under about 0.5, to =#332A2C= at its own brightness fixed them without a mask. Applied to the finished WebP and to its =cels/= patches, it changed no other pixel. Leave out props that are meant to be blue-black, such as the laptop. Staged for approval, not promoted.
+
+** The watch and the bracelets are canon
+The sheet shows a black watch and a thin gold bracelet. Do not "correct" the few poses that have them.

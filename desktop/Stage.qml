@@ -23,6 +23,8 @@ Item {
   property real hour: 10
   // The moment she is in, for the season, and the sun's times that day (light.mjs sunFor) where the daemon says where home is.
   property real moment: 0
+  // When the line on the stage was said, for how long nobody has spoken.
+  property real said: 0
   property var sun: null
   // The weather and season outside her window, when the daemon says.
   property var weather: null
@@ -152,7 +154,7 @@ Item {
   }
   /** Begin a routine by NAME, or whichever comes next. */
   function routine(name) {
-    const next = name || Direct.nextGag(poses, done, Math.random(), hour, time - idleFrom);
+    const next = name || Direct.nextGag(poses, done, Math.random(), hour, said > 0 ? (Date.now() - said) / 1000 : time - idleFrom);
     if (next === "" || Direct.stepsOf(next).length === 0) { gagAt = time + 60; return; }
     if (Direct.GAGS[next] || Direct.FIDGETS[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
     for (const s of Direct.stepsOf(next)) figure.hold(s.pose);

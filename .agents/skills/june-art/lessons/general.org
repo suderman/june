@@ -30,3 +30,15 @@ The panel proof's =whole_figure= tests the figure rectangle against the art clip
 
 ** Check the prop on both sides of the dialogue
 Tall batch 2's wave 111403 and mug toast 111504 both fit wholly inside their 820 px long panels, but right-side placement put the defining wave or mug entirely behind the balloons. Left-side placement showed them. Their 390 px short panels still showed fingers or the mug top, while balloons covered the palm or mug base. A readable face and intact figure bounds do not prove a prop-bearing performance survives the layout.
+
+** Check that a stored source is still the live drawing
+On 2026-12-29 eight sources in =source/= were not the drawing in production: =working-typing-laptop=, =determined-hands-on-hips=, =curious-standing-finger-at-lip=, =curious-head-tilt-front=, =explaining-standing-clipboard-front=, =indignant-huffy-front=, =determined-ready-front= and =smug-chin-on-hand-left=. Finishing two of them again from source gave June a different picture under the same name, and the tool reported success. Before re-finishing an existing pose, lay the flattened source beside the live WebP and stop if they differ.
+
+** Ingest replaces the source's face box
+=june-art ingest= writes =source/NAME.json= itself, so a =faceBox= put there beforehand is lost and =colours= then fails with "no recorded face box". Write the measured box into that file after ingest.
+
+** Give goofy poses their own activity
+A comic pose with only an expression can answer a real message: the picker saw a yawn as an ordinary exasperated face. Poses for the living comic's routines carry =activity: idling=, which only =desktop/direct.mjs= uses.
+
+** Ask for the figure and the headroom outright
+"Modest natural bust like the reference" still drew fuller figures than the canonical sheet in batch 1 on 2026-12-29. "Slim straight torso, small flat natural chest like the reference, loose comfortable blouse", with =tight clothes, shaded chest= among the negatives, came back close to the sheet in every seed. "Whole head and headset well inside the picture" on a 1088x1408 canvas ended the cut-off crowns.

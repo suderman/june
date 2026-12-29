@@ -46,20 +46,22 @@ test("routines take turns, she nods off when it is late, and only with the drawi
 	const seen = new Set();
 	let dice = 7;
 	const roll = () => (dice = (Math.imul(dice, 1103515245) + 12345) & 0x7fffffff) / 0x80000000;
-	for (let i = 0; i < 400; i++) {
+	for (let i = 0; i < 1200; i++) {
 		const next = Direct.nextGag(all, done, roll(), 14, 60);
 		assert.ok(next && next !== "doze" && !done.slice(-12).includes(next), `${next} after ${done}`);
 		if (done.length > 0) assert.notEqual(Boolean(Direct.GAGS[next]), Boolean(Direct.GAGS[done[done.length - 1]]), "a fidget and a routine by turns");
 		done = done.concat(next).slice(-Direct.REMEMBERED); seen.add(next);
 	}
 	const missed = Object.keys({ ...Direct.GAGS, ...Direct.FIDGETS }).filter((name) => !seen.has(name));
-	assert.deepEqual(missed, ["doze", "nap", "snore"], "all but her naps come round by day");
+	assert.deepEqual(missed, ["doze", "morning", "nap", "snore"], "all but her naps come round by day");
 	assert.deepEqual([0, 2, 3].map((at) => Direct.asleepAt("doze", at)), [true, true, false]);
 	assert.deepEqual([0, 1, 2].map((at) => Direct.asleepAt("nap", at)), [true, true, false]);
 	assert.equal(Direct.asleepAt("glance", 0), false);
 	assert.equal(Direct.nextGag(all, [], 0.1, 23, 60), "doze");
 	assert.equal(Direct.nextGag(all, [], 0.1, 14, 4000), "doze", "or it has been quiet for long");
 	assert.notEqual(Direct.nextGag(all, ["doze", "glance"], 0.1, 23, 60), "doze", "never twice running");
+	assert.equal(Direct.nextGag(all, [], 0.9, 7, 6 * 3600), "morning", "she is found asleep by whoever is up first");
+	for (const [done, hour, quiet] of [[["morning", "glance"], 7, 6 * 3600], [[], 7, 60], [[], 14, 6 * 3600]]) assert.notEqual(Direct.nextGag(all, done, 0.9, hour, quiet), "morning", "once, early, and after a night alone");
 	assert.equal(Direct.nextGag({}, [], 0.5, 14, 0), "");
 });
 

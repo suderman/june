@@ -488,7 +488,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
             while (true) {
                 delay((lull(hour()) * wait * 1000).toLong()); wait = 1.0
                 while (acting.gag.isNotEmpty()) delay(500)
-                if (perform(JSONObject().put("done", JSONArray(did)).put("roll", Math.random()).put("hour", hour()).put("quiet", (System.currentTimeMillis() - from) / 1000))) {
+                if (perform(JSONObject().put("done", JSONArray(did)).put("roll", Math.random()).put("hour", hour()).put("quiet", (System.currentTimeMillis() - scene.optLong("said", from).coerceAtMost(from)) / 1000))) {
                     did.add(acting.gag); if (did.size > 24) did.removeAt(0)
                     while (acting.gag.isNotEmpty()) delay(300)
                 }
