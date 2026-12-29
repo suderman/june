@@ -136,6 +136,7 @@ ShellRoot {
   property bool liveEnabled: true
   // The comic strip, or the console style for when June should look professional (a client meeting).
   property string look: "comic"
+  function flipLook() { look = look === "console" ? "comic" : "console"; }
   Binding { target: Theme; property: "consoleStyle"; value: root.look === "console" }
 
   // The desktop's say, polled over D-Bus (desktop.mjs): mako's modes, null without mako, and the portal's colour scheme.
@@ -2861,6 +2862,9 @@ ShellRoot {
             forwardMenu: overlayHistory.forwardMenu
             onJump: i => overlayHistory.jump(i)
             onLens: (page, lens) => window.openLens(page, lens)
+            scheme: root.scheme
+            onAppear: to => root.scheme = to
+            onConsoled: root.flipLook()
             onChooseTab: name => {
           overlayTasks.leavePage();
               // From the terminal, a tab only leaves it for that page.

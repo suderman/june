@@ -47,6 +47,11 @@ Item {
     chat: [["chat", "chat"], ["search", "search"], ["page", "plans"], ["settings", "settings"]],
     projects: [["agenda", "agenda"], ["tasks", "tasks"], ["projects", "projects"]],
   })
+  // The look (desktop.mjs SCHEMES) that June's list offers over her pages, "" for none (LookMenu.qml).
+  property string scheme: ""
+  signal appear(string scheme)
+  signal consoled()
+  Component { id: lookMenu; LookMenu { scheme: bar.scheme; onAppear: to => bar.appear(to); onConsoled: bar.consoled() } }
   // The page whose lenses the menu lists, or "" for history.
   property string menuPage: ""
   function openMenu(item, nav) {
@@ -57,6 +62,7 @@ Item {
     historyMenu.alignRight = nav === "forward";
     historyMenu.startAt = -1;
     historyMenu.menuWidth = 320;
+    historyMenu.top = null;
     historyMenu.entries = entries;
     historyMenu.open();
   }
@@ -70,7 +76,8 @@ Item {
     historyMenu.alignRight = false;
     // The page's own lens at the foot, nearest the bar, and the others above it (Jon, 2026-12-11).
     historyMenu.startAt = -1;
-    historyMenu.menuWidth = 180;
+    historyMenu.top = page === "chat" && scheme !== "" ? lookMenu : null;
+    historyMenu.menuWidth = historyMenu.top ? 236 : 180;
     historyMenu.entries = list.map((l, i) => ({ index: i, title: l[1], detail: "" })).reverse();
     historyMenu.open();
     return true;

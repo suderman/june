@@ -2464,6 +2464,78 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
+test("Qt: June's menu has the look over her pages, by keys or clicks, and only a page puts it away", { skip: !qml, timeout: 30000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-look-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	for (const file of ["LookMenu.qml", "HistoryMenu.qml", "SectionBar.qml", "Badge.qml", "Words.qml", "Glide.qml", "scroll.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_look.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 400; height: 500
+  property string scheme: "system"
+  property int flips: 0
+  property int page: -1
+  Item {
+    id: button
+    x: 20; y: 440; width: 40; height: 40
+    HistoryMenu {
+      id: menu
+      menuWidth: 236
+      entries: [{ index: 1, title: "plans", detail: "" }, { index: 0, title: "chat", detail: "" }]
+      onChosen: i => root.page = i
+      top: Component { LookMenu { scheme: root.scheme; onAppear: to => root.scheme = to; onConsoled: root.flips += 1 } }
+    }
+  }
+  TestCase {
+    name: "Look"
+    when: windowShown
+    function test_look() {
+      menu.open();
+      tryCompare(menu, "opened", true);
+      compare(menu.raised, false, "it starts on the page nearest the button");
+      keyClick(Qt.Key_Up); keyClick(Qt.Key_Up);
+      compare(menu.over.at, 1, "over the first page is the console style");
+      keyClick(Qt.Key_Return);
+      compare(root.flips, 1);
+      keyClick(Qt.Key_K);
+      compare(menu.over.at, 0);
+      keyClick(Qt.Key_Right);
+      compare(root.scheme, "light");
+      keyClick(Qt.Key_L);
+      compare(root.scheme, "dark");
+      keyClick(Qt.Key_Left);
+      compare(root.scheme, "light");
+      compare(menu.opened, true, "the look leaves it open");
+      keyClick(Qt.Key_Down); keyClick(Qt.Key_Down);
+      compare(menu.raised, false, "and down again to the pages");
+      keyClick(Qt.Key_Return);
+      compare(root.page, 1);
+      tryCompare(menu, "opened", false);
+      menu.open(); tryCompare(menu, "opened", true);
+      keyClick(Qt.Key_Up); keyClick(Qt.Key_Up); keyClick(Qt.Key_Escape);
+      tryCompare(menu, "opened", false);
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+});
+
 test("Qt recalls earlier replies with Up in an empty reply box and Down back to empty", { skip: !qml, timeout: 30000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));

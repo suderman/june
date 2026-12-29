@@ -258,7 +258,7 @@ fun Tabs(
                 val ink = if (on) palette.pageInk else palette.muted
                 Canvas(Modifier.size(26.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(tab, on, ink, palette.page) } }
                 TabLenses[tab]?.let { lenses ->
-                    LensList(lensTab == tab, lenses, palette, onDismiss = { lensTab = null }) { lens ->
+                    LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, onDismiss = { lensTab = null }) { lens ->
                         lensTab = null
                         onLens?.invoke(when (tab) { Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                     }
@@ -342,7 +342,7 @@ fun TabsRail(
                     val ink = if (on) palette.pageInk else palette.muted
                     Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(tab, on, ink, palette.page) } }
                     TabLenses[tab]?.let { lenses ->
-                        LensList(lensTab == tab, lenses, palette, onDismiss = { lensTab = null }) { lens ->
+                        LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, onDismiss = { lensTab = null }) { lens ->
                             lensTab = null
                             onLens?.invoke(when (tab) { Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                         }
@@ -417,9 +417,27 @@ private val TabLenses by lazy {
     )
 }
 
-/** A tab's lenses, over the tab; put away, it fades at once rather than sinking. */
+/** The look, over June's pages in her tab's list (Jon, 2026-12-29; desktop/LookMenu.qml): the settings' own switches, which leave the list up so the page can be seen changing behind it. */
 @Composable
-private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, palette: Style.Palette, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun Looks(palette: Style.Palette) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val schemes = listOf("", "light", "dark")
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        LensSwitch(if (palette.console) listOf("system", "light", "dark") else listOf("system", "paper", "neon"), schemes.indexOf(StyleChoice.scheme).coerceAtLeast(0)) { i -> StyleChoice.hold(context, schemes[i]) }
+    }
+    Row(
+        Modifier.fillMaxWidth().semantics { role = Role.Checkbox; selected = StyleChoice.console }.clickable { StyleChoice.set(context, !StyleChoice.console) }.padding(horizontal = 18.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("console style", Modifier.weight(1f), color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        if (StyleChoice.console) Text("✓", color = palette.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(palette.rule))
+}
+
+/** A tab's lenses, over the tab, and with LOOKS the look over them; put away, it fades at once rather than sinking. */
+@Composable
+private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, looks: Boolean, palette: Style.Palette, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     shown.targetState = open
     if (!shown.currentState && !shown.targetState) return
@@ -437,7 +455,8 @@ private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, palette:
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
         ) {
             val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-            Column(Modifier.width(168.dp).shadow(8.dp, shape).background(palette.page, shape).clip(shape).padding(vertical = 6.dp)) {
+            Column(Modifier.width(if (looks) 248.dp else 168.dp).shadow(8.dp, shape).background(palette.page, shape).clip(shape).padding(vertical = 6.dp)) {
+                if (looks) androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) { Looks(palette) }
                 // The page's own lens at the foot, nearest the bar, and the others above it (Jon, 2026-12-11).
                 for ((key, name) in lenses.asReversed()) Text(
                     name, color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium,

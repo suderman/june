@@ -867,6 +867,9 @@ FloatingWindow {
       forwardMenu: windowHistory.forwardMenu
       onJump: i => windowHistory.jump(i)
       onLens: (page, lens) => win.openLens(page, lens)
+      scheme: win.shell.scheme
+      onAppear: to => win.shell.scheme = to
+      onConsoled: win.shell.flipLook()
       onChooseTab: name => {
         windowTasks.leavePage();
         // From the terminal, a tab only leaves it for that page.
@@ -1005,6 +1008,9 @@ FloatingWindow {
     forwardMenu: windowHistory.forwardMenu
     onJump: i => windowHistory.jump(i)
     onLens: (page, lens) => win.openLens(page, lens)
+    scheme: win.shell.scheme
+    onAppear: to => win.shell.scheme = to
+    onConsoled: win.shell.flipLook()
     onChooseTab: name => {
       if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
       // Every column shows, so a sheet up on this one goes whether or not it has the keys.
