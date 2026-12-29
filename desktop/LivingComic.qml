@@ -66,6 +66,13 @@ Item {
   }
   // Whether it is on the screen in front of someone, not only shown: a window on another workspace makes no sound.
   property bool insight: true
+  // What may be opened over this page in its window: items, and a workspace of task sheets. One counts where it lies.
+  property var lids: []
+  property var tasks: null
+  function under(item, x, y) {
+    const over = lid => { if (!lid.visible) return false; const at = lid.mapFromItem(item, x, y); return at.x >= 0 && at.y >= 0 && at.x < lid.width && at.y < lid.height; };
+    return covered || lids.some(over) || (tasks?.cards ?? []).some(over);
+  }
   Connections { target: comic.shell; function onSubmitted() { scroll.item?.effect("send", true); } }
   readonly property var marksArt: shell.poses.length > 0 ? shell.poses[0].faceMarks ?? ({}) : ({})
 
@@ -154,7 +161,8 @@ Item {
       onFlag: beat => comic.shell.flag(beat, "")
       onQuote: (beat, text) => comic.shell.flag(beat, text)
       sounds: comic.shell.livingSounds
-      insight: comic.insight && comic.showing
+      insight: comic.insight && comic.showing && !comic.shell.nobody
+      under: comic.under
       hushed: comic.shell.quiet || comic.shell.ear.stage === "recording"
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)

@@ -182,9 +182,10 @@ Item {
           harness: row.beat.harness
           text: row.beat.text
           pixelSize: 19
+          edge: row.saying || row.flagged ? Theme.accent : row.lit ? Theme.noteLine : look.line
+          edgeWidth: row.saying || row.lit || row.flagged ? 3.5 : 2.5
           tail: ({ edge: "left", at: Math.min(h / 2, 27), base: 13, tip: { x: -14, y: Math.min(h / 2, 27) - 2 } })
           Connections { target: slip.edit; function onSelectedTextChanged() { row.host.choose(slip.edit, row.beat); } }
-          Rectangle { visible: row.saying || row.lit || row.flagged; anchors.fill: parent; anchors.margins: -4; color: "transparent"; radius: 8; border.width: 3; border.color: row.saying || row.flagged ? Theme.accent : Theme.noteLine }
         }
       }
     }
@@ -206,6 +207,7 @@ Item {
       sourceComponent: Artifact {
         content: row.beat.artifact
         maxWidth: row.most
+        border.color: row.saying || row.flagged ? Theme.accent : row.lit ? Theme.noteLine : "#b9a4d8"; border.width: row.saying || row.lit || row.flagged ? 3.5 : 1
         onPreview: item => row.host.preview(item)
         onCopyText: text => row.host.copyText(text)
       }

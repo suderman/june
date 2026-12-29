@@ -148,8 +148,11 @@ internal class Clicks(private val context: android.content.Context) {
     private val made = context.assets.list("sounds").orEmpty().associate { file -> file.removeSuffix(".wav") to runCatching { context.assets.openFd("sounds/$file").use { pool.load(it, 1) } }.getOrDefault(0) }
     private fun sound(name: String, volume: Float = 1f) { made[name]?.takeIf { it != 0 }?.let { pool.play(it, volume, volume, 1, 0, 1f) } }
     fun play(name: String) { if (StyleChoice.sounds != "off") sound("tape-$name") }
-    /** One of the effects; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. */
+    /** Whether something lies over June. */
+    var under: () -> Boolean = { false }
+    /** One of the effects, none of them but a message going heard while she is covered; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. */
     fun effect(name: String, answer: Boolean, volume: Float = 1f) {
+        if (name != "send" && under()) return
         if (StyleChoice.sounds != "everything" && !(StyleChoice.sounds == "answers" && answer)) return
         if (manager.mode != android.media.AudioManager.MODE_NORMAL || Dictation.recording) return
         if (notices.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return

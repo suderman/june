@@ -74,6 +74,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -537,9 +539,14 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
     LaunchedEffect(acting.gag) { if (acting.gag.isEmpty() && idling && acted.isNotEmpty()) acting.turn(listening, true, direct(anchored)?.steps()?.first()?.frame) }
     val pokes = remember { floatArrayOf(0f, -100f) }
     val poking = androidx.compose.runtime.rememberCoroutineScope()
+    // Where the finger came down, in the picture, and the bursts still showing: where, when and which in a row.
+    val finger = remember { floatArrayOf(-1f, -1f) }
+    val pows = remember { mutableListOf<FloatArray>() }
     val poke: () -> Unit = {
         acting.sound("poke", true)
         if (acting.time > pokes[1] + Forgiven) pokes[0] = 0f
+        pows.add(floatArrayOf(if (finger[0] < 0) faceX else finger[0], if (finger[0] < 0) faceY else finger[1], acting.time, pokes[0])); if (pows.size > 4) pows.removeAt(0)
+        finger[0] = -1f
         val asleep = acting.asleep
         val n = pokes[0].toInt()
         pokes[1] = acting.time; if (!asleep) pokes[0]++
@@ -637,10 +644,13 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
             Canvas(Modifier.fillMaxSize()) { acting.tick; sign(sign, at[0] * density, at[1] * density, at[2] * density, acting.time - acting.signAt) }
         }
         // Only on her, and only while she has nothing better to do.
+        val pokeX = (faceX - face * 0.9f).toInt(); val pokeY = (faceY - face * 0.9f).toInt().coerceAtLeast(0)
         if (idling && !acting.absent) Box(
-            Modifier.offset { IntOffset((faceX - face * 0.9f).toInt(), (faceY - face * 0.9f).toInt().coerceAtLeast(0)) }.size((face * 1.8f / density).dp, (face * 2.4f / density).dp)
+            Modifier.offset { IntOffset(pokeX, pokeY) }.size((face * 1.8f / density).dp, (face * 2.4f / density).dp)
+                .pointerInput(pokeX, pokeY) { awaitEachGesture { val down = awaitFirstDown(requireUnconsumed = false).position; finger[0] = pokeX + down.x; finger[1] = pokeY + down.y } }
                 .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Poke June", role = Role.Button, onClick = poke),
         )
+        Canvas(Modifier.fillMaxSize()) { acting.tick; with(Pow) { pows.removeAll { !pow(Offset(it[0], it[1]), Pow.size(face / density, it[3].toInt()) * density, it[3].toInt(), acting.time - it[2]) } } }
         val slot = place.getJSONObject("slot")
         if (files.length() > 0 && fresh && june) Shown(
             files, palette, moving, more,
@@ -836,6 +846,9 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val context = androidx.compose.ui.platform.LocalContext.current
     val clicks = remember { Clicks(context) }
     androidx.compose.runtime.DisposableEffect(clicks) { onDispose { clicks.release() } }
+    // A sheet of June's own, a task or something shown lies over her: what she does under it is not heard.
+    val sheets = LocalSheetCover.current
+    val tasks = LocalTaskbar.current
     // A message gone into the outbox, from here or spoken.
     val before = remember { Delivery.kept }
     LaunchedEffect(Delivery.kept) { if (Delivery.kept != before) clicks.effect("send", true) }
@@ -862,6 +875,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // Anything but the present, with nothing over it: what comes then waits.
     var replaying by remember { mutableStateOf(false) }
     val away = !reader.atFoot || sorting || replaying || viewing != null || covered
+    val under = androidx.compose.runtime.rememberUpdatedState(covered || viewing != null)
+    androidx.compose.runtime.SideEffect { clicks.under = { under.value || sheets?.open?.isNotEmpty() == true || tasks.active != null } }
     val nowAway by androidx.compose.runtime.rememberUpdatedState(away)
     // One thing at a time goes to the rules, and what they answer is taken up in that order.
     val order = remember { kotlinx.coroutines.sync.Mutex() }
@@ -1155,6 +1170,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
             if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble(), acting.where.ifEmpty { "study" })?.let(::JSONObject) else null
         }
+        LaunchedEffect(Unit) { if (!Pow.known) decisions.callOrNull("living.pow")?.let { Pow.learn(JSONObject(it)) } }
         LaunchedEffect(Unit) { if (!Habits.known) decisions.callOrNull("living.habits")?.let { Habits.learn(JSONObject(it)) } }
         // The clankers truly at work, on errands behind her; a replay has the room to itself.
         LaunchedEffect(Unit) { link.wantBoards() }
@@ -1568,15 +1584,15 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
             val edge = if (picked) palette.pageInk else if (flagged) palette.accent else if (lit) palette.noteLine else null
             Box(Modifier.weight(1f, fill = false)) {
             when {
-                artifact != null -> Box(Modifier.widthIn(max = most.dp).heightIn(max = 300.dp).then(if (edge != null) Modifier.border(2.5.dp, edge, RoundedCornerShape(8.dp)) else Modifier)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth()) }
+                artifact != null -> Box(Modifier.widthIn(max = most.dp).heightIn(max = 300.dp)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth(), edge) }
                 who == "clanker" -> Row(
                     (if (selects) Modifier else Modifier.combinedClickable(
                         remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Open its task", onLongClickLabel = "What to do with this message",
                         onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) },
-                    ) { if (Flags.answering && flag != null && held.chosen.isEmpty()) return@combinedClickable Flags.toggle(flag); held.choose(""); row.optJSONObject("report")?.let(held.task) }).then(if (edge != null && !flagged) Modifier.border(2.5.dp, edge, RoundedCornerShape(8.dp)) else Modifier), verticalAlignment = Alignment.Bottom,
+                    ) { if (Flags.answering && flag != null && held.chosen.isEmpty()) return@combinedClickable Flags.toggle(flag); held.choose(""); row.optJSONObject("report")?.let(held.task) }), verticalAlignment = Alignment.Bottom,
                 ) {
                     Clanker(row.getJSONObject("crew"), 40f, false, avatar, palette)
-                    Printed(text, row.getJSONObject("crew").getJSONObject("look"), decisions, selects, Modifier.padding(start = 2.dp).weight(1f, fill = false))
+                    Printed(text, row.getJSONObject("crew").getJSONObject("look"), decisions, selects, edge, Modifier.padding(start = 2.dp).weight(1f, fill = false))
                 }
                 else -> Column(
                     Modifier.widthIn(max = most.dp).background(if (his) palette.noteFill else palette.balloon, RoundedCornerShape(16.dp))
@@ -1690,7 +1706,7 @@ private fun Selectable(on: Boolean, modifier: Modifier = Modifier, content: @Com
 
 /** A clanker's report as it prints it, on torn paper sized to its words. */
 @Composable
-private fun Printed(text: String, look: JSONObject, decisions: Decisions, selects: Boolean, modifier: Modifier) {
+private fun Printed(text: String, look: JSONObject, decisions: Decisions, selects: Boolean, edge: Color?, modifier: Modifier) {
     val density = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
     var line by remember { mutableStateOf(0f) }
@@ -1701,7 +1717,7 @@ private fun Printed(text: String, look: JSONObject, decisions: Decisions, select
         val at = sheet
         Box(Modifier.matchParentSize()) {
             if (at == null) Box(Modifier.fillMaxSize().background(Style.color(look.optString("fill")), RoundedCornerShape(6.dp)))
-            else { Outline(at.getString("path"), Style.color(look.optString("fill")), 2.5f, Style.color(look.optString("line"))); at.optJSONObject("paper")?.let { Printout(it, look) } }
+            else { Outline(at.getString("path"), Style.color(look.optString("fill")), if (edge != null) 3.5f else 2.5f, edge ?: Style.color(look.optString("line"))); at.optJSONObject("paper")?.let { Printout(it, look) } }
         }
         Selectable(selects, Modifier.padding(horizontal = 24.dp, vertical = 15.dp)) {
             Text(text, style = TextStyle(fontFamily = Style.robot, fontSize = 20.sp, color = Style.color(look.optString("ink"))), onTextLayout = { line = (it.getLineBottom(0) - it.getLineTop(0)) / density })

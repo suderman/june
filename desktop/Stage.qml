@@ -185,10 +185,13 @@ Item {
   // A poke at her while she idles: she wakes, or minds it more each time.
   property int pokes: 0
   property real pokedAt: -100
-  function poke() {
+  // Where it landed, on the stage: her nose, for a key.
+  property int pows: 0
+  function poke(atX, atY) {
     if (!idling) return;
     sounded("poke", true);
     if (time > pokedAt + Direct.FORGIVEN) pokes = 0;
+    bursts.itemAt(pows++ % bursts.count).land(atX ?? view.faceX, atY ?? view.faceY, pokes, view.face);
     const asleep = Direct.asleepAt(gag, step), name = Direct.pokeOf(pokes, asleep, poses, Math.random());
     pokedAt = time;
     if (!asleep) pokes++;
@@ -515,8 +518,10 @@ Item {
     cursorShape: Qt.PointingHandCursor
     Accessible.role: Accessible.Button; Accessible.name: "Poke June"
     Accessible.onPressAction: stage.poke()
-    onClicked: stage.poke()
+    onClicked: mouse => stage.poke(x + mouse.x, y + mouse.y)
   }
+  // Quick ones overlap.
+  Repeater { id: bursts; model: 4; StagePow { time: stage.time } }
   StageMark {
     sign: stage.sign
     time: stage.time

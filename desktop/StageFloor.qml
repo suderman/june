@@ -12,6 +12,8 @@ Item {
   property var clankers: null
   // Who is on the floor, floor.mjs onFloor.
   property var crew: []
+  // What they are sized by: the picture's height, but no giants in a tall narrow one.
+  readonly property real tall: Math.min(height, width * 1.4)
   property bool on: false
   // How dark the room is, 0 to 1.
   property real dusk: 0
@@ -57,7 +59,7 @@ Item {
       readonly property var who: floor.cast[index] ?? null
       readonly property var at: Floor.sample(modelData.track, floor.t)
       readonly property var art: who ? Clankers.clankerArt(floor.clankers, who.harness, Floor.during(modelData.shows, floor.t)) : null
-      readonly property real wide: modelData.size * floor.height / (art ? art.body[3] : 1)
+      readonly property real wide: modelData.size * floor.tall / (art ? art.body[3] : 1)
       width: wide; height: wide
       x: at[0] * floor.width - width / 2; y: at[1] * floor.height - height / 2
       rotation: at[2] * 180 / Math.PI
@@ -88,7 +90,7 @@ Item {
         Behavior on opacity { NumberAnimation { duration: 140 } }
         x: (parent.width - width) / 2; y: -height * 0.4
         rotation: -parent.rotation - 5
-        font.family: Theme.robot; font.bold: true; font.pixelSize: Math.max(15, floor.height * 0.036)
+        font.family: Theme.robot; font.bold: true; font.pixelSize: Math.max(15, floor.tall * 0.036)
         color: Clankers.clankerLook(one.who ? one.who.harness : "", true).ink
         style: Text.Outline; styleColor: "#0e0b18"
       }
@@ -100,7 +102,7 @@ Item {
       id: prop
       required property var modelData
       readonly property var at: Floor.sample(modelData.track, floor.t)
-      readonly property real unit: modelData.size * floor.height
+      readonly property real unit: modelData.size * floor.tall
       x: at[0] * floor.width; y: at[1] * floor.height
       rotation: at[2] * 180 / Math.PI
       opacity: at[3]

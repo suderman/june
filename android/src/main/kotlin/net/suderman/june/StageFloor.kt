@@ -135,7 +135,7 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             val shown = a.shows.during(time)
             val d = a.art.optJSONObject(shown) ?: continue
             val picture = art[d.getString("url")] ?: continue
-            val wide = a.size * size.height / d.getJSONArray("body").getDouble(3).toFloat()
+            val wide = a.size * minOf(size.height, size.width * 1.4f) / d.getJSONArray("body").getDouble(3).toFloat()
             val x = a.track.value(0, time) * size.width
             val y = a.track.value(1, time) * size.height
             withTransform({
@@ -151,14 +151,14 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             }
             val says = a.sounds.during(time, 1.1f)
             if (says.isNotEmpty()) {
-                val words = measure.measure(says, TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(13f, size.height / density * 0.036f).sp, color = a.ink, shadow = Shadow(Color(0xFF0E0B18), blurRadius = 5f)), softWrap = false, maxLines = 1)
+                val words = measure.measure(says, TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(13f, minOf(size.height, size.width * 1.4f) / density * 0.036f).sp, color = a.ink, shadow = Shadow(Color(0xFF0E0B18), blurRadius = 5f)), softWrap = false, maxLines = 1)
                 withTransform({ translate(x - words.size.width / 2f, y - wide * 0.55f); rotate(-5f, Offset.Zero) }) { drawText(words) }
             }
         }
         for (p in now.props) {
             val seen = p.track.value(3, time)
             if (seen < 0.01f) continue
-            val unit = p.size * size.height
+            val unit = p.size * minOf(size.height, size.width * 1.4f)
             withTransform({ translate(p.track.value(0, time) * size.width, p.track.value(1, time) * size.height); rotate(p.track.value(2, time) * 180 / PI.toFloat(), Offset.Zero) }) {
                 if (p.kind == "paper") {
                     val sheet = Size(unit * 0.8f, unit)
@@ -191,6 +191,43 @@ internal class Sign(spec: JSONObject) {
     val moves: String = spec.getString("moves")
     val balloon: Path = PathParser().parsePathString(spec.getString("balloon")).toPath()
     val parts = spec.getJSONArray("parts").let { list -> List(list.length()) { Part(list.getJSONObject(it)) } }
+}
+
+/** The cartoon burst where a poke lands (desktop/marks.mjs POW, desktop/StagePow.qml). */
+internal object Pow {
+    private const val PARTS = 5
+    private var star = Path()
+    private var core = Path()
+    private var inks = emptyList<Color>()
+    private var dashes = FloatArray(0)
+    private var looks = FloatArray(0)
+    private var rate = 60f
+    val known get() = looks.isNotEmpty()
+    fun learn(spec: JSONObject) {
+        star = PathParser().parsePathString(spec.getString("star")).toPath(); core = PathParser().parsePathString(spec.getString("core")).toPath()
+        inks = spec.getJSONArray("inks").let { list -> List(list.length()) { Style.color(list.getString(it)) } }
+        dashes = spec.getJSONArray("dashes").let { list -> FloatArray(list.length()) { list.getDouble(it).toFloat() } }
+        rate = spec.getDouble("rate").toFloat()
+        looks = spec.getJSONArray("looks").let { list -> FloatArray(list.length() * PARTS) { list.getJSONArray(it / PARTS).getDouble(it % PARTS).toFloat() } }
+    }
+    /** How wide it is over a FACE that size in dp, for the Nth poke in a row (marks.mjs powSize). */
+    fun size(face: Float, n: Int) = (face * 0.6f).coerceIn(56f, 130f) * (1 + 0.12f * n.coerceAtMost(3))
+    /** Draw it with its middle at AT and SIDE wide, T seconds after it landed; false once it is over. */
+    fun DrawScope.pow(at: Offset, side: Float, n: Int, t: Float): Boolean {
+        val i = (t * rate).toInt().coerceAtLeast(0) * PARTS
+        if (i + PARTS > looks.size) return false
+        val alpha = looks[i + 2]
+        withTransform({ translate(at.x, at.y); scale(side / 100, side / 100, Offset.Zero) }) {
+            for (angle in dashes) withTransform({ rotate(angle, Offset.Zero) }) {
+                val from = Offset(looks[i + 3], 0f); val to = Offset(max(looks[i + 3], looks[i + 4]), 0f)
+                drawLine(Color(0xFF1A171E), from, to, 8.6f, StrokeCap.Round, alpha = alpha); drawLine(Color(0xFFFFFCF3), from, to, 5.4f, StrokeCap.Round, alpha = alpha)
+            }
+            withTransform({ rotate(looks[i + 1], Offset.Zero); scale(looks[i], looks[i], Offset.Zero); translate(-50f, -50f) }) {
+                drawPath(star, inks[n.coerceIn(0, inks.size - 1)], alpha); drawPath(star, Color(0xFF1A171E), alpha, Stroke(4f, join = StrokeJoin.Round)); drawPath(core, Color(0xFFFFFCF3), alpha)
+            }
+        }
+        return true
+    }
 }
 
 /** Draw a SIGN whose corner is at (x, y) and that is SIDE wide, T seconds after it came up. */

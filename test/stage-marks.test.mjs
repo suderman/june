@@ -39,3 +39,12 @@ test("June answers a mishap differently each time, and only with drawings she ha
 	assert.equal(new Set(done).size, Object.keys(Direct.REACTIONS).length);
 	assert.equal(Direct.reactionOf({}, [], 0.5), "");
 });
+
+test("a poke's burst pops up at once, flies apart and is gone when it says", () => {
+	assert.match(Marks.POW.star, /^M[-\d. LZ]+$/);
+	assert.ok(Marks.powAt(0.1).scale > Marks.powAt(0).scale && Marks.powAt(0.1).scale > 1, "with a little too much spring");
+	assert.ok(Marks.powAt(Marks.POW.s).alpha < 0.01);
+	for (let t = 0; t <= Marks.POW.s; t += 0.02) { const l = Marks.powAt(t); assert.ok(l.scale > 0 && l.far >= l.near && l.alpha >= 0 && l.alpha <= 1, `at ${t}`); }
+	assert.ok(Marks.powSize(200, 2) > Marks.powSize(200, 0), "each in a row is bigger");
+	assert.ok(Marks.powSize(20, 0) >= 56 && Marks.powSize(900, 9) <= 130 * 1.36 + 1e-9);
+});

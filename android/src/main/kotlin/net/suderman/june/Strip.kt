@@ -586,7 +586,7 @@ private fun ArtifactIcon(name: String, ink: Color = Style.cardInk) {
 
 /** The same bounded card in comic and console looks; the modal reuses the attachment preview. */
 @Composable
-internal fun ArtifactBalloon(artifact: JSONObject, modifier: Modifier = Modifier) {
+internal fun ArtifactBalloon(artifact: JSONObject, modifier: Modifier = Modifier, edge: Color? = null) {
     val source = artifact.optString("text")
     val language = artifact.optString("language", "text")
     val excerpt = artifact.getJSONObject("excerpt")
@@ -594,7 +594,7 @@ internal fun ArtifactBalloon(artifact: JSONObject, modifier: Modifier = Modifier
     val preview = { open(Previewing("artifact", "", if (language == "text") "Copy text" else language, source, artifact.optJSONArray("lines"))) }
     var overflow by remember(source) { mutableStateOf(false) }
     val hiddenLines = source.count { it == '\n' } - excerpt.optString("text").count { it == '\n' }
-    Box(modifier.background(artifactFill, RoundedCornerShape(15.dp)).border(1.dp, Color(0xFFB9A4D8), RoundedCornerShape(15.dp)).padding(3.dp)) {
+    Box(modifier.background(artifactFill, RoundedCornerShape(15.dp)).border(if (edge != null) 2.5.dp else 1.dp, edge ?: Color(0xFFB9A4D8), RoundedCornerShape(15.dp)).padding(3.dp)) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.5.dp, Color(0xFFE8DFD5), RoundedCornerShape(12.dp))) {
             Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 12.dp, end = 2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 if (language == "text") {

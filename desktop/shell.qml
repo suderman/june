@@ -618,6 +618,9 @@ ShellRoot {
   }
   // How much sounds in it, one of sounds.mjs LEVELS.
   property string livingSounds: Sounds.LEVEL
+  // Nobody has touched anything for as long as it takes the screen to lock: she is not on it for anyone to see.
+  readonly property bool nobody: untouched.isIdle
+  IdleMonitor { id: untouched; timeout: 600 }
   function setLivingSounds(level) { livingSounds = Sounds.levelOf(level); keepLiving(); }
   function keepLiving() { livingPrefs.setText(JSON.stringify({ on: livingComic, sounds: livingSounds }) + "\n"); }
   // What the living comic shows above the live view, which holds only the newest entries: the whole of June's today and
@@ -2791,6 +2794,8 @@ ShellRoot {
             shell: root
             showing: visible && root.shown
             covered: overlayFind.visible
+            lids: [terminalOverlay, editorOverlay, juneSheet, preview]
+            tasks: overlayTasks
             Binding { target: root; property: "stageInOverlay"; value: livingTalk.showing }
             visible: root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
             // June has the column from edge to edge, and what was said keeps the strip's own margins.

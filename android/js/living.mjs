@@ -253,6 +253,8 @@ export function living(art) {
 		},
 		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
 		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },
+		/** The burst where a poke lands (marks.mjs POW), its look sampled sixty times a second, which Pow (StageFloor.kt) plays by itself. */
+		pow() { return Object.assign({ rate: 60, looks: Array.from({ length: Math.ceil(marks.POW.s * 60) + 1 }, (_, i) => { const l = marks.powAt(i / 60); return [l.scale, l.turn, l.alpha, l.near, l.far]; }) }, marks.POW); },
 		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
 		onFloor(agents, current) { return floor.onFloor(agents, current); },
 		/** The next errand on the floor behind her, for CREW as onFloor has it: its tracks, the drawings and shapes it takes, and the wait after it. */

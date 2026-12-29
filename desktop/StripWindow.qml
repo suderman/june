@@ -720,6 +720,8 @@ FloatingWindow {
       voiced: showing && !win.shell.stageInOverlay
       insight: win.shell.windowVisible && !win.shell.stageInOverlay
       covered: juneFind.visible
+      lids: [windowTerminal, windowEditor, juneSheet, preview]
+      tasks: windowTasks
       Binding { target: win.shell; property: "stageInWindow"; value: living.showing }
       visible: win.shell.livingShown && (win.layout.columns || win.tab === "chat")
       // June has the column from edge to edge, and what was said keeps the strip's own margins.

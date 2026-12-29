@@ -19,6 +19,9 @@ Item {
   property real drawWidth: 0
   property int pixelSize: 24
   property var tail: null
+  // Its one outline: its harness's, unless whoever shows it has something to say with it.
+  property color edge: look.line
+  property real edgeWidth: 2.5
   // Its text, for whoever offers to copy a selection.
   readonly property alias edit: words
   readonly property var look: Clankers.clankerLook(harness, Theme.neon)
@@ -40,8 +43,8 @@ Item {
     height: balloon.drawnH
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
-      strokeColor: balloon.look.line
-      strokeWidth: 2.5
+      strokeColor: balloon.edge
+      strokeWidth: balloon.edgeWidth
       fillColor: balloon.look.fill
       joinStyle: ShapePath.MiterJoin
       PathSvg { path: Compose.clankerBalloonPath(balloon.drawnW, balloon.drawnH, balloon.tail) }

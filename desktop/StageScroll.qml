@@ -386,12 +386,15 @@ FocusScope {
   property string sounds: Sounds.LEVEL
   property bool insight: true
   property bool hushed: false
+  // Whether something lies over a point of an item of this page: a terminal, a task, a page of June's own.
+  property var under: (item, x, y) => false
   // The last sound asked for that was let through, for a test to read.
   property string effected: ""
-  /** One of the effects. Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. */
+  /** One of the effects. But for a message going, each is of something seen, so none is heard while her face is covered. Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. */
   function effect(name, answer) {
     const speaking = voice.beat !== "" && voice.seconds() > 0;
     if (!Sounds.may(sounds, answer) || !insight || hushed || (speaking && name !== "slide")) return;
+    if (name !== "send" && (!june.visible || under(june, june.view.faceX, june.view.faceY))) return;
     effected = name;
     clicks.item?.effect(name, speaking ? 0.5 : 1);
   }
@@ -523,7 +526,7 @@ FocusScope {
       // `end` June has the whole page. Nothing rests between the two.
       readonly property real rest: body.height - (sheet.rising ? sheet.held : sheet.goal)
       readonly property real last: Math.max(0, foot.y - rest)
-      readonly property real end: foot.y
+      readonly property real end: foot.y + foot.height - body.height
       // How far a hand pulls before the page goes over to the other.
       readonly property real give: 24
       // June's own place holds on a little to fingers on a trackpad or the screen (Jon, 2026-12-29): it follows with less and
@@ -636,7 +639,9 @@ FocusScope {
         }
       }
       // June's place, live: the whole page, at the foot of the scroll.
-      Item { id: foot; y: column.y + column.height; width: view.width; height: body.height; transform: Translate { y: view.slack } }
+      // Her picture is never much taller than it is wide, or the room in it would be all ceiling: in a tall window what was
+      // last said stands above her.
+      Item { id: foot; y: column.y + column.height; width: view.width; height: Math.min(body.height, Math.round(body.width * 1.6)); transform: Translate { y: view.slack } }
     }
 
     // ---- The sheet: the media controls, and June over the list while she replays something ----
@@ -644,7 +649,7 @@ FocusScope {
       id: sheet
       readonly property real folded: keys.implicitHeight
       // Most of the page, leaving the line being said in sight over it.
-      readonly property real full: Math.max(folded + 120, Math.min(body.height - talk.head - 84, Math.round(body.height * 0.76)))
+      readonly property real full: Math.max(folded + 120, Math.min(body.height - talk.head - 84, Math.round(body.height * 0.76), Math.round(body.width * 1.6)))
       // It stays where a hand leaves it, `size` once one has; near the top it goes over to June live (Jon, 2026-12-29).
       readonly property real least: Math.min(full, folded + 110)
       readonly property real most: Math.max(least, body.height - talk.head - 48)
