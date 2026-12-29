@@ -43,7 +43,7 @@ export const MARK_SHAPES = {
 	steam: { stroke: "#7b7f8c", fill: "#ffffff", path: "M 20 70 C 4 70 4 46 22 46 C 22 28 46 24 54 38 C 64 22 92 30 86 52 C 100 58 94 80 76 78 C 70 92 44 92 40 80 C 32 86 20 82 20 70 Z" },
 };
 // What a pose can show her doing; a copy of POSE_ACTIVITIES in src/avatar.ts, kept in step by test/desktop.test.mjs.
-export const ACTIVITIES = ["thinking", "working", "watching"];
+export const ACTIVITIES = ["thinking", "working", "watching", "idling"];
 /** Where a pose has her: at her desk, on the couch, in the kitchen, or standing. A copy of SETTINGS in src/avatar.ts. */
 export const SETTINGS = ["desk", "couch", "kitchen", "standing"];
 

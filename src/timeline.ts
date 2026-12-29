@@ -13,6 +13,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Conversation } from "@earendil-works/pi-durable";
 import { isQuiet, summarize, textOf } from "./transcript.ts";
 import { type Written, writtenLabel, writtenOf } from "./written.ts";
+import { cutSlides } from "./slides.ts";
 
 /** The user's own messages, June's words, her side remarks, her tool calls and background work, and everything else. */
 export const KINDS = ["user", "june", "patter", "action", "note"] as const;
@@ -86,7 +87,7 @@ export class TimelineFold {
 			case "pi.assistant": {
 				const out: TimelineItem[] = [];
 				for (const block of message?.content ?? []) {
-					if (block?.type === "text" && typeof block.text === "string" && !isQuiet(block.text)) out.push(...item("june", block.text, this.#source));
+					if (block?.type === "text" && typeof block.text === "string" && !isQuiet(block.text)) out.push(...item("june", cutSlides(block.text).text, this.#source));
 					else if (block?.type === "toolCall" && !this.#looking) out.push(...item("action", `${block.name} ${summarize(block.arguments)}`));
 				}
 				if (!this.#looking && (message?.stopReason === "error" || message?.stopReason === "aborted"))

@@ -4,6 +4,7 @@
 import { isPrivateSource, sourceName } from "../shared/sources.ts";
 import { clip, isQuiet, summarize, textOf } from "./transcript.ts";
 import { writtenLabel, writtenOf } from "./written.ts";
+import { cutSlides } from "./slides.ts";
 
 /** Tool output and private prompts in detail are cut to this many characters, keeping their line breaks. */
 const DETAIL_CHARS = 2000;
@@ -68,13 +69,13 @@ export function renderHistory(entries: readonly any[], options: { detail?: boole
 				const blocks: any[] = message?.content ?? [];
 				if (looking && !detail) {
 					const words = textOf(blocks.filter((b) => b.type === "text"));
-					if (words.trim() !== "" && !isQuiet(words)) say("June", words);
+					if (words.trim() !== "" && !isQuiet(words)) say("June", cutSlides(words).text);
 					return;
 				}
 				for (const block of blocks) {
 					if (block.type === "thinking" && block.thinking?.trim()) say(`June thinking${mark}`, detail ? block.thinking : clip(block.thinking, 120));
 					// Her words in a check reach the user, unless they are the quiet answer.
-					else if (block.type === "text" && block.text?.trim()) say(`June${looking && isQuiet(block.text) ? mark : ""}`, block.text);
+					else if (block.type === "text" && block.text?.trim()) say(`June${looking && isQuiet(block.text) ? mark : ""}`, cutSlides(block.text).text);
 					else if (block.type === "toolCall") say(`  -> ${block.name}${mark}`, detail ? JSON.stringify(block.arguments ?? {}) : summarize(block.arguments));
 				}
 				if (message?.stopReason === "error" || message?.stopReason === "aborted") say(`June ${message.stopReason}`, message.errorMessage ?? "");

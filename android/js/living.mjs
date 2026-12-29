@@ -13,6 +13,7 @@ import * as scenery from "../../desktop/scenery.mjs";
 import * as stage from "../../desktop/stage.mjs";
 import * as direct from "../../desktop/direct.mjs";
 import * as talk from "../../desktop/stage-talk.mjs";
+import * as show from "../../desktop/slides.mjs";
 
 const CELS = "daemon:cels/";
 
@@ -93,6 +94,8 @@ export function living(art) {
 			// chime, and more lines are in the scroll once `met` moves.
 			turn, met: t.met, ring: t.ring, aloud: p !== null && p.aloud, band: p !== null && p.where === "band", on: p === null ? "" : p.on, news: p !== null && p.news === true,
 			rest: p === null ? [] : p.list.slice(p.k).map((i) => t.beats[i].id), letters: b.text.length, clock: talk.minutes(b.time), date: b.day,
+			// The pictures her words bring up while she says them (slides.mjs), by their place among the files.
+			slides: p !== null && p.on !== "done" ? show.slidesOf(b, talk.brought(t, now.at)) : [],
 			// What she shows with it, and when she is done with it and idles.
 			files: b.who === "june" ? filesOf(b, talk.brought(t, now.at)) : [], until: talk.until(b), opener: p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, first: talk.after(t, now.at, -1) < 0, day: b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3),
 			// One still being written keeps its last piece back until that is whole.
@@ -220,7 +223,7 @@ export function living(art) {
 			const plate = room ? scenery.choosePlate(rooms.plates, scenery.season(new Date(moment)), 0) : null;
 			const outside = light.skyLook(L, sky && sky.condition && Math.abs(now - moment) < light.WEATHER_MS ? sky.condition : ""), win = at ? at.window : null;
 			return {
-				place, size: [width, height, foot], sign: marks.signPlace(place, width),
+				place, size: [width, height, foot], low: height < show.LOW, sign: marks.signPlace(place, width),
 				scene: {
 					kind: "room", ground: light.graded(dark ? "#34242d" : "#f6dccb", L), room: at ? { url: room.url, place: at } : null, window: win, sky: outside,
 					falling: win && outside.falling ? light.fallingPath(outside.falling, win.w, win.h, 0) : "",
@@ -241,7 +244,7 @@ export function living(art) {
 			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
 			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
-			return { name, steps: steps.map((step) => Object.assign({}, step, { curve: direct.curve(step.move), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
+			return { name, steps: steps.map((step, i) => Object.assign({}, step, { asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
 		},
 		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
 		onFloor(agents, current) { return floor.onFloor(agents, current); },
@@ -256,6 +259,11 @@ export function living(art) {
 				actors.push(Object.assign({}, a, { art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
 			}
 			return Object.assign({}, e, { rate: floor.RATE, wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });
+		},
+		/** Where slide ONE's picture of PW by PH stands on a stage (slides.mjs frame), the ring round its part, and the corner she looks on from. */
+		slide(one, pw, ph, width, height, foot, size) {
+			const f = show.frame(one, pw, ph, width, height, foot, size);
+			return Object.assign(f, { loop: f.ring ? show.loop(f.ring).map((p) => [p.x, p.y]) : null, corner: show.corner(f, width, height, foot, size) });
 		},
 		/** Seconds until her next routine. */
 		lull(roll, hour) { return direct.lull(roll, hour); },

@@ -63,10 +63,10 @@ export const mayCut = (from, to, at) => from !== to && (to === "anchor" || at >=
 // ---- At work ----
 const WORK = [
 	[/\b(search|look|find|read|check|dig|brows|sift|history|file|recall|mail|calendar)/i, [["working-digging-files-front-s66008", "waist"], ["working-digging-files-left-s66006", "waist"], ["curious-standing-finger-at-lip", "full"]]],
-	[/\b(writ|typ|cod|edit|build|fix|test|run|tidy|updat|sav|org)/i, [["working-typing-laptop", "waist"], ["determined-sleeve-adjust-front-s73004", "waist"], ["working-typing-laptop", "close"]]],
+	[/\b(writ|typ|cod|edit|build|fix|test|run|tidy|updat|sav|org)/i, [["working-typing-laptop", "waist"], ["working-writing-notes-front", "waist"], ["determined-sleeve-adjust-front-s73004", "waist"], ["working-typing-laptop", "close"]]],
 	[/\b(ask|send|sent|tell|call|dispatch|queue|clanker|worker|hand|phone|agent)/i, [["idle-headset-adjust-front", "waist"], ["curious-listening-earcup-front", "anchor"], ["explaining-standing-compact-clipboard-left", "full"]]],
 ];
-const PONDER = [["thinking-finger-tapping", "anchor"], ["thoughtful-pen", "waist"], ["curious-standing-finger-at-lip", "full"], ["idle-listening-earcup-front", "waist"]];
+const PONDER = [["thinking-finger-tapping", "anchor"], ["thoughtful-pen", "waist"], ["working-writing-notes-front", "waist"], ["curious-standing-finger-at-lip", "full"], ["idle-listening-earcup-front", "waist"]];
 /** Seconds at one piece of work before she shifts to the next. */
 export const WORK_EVERY = 14;
 /** What she does at work on WORDS, the Nth time she shifts: { pose, shot }, from the drawings there are. */
@@ -301,6 +301,103 @@ export const GAGS = {
 		{ pose: "content-holding-mug", shot: "waist", s: 2.6, cut: "blink" },
 		{ pose: "smug-eyes-closed-grin-front", shot: "close", s: 2.4, cut: "blink" },
 	] },
+	// Five minutes with her cheek on her hand. It was not five minutes.
+	nap: { late: true, steps: [
+		{ pose: "idle-attentive", shot: "anchor", s: 2.2, cut: "blink", eyes: "half", nod: 0.35 },
+		{ pose: "idle-naps-at-desk-front", shot: "waist", s: 9, cut: "blink", mark: "sleep", move: "slumber" },
+		{ pose: "surprised-startled-front", shot: "close", s: 1.3, cut: "snap", mark: "bang" },
+		{ pose: "idle-just-woke-front", shot: "anchor", s: 3.4, cut: "blink", mark: "sweat" },
+	] },
+	// A yawn she does not hide, and what came of it.
+	snore: { late: true, steps: [
+		{ pose: "idle-big-yawn-front", shot: "waist", s: 2.8, cut: "blink" },
+		{ pose: "idle-naps-mouth-open-front", shot: "anchor", s: 4, cut: "blink", move: "slumber" },
+		{ pose: "idle-naps-mouth-open-front", shot: "close", s: 6, cut: "same", mark: "sleep", move: "slumber" },
+		{ pose: "idle-just-woke-front", shot: "close", s: 2.6, cut: "snap" },
+		{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 2.4, cut: "blink" },
+	] },
+	// One quick game. Then one more, to put that right.
+	game: { steps: [
+		{ pose: "idle-handheld-game-front", shot: "waist", s: 4.6, cut: "blink" },
+		{ pose: "idle-handheld-game-front", shot: "close", s: 2.6, cut: "same", move: "tremble" },
+		{ pose: "idle-game-over-left", shot: "waist", s: 2.8, cut: "snap", mark: "anger" },
+		{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.4, cut: "blink" },
+		{ pose: "idle-handheld-game-front", shot: "waist", s: 3.6, cut: "snap" },
+	] },
+	// A pencil finds its true calling, until she sees you.
+	moustache: { steps: [
+		{ pose: "thoughtful-pen", shot: "anchor", s: 2.2, cut: "blink", mark: "dots" },
+		{ pose: "idle-pencil-moustache-front", shot: "anchor", s: 3.6, cut: "blink", move: "sway" },
+		{ pose: "idle-pencil-moustache-front", shot: "close", s: 2.2, cut: "same", mark: "sparkle" },
+		{ pose: "surprised-startled-front", shot: "anchor", s: 1.1, cut: "snap", mark: "bang" },
+		{ pose: "working-typing-laptop", shot: "waist", s: 3.4, cut: "snap" },
+	] },
+	// A tidy desk, for as long as anybody else leaves it alone.
+	spotless: { steps: [
+		{ pose: "idle-feather-duster-left", shot: "waist", s: 3.6, cut: "blink", move: "sway" },
+		{ pose: "idle-straightens-papers-front", shot: "waist", s: 3.6, cut: "blink", mark: "sparkle" },
+		{ pose: "idle-papers-on-head-front", shot: "waist", s: 3.4, cut: "snap", mark: "dots" },
+		{ pose: "exasperated-weary-sigh-front", shot: "anchor", s: 2.4, cut: "blink" },
+	] },
+	// Dancing as nobody should, watched or not.
+	dance: { steps: [
+		{ pose: "curious-listening-earcup-front", shot: "anchor", s: 2, cut: "blink" },
+		{ pose: "idle-dances-badly-front", shot: "waist", s: 5.8, cut: "snap", move: "groove", mark: "note" },
+		{ pose: "idle-dances-badly-front", shot: "close", s: 2.4, cut: "same", move: "bounce" },
+		{ pose: "bashful-shy-smile-front", shot: "anchor", s: 2.8, cut: "snap", mark: "sweat" },
+	] },
+	// The guitar solo, on no guitar, to a crowd of robots.
+	solo: { steps: [
+		{ pose: "idle-headset-adjust-front", shot: "anchor", s: 1.8, cut: "blink" },
+		{ pose: "idle-air-guitar-front", shot: "waist", s: 4.6, cut: "snap", move: "groove", mark: "note" },
+		{ pose: "idle-air-guitar-front", shot: "close", s: 2.4, cut: "same", move: "tremble" },
+		{ pose: "cheering-triumphant-front", shot: "anchor", s: 2.2, cut: "snap", mark: "bang" },
+		{ pose: "wry-knowing-smile-front", shot: "anchor", s: 2.2, cut: "blink" },
+	] },
+	// Flight testing. She did not do that.
+	plane: { steps: [
+		{ pose: "curious-head-tilt-front", shot: "anchor", s: 1.6, cut: "blink", mark: "bulb" },
+		{ pose: "idle-paper-plane-front", shot: "waist", s: 3.6, cut: "blink" },
+		{ pose: "idle-winces-at-crash-front", shot: "waist", s: 2.4, cut: "snap", mark: "bang" },
+		{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 2.8, cut: "blink" },
+	] },
+	// Nobody saw the cookie.
+	cookie: { steps: [
+		{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.6, cut: "blink" },
+		{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 0.7, cut: "same", to: "below" },
+		{ pose: "idle-caught-with-cookie-front", shot: "anchor", s: 0.1, cut: "same", hidden: 2 },
+		{ pose: "idle-caught-with-cookie-front", shot: "anchor", s: 3.2, cut: "snap", from: "below", mark: "bang" },
+		{ pose: "idle-attentive-neutral-front", shot: "anchor", s: 2.4, cut: "blink", mark: "sweat" },
+		{ pose: "wry-playful-wink-front", shot: "close", s: 1.8, cut: "blink" },
+	] },
+	// The good part of the book.
+	novel: { steps: [
+		{ pose: "idle-peeks-over-novel-front", shot: "waist", s: 5.6, cut: "blink" },
+		{ pose: "surprised-startled-front", shot: "close", s: 1.2, cut: "snap", mark: "bang" },
+		{ pose: "bashful-shy-smile-front", shot: "anchor", s: 2.4, cut: "blink", mark: "heart" },
+		{ pose: "idle-peeks-over-novel-front", shot: "anchor", s: 3.6, cut: "blink" },
+	] },
+	// A performance review for the plant.
+	plant: { steps: [
+		{ pose: "idle-scolds-the-plant-left", shot: "waist", s: 3.8, cut: "blink" },
+		{ pose: "idle-scolds-the-plant-left", shot: "close", s: 2.4, cut: "same", mark: "anger" },
+		{ pose: "bashful-standing-downcast-clasp", shot: "waist", s: 2.2, cut: "blink", mark: "sweat" },
+		{ pose: "gentle-standing-hand-over-heart", shot: "waist", s: 2.8, cut: "blink", mark: "heart" },
+	] },
+	// A scarf for a clanker. It has no neck, and this is no scarf.
+	knit: { steps: [
+		{ pose: "idle-knitting-scowl-front", shot: "waist", s: 4.8, cut: "blink" },
+		{ pose: "idle-knitting-scowl-front", shot: "close", s: 2.2, cut: "same", move: "tremble", mark: "anger" },
+		{ pose: "confused-puzzled-front", shot: "anchor", s: 1.8, cut: "blink", mark: "what" },
+		{ pose: "exasperated-facepalm", shot: "waist", s: 2.6, cut: "snap" },
+	] },
+	// Tea, too hot, and then just right.
+	teatime: { steps: [
+		{ pose: "idle-blows-on-tea-front", shot: "anchor", s: 4.2, cut: "blink" },
+		{ pose: "exasperated-standing-cringe-front", shot: "waist", s: 1.6, cut: "snap", mark: "bang" },
+		{ pose: "idle-blows-on-tea-front", shot: "waist", s: 3.6, cut: "blink" },
+		{ pose: "warm-contented-eyes-closed-front", shot: "anchor", s: 3.2, cut: "blink", mark: "sparkle" },
+	] },
 };
 /** What she makes of a clanker's mishap behind her. She is tidy, they are clever, and neither will ever change. */
 export const REACTIONS = {
@@ -313,6 +410,10 @@ export const REACTIONS = {
 	nothing: [{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 3.4, cut: "blink" }],
 	cringe: [{ pose: "exasperated-standing-cringe-front", shot: "waist", s: 2.4, cut: "snap", mark: "sweat" }, { pose: "gentle-reassuring-smile-front", shot: "anchor", s: 2.4, cut: "blink" }],
 	shrug: [{ pose: "surprised-startled-front", shot: "anchor", s: 0.9, cut: "snap", mark: "bang" }, { pose: "exasperated-standing-shrug-front", shot: "full", s: 2.8, cut: "blink" }],
+	caught: [{ pose: "surprised-startled-front", shot: "anchor", s: 0.7, cut: "snap", mark: "bang" }, { pose: "idle-caught-the-mug-front", shot: "waist", s: 3, cut: "snap", mark: "sweat" }],
+	wince: [{ pose: "idle-winces-at-crash-front", shot: "anchor", s: 2.4, cut: "snap", mark: "bang" }, { pose: "exasperated-weary-sigh-front", shot: "anchor", s: 2.2, cut: "blink" }],
+	buried: [{ pose: "idle-papers-on-head-front", shot: "waist", s: 3.6, cut: "snap", mark: "dots" }],
+	duster: [{ pose: "skeptical-raised-eyebrow", shot: "anchor", s: 1.6, cut: "blink" }, { pose: "idle-feather-duster-left", shot: "waist", s: 3.4, cut: "snap", move: "sway" }],
 };
 /** Her answer to a mishap by `roll`, none of the last two (`done`), or "" where she has no drawing for any. */
 export function reactionOf(poses, done, roll) {
@@ -335,12 +436,17 @@ export const FIDGETS = {
 	lean: [{ pose: "curious-standing-lean-front", shot: "waist", s: 4, cut: "blink" }],
 	drowse: [{ pose: "idle-attentive", shot: "anchor", s: 2.6, cut: "same", eyes: "half", nod: 0.3 }, { pose: "idle-attentive", shot: "anchor", s: 0.8, cut: "same" }],
 	mug: [{ pose: "content-standing-mug", shot: "waist", s: 5.5, cut: "blink" }],
+	yawn: [{ pose: "idle-big-yawn-front", shot: "anchor", s: 2.6, cut: "blink" }],
+	tea: [{ pose: "idle-blows-on-tea-front", shot: "anchor", s: 4.6, cut: "blink" }],
+	read: [{ pose: "idle-peeks-over-novel-front", shot: "waist", s: 6, cut: "blink" }],
+	neat: [{ pose: "idle-straightens-papers-front", shot: "waist", s: 3.6, cut: "blink" }],
+	notes: [{ pose: "working-writing-notes-front", shot: "waist", s: 5, cut: "blink" }],
 };
 /**
  * How she moves in a step's `move`, T seconds in: { x, y, tilt, head }, across and down in face heights, and the turn of her
  * body and of her head in radians. Each comes round after its MOVES seconds.
  */
-export const MOVES = { groove: 1.12, giggle: 1.4, tremble: 0.16, sway: 3.2, bounce: 0.46 };
+export const MOVES = { groove: 1.12, giggle: 1.4, tremble: 0.16, sway: 3.2, bounce: 0.46, slumber: 4.6 };
 export function moving(move, t) {
 	const turn = (t / (MOVES[move] || 1)) * 2 * Math.PI, beat = Math.abs(Math.sin(turn));
 	if (move === "groove") return { x: 0.045 * Math.sin(turn), y: 0.035 * beat, tilt: 0.022 * Math.sin(turn), head: 0.05 * Math.sin(turn + 0.6) };
@@ -349,6 +455,8 @@ export function moving(move, t) {
 	if (move === "tremble") return { x: 0.007 * Math.sin(turn), y: 0, tilt: 0, head: 0 };
 	if (move === "sway") return { x: 0.07 * Math.sin(turn), y: 0, tilt: 0.016 * Math.sin(turn), head: 0.03 * Math.sin(turn - 0.7) };
 	if (move === "bounce") return { x: 0, y: -0.075 * beat, tilt: 0, head: 0 };
+	// Breathing in as she sleeps, and a slow sigh out.
+	if (move === "slumber") { const full = 0.5 - 0.5 * Math.cos(turn + 0.5 * Math.sin(turn)); return { x: 0, y: -0.022 * full, tilt: 0.006 * full, head: 0.034 * full }; }
 	return { x: 0, y: 0, tilt: 0, head: 0 };
 }
 /** One round of a move as 32 numbers of each kind in turn, for a client that draws faster than it can ask. */
@@ -391,6 +499,11 @@ export function pokeOf(n, asleep, poses, roll = 0) {
 }
 /** The steps of a routine or of the answer to a poke. */
 export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || REACTIONS[name] || []);
+/** Whether she is asleep, or nearly, in step AT of routine NAME: a poke then wakes her. */
+export function asleepAt(name, at) {
+	const step = GAGS[name] && GAGS[name].late ? GAGS[name].steps[at] : null;
+	return Boolean(step) && (step.nod !== undefined || step.move === "slumber");
+}
 
 const HOURS_LATE = [22, 6];
 const isLate = (hour) => hour >= HOURS_LATE[0] || hour < HOURS_LATE[1];

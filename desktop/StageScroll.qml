@@ -10,6 +10,7 @@ import QtQuick
 import QtQuick.Effects
 import "stage.mjs" as Stage
 import "stage-talk.mjs" as Talk
+import "slides.mjs" as Slides
 import "flags.mjs" as Flags
 
 FocusScope {
@@ -196,6 +197,9 @@ FocusScope {
   readonly property var opener: cold && line ? Talk.subtitles(line.text, null, june.place.most)[Math.max(0, wanted)] ?? null : null
   readonly property var ready: line && line.writing ? subtitles.slice(0, -1) : subtitles
   property var up: ({ at: -1, lit: -1 })
+  // The pictures her line brings up as she says it, on the stage in her place. One held before it began shows how it starts.
+  readonly property var slides: line !== null && line.who === "june" && t.play.on !== "done" ? Slides.slidesOf(line, Talk.brought(t, t.play.list[t.play.k])) : []
+  readonly property int slide: slides.length === 0 || june.height < Slides.LOW ? -1 : telling && up.at >= 0 ? Slides.slideAt(slides, ready, up) : cold && t.play.on === "paused" ? Slides.slideAt(slides, Talk.subtitles(line.text, null, june.place.most), { at: Math.max(0, wanted), lit: -1 }) : -1
   onReadyChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
   onSaidSoFarChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
   // A press on the subtitle is on to the next: the one WANTED is up at once, and the sound goes on from it as soon as that
@@ -704,6 +708,7 @@ FocusScope {
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
     files: beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
     pictures: talk.pictures
+    slides: talk.slides; slide: talk.slide
     onOpen: item => talk.preview(item)
     onSkip: talk.skip()
     // Only some of them fit: the rest are with her words in the list.

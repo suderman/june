@@ -68,6 +68,8 @@ export function beatsOf(days, { attached = "", today = "", now = Date.now(), pos
 					if (part.artifact) { beat.artifact = { text: part.text, language: part.language ?? "text", lines: part.lines ?? null }; beat.text = `\`\`\`\n${part.text}\n\`\`\``; }
 					if (item.streaming && n === parts.length - 1) beat.writing = true;
 					if (n === 0 && shown.length > 0) { beat.files = shown; shown = []; }
+					// Which of her pictures her words bring up, and when (slides.mjs).
+					if (parts.length === 1 && item.slides) beat.slides = item.slides;
 					if (parts.length === 1 && !beat.files && !item.streaming && REACTIONS.includes(item.expression) && part.text.length <= REACTION_LETTERS && !part.text.includes("\n") && out.length - still >= REACTION_GAP) { beat.still = true; still = out.length; }
 					add(beat);
 				});

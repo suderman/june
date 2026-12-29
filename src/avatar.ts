@@ -53,9 +53,10 @@ export const FRAMINGS = ["close-up", "head", "bust", "waist", "full"] as const;
 export type Framing = (typeof FRAMINGS)[number];
 /**
  * What a pose can show June doing, rather than how she feels: busy before her first words, at work with tools or
- * briefs, or keeping an eye on dispatched tasks. Chosen from runtime state, never by a model.
+ * briefs, or keeping an eye on dispatched tasks; or, for the living comic's routines (desktop/direct.mjs), what she gets
+ * up to when nobody needs her. Chosen from runtime state, never by a model.
  */
-export const POSE_ACTIVITIES = ["thinking", "working", "watching"] as const;
+export const POSE_ACTIVITIES = ["thinking", "working", "watching", "idling"] as const;
 export type PoseActivity = (typeof POSE_ACTIVITIES)[number];
 /** Where a pose has her, which picks the room behind her: at her desk, on the couch, in the kitchen, or standing. */
 export const SETTINGS = ["desk", "couch", "kitchen", "standing"] as const;

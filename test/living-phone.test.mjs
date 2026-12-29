@@ -192,3 +192,17 @@ test("a mishap and a feeling bring their sign, with where it goes beside her", (
 	assert.equal(living(() => all).direct({ wants: "exasperated-weary-sigh-front", shot: "anchor", act: true }, 411, 700).steps[0].sign.name, "anger");
 	assert.equal(living(() => all).direct({ wants: "exasperated-weary-sigh-front", shot: "anchor" }, 411, 700).steps[0].sign, null);
 });
+
+test("the phone's stage has the pictures June's words bring up, and where each stands", () => {
+	const comic = living(() => art), me = comic.open();
+	const said = [user("1", "Show me the shed.", at(9, 0))];
+	comic.read(me, said, HOW);
+	const shown = { id: "2", kind: "shown", files: [{ name: "a.pdf", mimeType: "application/pdf", size: 9 }, { name: "plan.png", mimeType: "image/png", size: 9 }] };
+	const now = comic.read(me, [...said, shown, june("3", "Here. The shelf is long.", at(9, 1), { slides: [{ at: 6, n: 1, how: "mark", box: [10, 10, 40, 10] }] })], HOW).stage;
+	assert.deepEqual(now.slides, [{ word: 1, file: 1, how: "mark", box: [10, 10, 40, 10] }]);
+	assert.equal(now.files[1].name, "plan.png");
+	const place = comic.slide(now.slides[0], 1600, 1000, 411, 490, 52, 22);
+	assert.ok(place.loop.length > 40 && place.corner.w > 70 && place.w > 387, JSON.stringify(place));
+	assert.equal(comic.slide({ how: "", box: null }, 1600, 1000, 411, 490, 52, 22).loop, null);
+	assert.deepEqual(comic.act(me, "ended", false).slides, [], "and none once it is said");
+});

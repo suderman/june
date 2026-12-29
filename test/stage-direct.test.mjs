@@ -53,7 +53,10 @@ test("routines take turns, she nods off when it is late, and only with the drawi
 		done = done.concat(next).slice(-Direct.REMEMBERED); seen.add(next);
 	}
 	const missed = Object.keys({ ...Direct.GAGS, ...Direct.FIDGETS }).filter((name) => !seen.has(name));
-	assert.deepEqual(missed, ["doze"], "all but her naps come round by day");
+	assert.deepEqual(missed, ["doze", "nap", "snore"], "all but her naps come round by day");
+	assert.deepEqual([0, 2, 3].map((at) => Direct.asleepAt("doze", at)), [true, true, false]);
+	assert.deepEqual([0, 1, 2].map((at) => Direct.asleepAt("nap", at)), [true, true, false]);
+	assert.equal(Direct.asleepAt("glance", 0), false);
 	assert.equal(Direct.nextGag(all, [], 0.1, 23, 60), "doze");
 	assert.equal(Direct.nextGag(all, [], 0.1, 14, 4000), "doze", "or it has been quiet for long");
 	assert.notEqual(Direct.nextGag(all, ["doze", "glance"], 0.1, 23, 60), "doze", "never twice running");

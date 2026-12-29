@@ -15,6 +15,7 @@ import { admitNotice } from "./notify.ts";
 import type { Logger } from "./runtime.ts";
 import { isQuiet, QUIET } from "./transcript.ts";
 import { User, user } from "./user.ts";
+import { cutSlides } from "./slides.ts";
 
 /** Own inputs June's tasks write; they say nothing about where the user is or whether they are chatting. */
 
@@ -146,9 +147,5 @@ export function userText(m: Message): string {
 export function answerText(message: unknown): string {
 	const content = (message as { content?: unknown })?.content;
 	if (!Array.isArray(content)) return "";
-	return content
-		.filter((block) => block.type === "text")
-		.map((block) => block.text)
-		.join("")
-		.trim();
+	return cutSlides(content.filter((block) => block.type === "text").map((block) => block.text).join("")).text.trim();
 }

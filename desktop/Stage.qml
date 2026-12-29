@@ -40,6 +40,10 @@ Item {
   // The files she shows with this line, and where the pilot's pictures are.
   property var files: []
   property string pictures: ""
+  // Those her words bring up, one filling the stage at a time (slides.mjs), and which is up now, -1 for none.
+  property var slides: []
+  property int slide: -1
+  readonly property bool sliding: slide >= 0 && slides[slide] !== undefined && slides[slide].file >= 0
   signal open(var item)
   signal rest()
   /** The words up have been read: on to the next. */
@@ -160,7 +164,7 @@ Item {
   function poke() {
     if (!idling) return;
     if (time > pokedAt + Direct.FORGIVEN) pokes = 0;
-    const asleep = gag === "doze" && step <= 2, name = Direct.pokeOf(pokes, asleep, poses, Math.random());
+    const asleep = Direct.asleepAt(gag, step), name = Direct.pokeOf(pokes, asleep, poses, Math.random());
     pokedAt = time;
     if (!asleep) pokes++;
     if (name === "") { hop.v = -4; return; }
@@ -497,6 +501,18 @@ Item {
     sourceComponent: StageShown { files: stage.files; pictures: stage.pictures; moves: stage.moving; onOpen: item => stage.open(item); onRest: stage.rest() }
   }
 
+  Loader {
+    anchors.fill: parent
+    active: stage.slides.length > 0 && stage.fresh
+    sourceComponent: StageSlides {
+      objectName: "stageSlides"
+      slides: stage.slides; at: stage.slide; files: stage.files; pictures: stage.pictures
+      foot: stage.foot; size: stage.place.size; moves: stage.moving
+      her: camera; faceX: stage.view.faceX; faceY: stage.view.faceY; face: stage.view.face ?? stage.place.face
+      onOpen: item => stage.open(item)
+    }
+  }
+
   // ---- The subtitles ----
   // Each speaker in their own hand and colour, over the same dusk in both schemes. They keep to one place and are never
   // timed to be read in full: the words themselves are in the scroll, to select, copy and follow.
@@ -505,8 +521,9 @@ Item {
     height: stage.height - stage.place.slot.y + stage.place.size
     gradient: Gradient {
       GradientStop { position: 0; color: "#00100c18" }
-      GradientStop { position: 0.4; color: "#59100c18" }
-      GradientStop { position: 1; color: "#a6100c18" }
+      // Deeper over a picture, which may be as light as the words.
+      GradientStop { position: 0.4; color: stage.sliding ? "#a8100c18" : "#59100c18" }
+      GradientStop { position: 1; color: stage.sliding ? "#e0100c18" : "#a6100c18" }
     }
     opacity: subs.visible || thought.visible ? 1 : 0
     Behavior on opacity { enabled: stage.full; NumberAnimation { duration: 160 } }

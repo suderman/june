@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { obj, opt, str } from "@earendil-works/pi-schema";
+import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import { formatSize, MAX_FILE_BYTES, saveFiles, typeOf } from "../inbox.ts";
 import { type Shown } from "../shown.ts";
 import { user } from "../user.ts";
@@ -83,12 +83,15 @@ async function looksLikeText(path: string): Promise<boolean> {
 export function createShowExtension(inbox: string, host: string) {
 	const show = defineTool({
 		name: "show",
-		description: `Show ${user()} something beside your reply, on the desktop and the phone: a file on ${host} (path), a snippet you write (text, with its language and a name if you like), or a web page as it looks (url, drawn by a browser on ${host}, which you see too). A picture shows as a polaroid, anything else as a card; a tap opens it in a preview with the rest of what you showed. Use it when they will want to look at the thing itself rather than read about it: a screenshot, a document, a page of a log, some code. Say in your reply what you showed and why.`,
+		description: `Show ${user()} something beside your reply, on the desktop and the phone: a file on ${host} (path), a snippet you write (text, with its language and a name if you like), or a web page as it looks (url, drawn by a browser on ${host}, which you see too). A picture shows as a polaroid, anything else as a card; a tap opens it in a preview with the rest of what you showed. Use it when they will want to look at the thing itself rather than read about it: a screenshot, a document, a page of a log, some code. Say in your reply what you showed and why.
+
+Pictures play as a slideshow while you talk, and again whenever the reply is replayed: each fills the screen for the words about it, with you small in the corner. You direct it with cues in your reply, just before the words they belong to. [[slide:plan.png]] brings up the picture of that name, or [[slide:2]] the second one shown since the message you are answering. [[slide:plan.png zoom 40,10,30,25]] moves in on a part of it and [[slide:plan.png mark 40,10,30,25]] draws a ring round one: left, top, width and height in hundredths of the picture. [[slide:off]] is you again. Nobody sees or hears the cues. With more than one picture, or a detail worth pointing at, talk them through in order: a sentence or two on each, a cue as you turn to the next, and yourself for the opening and the end. Only point at a part you have seen; ask for a look when you have not. Without cues your sentences are shared among the pictures.`,
 		parameters: obj({
 			path: opt(str({ description: `A file on ${host} to show, absolute or from ~` })),
 			url: opt(str({ description: "An http or https page to show as it looks, as a picture" })),
 			text: opt(str({ description: "A snippet to show instead, as written" })),
 			language: opt(str({ description: "The snippet's language, such as sh, python, org or nix" })),
+			look: opt(bool({ description: "See the picture yourself too, so you can point at its parts" })),
 			name: opt(str({ description: "The snippet's file name, such as fix.nix; from its language by default" })),
 		}),
 		// A rerun after a restart finds what the first run saved, under the same call.
@@ -127,8 +130,9 @@ export function createShowExtension(inbox: string, host: string) {
 			if (saved === undefined) throw new Error("Nothing was saved");
 			const shown: Shown = { ...saved, ...(language !== undefined ? { language } : {}) };
 			const said = { type: "text" as const, text: `Shown to ${user()} beside your reply: ${shown.name} (${shown.mimeType}, ${formatSize(shown.size)}).\n[shown ${JSON.stringify(shown)}]\n` };
-			// A page she has not seen yet, so she sees what she showed.
-			return { output: url !== undefined ? [said, { type: "image" as const, data: file.data, mimeType: file.mimeType }] : [said] };
+			// A page she has not seen yet, so she sees what she showed. Models take these kinds of picture, up to about 5 MB.
+			const seen = url !== undefined || (args.look === true && /^image\/(png|jpeg|webp|gif)$/.test(file.mimeType) && saved.size <= 4_500_000);
+			return { output: seen ? [said, { type: "image" as const, data: file.data, mimeType: file.mimeType }] : [said] };
 		},
 	});
 	return defineExtension({ name: "june-show", tools: [show] });

@@ -34,7 +34,7 @@ test("June shows a picture and a snippet beside her reply: the view draws them o
 	const faux = fauxProvider();
 	faux.setResponses([
 		fauxAssistantMessage([fauxToolCall("show", { path: picture }), fauxToolCall("show", { text: "services.june.enable = true;\n", language: "nix" })], { stopReason: "toolUse" }),
-		fauxAssistantMessage("Here is the panel, and the line to add."),
+		fauxAssistantMessage("Here is [[slide:panel.png mark 10,10,20,20]] the panel, and the line to add. [[slide:off]]"),
 	]);
 	const daemon = await openTestDaemon({ ...tmp, faux });
 	t.after(() => daemon.close());
@@ -42,6 +42,10 @@ test("June shows a picture and a snippet beside her reply: the view draws them o
 	t.after(() => view.close());
 	assert.equal((await ask(tmp.paths.socket, "show me", "s1", "gui")).text, "Here is the panel, and the line to add.");
 	await until(() => view.items().filter((i) => i.kind === "shown").length === 2);
+	const reply = view.items().findLast((i) => i.kind === "assistant" && i.text !== "");
+	assert.ok(reply?.kind === "assistant");
+	assert.equal(reply.text.trim(), "Here is the panel, and the line to add.", "nobody reads her cues");
+	assert.deepEqual(reply.slides, [{ at: 8, name: "panel.png", how: "mark", box: [10, 10, 20, 20] }, { at: reply.text.length }]);
 
 	// The two calls run at once, so either may finish first.
 	const shown = view.items().filter((i) => i.kind === "shown").sort((a, b) => (a.kind === "shown" && b.kind === "shown" ? a.files[0]!.name.localeCompare(b.files[0]!.name) : 0));

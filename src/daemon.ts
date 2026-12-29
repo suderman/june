@@ -105,6 +105,7 @@ import { startOffers } from "./answers.ts";
 import { loadManifest, startExpressions } from "./expression.ts";
 import { TEMPLATES } from "./init.ts";
 import { CreatedTasks } from "./created.ts";
+import { cutSlides } from "./slides.ts";
 
 export const VERSION = "0.1.0";
 /** The entries a view holds: a client starts with the newest 200, and the window drops back to 200 past 400. */
@@ -1267,10 +1268,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 export function assistantText(message: unknown): string {
 	const content = (message as { content?: unknown })?.content;
 	if (!Array.isArray(content)) return "";
-	return content
-		.filter((block) => block.type === "text")
-		.map((block) => block.text)
-		.join("");
+	return cutSlides(content.filter((block) => block.type === "text").map((block) => block.text).join("")).text;
 }
 
 const EARLIER_PAGE = 200;

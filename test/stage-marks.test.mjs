@@ -31,8 +31,8 @@ test("June answers a mishap differently each time, and only with drawings she ha
 	const all = {};
 	for (const steps of Object.values(Direct.REACTIONS)) for (const step of steps) all[step.pose] = {};
 	const done = [];
-	for (let i = 0; i < 60; i++) {
-		const name = Direct.reactionOf(all, done, (i * 0.37) % 1);
+	for (let i = 0; i < 200; i++) {
+		const name = Direct.reactionOf(all, done, (i * i * 0.6180339) % 1);
 		assert.ok(!done.slice(-2).includes(name), name);
 		done.push(name);
 	}
