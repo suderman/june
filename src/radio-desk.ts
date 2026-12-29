@@ -101,7 +101,11 @@ function finish(job: Job, kind: "finish" | "recap", now: number): Card {
 /** The card for a job that has just moved, if that is news. */
 export function changed(old: Job | undefined, job: Job, now: number): Card | undefined {
 	if (old?.state !== job.state) {
-		if (job.state === "ASK") return card(job, "question", `ask:${job.key}:${now}`, now, ["It has a question for you."]);
+		if (job.state === "ASK") {
+			// What it says of itself is the question only if it came with it.
+			const asks = job.report && now - job.report.at < 10 * 60_000 ? { report: job.report.text } : {};
+			return { ...card(job, "question", `ask:${job.key}:${now}`, now, ["It has a question for you."]), ...asks };
+		}
 		if (job.state === "LOOK" || (job.state === "DONE" && old)) return finish(job, "finish", now);
 		if (job.state === "WORK") return card(job, "start", `start:${job.key}:${now}`, now, [old && !["AUTO", "TODO"].includes(old.state) ? "Work on this is under way again." : "Work on this has just started."]);
 	} else if (job.state === "WORK" && ticked(job) > ticked(old)) {
@@ -250,5 +254,5 @@ export class Desk {
 	}
 	untell(key: string): void { this.told.delete(key); }
 	/** How long to rest after a story, in ms: brisk after news, longer as a lull goes on. */
-	gap(): number { return [1500, 3000, 5000, 8000, 12_000, 16_000][Math.min(this.#quiet, 5)]!; }
+	gap(): number { return [1500, 2500, 4000, 6000, 8000, 10_000][Math.min(this.#quiet, 5)]!; }
 }

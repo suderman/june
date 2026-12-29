@@ -59,6 +59,9 @@ test("a move on the board is news, once and of the right kind", () => {
 	assert.equal(changed(job("WORK"), job("LOOK", { asked: "[x]" }), NOW)?.kind, "question");
 	const done = changed(job("WORK"), job("LOOK", { headline: { text: "It swings.", state: "LOOK", at: NOW } }), NOW)!;
 	assert.deepEqual([done.kind, done.report, done.who], ["finish", "It swings.", "Moss"]);
+	const asks = (at: number) => changed(job("WORK"), job("LOOK", { asked: "[x]", headline: { text: "Should it squeak?", state: "LOOK", at } }), NOW)!;
+	assert.deepEqual([asks(NOW).kind, asks(NOW).report], ["question", "Should it squeak?"], "a question comes in the clanker's own words");
+	assert.equal(asks(NOW - 60 * MINUTE).report, undefined, "but not with what it last said of something else");
 	assert.equal(changed(undefined, job("DONE"), NOW), undefined);
 	assert.equal(changed(job("WORK"), job("WORK"), NOW), undefined);
 	const steps = (n: number): Job => ({ ...job("WORK"), boxes: [0, 1, 2].map((i) => ({ done: i < n, words: `step ${i}` })) });
@@ -125,6 +128,9 @@ test("a model that fails is left alone a while, and a question waits for none", 
 	const slow = new Writer({ names: () => [], ask: () => new Promise(() => {}) });
 	const { report: _, ...question } = cardOf({ kind: "question", state: "ASK", facts: ["It has a question for you."] });
 	assert.match((await slow.write(question)).lines.at(-1)!.text, /Moss has a question for you, on the job to mend the gate hinge\./);
+	assert.deepEqual((await slow.write({ ...question, report: "Should it squeak?" })).lines.filter((l) => l.who === "clanker").map((l) => l.text), ["Should it squeak?"]);
+	const secret = (await slow.write({ ...question, report: "Is the password hunter2-Xk93-pQz7?" })).lines;
+	assert.ok(secret.length === 2 && !secret.some((l) => /hunter2/.test(l.text)), "one that may not be read out is still announced");
 	assert.ok(short("word ".repeat(100)).length <= 231);
 	assert.equal(setPhrases(cardOf()).filter((l) => l.who === "clanker").length, 1);
 });
