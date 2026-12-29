@@ -2939,6 +2939,9 @@ ShellRoot {
         preview: preview
         paste: fallback => root.pasteInto(fallback)
         pick: () => filePicker.open()
+        imageDirs: root.screenshotDirs
+        recent: url => root.attachPaths(root.pathsOf([url]))
+        noted: words => root.say(words)
         tabAction: () => root.toMini()
         escAction: () => window.enterNormal()
         onEnteredInsert: window.enterInsert()

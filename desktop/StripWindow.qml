@@ -825,6 +825,9 @@ FloatingWindow {
       preview: preview
       paste: fallback => win.shell.pasteInto(fallback)
       pick: () => windowPicker.open()
+      imageDirs: win.shell.screenshotDirs
+      recent: url => win.shell.attachPaths(win.shell.pathsOf([url]))
+      noted: words => win.shell.say(words)
       tabAction: () => {}
       escAction: () => win.enterNormal()
       onEnteredInsert: win.enterInsert()

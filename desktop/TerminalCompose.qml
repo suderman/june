@@ -1,5 +1,5 @@
-// The terminal's compose bar, the phone's (TerminalPage.kt with ComposeBar.kt): + picks files, the picture button
-// attaches the newest image in the screenshot folders (the next newest on each further press, until the words go), and
+// The terminal's compose bar, the phone's (TerminalPage.kt with ComposeBar.kt): + offers the newest image in the
+// screenshot folders (the next newest each further time, until the words go; holding + takes it at once) or files, and
 // the words go to the agent as one paste and then Enter. Enter sends; Shift+Enter or Alt+Enter adds a line; Escape
 // gives the keyboard back to the terminal. Files go to the terminal at once, as the phone's do, so their paths sit
 // before the words.
@@ -127,10 +127,14 @@ Rectangle {
     onAccepted: bar.attach(Array.from(selectedFiles))
   }
 
-  height: Math.min(Math.max(oneLine, input.contentHeight + 26), 6 * 20 + 26) + suggestTray
+  // Six lines at most, whole ones; a longer draft scrolls inside its space.
+  readonly property real most: 6 * input.contentHeight / Math.max(1, input.lineCount)
+  readonly property bool full: input.lineCount > 6
+  height: Math.max(oneLine, Math.ceil(Math.min(input.contentHeight, most)) + 26) + suggestTray
   // Shaped as the chat's composer is (Composer.qml).
   radius: Theme.consoleStyle ? 6 : Math.min(height / 2, Theme.barHeight / 2)
-  color: Qt.rgba(1, 1, 1, 0.06)
+  // Solid: a longer draft lies over the grid's words (Jon, 2026-12-29).
+  color: Qt.tint(Qt.alpha(colors.bg, 1), Qt.rgba(1, 1, 1, 0.06))
   border.color: input.activeFocus ? Qt.alpha(colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
   border.width: 1
 
@@ -153,12 +157,13 @@ Rectangle {
     property color tint
     property bool active: true
     signal clicked()
+    signal held()
     width: 34; height: 34; radius: Theme.consoleStyle ? 4 : 17
     anchors.bottom: parent.bottom
     anchors.bottomMargin: (Theme.barHeight - 34) / 2
     color: area.containsMouse && active ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
     Glyph { anchors.centerIn: parent; d: press.d; tint: press.tint }
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked() }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked(); onPressAndHold: if (press.active) press.held() }
   }
 
   OfferStack {
@@ -194,23 +199,16 @@ Rectangle {
     anchors.left: parent.left; anchors.leftMargin: 6
     d: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
     tint: bar.colors.fg
-    onClicked: picker.open()
+    onClicked: attachMenu.open()
+    onHeld: bar.attachRecent()
+    AttachMenu { id: attachMenu; onScreenshot: bar.attachRecent(); onFiles: picker.open() }
   }
-  Press {
-    id: recent
-    objectName: "terminalRecentImage"
-    anchors.left: plus.right
-    d: "M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z"
-    tint: Qt.alpha(bar.colors.fg, 0.6)
-    onClicked: bar.attachRecent()
-  }
-
   ScrollView {
     id: scroll
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-    anchors.left: recent.right; anchors.leftMargin: 6
+    anchors.left: plus.right; anchors.leftMargin: 6
     anchors.right: sendButton.left; anchors.rightMargin: 6
-    anchors.top: parent.top; anchors.topMargin: bar.suggestTray; anchors.bottom: parent.bottom
+    anchors.top: parent.top; anchors.topMargin: bar.suggestTray + (bar.full ? 13 : 0); anchors.bottom: parent.bottom; anchors.bottomMargin: bar.full ? 13 : 0
     TextArea {
       id: input
       objectName: "terminalComposeField"
@@ -218,7 +216,7 @@ Rectangle {
       wrapMode: TextEdit.Wrap
       // Keep the space around the text inside the clickable field.
       padding: 0
-      topPadding: 13; bottomPadding: 13
+      topPadding: bar.full ? 0 : 13; bottomPadding: topPadding
       font.family: Theme.lettering
       font.pixelSize: 15
       color: bar.colors.fg

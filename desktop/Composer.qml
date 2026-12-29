@@ -1,8 +1,8 @@
 // The user's balloon: Enter steers, Shift+Enter queues, Alt+Enter adds a line, Ctrl+C with nothing selected stops June.
 // `send(text, followUp)` returns whether the words went (or were dropped as empty); the balloon clears only then.
 // Pictures and files ride along (attach.mjs): Ctrl+V or Shift+Insert attaches a screenshot or copied files, else pastes
-// words; + (or Ctrl+O in the words; Shift+Tab there reaches the +, which Return or Space opens) picks
-// files; what is attached shows above the words: a picture opens in PREVIEW, and its ✕, or a file, is removed with a
+// words; + (Shift+Tab in the words reaches it, Return or Space opens it) offers the newest screenshot or files, holding
+// it takes the screenshot at once, and Ctrl+I and Ctrl+O in the words do either; what is attached shows above the words: a picture opens in PREVIEW, and its ✕, or a file, is removed with a
 // click. As a task's reply (`memo`), Ctrl+C copies.
 import QtQuick
 import QtQuick.Controls
@@ -59,10 +59,12 @@ Rectangle {
   property bool selected: false
   property bool canAttach: true
   // The newest picture in IMAGEDIRS not yet taken since the attachments last emptied, as the terminal's bar has it
-  // (TerminalCompose.qml; Jon, 2026-12-14): each press reaches one further back, and RECENT takes its URL. Without
-  // RECENT the button is not drawn.
+  // (TerminalCompose.qml; Jon, 2026-12-14): each time reaches one further back, and RECENT takes its URL. Without
+  // RECENT + only picks files.
   property var imageDirs: []
   property var recent: null
+  // Said when there is none left to take.
+  property var noted: (words) => {}
   property var taken: ({})
   // What was said before, newest first: Up in the empty box brings back the one before, Down the one after, and Down
   // past the newest empties it again. A recalled one edited stays as written.
@@ -88,7 +90,8 @@ Rectangle {
   }
   function attachRecent() {
     const url = nextImage();
-    if (url === "" || !recent) return;
+    if (!recent) return;
+    if (url === "") { noted("no more recent pictures"); return; }
     const t = Object.assign({}, taken);
     t[url] = true;
     taken = t;
@@ -301,22 +304,24 @@ Rectangle {
     }
   }
 
-  // Attach files from a picker: the phone's 36-pixel button at the bar's last line. A named button for screen readers,
-  // reached by Shift+Tab from the words (Tab or Shift+Tab goes back), opened by Return or Space as well as a click.
+  // Attach: the phone's 36-pixel button at the bar's last line, with its menu, and held, the newest screenshot. A named
+  // button for screen readers, reached by Shift+Tab from the words (Tab or Shift+Tab goes back), opened by Return or
+  // Space as well as a click.
   Item {
     id: plus
     objectName: "composerAttach"
+    function offer() { if (composer.hasRecent) attachMenu.open(); else composer.pick(); }
     visible: composer.canAttach
     x: 5
     width: 36; height: 36
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
     activeFocusOnTab: visible
     Accessible.role: Accessible.Button
-    Accessible.name: "Attach files"
-    Accessible.description: "Pick files to send with this, or press Ctrl+O while writing"
-    Accessible.onPressAction: composer.pick()
+    Accessible.name: composer.hasRecent ? "Attach" : "Attach files"
+    Accessible.description: composer.hasRecent ? "The newest screenshot, Ctrl+I while writing, or files, Ctrl+O" : "Pick files to send with this, or press Ctrl+O while writing"
+    Accessible.onPressAction: plus.offer()
     Keys.onPressed: event => {
-      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { composer.pick(); event.accepted = true; }
+      if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { plus.offer(); event.accepted = true; }
       else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) { input.forceActiveFocus(); event.accepted = true; }
     }
     Rectangle {
@@ -331,32 +336,9 @@ Rectangle {
       text: "+"
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 22; color: plus.activeFocus ? Theme.accent : Theme.muted
     }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: composer.pick() }
+    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: plus.offer(); onPressAndHold: composer.attachRecent() }
+    AttachMenu { id: attachMenu; onScreenshot: composer.attachRecent(); onFiles: composer.pick() }
   }
-  // The newest picture, one further back each press.
-  Item {
-    id: recentButton
-    objectName: "composerRecentImage"
-    visible: composer.hasRecent
-    x: 5 + 36
-    width: 36; height: 36
-    anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-    Accessible.role: Accessible.Button
-    Accessible.name: "Attach the newest picture"
-    Accessible.onPressAction: composer.attachRecent()
-    Shape {
-      anchors.centerIn: parent
-      width: 24; height: 24
-      scale: 0.85
-      ShapePath {
-        strokeWidth: -1
-        fillColor: recentArea.containsMouse ? Theme.accent : Theme.muted
-        PathSvg { path: "M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z" }
-      }
-    }
-    MouseArea { id: recentArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.attachRecent() }
-  }
-
   Item {
     id: micButton
     objectName: "composerMic"
@@ -458,7 +440,7 @@ Rectangle {
 
   ScrollView {
     anchors.fill: parent
-    anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
+    anchors.leftMargin: composer.canAttach ? 5 + 36 + 6 : 18
     anchors.rightMargin: (voiceButton.visible ? 46 : 18) + (micButton.visible ? 36 : 0)
     anchors.topMargin: composer.tray + composer.suggestTray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

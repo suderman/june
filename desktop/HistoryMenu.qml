@@ -13,6 +13,9 @@ Popup {
   // The row the keys start on: the nearest place for history (the last), a page's lens for its list (NavBar lenses).
   property int startAt: -1
   signal chosen(int index)
+  // Its rows are made the first time it is asked for: every compose bar has one.
+  property bool wanted: false
+  onAboutToShow: wanted = true
 
   readonly property int rowHeight: 46
   objectName: "historyMenu"
@@ -42,7 +45,7 @@ Popup {
     id: list
     objectName: "historyMenuList"
     clip: true
-    model: menu.entries
+    model: menu.wanted ? menu.entries : []
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: list }
     highlightMoveDuration: 0
