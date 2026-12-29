@@ -139,7 +139,7 @@ internal object HandsFree {
     /** A tap, passed on as the button the buds would press without June. In an exchange it is hers, and in a call it is nobody's: there it could hang up. */
     private fun press(manager: AudioManager, exchange: Talking, key: Int) {
         Log.i(TAG, "hands-free: ${KeyEvent.keyCodeToString(key)}, ${exchange.stage}")
-        if (exchange.stage != Talking.Stage.Idle) { if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) exchange.tapped(); return }
+        if (exchange.stage != Talking.Stage.Idle) { if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) exchange.earbudTap(); return }
         if (manager.mode != AudioManager.MODE_NORMAL) return
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) manager.dispatchMediaKeyEvent(KeyEvent(action, key))
     }
@@ -585,7 +585,7 @@ class Listening : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // The buds send play/pause to the current player. A touch on the assistant channel could still become a hold.
+        // Other media controllers can stop June. The buds report their own taps through the assistant channel.
         session = MediaSession(this, "June").apply {
             setCallback(object : MediaSession.Callback() {
                 private fun tap() {

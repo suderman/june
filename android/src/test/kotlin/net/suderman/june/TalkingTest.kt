@@ -1094,7 +1094,48 @@ class TalkingTest {
         talking.stop(); over()
     }
 
-    @Test fun aTapDiscardsTheAutomaticFollowUpEvenWhileTheMicrophoneDrains() {
+    @Test fun aSingleEarbudTapSendsEvenAShortFirstWordAndEndsAfterTheAnswer() {
+        talking.held(); opens()
+        talking.earbudTap()
+        assertFalse(ear.open)
+        words("Yes.")
+        assertEquals(listOf("Yes."), outbox)
+        talking.taken(ids.single()); time.pass(400)
+        assertEquals(Tone.Sent, tones.last())
+        answer("7"); talking.she(Her.Done); june.said()
+        over()
+    }
+
+    @Test fun anEarbudTapFinishesTheFollowUpOnceEvenIfAPauseArrivesWhileDraining() {
+        asks(); answer("7"); talking.she(Her.Done); june.said()
+        opens(); speaks()
+        ear.slow = true
+        talking.earbudTap()
+        assertFalse(ear.open)
+        talking.earbudTap()
+        val n = pauses()
+        ear.drained()
+        words("Next.", n)
+        assertEquals(listOf("What is next?", "Next."), outbox)
+        talking.taken(ids[n]); time.pass(400)
+        answer("8"); talking.she(Her.Done); june.said()
+        over()
+    }
+
+    @Test fun anEarbudTapClosesSilenceAndDoesNotDuplicateAMessageAlreadySending() {
+        talking.held(); opens(0); talking.earbudTap()
+        over()
+        assertTrue(outbox.isEmpty())
+        talking.held(); opens(); val n = says("Only once.")
+        talking.earbudTap()
+        assertFalse(ear.open)
+        talking.taken(ids[n]); time.pass(400)
+        answer("7"); talking.she(Her.Done); june.said()
+        assertEquals(listOf("Only once."), outbox)
+        over()
+    }
+
+    @Test fun aMediaButtonDiscardsTheAutomaticFollowUpEvenWhileTheMicrophoneDrains() {
         asks()
         answer("7"); talking.she(Her.Done); june.said()
         assertTrue(talking.takesTap)
@@ -1113,7 +1154,16 @@ class TalkingTest {
         over()
     }
 
-    @Test fun aTapCanCancelBeforeTheAutomaticMicrophoneOpens() {
+    @Test fun anEarbudTapBeforeTheMicrophoneOpensPreventsALateStart() {
+        android.slow = true
+        talking.held()
+        talking.earbudTap()
+        android.ready!!(true)
+        assertTrue(turns.isEmpty())
+        over()
+    }
+
+    @Test fun aMediaButtonCanCancelBeforeTheAutomaticMicrophoneOpens() {
         asks()
         answer("7"); talking.she(Her.Done)
         android.slow = true
@@ -1125,7 +1175,7 @@ class TalkingTest {
         over()
     }
 
-    @Test fun aTapLeavesAHoldAndAnAlreadySentMessageAlone() {
+    @Test fun aMediaButtonLeavesAHoldAndAnAlreadySentMessageAlone() {
         talking.held(); opens()
         assertFalse(talking.takesTap)
         talking.tapped()
@@ -1148,7 +1198,7 @@ class TalkingTest {
         assertEquals("nothing to stop yet", Stage.Waiting, talking.stage)
         answer("7"); talking.she(Her.Done)
         val late = june.saying!!
-        talking.tapped()
+        talking.earbudTap()
         assertEquals(1, june.hushed)
         assertEquals("he heard it stop", listOf(Tone.Listening, Tone.Sent), tones)
         late(Ending.Said)
