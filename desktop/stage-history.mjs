@@ -105,7 +105,7 @@ export function stagePoses(poses, cels, base) {
 		const cel = cels[p.id];
 		// Cels are cut for one drawing; a still drawn again at another size has none until they are made again.
 		const fits = cel !== undefined && cel.size[0] === p.width && cel.size[1] === p.height;
-		out[p.id] = { url: p.url, size: [p.width, p.height], face: [p.face.x, p.face.y, p.face.w, p.face.h], cels: fits ? `${base}${p.id}/` : "", eyes: fits ? cel.eyes : null, mouth: fits ? cel.mouth ?? null : null };
+		out[p.id] = { url: p.url, size: [p.width, p.height], face: [p.face.x, p.face.y, p.face.w, p.face.h], cels: fits ? `${base}${p.id}/` : "", eyes: fits ? cel.eyes : null, mouth: fits ? cel.mouth ?? null : null, expression: p.expression ?? "", figure: p.figure ? [p.figure.x, p.figure.y, p.figure.w, p.figure.h] : null, tall: (p.framings ?? []).includes("full") };
 	}
 	return out;
 }

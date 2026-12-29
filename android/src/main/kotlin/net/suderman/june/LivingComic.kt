@@ -120,6 +120,43 @@ private class Drawing(spec: JSONObject) {
     }
 }
 
+/** Where her face is and how large, and how near the room, in dp: desktop/direct.mjs `frame`. */
+private class Frame(spec: JSONObject) {
+    val shot: String = spec.getString("shot")
+    val face = spec.getDouble("face").toFloat()
+    val x = spec.getDouble("faceX").toFloat()
+    val y = spec.getDouble("faceY").toFloat()
+    val zoom = spec.getDouble("zoom").toFloat()
+}
+
+/** One thing she does, as living.mjs `direct` has it. */
+private class Step(spec: JSONObject) {
+    val drawing = Drawing(spec.getJSONObject("drawing"))
+    val frame = Frame(spec.getJSONObject("frame"))
+    val seconds = spec.optDouble("s", 0.0).toFloat()
+    val hidden = spec.optDouble("hidden", 0.0).toFloat()
+    val cut: String = spec.optString("cut", "blink")
+    val from: String = spec.optString("from")
+    val to: String = spec.optString("to")
+    val eyes: String = spec.optString("eyes")
+    val nod = spec.optDouble("nod", 0.0).toFloat()
+    /** One round of her movement, 32 times { across, down, tilt, head }, and how many seconds it takes. */
+    private val curve = spec.optJSONArray("curve")?.let { c -> FloatArray(c.length()) { c.getDouble(it).toFloat() } } ?: FloatArray(0)
+    private val every = spec.optDouble("every", 0.0).toFloat()
+    val moves get() = curve.isNotEmpty() && every > 0
+    fun move(kind: Int, time: Float): Float {
+        val at = time / every % 1f * 32
+        val i = at.toInt().coerceIn(0, 31)
+        return curve[i * 4 + kind] + (curve[(i + 1) % 32 * 4 + kind] - curve[i * 4 + kind]) * (at - i)
+    }
+}
+private fun JSONObject.steps(): List<Step> = getJSONArray("steps").let { list -> List(list.length()) { Step(list.getJSONObject(it)) } }
+
+/** The least time between two cuts, and how long a poke is held against you (direct.mjs CUT_EVERY, FORGIVEN, WORK_EVERY). */
+private const val CutEvery = 7f
+private const val Forgiven = 60f
+private const val WorkEvery = 14_000L
+
 /** How long she goes on breathing and blinking on a phone with nothing said, about three blinks. */
 private const val IdleSeconds = 10f
 
@@ -156,6 +193,61 @@ private class Acting {
     var crewY = 0f
     var time = 0f
     private var pending: Drawing? = null
+
+    // ---- The camera, and what she gets up to by herself (desktop/Stage.qml) ----
+    var frame by mutableStateOf<Frame?>(null)
+    private var nextFrame: Frame? = null
+    private var cutAt = -100f
+    /** The routine she is in, "" for none, and its step. */
+    var gag by mutableStateOf("")
+    var step = -1
+    private var steps = emptyList<Step>()
+    private var stepAt = 0f
+    var absent by mutableStateOf(false)
+    var offX = 0f
+    var offY = 0f
+    var shiftX = 0f
+    private val slideX = Spring()
+    private val slideY = Spring()
+    private val sink = Spring()
+    private var toX = 0f
+    private var toY = 0f
+    private var toNod = 0f
+    private var stirred = 0f
+    private var stir: Step? = null
+    var tilt = 0f
+    val asleep get() = gag == "doze" && step <= 2
+
+    /** Cut to a frame, if the last cut was long enough ago or FREELY. The anchor shot is always allowed. */
+    fun cut(to: Frame?, freely: Boolean = false) {
+        if (to == null) return
+        if (frame == null || to.shot == frame?.shot || to.shot == "anchor" || freely || time >= cutAt + CutEvery) {
+            if (to.shot != frame?.shot) cutAt = time
+            frame = to
+        }
+    }
+    fun perform(name: String, does: List<Step>) { stop(); gag = name; steps = does; step = -1; stepAt = time; pending = null; lids.clear() }
+    fun stop() {
+        gag = ""; steps = emptyList(); step = -1; absent = false; toX = 0f; toY = 0f; toNod = 0f; offX = 0f; offY = 0f
+        for (s in listOf(slideX, slideY, sink)) { s.x = 0f; s.v = 0f }
+    }
+    private fun direct(ready: (Drawing) -> Boolean) {
+        if (gag.isEmpty() || time < stepAt || pending != null) return
+        val now = steps.getOrNull(step + 1) ?: return stop()
+        if (!ready(now.drawing)) return
+        step++
+        stepAt = time + now.seconds + now.hidden
+        absent = now.hidden > 0
+        toNod = now.nod
+        val side = { way: String -> if (way == "left") -1f else if (way == "right") 1f else 0f }
+        if (now.from.isNotEmpty()) { slideX.x = side(now.from); slideX.v = 0f; slideY.x = if (now.from == "below") 1f else 0f; slideY.v = 0f }
+        toX = side(now.to); toY = if (now.to == "below") 1f else 0f
+        if (now.cut == "blink" && drawing != now.drawing) { turn(now.drawing, true); nextFrame = now.frame; cutAt = -100f }
+        else {
+            drawing = now.drawing; lids.clear(); eyes = ""; cut(now.frame, true)
+            if (now.cut == "snap" && now.from.isEmpty()) { tall.x = 0.05f; hop.v = -4f; hair.v = 7f }
+        }
+    }
     private var lids = ArrayDeque<Pair<String, Float>>()
     private var blinkAt = 2.5f
     private var quietFrom = 0f
@@ -166,17 +258,19 @@ private class Acting {
     private val flight = Spring()
 
     /** Change to a drawing: behind a blink when something is acted, else at once. */
-    fun turn(to: Drawing?, act: Boolean) {
-        if (to == null || to == (pending ?: drawing)) return
-        if (!act || drawing == null) { drawing = to; pending = null; lids.clear(); eyes = ""; return }
-        pending = to
+    fun turn(to: Drawing?, act: Boolean, frame: Frame? = null, freely: Boolean = false) {
+        if (freely) cutAt = -100f
+        if (to == null || to == (pending ?: drawing)) { if (pending == null) cut(frame) else if (frame != null) nextFrame = frame; return }
+        if (!act || drawing == null) { drawing = to; pending = null; lids.clear(); eyes = ""; cut(frame, true); return }
+        pending = to; nextFrame = frame
         lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.13f, "swap" to time + 0.13f, "shut" to time + 0.2f, "half" to time + 0.27f))
     }
     /** Nothing is on its way: she can stop where she is, eyes open. */
-    val restful get() = pending == null && lids.isEmpty() && mouth == 0
+    val restful get() = pending == null && lids.isEmpty() && mouth == 0 && gag.isEmpty()
     fun fly() { flight.x = 1f; flight.v = 0f }
     fun rest() {
-        pending?.let { drawing = it }
+        stop()
+        pending?.let { drawing = it; cut(nextFrame, true) }
         pending = null; lids.clear(); eyes = ""; mouth = 0; breath = 0f; sway = 0f; drift = 0f; headAngle = 0f; headX = 0f; headY = 0f; hopY = 0f; stretch = 1f; crewX = 0f; crewY = 0f; glow = 0f
         for (s in listOf(hop, tall, hair, nod, flight)) { s.x = 0f; s.v = 0f }
         tick++
@@ -188,7 +282,8 @@ private class Acting {
      */
     fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, held: Float, ready: (Drawing) -> Boolean) {
         time += dt
-        if (busy) quietFrom = time else if (time > quietFrom + held && lids.isEmpty()) turn(idle, true)
+        direct(ready)
+        if (busy) quietFrom = time else if (gag.isEmpty() && time > quietFrom + held && lids.isEmpty()) turn(idle, true)
         if (lids.isEmpty() && time > blinkAt) {
             lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.14f, "half" to time + 0.2f))
             blinkAt = time + if (Math.random() < 0.15) 0.45f else (2.4 + Math.random() * 3.6).toFloat()
@@ -198,13 +293,15 @@ private class Acting {
                 val to = pending
                 if (to != null) {
                     if (!ready(to)) break
-                    drawing = to; pending = null
+                    drawing = to; pending = null; cut(nextFrame); nextFrame = null
                     hop.x = 0.05f; hop.v = -0.3f; hair.v = 3.5f; tall.x = -0.018f
                 }
             }
             lids.removeFirst()
         }
         eyes = lids.firstOrNull()?.first?.let { if (it == "swap") "shut" else it } ?: ""
+        // A routine may keep them half or wholly shut.
+        if (gag.isNotEmpty() && pending == null) steps.getOrNull(step)?.eyes?.takeIf { it.isNotEmpty() }?.let { eyes = it }
         mouth = if (pending == null) level else 0
         glow += (shine - glow) * minOf(1f, dt * 14)
         // A phone too busy to draw every step still gets there on time.
@@ -215,14 +312,24 @@ private class Acting {
             nod.step(if (level >= 3) 0.018f else 0f, 190f, 15f, d)
             hair.step(-hop.v * 0.5f - nod.v * 1.6f, 60f, 6.5f, d)
             flight.step(0f, 90f, 13f, d)
+            slideX.step(toX, if (toX != 0f) 26f else 90f, if (toX != 0f) 9f else 14f, d)
+            slideY.step(toY, if (toY != 0f) 40f else 120f, if (toY != 0f) 11f else 13f, d)
+            // A head falls slowly and comes up at once.
+            if (toNod > sink.x) sink.step(toNod, 1.6f, 2.6f, d) else sink.step(toNod, 160f, 15f, d)
         }
         val air = 0.5f - 0.5f * cos(time * 2 * PI.toFloat() / 4.4f)
         breath = face * 0.011f * air
         // A still with no cels has no chest of its own to move, so the whole of her rises, a very little.
         stretch = 1 + tall.x + if (drawing?.cels.isNullOrEmpty()) 0.005f * air else 0f
-        hopY = face * hop.x
-        headAngle = 0.007f * sin(time * 0.83f) + nod.x * 0.35f
-        headY = face * nod.x
+        // Into a movement and out of it, not from one instant to the next.
+        val now = if (pending == null) this.steps.getOrNull(step)?.takeIf { it.moves } else null
+        stirred += ((if (now != null) 1f else 0f) - stirred) * minOf(1f, dt * 7)
+        if (now != null) stir = now
+        val m = { kind: Int -> (stir?.move(kind, time) ?: 0f) * stirred }
+        hopY = face * (hop.x + m(1)); tilt = m(2)
+        headAngle = 0.007f * sin(time * 0.83f) + nod.x * 0.35f + sink.x * 0.2f + m(3)
+        headY = face * (nod.x + sink.x * 0.16f)
+        offX = slideX.x; offY = slideY.x; shiftX = face * m(0)
         headX = face * 0.004f * sin(time * 0.61f + 1)
         sway = face * 0.02f * hair.x
         drift = face * 0.012f * sin(time * 1.35f)
@@ -261,22 +368,29 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, files: JSONArray, more: () -> Unit, modifier: Modifier) {
+private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double) -> Double, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     val place = stand.getJSONObject("place")
     val room = stand.getJSONObject("scene")
-    val face = place.getDouble("face").toFloat() * density
-    val faceX = place.getDouble("faceX").toFloat() * density
-    val faceY = place.getDouble("faceY").toFloat() * density
+    val anchor = place.getDouble("face").toFloat() * density
+    // The shot she is in, on this stage; another size of stage has its own.
+    val size3 = stand.getJSONArray("size").toString()
+    LaunchedEffect(size3) { acting.frame = null }
+    val frame = acting.frame
+    val face = (frame?.face ?: place.getDouble("face").toFloat()) * density
+    val faceX = (frame?.x ?: place.getDouble("faceX").toFloat()) * density
+    val faceY = (frame?.y ?: place.getDouble("faceY").toFloat()) * density
     val listening = remember(scene.optJSONObject("listening")?.toString()) { scene.optJSONObject("listening")?.let(::Drawing) }
     val idle = remember(scene.optJSONObject("idle")?.toString()) { scene.optJSONObject("idle")?.let(::Drawing) }
     val wanted = remember(scene.optJSONObject("pose")?.toString()) { scene.optJSONObject("pose")?.let(::Drawing) }
     // By url: the stills of the drawings in use, and the cels and motion map of those that have them.
-    val want = listOfNotNull(listening, wanted, idle, acting.drawing).distinct()
-    LaunchedEffect(want, face, artVersion) {
+    var props by remember { mutableStateOf(emptyList<Drawing>()) }
+    val want = (listOfNotNull(listening, wanted, idle, acting.drawing) + props).distinct()
+    LaunchedEffect(want, anchor, artVersion) {
         for (d in want) {
-            val unit = face / (d.face[3] * d.size[1])
+            // Large enough for a close shot, too.
+            val unit = anchor * 1.25f / (d.face[3] * d.size[1])
             if (d.url !in art) avatar.pose(d.url, IntSize((d.size[0] * unit).toInt(), (d.size[1] * unit).toInt()))?.let { art[d.url] = it }
             if (d.cels.isEmpty()) continue
             val files = listOf(d.eyes, d.mouth).flatMap { part -> part?.optJSONObject("frames")?.let { f -> f.keys().asSequence().map { d.cels + f.getString(it) }.toList() } ?: emptyList() } + "${d.cels}motion.png"
@@ -290,17 +404,20 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
     val line = scene.optString("line")
     val playing = scene.optBoolean("play")
     var acted by remember { mutableStateOf("") }
+    val anchored = remember(scene.optString("wants")) { JSONObject().put("wants", scene.optString("wants")).put("shot", "anchor") }
     var crewed by remember { mutableStateOf("") }
     LaunchedEffect(line, wanted) {
         val act = playing && moving && acted.isNotEmpty()
         acted = line
         // A line she is only found with, not seen to say, has already passed: she idles.
-        acting.turn(if (!fresh) listening else if (act || playing || !moving) wanted else idle, act)
+        acting.stop()
+        val shot = if (fresh && (act || playing) && moving) direct(JSONObject().put("wants", scene.optString("wants")).put("shot", scene.optString("shot")))?.steps()?.first()?.frame else direct(anchored)?.steps()?.first()?.frame
+        acting.turn(if (!fresh) listening else if (act || playing || !moving) wanted else idle, act, shot)
         val crew = scene.optJSONObject("crew")?.optString("name").orEmpty() + scene.optJSONObject("crew")?.optString("harness").orEmpty()
         if (act && crew.isNotEmpty() && crew != crewed) acting.fly()
         crewed = crew
     }
-    LaunchedEffect(fresh) { if (!fresh && acted.isNotEmpty()) acting.turn(listening, moving) }
+    LaunchedEffect(fresh) { if (!fresh && acted.isNotEmpty()) acting.turn(listening, moving, direct(anchored)?.steps()?.first()?.frame) }
     val cue = telling.cues.getOrNull(telling.up)
     val dots by remember { androidx.compose.runtime.derivedStateOf { 1 + (acting.tick / 8) % 3 } }
     val june = scene.optString("who") == "june"
@@ -315,7 +432,60 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
     val up by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val awake = seen && up.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     val busy = playing || working.isNotEmpty()
-    LaunchedEffect(moving, face, awake, busy, line, wanted, fresh) {
+    // At work she goes from one thing to the next; with nothing to do she has her routines, and a poke gets an answer.
+    var runs by remember { mutableIntStateOf(0) }
+    val toiling = moving && awake && working.isNotEmpty() && !playing
+    val idling = moving && awake && !busy && !fresh
+    val hour = { java.time.LocalTime.now().let { it.hour + it.minute / 60.0 } }
+    LaunchedEffect(toiling, working, size3) {
+        if (!toiling) return@LaunchedEffect
+        acting.stop()
+        var n = 0
+        try {
+            while (true) {
+                direct(JSONObject().put("words", working).put("n", n++))?.steps()?.first()?.let { props = listOf(it.drawing); acting.turn(it.drawing, true, it.frame, true) }
+                delay(WorkEvery)
+            }
+        } finally { props = emptyList() }
+    }
+    LaunchedEffect(toiling) { if (!toiling && acted.isNotEmpty() && moving && !playing) acting.turn(if (fresh) idle else listening, true, direct(anchored)?.steps()?.first()?.frame) }
+    val did = remember { mutableListOf<String>() }
+    val perform: suspend (JSONObject) -> Boolean = { what ->
+        val does = direct(what)
+        if (does == null) false else {
+            val steps = does.steps()
+            props = steps.map { it.drawing }.distinct()
+            acting.perform(does.getString("name"), steps); runs++
+            true
+        }
+    }
+    LaunchedEffect(idling, size3) {
+        if (!idling) return@LaunchedEffect
+        val from = System.currentTimeMillis()
+        var wait = 0.4
+        try {
+            while (true) {
+                delay((lull(hour()) * wait * 1000).toLong()); wait = 1.0
+                while (acting.gag.isNotEmpty()) delay(500)
+                if (perform(JSONObject().put("done", JSONArray(did)).put("roll", Math.random()).put("hour", hour()).put("quiet", (System.currentTimeMillis() - from) / 1000))) {
+                    did.add(acting.gag); if (did.size > 24) did.removeAt(0)
+                    while (acting.gag.isNotEmpty()) delay(300)
+                }
+            }
+        } finally { acting.stop(); props = emptyList() }
+    }
+    // Once a routine or the answer to a poke is over, she is back where she was.
+    LaunchedEffect(acting.gag) { if (acting.gag.isEmpty() && idling && acted.isNotEmpty()) acting.turn(listening, true, direct(anchored)?.steps()?.first()?.frame) }
+    val pokes = remember { floatArrayOf(0f, -100f) }
+    val poking = androidx.compose.runtime.rememberCoroutineScope()
+    val poke: () -> Unit = {
+        if (acting.time > pokes[1] + Forgiven) pokes[0] = 0f
+        val asleep = acting.asleep
+        val n = pokes[0].toInt()
+        pokes[1] = acting.time; if (!asleep) pokes[0]++
+        poking.launch { perform(JSONObject().put("poke", n).put("asleep", asleep).put("roll", Math.random())) }
+    }
+    LaunchedEffect(moving, face, awake, busy, line, wanted, fresh, runs) {
         if (!moving) { acting.rest(); return@LaunchedEffect }
         var was = 0L
         val from = acting.time
@@ -331,14 +501,14 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
         }
     }
     Box(modifier.onGloballyPositioned { seen = it.boundsInWindow().height > it.size.height / 4f }.clipToBounds().background(Style.color(room.getString("ground")))) {
-        SceneView(room, avatar, artVersion)
+        Box(Modifier.fillMaxSize().graphicsLayer { val near = frame?.zoom ?: 1.06f; scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) }) { SceneView(room, avatar, artVersion) }
         val figure = room.getJSONObject("figure")
         val filter = remember(room.getString("grade"), figure.toString()) { figureFilter(room) }
         val shader = remember { RuntimeShader(BEND) }
         val drawing = acting.drawing ?: wanted
         val still = drawing?.let { art[it.url] }
         val map = drawing?.takeIf { it.cels.isNotEmpty() }?.let { art["${it.cels}motion.png"] }
-        if (drawing != null && still != null) {
+        if (drawing != null && still != null && !acting.absent) {
             val unit = face / (drawing.face[3] * drawing.size[1])
             val w = drawing.size[0] * unit
             val h = drawing.size[1] * unit
@@ -355,7 +525,7 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
                     acting.tick
                     clip = true
                     transformOrigin = TransformOrigin(faceX / size.width, 1f)
-                    scaleX = 2 - acting.stretch; scaleY = acting.stretch; translationY = acting.hopY
+                    scaleX = 2 - acting.stretch; scaleY = acting.stretch; translationY = acting.hopY + acting.offY * size.height * 0.9f; translationX = acting.offX * size.width * 0.95f + acting.shiftX; rotationZ = acting.tilt * 180 / PI.toFloat()
                     renderEffect = if (map == null || !moving) null else {
                         shader.setFloatUniform("origin", x, y)
                         shader.setFloatUniform("size", w, h)
@@ -379,6 +549,11 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
                 }
             }
         }
+        // Only on her, and only while she has nothing better to do.
+        if (idling && !acting.absent) Box(
+            Modifier.offset { IntOffset((faceX - face * 0.9f).toInt(), (faceY - face * 0.9f).toInt().coerceAtLeast(0)) }.size((face * 1.8f / density).dp, (face * 2.4f / density).dp)
+                .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Poke June", role = Role.Button, onClick = poke),
+        )
         val slot = place.getJSONObject("slot")
         if (files.length() > 0 && fresh && june) Shown(
             files, palette, moving, more,
@@ -863,7 +1038,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (scene != null && stand != null) Stage(stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour -> decisions.callOrNull("living.lull", Math.random(), hour)?.toDoubleOrNull() ?: 90.0 }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }

@@ -158,3 +158,16 @@ test("a replay has the light of when it was said, and no guess at weather long g
 	assert.ok(night.stars > 0);
 	assert.notEqual(noon.top, midday.top, "within three hours the weather still holds");
 });
+
+test("the phone asks what June does next, with the drawing, the shot and the movement of each step", () => {
+	const all = ["idle-attentive", "warm-contented-eyes-closed-front", "surprised-startled-front"].map((id) => still(id, id.startsWith("surprised") ? "surprised" : "idle"));
+	const comic = living(() => ({ ...art, poses: all }));
+	const hum = comic.direct({ gag: "hum" }, 390, 420, 62);
+	assert.equal(hum.name, "hum");
+	assert.equal(hum.steps[0].drawing.url, "daemon:poses/warm-contented-eyes-closed-front.webp");
+	assert.equal(hum.steps[0].frame.shot, "anchor");
+	assert.equal(hum.steps[0].curve.length, 128);
+	assert.equal(comic.direct({ gag: "coffee" }, 390, 420, 62), null, "not without its drawings");
+	assert.equal(comic.direct({ wants: "surprised-startled-front", shot: "close" }, 390, 420, 62).steps[0].frame.shot, "close");
+	assert.equal(comic.direct({ done: ["drowse"], roll: 0.4, hour: 12, quiet: 0 }, 390, 420, 62).name, "content");
+});

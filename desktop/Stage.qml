@@ -5,6 +5,7 @@
 import QtQuick
 import QtQuick.Shapes
 import "stage.mjs" as Stage
+import "direct.mjs" as Direct
 import "clankers.mjs" as Clankers
 import "light.mjs" as Light
 import "scenery.mjs" as Scenery
@@ -80,14 +81,115 @@ Item {
   property string pending: ""
   property bool acting: false
 
+  // ---- The camera ----
+  // The shot she is in (direct.mjs frame), the one to cut to with her next drawing, and when the last cut was.
+  property string shot: "anchor"
+  property string nextShot: "anchor"
+  property real cutAt: -100
+  property var before: null
+  readonly property var view: Direct.frame(shot, spec, place, width, height, foot)
+  function cutTo(to) {
+    if (!full) to = "anchor";
+    if (Direct.mayCut(shot, to, time - cutAt)) { shot = to; cutAt = time; }
+  }
+
+  // ---- Left to herself ----
+  // What she is doing with nothing to say: at work, one thing after another, or a routine (direct.mjs GAGS), a step at a time.
+  readonly property bool idling: full && !fresh && working === "" && beat !== null
+  readonly property bool toiling: full && working !== "" && words === "" && voice.beat === ""
+  property int shifts: -1
+  property real shiftAt: 0
+  property string gag: ""
+  property int step: -1
+  property real stepAt: 0
+  property real gagAt: 0
+  property var done: []
+  property real idleFrom: 0
+  property bool absent: false
+  // Her movement in this step, and how far into it she is.
+  property real stirred: 0
+  property var stir: null
+  // How far out of the picture she is, across and down, and how far her head has sunk.
+  property var slideX: ({ x: 0, v: 0, to: 0 })
+  property var slideY: ({ x: 0, v: 0, to: 0 })
+  property var sink: ({ x: 0, v: 0, to: 0 })
+  onIdlingChanged: { stopGag(); if (idling) { idleFrom = time; gagAt = time + Direct.lull(Math.random(), hour) * 0.4; } }
+  onToilingChanged: {
+    shifts = -1; shiftAt = 0;
+    if (toiling) stopGag(); else if (full && beat !== null) { nextShot = "anchor"; const to = resting(asked); if (pose !== to || pending !== "") { figure.hold(to); turn(to); } else cutTo("anchor"); }
+  }
+  function stopGag() {
+    if (gag === "") return;
+    gag = ""; step = -1; absent = false;
+    for (const p of [slideX, slideY, sink]) { p.x = 0; p.v = 0; p.to = 0; }
+  }
+  /** Begin a routine by NAME, or whichever comes next. */
+  function routine(name) {
+    const next = name || Direct.nextGag(poses, done, Math.random(), hour, time - idleFrom);
+    if (next === "" || Direct.stepsOf(next).length === 0) { gagAt = time + 60; return; }
+    if (!Direct.POKES[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
+    for (const s of Direct.stepsOf(next)) figure.hold(s.pose);
+    gag = next; step = -1; stepAt = time;
+  }
+  // A poke at her while she idles: she wakes, or minds it more each time.
+  property int pokes: 0
+  property real pokedAt: -100
+  function poke() {
+    if (!idling) return;
+    if (time > pokedAt + Direct.FORGIVEN) pokes = 0;
+    const asleep = gag === "doze" && step <= 2, name = Direct.pokeOf(pokes, asleep, poses, Math.random());
+    pokedAt = time;
+    if (!asleep) pokes++;
+    if (name === "") { hop.v = -4; return; }
+    stopGag(); pending = ""; lids = [];
+    routine(name); direct();
+  }
+  function direct() {
+    if (toiling && pending === "" && time >= shiftAt) {
+      const does = Direct.workOf(working, ++shifts, poses);
+      shiftAt = time + Direct.WORK_EVERY;
+      // Its shot shows what is in her hands, and a shift is seldom enough to be a cut of its own.
+      if (does) { cutAt = -100; nextShot = does.shot; figure.hold(does.pose); if (does.pose !== pose) turn(does.pose); else cutTo(does.shot); }
+      return;
+    }
+    if (!idling) return;
+    if (gag === "") { if (time >= gagAt && pending === "") routine(""); return; }
+    if (time < stepAt || pending !== "") return;
+    const steps = Direct.stepsOf(gag), now = steps[step + 1];
+    if (!now) {
+      stopGag(); gagAt = time + Direct.lull(Math.random(), hour);
+      nextShot = "anchor"; turn(Stage.LISTENING);
+      return;
+    }
+    if (!figure.has(now.pose)) { figure.hold(now.pose); stepAt = time + 0.2; return; }
+    step++;
+    stepAt = time + now.s + (now.hidden ?? 0);
+    absent = Boolean(now.hidden);
+    sink.to = now.nod ?? 0;
+    // Free of the wait between cuts: a routine is timed as a whole.
+    cutAt = -100; nextShot = now.shot;
+    const off = { left: [-1, 0], right: [1, 0], below: [0, 1] };
+    if (now.from) { slideX.x = off[now.from][0]; slideY.x = off[now.from][1]; slideX.v = 0; slideY.v = 0; }
+    slideX.to = now.to ? off[now.to][0] : 0; slideY.to = now.to ? off[now.to][1] : 0;
+    if (now.cut === "blink" && pose !== now.pose) turn(now.pose);
+    else {
+      if (pose !== now.pose) { pose = now.pose; lids = []; }
+      cutTo(now.shot);
+      if (now.cut === "snap" && !now.from) { tall.x = 0.05; hop.v = -4; hair.v = 7; }
+    }
+  }
+
   /** Act out `b`, answering `to`. `act` false only shows it as it was left. Returns how long before its words begin, ms. */
   function perform(b, to, act) {
     const wasCrew = crew;
     beat = b; lead = to; acting = act; murmur = "";
+    stopGag();
     asked = Stage.poseOf(b); relaxed = false; quietFrom = time;
     // One she is only found in, not seen to say, has already passed: she idles.
     const wants = act ? asked : resting(asked);
     figure.hold(wants);
+    nextShot = act ? Direct.shotOf(b, poses[wants], crew !== null, before) : "anchor";
+    before = b.who === "june" ? poses[wants] ?? null : before;
     const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
     if (how === "cut") settle(wants);
@@ -141,11 +243,12 @@ Item {
     pose = to || resting(wants); relaxed = pose !== wants;
     spoken = !relaxed && beat && beat.who === "june" ? beat : null; marksShown = true; burstFrom = -10;
     for (const p of [hop, tall, push, hair, nod, flight]) { p.x = 0; p.v = 0; }
+    cutTo(nextShot);
     still();
   }
-  function still() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.stretch = 1; camera.push = 0; landed = true; robot.offX = 0; robot.offY = 0; }
+  function still() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.offX = 0; actor.offY = 0; actor.tilt = 0; actor.stretch = 1; camera.push = 0; camera.creep = 0; landed = true; robot.offX = 0; robot.offY = 0; }
   function swap() {
-    pose = pending; pending = ""; spoken = !relaxed && beat && beat.who === "june" ? beat : null;
+    pose = pending; pending = ""; cutTo(nextShot); spoken = !relaxed && beat && beat.who === "june" ? beat : null;
     hop.x = 0.05; hop.v = -0.3; hair.v = pose === Stage.LISTENING ? 2.5 : 4; tall.x = -0.018;
     markBeat.restart();
   }
@@ -164,6 +267,7 @@ Item {
   }
   function play(dt) {
     time += dt;
+    direct();
     // Eyes: a cue's own, or a blink every few seconds, now and then a double.
     if (lids.length === 0 && time > blinkAt) {
       lids = [["half", time + 0.05], ["shut", time + 0.14], ["half", time + 0.2]];
@@ -174,7 +278,9 @@ Item {
     while (left.length > 0 && time >= left[0][1]) { if (left[0][0] === "swap") { if (!figure.has(pending)) break; swap(); } left.shift(); }
     if (left.length > 0) eyes = left[0][0] === "swap" ? "shut" : left[0][0];
     if (left.length !== lids.length) lids = left;
-    figure.eyes = eyes;
+    // A routine may keep them half or wholly shut.
+    const held = gag !== "" && step >= 0 && pending === "" ? Direct.stepsOf(gag)[step]?.eyes ?? "" : "";
+    figure.eyes = held !== "" ? held : eyes;
     // Mouth: the clip as it is heard, else the short murmur of a line landing.
     let level = 0;
     const heard = voice.beat !== "" && beat !== null && voice.beat === beat.id;
@@ -183,11 +289,11 @@ Item {
     const june = beat !== null && beat.who === "june";
     // With nothing more to say, a face that cannot blink gives way to one that can.
     if (heard || subtitle !== null || murmur !== "") quietFrom = time;
-    else if (time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
+    else if (gag === "" && !toiling && time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
     figure.mouth = june && pending === "" ? level : 0;
     robot.glow += ((heard && crewSpeaks ? 0.25 + level * 0.19 : 0) - robot.glow) * Math.min(1, dt * 14);
     // Weight.
-    const F = place.face;
+    const F = view.face;
     // A machine too busy to draw every step still gets there on time.
     const steps = Math.max(2, Math.ceil(dt / 0.02));
     for (let i = 0; i < steps; i++) {
@@ -196,6 +302,9 @@ Item {
       Stage.spring(nod, full && june && level >= 3 ? 0.018 : 0, 190, 15, d);
       Stage.spring(hair, -hop.v * 0.5 - nod.v * 1.6, 60, 6.5, d);
       Stage.spring(flight, 0, 90, 13, d);
+      Stage.spring(slideX, slideX.to, slideX.to ? 26 : 90, slideX.to ? 9 : 14, d); Stage.spring(slideY, slideY.to, slideY.to ? 40 : 120, slideY.to ? 11 : 13, d);
+      // A head falls slowly and comes up at once.
+      Stage.spring(sink, sink.to, sink.to > sink.x ? 1.6 : 160, sink.to > sink.x ? 2.6 : 15, d);
     }
     const breath = 0.5 - 0.5 * Math.cos(time * 2 * Math.PI / 4.4);
     figure.breath = F * 0.011 * breath;
@@ -206,10 +315,19 @@ Item {
     landed = flight.x < 0.12;
     robot.offX = -flight.x * (robot.width + 60);
     robot.offY = -flight.x * 40 + robot.size * 0.035 * Math.sin(time * 2.3);
-    actor.hopY = F * hop.x; actor.stretch = 1 + tall.x + rise; camera.push = push.x;
+    actor.offX = slideX.x * width * 0.95; actor.offY = slideY.x * height * 0.9;
+    const now = gag !== "" && step >= 0 && pending === "" ? Direct.stepsOf(gag)[step] : null, move = Direct.moving(now?.move ?? "", time);
+    // Into a movement and out of it, not from one instant to the next.
+    stirred += ((now?.move ? 1 : 0) - stirred) * Math.min(1, dt * 7);
+    if (now?.move) stir = move;
+    const m = stir ?? move;
+    actor.offX += F * m.x * stirred; actor.tilt = m.tilt * stirred;
+    actor.hopY = F * (hop.x + m.y * stirred); actor.stretch = 1 + tall.x + rise; camera.push = push.x;
     const lean = spoken && spoken.beat === "sly" ? 0.022 : 0;
-    figure.headAngle = lean * Math.min(1, Math.max(0, hop.x === 0 ? 1 : 1 - Math.abs(hop.x) * 8)) + 0.007 * Math.sin(time * 0.83) + nod.x * 0.35;
-    figure.headY = F * nod.x;
+    figure.headAngle = lean * Math.min(1, Math.max(0, hop.x === 0 ? 1 : 1 - Math.abs(hop.x) * 8)) + 0.007 * Math.sin(time * 0.83) + nod.x * 0.35 + sink.x * 0.2 + m.head * stirred;
+    figure.headY = F * (nod.x + sink.x * 0.16);
+    // Nearly still as she sleeps, and slowly closer in a close shot.
+    camera.creep = view.shot === "close" ? Math.min(0.05, (time - cutAt) * 0.006) : 0;
     figure.headX = F * 0.004 * Math.sin(time * 0.61 + 1);
     figure.sway = F * 0.02 * hair.x;
     figure.drift = F * 0.012 * Math.sin(time * 1.35);
@@ -229,14 +347,16 @@ Item {
   Item {
     id: camera
     property real push: 0
+    property real creep: 0
+    readonly property real near: 1 + push + creep
     anchors.fill: parent
-    transform: Scale { origin.x: stage.place.faceX; origin.y: stage.place.faceY; xScale: 1 + camera.push; yScale: 1 + camera.push }
+    transform: Scale { origin.x: stage.view.faceX; origin.y: stage.view.faceY; xScale: camera.near; yScale: camera.near }
 
     Rectangle { anchors.fill: parent; color: Light.graded(Theme.tints[1], stage.light) }
     Item {
       anchors.fill: parent
       // The room is farther off than she is, so it takes less of the camera's push.
-      transform: Scale { origin.x: stage.place.faceX; origin.y: stage.place.faceY; xScale: 1 / (1 + camera.push * 0.6); yScale: xScale }
+      transform: Scale { origin.x: stage.view.faceX; origin.y: stage.view.faceY; xScale: Math.max(1.001, stage.view.zoom) / (1 + (camera.near - 1) * 0.6); yScale: xScale }
       Scenery {
         anchors.fill: parent
         visible: stage.roomPlace !== null
@@ -245,7 +365,7 @@ Item {
         plate: stage.plate
         sky: stage.sky
         light: stage.light
-        blur: 0.22
+        blur: stage.view.blur
       }
     }
     // The jolt's lines, ruled again by hand every other drawing while they land, then left on the page.
@@ -261,25 +381,32 @@ Item {
         strokeWidth: 3
         fillColor: "transparent"
         capStyle: ShapePath.RoundCap
-        PathSvg { path: burst.on ? Light.patternPath("focus", stage.width, stage.height, { x: stage.place.faceX, y: stage.place.faceY }, burst.drawing * 3 + 1).replace(/M (\S+) (\S+) L/g, (all, x, y) => "M " + (stage.place.faceX + (x - stage.place.faceX) * stage.place.face / 88) + " " + (stage.place.faceY + (y - stage.place.faceY) * stage.place.face / 88) + " L") : "" }
+        PathSvg { path: burst.on ? Light.patternPath("focus", stage.width, stage.height, { x: stage.view.faceX, y: stage.view.faceY }, burst.drawing * 3 + 1).replace(/M (\S+) (\S+) L/g, (all, x, y) => "M " + (stage.view.faceX + (x - stage.view.faceX) * stage.view.face / 88) + " " + (stage.view.faceY + (y - stage.view.faceY) * stage.view.face / 88) + " L") : "" }
       }
     }
 
     Item {
       id: actor
       property real hopY: 0
+      property real offX: 0
+      property real offY: 0
       property real stretch: 1
+      property real tilt: 0
       anchors.fill: parent
-      transform: Scale { origin.x: stage.place.faceX; origin.y: stage.height; xScale: 2 - actor.stretch; yScale: actor.stretch }
+      visible: !stage.absent
+      transform: [
+        Scale { origin.x: stage.view.faceX; origin.y: stage.height; xScale: 2 - actor.stretch; yScale: actor.stretch },
+        Rotation { origin.x: stage.view.faceX; origin.y: stage.height; angle: actor.tilt * 180 / Math.PI }
+      ]
       StageFigure {
         id: figure
         poses: stage.poses
         pose: stage.pose
         light: stage.light
         // Every face lands on the same spot at the same size, whichever drawing it is in.
-        unit: stage.spec ? stage.place.face / (stage.spec.face[3] * stage.spec.size[1]) : 0.3
-        x: stage.spec ? stage.place.faceX - (stage.spec.face[0] + stage.spec.face[2] / 2) * width : 0
-        y: stage.spec ? stage.place.faceY - (stage.spec.face[1] + stage.spec.face[3] / 2) * height + actor.hopY : 0
+        unit: stage.spec ? stage.view.face / (stage.spec.face[3] * stage.spec.size[1]) : 0.3
+        x: stage.spec ? stage.view.faceX - (stage.spec.face[0] + stage.spec.face[2] / 2) * width + actor.offX : 0
+        y: stage.spec ? stage.view.faceY - (stage.spec.face[1] + stage.spec.face[3] / 2) * height + actor.hopY + actor.offY : 0
       }
     }
     Image {
@@ -287,14 +414,25 @@ Item {
       readonly property string kind: stage.spoken?.mark ?? ""
       visible: kind !== "" && stage.marksShown && status === Image.Ready
       source: kind !== "" ? stage.marksArt[kind] ?? "" : ""
-      width: stage.place.face * 0.42; height: width
+      width: stage.view.face * 0.42; height: width
       // Beside her crown.
-      x: stage.place.faceX + stage.place.face * 0.5
-      y: Math.max(6, stage.place.faceY - stage.place.face * 0.9)
+      x: stage.view.faceX + stage.view.face * 0.5
+      y: Math.max(6, stage.view.faceY - stage.view.face * 0.9)
       mipmap: true
       scale: visible ? 1 : 0.5
       Behavior on scale { enabled: stage.full; NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
     }
+  }
+  // Only on her, and only while she has nothing better to do.
+  MouseArea {
+    objectName: "stagePoke"
+    enabled: stage.idling && !stage.absent
+    x: stage.view.faceX - stage.view.face * 0.9; y: Math.max(0, stage.view.faceY - stage.view.face * 0.9)
+    width: stage.view.face * 1.8; height: Math.max(0, stage.height - stage.foot - y)
+    cursorShape: Qt.PointingHandCursor
+    Accessible.role: Accessible.Button; Accessible.name: "Poke June"
+    Accessible.onPressAction: stage.poke()
+    onClicked: stage.poke()
   }
   // Whichever clanker she is answering, or that is speaking, hovers at her side.
   StageCrew {
@@ -393,6 +531,6 @@ Item {
 
   // For the pilot's checks.
   function report() {
-    return { fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+    return { shot: shot, gag: gag, step: step, toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
   }
 }

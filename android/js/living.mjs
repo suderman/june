@@ -8,6 +8,7 @@ import * as history from "../../desktop/stage-history.mjs";
 import * as light from "../../desktop/light.mjs";
 import * as scenery from "../../desktop/scenery.mjs";
 import * as stage from "../../desktop/stage.mjs";
+import * as direct from "../../desktop/direct.mjs";
 import * as talk from "../../desktop/stage-talk.mjs";
 
 const CELS = "daemon:cels/";
@@ -72,6 +73,8 @@ export function living(art) {
 			// When the line was said, for a replay to have the light of then.
 			said: talk.saidAt(b),
 			line: b.id, who: b.who, time: talk.clock(b.time), wants, pose,
+			// How close the camera comes for it, by what she looked like before.
+			shot: direct.shotOf(b, pose, other !== null, lastFace(t, now.at)),
 			// A drawing whose mouth cannot move gives way to one that can, once she speaks.
 			speaks: b.who === "june" && pose && pose.eyes && !pose.mouth ? { wants: stage.LISTENING, pose: poses()[stage.LISTENING] } : null,
 			listening: poses()[stage.LISTENING] ?? null,
@@ -90,6 +93,7 @@ export function living(art) {
 			cues: (b.writing ? cues.slice(0, -1) : cues).map((c) => ({ words: c.words, at: c.at, until: c.until, murmur: mouths(stage.murmur(c.words)) })),
 		};
 	}
+	function lastFace(t, at) { for (let i = at - 1; i >= 0; i--) if (t.beats[i].who === "june") return poses()[stage.poseOf(t.beats[i])] ?? null; return null; }
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
 	/** How a replay is left at line AT: from there on, or held or let go where that line is the one being said. */
 	function replay(t, at) {
@@ -204,7 +208,7 @@ export function living(art) {
 			const plate = room ? scenery.choosePlate(rooms.plates, scenery.season(new Date(moment)), 0) : null;
 			const outside = light.skyLook(L, sky && sky.condition && Math.abs(now - moment) < light.WEATHER_MS ? sky.condition : ""), win = at ? at.window : null;
 			return {
-				place,
+				place, size: [width, height, foot],
 				scene: {
 					kind: "room", ground: light.graded(dark ? "#34242d" : "#f6dccb", L), room: at ? { url: room.url, place: at } : null, window: win, sky: outside,
 					falling: win && outside.falling ? light.fallingPath(outside.falling, win.w, win.h, 0) : "",
@@ -213,6 +217,22 @@ export function living(art) {
 				},
 			};
 		},
+		/**
+		 * What June does next, for a stage laid out as `stand` has it: { name, steps }, each step with its drawing, the frame it is
+		 * seen in and direct.mjs's timing, or null. WHAT is { shot, wants } for a line, { words, n } for the Nth thing at work,
+		 * { poke, asleep }, or { done, roll, hour, quiet } for a routine (`gag` names one).
+		 */
+		direct(what, width, height, foot = 0) {
+			const place = stage.layout(width, height, foot), all = poses();
+			let name = "", steps = [];
+			if (what.wants !== undefined) steps = [{ pose: what.wants, shot: what.shot }];
+			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [does]; }
+			else { name = what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet); steps = direct.stepsOf(name); }
+			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
+			return { name, steps: steps.map((step) => Object.assign({}, step, { curve: direct.curve(step.move), every: direct.MOVES[step.move] ?? 0, drawing: all[step.pose], frame: direct.frame(step.shot, all[step.pose], place, width, height, foot) })) };
+		},
+		/** Seconds until her next routine. */
+		lull(roll, hour) { return direct.lull(roll, hour); },
 		/** A clanker's printout at the size its words take: its torn outline, and its stripes and holes in the light look. */
 		printout(w, h, line, striped) { return { path: compose.clankerBalloonPath(w, h, null), paper: striped ? compose.clankerPaper(w, h, 15, line) : null }; },
 	};
