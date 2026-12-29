@@ -21,6 +21,8 @@
         speech-cleanup = pkgs.callPackage ./nix/speech-cleanup.nix {};
         # june-pocket-voice: speaks June's replies on the computer that plays them.
         pocket-voice = pkgs.callPackage ./nix/pocket-voice.nix {};
+        # june-hearing: the desktop's microphone, and its words.
+        hearing = pkgs.callPackage ./nix/hearing.nix {};
       }
       # The Android assistant. The SDK's build tools are x86_64 binaries, and its licence is accepted only for this build.
       // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {

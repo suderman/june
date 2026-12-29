@@ -40,7 +40,7 @@ object Push {
 
     /** Tell the daemon where to push. Blocks. */
     fun sendEndpoint(context: Context, endpoint: String): Boolean =
-        DaemonCall.request(context, JSONObject().put("op", "push").put("endpoint", endpoint).put("floor", true).put("replies", true))?.optString("type") == "push"
+        DaemonCall.request(context, JSONObject().put("op", "push").put("endpoint", endpoint).put("floor", true).put("replies", true).put("notices", true))?.optString("type") == "push"
 
     fun ack(context: Context, id: String) {
         context.sendBroadcast(Intent("org.unifiedpush.android.distributor.MESSAGE_ACK").setPackage(DISTRIBUTOR).putExtra("token", token(context)).putExtra("id", id))
@@ -65,7 +65,7 @@ class PushReceiver : BroadcastReceiver() {
                 }.start()
             }
             // The agenda changed: fetch it at once. The floor moved: read it for its notification (FloorNotice). A reply was
-            // notified: say it, where Jon wants that (Speaking).
+            // notified: say it, where Jon wants that (Speaking), or show it with its answers (Notices).
             "org.unifiedpush.android.connector.MESSAGE" -> {
                 val body = intent.getByteArrayExtra("bytesMessage")?.toString(Charsets.UTF_8) ?: intent.getStringExtra("message").orEmpty()
                 if (body.trim() == "floor") {
@@ -77,6 +77,11 @@ class PushReceiver : BroadcastReceiver() {
                             pending.finish()
                         }
                     }.start()
+                } else if (body.startsWith("notice ")) {
+                    Notices.parse(body, System.currentTimeMillis())?.let { item ->
+                        val pending = goAsync()
+                        Thread { try { Notices.arrived(context, item) } finally { pending.finish() } }.start()
+                    }
                 } else if (body.startsWith("reply ") || body.startsWith("patter ")) {
                     Arrival.parse(body, System.currentTimeMillis())?.let { Speaking.arrived(context, it.item, it.patter) }
                 } else AgendaJob.now(context)

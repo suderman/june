@@ -9,6 +9,7 @@ import "stage-talk.mjs" as Talk
 import "compose.mjs" as Compose
 import "light.mjs" as Light
 import "strip.mjs" as Strip
+import "floor.mjs" as Floor
 
 Item {
   id: comic
@@ -101,10 +102,12 @@ Item {
   // A reply being written changes the view many times a second.
   Timer { id: soon; interval: 50; onTriggered: comic.read() }
   function again() { if (showing && !soon.running) soon.start(); }
-  onShowingChanged: if (showing) read()
+  onShowingChanged: if (showing) { read(); shell.wantBoards(); }
   // Another day is another talk: it starts at its own end.
   onPastChanged: { opened = false; beats = []; read(); opened = true; }
   property bool opened: true
+  // The clankers truly at work, for the floor behind her; the same ones keep the same list, so their errands go on.
+  readonly property string onFloor: past !== null ? "[]" : JSON.stringify(Floor.onFloor(shell.agentsBoard, shell.linked && shell.boardRevisions.agents !== ""))
   Connections {
     target: comic.shell
     function onViewChanged() { comic.again(); }
@@ -143,6 +146,10 @@ Item {
       // Weather is not kept, so an older moment has a clear sky rather than a guess, as a panel of the comic does.
       weather: Math.abs(comic.shell.now - comic.moment) < Light.WEATHER_MS ? comic.sky?.condition ?? null : null
       working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
+      floorCrew: JSON.parse(comic.onFloor)
+      flagged: { const on = {}; for (const f of comic.shell.flags) on[f.id] = true; return on; }
+      onFlag: beat => comic.shell.flag(beat, "")
+      onQuote: (beat, text) => comic.shell.flag(beat, text)
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
       onTask: report => {
@@ -172,6 +179,8 @@ Item {
   function stepPanel(delta) { scroll.item?.scrollBy(delta * 90); }
   function stepExchange(delta) { scroll.item?.stepExchange(delta); }
   function toggleBottomTop() { const s = scroll.item; if (s) { if (s.atEnd) s.toTop(); else landOnNewest(); } }
+  /** Mark the line the reader is on, to answer it. */
+  function flagSpot() { scroll.item?.flagSpot(); }
   function toggleFocusedTools() { return false; }
   function focusedPanel() { return null; }
   // Its own controls are found with the window's others (hints.mjs clickables).

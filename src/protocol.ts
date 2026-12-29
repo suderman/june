@@ -16,7 +16,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { FileAttachment } from "./inbox.ts";
 import type { TimelineItem } from "./timeline.ts";
-import type { Change, ViewItem, ViewState } from "./transcript.ts";
+import type { Change, Offer, ViewItem, ViewState } from "./transcript.ts";
 import type { Written } from "./written.ts";
 
 /**
@@ -112,7 +112,9 @@ export type Request =
 	/** A paired phone's UnifiedPush address on the ntfy server, pushed to when the agenda changes (src/push.ts). */
 	/** FLOOR: the phone also takes floor pushes (its notification, android FloorNotice.kt); older apps leave it out. */
 	/** REPLIES: it is also told the number of a reply it is notified of, to speak it with the app closed. */
-	| { op: "push"; requestId: string; endpoint: string; floor?: boolean; replies?: boolean }
+	| { op: "push"; requestId: string; endpoint: string; floor?: boolean; replies?: boolean; notices?: boolean }
+	/** Reply ITEM's words for the phone's own notification, with the answers prepared for it, once they are (ntfy.ts, answers.ts). */
+	| { op: "notice"; requestId: string; item: string }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
 	| { op: "task"; requestId: string; key: string; edit: TaskEdit }
 	/** The user's direct creation of a task heading in an agenda file (see board-edit.ts); answered with its key and refreshed agenda. */
@@ -189,7 +191,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
  * the speech request's `cast`).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 
@@ -280,6 +282,8 @@ export type Reply =
 	| { type: "buffers"; requestId: string; host?: string; buffers: { name: string; file: string; modified: boolean; current: boolean }[] }
 	| { type: "taskbar"; requestId: string; taskbar: TaskbarState }
 	| { type: "push"; requestId: string }
+	/** Without `text` when the reply is gone or already went to ntfy: nothing to show. */
+	| { type: "notice"; requestId: string; item: string; text?: string; at?: number; answers?: Offer[] }
 	| { type: "accepted"; requestId: string; submissionId: number }
 	| { type: "settled"; requestId: string; status: "done" | "unanswered"; text?: string; reason?: string }
 	| { type: "reply"; requestId: string; text: string }

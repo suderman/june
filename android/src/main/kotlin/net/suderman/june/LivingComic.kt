@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
@@ -88,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -127,12 +130,15 @@ private class Frame(spec: JSONObject) {
     val x = spec.getDouble("faceX").toFloat()
     val y = spec.getDouble("faceY").toFloat()
     val zoom = spec.getDouble("zoom").toFloat()
+    /** Where a reaction goes beside her: across, down and its side. */
+    val sign = spec.getJSONObject("sign").let { floatArrayOf(it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("size").toFloat()) }
 }
 
 /** One thing she does, as living.mjs `direct` has it. */
 private class Step(spec: JSONObject) {
     val drawing = Drawing(spec.getJSONObject("drawing"))
     val frame = Frame(spec.getJSONObject("frame"))
+    val sign = spec.optJSONObject("sign")?.let(::Sign)
     val seconds = spec.optDouble("s", 0.0).toFloat()
     val hidden = spec.optDouble("hidden", 0.0).toFloat()
     val cut: String = spec.optString("cut", "blink")
@@ -156,6 +162,8 @@ private fun JSONObject.steps(): List<Step> = getJSONArray("steps").let { list ->
 private const val CutEvery = 7f
 private const val Forgiven = 60f
 private const val WorkEvery = 14_000L
+/** How long a reaction stays beside what she says, as desktop/marks.mjs. */
+private const val SignSeconds = 2.4f
 
 /** How long she goes on breathing and blinking on a phone with nothing said, about three blinks. */
 private const val IdleSeconds = 10f
@@ -201,6 +209,11 @@ private class Acting {
     /** The routine she is in, "" for none, and its step. */
     var gag by mutableStateOf("")
     var step = -1
+    /** Her wordless reaction, when it came up, and when it goes. */
+    var sign by mutableStateOf<Sign?>(null)
+    var signAt = 0f
+    var signTill = 0f
+    fun react(to: Sign?, seconds: Float) { if (to == null || to.name != sign?.name) signAt = time; sign = to; signTill = time + seconds }
     private var steps = emptyList<Step>()
     private var stepAt = 0f
     var absent by mutableStateOf(false)
@@ -228,7 +241,7 @@ private class Acting {
     }
     fun perform(name: String, does: List<Step>) { stop(); gag = name; steps = does; step = -1; stepAt = time; pending = null; lids.clear() }
     fun stop() {
-        gag = ""; steps = emptyList(); step = -1; absent = false; toX = 0f; toY = 0f; toNod = 0f; offX = 0f; offY = 0f
+        sign = null; gag = ""; steps = emptyList(); step = -1; absent = false; toX = 0f; toY = 0f; toNod = 0f; offX = 0f; offY = 0f
         for (s in listOf(slideX, slideY, sink)) { s.x = 0f; s.v = 0f }
     }
     private fun direct(ready: (Drawing) -> Boolean) {
@@ -239,6 +252,7 @@ private class Acting {
         stepAt = time + now.seconds + now.hidden
         absent = now.hidden > 0
         toNod = now.nod
+        react(now.sign, now.seconds)
         val side = { way: String -> if (way == "left") -1f else if (way == "right") 1f else 0f }
         if (now.from.isNotEmpty()) { slideX.x = side(now.from); slideX.v = 0f; slideY.x = if (now.from == "below") 1f else 0f; slideY.v = 0f }
         toX = side(now.to); toY = if (now.to == "below") 1f else 0f
@@ -266,7 +280,7 @@ private class Acting {
         lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.13f, "swap" to time + 0.13f, "shut" to time + 0.2f, "half" to time + 0.27f))
     }
     /** Nothing is on its way: she can stop where she is, eyes open. */
-    val restful get() = pending == null && lids.isEmpty() && mouth == 0 && gag.isEmpty()
+    val restful get() = pending == null && sign == null && lids.isEmpty() && mouth == 0 && gag.isEmpty()
     fun fly() { flight.x = 1f; flight.v = 0f }
     fun rest() {
         stop()
@@ -283,6 +297,7 @@ private class Acting {
     fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, held: Float, ready: (Drawing) -> Boolean) {
         time += dt
         direct(ready)
+        if (sign != null && gag.isEmpty() && time > signTill) sign = null
         if (busy) quietFrom = time else if (gag.isEmpty() && time > quietFrom + held && lids.isEmpty()) turn(idle, true)
         if (lids.isEmpty() && time > blinkAt) {
             lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.14f, "half" to time + 0.2f))
@@ -368,7 +383,7 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double) -> Double, files: JSONArray, more: () -> Unit, modifier: Modifier) {
+private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double) -> Double, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     val place = stand.getJSONObject("place")
@@ -406,13 +421,16 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
     var acted by remember { mutableStateOf("") }
     val anchored = remember(scene.optString("wants")) { JSONObject().put("wants", scene.optString("wants")).put("shot", "anchor") }
     var crewed by remember { mutableStateOf("") }
+    val june = scene.optString("who") == "june"
     LaunchedEffect(line, wanted) {
         val act = playing && moving && acted.isNotEmpty()
         acted = line
         // A line she is only found with, not seen to say, has already passed: she idles.
         acting.stop()
-        val shot = if (fresh && (act || playing) && moving) direct(JSONObject().put("wants", scene.optString("wants")).put("shot", scene.optString("shot")))?.steps()?.first()?.frame else direct(anchored)?.steps()?.first()?.frame
-        acting.turn(if (!fresh) listening else if (act || playing || !moving) wanted else idle, act, shot)
+        val seen = if (fresh && (act || playing) && moving) direct(JSONObject().put("wants", scene.optString("wants")).put("shot", scene.optString("shot")).put("act", act && june))?.steps()?.first() else direct(anchored)?.steps()?.first()
+        acting.turn(if (!fresh) listening else if (act || playing || !moving) wanted else idle, act, seen?.frame)
+        // What she feels as she begins to say it.
+        if (act && june) acting.react(seen?.sign, SignSeconds)
         val crew = scene.optJSONObject("crew")?.optString("name").orEmpty() + scene.optJSONObject("crew")?.optString("harness").orEmpty()
         if (act && crew.isNotEmpty() && crew != crewed) acting.fly()
         crewed = crew
@@ -420,7 +438,6 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
     LaunchedEffect(fresh) { if (!fresh && acted.isNotEmpty()) acting.turn(listening, moving, direct(anchored)?.steps()?.first()?.frame) }
     val cue = telling.cues.getOrNull(telling.up)
     val dots by remember { androidx.compose.runtime.derivedStateOf { 1 + (acting.tick / 8) % 3 } }
-    val june = scene.optString("who") == "june"
     val level = androidx.compose.runtime.rememberUpdatedState { since: Float ->
         telling.level ?: if (june) cue?.murmur?.getOrNull((since * 12).toInt()) ?: 0 else 0
     }
@@ -443,12 +460,12 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
         var n = 0
         try {
             while (true) {
-                direct(JSONObject().put("words", working).put("n", n++))?.steps()?.first()?.let { props = listOf(it.drawing); acting.turn(it.drawing, true, it.frame, true) }
+                direct(JSONObject().put("words", working).put("n", n++))?.steps()?.first()?.let { props = listOf(it.drawing); acting.turn(it.drawing, true, it.frame, true); acting.react(it.sign, WorkEvery / 1000f + 1) }
                 delay(WorkEvery)
             }
         } finally { props = emptyList() }
     }
-    LaunchedEffect(toiling) { if (!toiling && acted.isNotEmpty() && moving && !playing) acting.turn(if (fresh) idle else listening, true, direct(anchored)?.steps()?.first()?.frame) }
+    LaunchedEffect(toiling) { if (!toiling) acting.sign = null; if (!toiling && acted.isNotEmpty() && moving && !playing) acting.turn(if (fresh) idle else listening, true, direct(anchored)?.steps()?.first()?.frame) }
     val did = remember { mutableListOf<String>() }
     val perform: suspend (JSONObject) -> Boolean = { what ->
         val does = direct(what)
@@ -485,6 +502,13 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
         pokes[1] = acting.time; if (!asleep) pokes[0]++
         poking.launch { perform(JSONObject().put("poke", n).put("asleep", asleep).put("roll", Math.random())) }
     }
+    val minded = remember { mutableListOf<String>() }
+    // What she makes of a clanker's mishap: not in the middle of a routine of her own, nor every time.
+    val mishap: () -> Unit = {
+        if (idling && acting.gag.isEmpty() && Math.random() > 0.2) poking.launch {
+            if (perform(JSONObject().put("crash", Math.random()).put("minded", JSONArray(minded)))) { minded.add(acting.gag); if (minded.size > 3) minded.removeAt(0) }
+        }
+    }
     LaunchedEffect(moving, face, awake, busy, line, wanted, fresh, runs) {
         if (!moving) { acting.rest(); return@LaunchedEffect }
         var was = 0L
@@ -504,6 +528,8 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
         Box(Modifier.fillMaxSize().graphicsLayer { val near = frame?.zoom ?: 1.06f; scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) }) { SceneView(room, avatar, artVersion) }
         val figure = room.getJSONObject("figure")
         val filter = remember(room.getString("grade"), figure.toString()) { figureFilter(room) }
+        // The floor going on behind her, as near as the camera has the room.
+        StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, mishap, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
         val drawing = acting.drawing ?: wanted
         val still = drawing?.let { art[it.url] }
@@ -548,6 +574,10 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
                     art[file]?.let { drawImage(it, dstOffset = IntOffset((x + box[0] * unit).toInt(), (y + box[1] * unit).toInt()), dstSize = IntSize((box[2] * unit).toInt(), (box[3] * unit).toInt()), colorFilter = filter) }
                 }
             }
+        }
+        acting.sign?.let { sign ->
+            val at = frame?.sign ?: stand.getJSONObject("sign").let { floatArrayOf(it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("size").toFloat()) }
+            Canvas(Modifier.fillMaxSize()) { acting.tick; sign(sign, at[0] * density, at[1] * density, at[2] * density, acting.time - acting.signAt) }
         }
         // Only on her, and only while she has nothing better to do.
         if (idling && !acting.absent) Box(
@@ -851,6 +881,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     fun live() { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
     // The effect below outlives many replays, and closes the one there is.
     val goLive by androidx.compose.runtime.rememberUpdatedState({ live() })
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+    /** Her sheet has the whole page already: she is live under it without the page moving. */
+    fun risen() { if (past != null) link.backToToday() else { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(false) } } }
     fun leave() {
         if (!reader.atFoot) return
         reader.leave()
@@ -862,7 +896,6 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             // Between a finger's lift and its throw the page stands still for an instant. That is not yet its end.
             if (!list.isScrollInProgress) delay(48)
             when (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying)) {
-                "leave" -> leave()
                 "live" -> goLive()
                 "last", "stay" -> scope.launch { reader.snap(moving) }
             }
@@ -962,7 +995,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         if (key.isNotEmpty()) open.openUri(key) else android.widget.Toast.makeText(context, "That report's task is not on the boards", android.widget.Toast.LENGTH_SHORT).show()
     } }
     val doTask by androidx.compose.runtime.rememberUpdatedState(task)
-    val held = remember(act) { Picked({ play("replay:$it") }, { doTask(it) }) }
+    LaunchedEffect(Unit) { Flags.open(context) }
+    var quoted by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(quoted) { quoted?.let { re -> decisions.callOrNull("living.whence", screen, re)?.takeIf { it.isNotEmpty() }?.let { whole(); goingTo = it }; quoted = null } }
+    val held = remember(act) { Picked({ play("replay:$it") }, { doTask(it) }) { quoted = it } }
     // What the bars around the page know of it, and ask of it.
     androidx.compose.runtime.SideEffect {
         hold.reading = !reader.atFoot
@@ -1036,9 +1072,22 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
             if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble())?.let(::JSONObject) else null
         }
+        // The clankers truly at work, on errands behind her; a replay has the room to itself.
+        LaunchedEffect(Unit) { link.wantBoards() }
+        val floorCrew by produceState("[]", link.agents, link.agentsCurrent, link.past, band, screen) {
+            value = if (link.past != null || band || screen <= 0) "[]" else link.agents?.let { decisions.callOrNull("living.onFloor", it, link.agentsCurrent) } ?: "[]"
+        }
+        val errands = remember { mutableListOf<String>() }
+        val turns = remember { intArrayOf(0) }
+        val sent: suspend (String) -> JSONObject? = { crew ->
+            decisions.callOrNull("living.floor", JSONArray(crew), JSONArray(errands), JSONArray(List(3) { Math.random() }), turns[0])?.takeIf { it != "null" }?.let(::JSONObject)?.also {
+                errands.add(it.getString("name")); if (errands.size > 6) errands.removeAt(0)
+                turns[0] = (turns[0] + it.getJSONArray("actors").length()) % 60
+            }
+        }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour -> decisions.callOrNull("living.lull", Math.random(), hour)?.toDoubleOrNull() ?: 90.0 }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (scene != null && stand != null) Stage(floorCrew, sent, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour -> decisions.callOrNull("living.lull", Math.random(), hour)?.toDoubleOrNull() ?: 90.0 }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }
@@ -1055,7 +1104,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
         if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }
@@ -1095,12 +1144,17 @@ internal class LivingHold {
 
 /**
  * Where the reader is on the living comic's page. It rests in two places: on June live, whose item fills the page, and in the
- * list, whose last line rests on the sheet (`rest` px down). Nothing rests between: a pull of `give` px goes over.
+ * list, whose last line rests on the sheet (`rest` px down). Nothing rests between: a pull of `give` px goes over. June's own
+ * place holds on a little (Jon, 2026-12-29): it follows a finger with less and less of its way, back if let go, until it snaps.
  */
 private class Reader(private val list: androidx.compose.foundation.lazy.LazyListState, reading: Boolean) {
     var atFoot by mutableStateOf(!reading)
         private set
     var raised by mutableStateOf(false)
+    /** How high her sheet stands, dp, as a hand last left it; 0 before one has (Jon, 2026-12-29). */
+    var size by mutableStateOf(0f)
+    /** Her sheet was drawn to the top of the page, and goes on to be June live. */
+    var rising by mutableStateOf(false)
     /** The list follows the line being said, until the reader scrolls it. */
     var following by mutableStateOf(false)
     var cursor by mutableStateOf("")
@@ -1108,6 +1162,9 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     var rest by mutableIntStateOf(0)
     var bar by mutableIntStateOf(0)
     var give = 60
+    /** How far a finger has pulled June's place down, and how far it came. */
+    private var pulled = 0f
+    private var came = 0f
     /** A hand has the page, or its throw has not run out. */
     var hand by mutableStateOf(false)
         private set
@@ -1128,7 +1185,7 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     fun land(id: String) { atFoot = false; cursor = id }
     fun begin() { atFoot = false; raised = true; following = true }
 
-    /** What the page has to do as it stands: leave June, go live, or come to rest where the reader is. "" for nothing. */
+    /** What the page has to do as it stands: go live, or come to rest where the reader is. "" for nothing. */
     fun settle(top: Int, scrolling: Boolean, more: Boolean, landscape: Boolean, past: Boolean, band: Boolean): String {
         if (placing > 0) return ""
         if (hand && scrolling && !atFoot) cursor = ""
@@ -1140,7 +1197,6 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
         }
         // While the hand moves the page, and once more as it leaves: a busy phone may show only where it ended.
         if (hand) {
-            if (atFoot && top > give) return "leave"
             // A replay is not left by a throw from further up: that stops on the newest line.
             if (!atFoot && !past && top < rest - give) return if (band && far) "last" else "live"
         }
@@ -1148,10 +1204,18 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
         hand = false
         return if (atFoot && top != 0 || !atFoot && top < rest) "stay" else ""
     }
+    /** A finger moves June's place by BY px. How much of that the page moves; null when it lets go of her for the list. */
+    fun pull(by: Float): Float? {
+        pulled = (pulled + by).coerceAtLeast(0f)
+        if (pulled > give * SNAPS) return null
+        return (stretch(pulled, give.toFloat()) - came).also { came += it }
+    }
+    val pulling: Boolean get() = pulled > 0f
     suspend fun place(change: suspend () -> Unit) { placing++; try { change() } finally { placing-- } }
     /** Over to where the reader is now. What is left of the gesture that did it goes no further. */
     suspend fun snap(moving: Boolean) = place {
         hand = false
+        pulled = 0f; came = 0f
         val end = list.layoutInfo.totalItemsCount - 1
         if (end < 0) return@place
         val to = if (atFoot) 0 else rest
@@ -1159,17 +1223,24 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
         val by = (top - to).toFloat()
         list.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
             if (!moving) scrollBy(by)
-            else { var gone = 0f; androidx.compose.animation.core.animate(0f, by, animationSpec = tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { v, _ -> gone += scrollBy(v - gone) } }
+            else { var gone = 0f; androidx.compose.animation.core.animate(0f, by, animationSpec = if (atFoot) tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing) else FLIES) { v, _ -> gone += scrollBy(v - gone) } }
         }
     }
 }
+
+/** Pulled this many times `give`, June's place snaps away. */
+internal const val SNAPS = 4f
+/** How far June's place comes for a pull of PULLED px: six tenths of it at first, then ever less (StageScroll.qml stretch). */
+internal fun stretch(pulled: Float, give: Float): Float { val far = give * 6.5f; return far * (1 - 1 / (pulled * 0.6f / far + 1)) }
+/** She flies out of the way, a little too far, and the list settles. */
+private val FLIES = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.78f, stiffness = 260f, visibilityThreshold = 0.5f)
 
 /** The page upright: June live over all of it, or the list with the sheet over its foot. */
 @Composable
 private fun Page(
     list: androidx.compose.foundation.lazy.LazyListState, ids: List<String>, reader: Reader, band: Boolean, bleed: androidx.compose.ui.unit.Dp, palette: Style.Palette, moving: Boolean, present: Boolean,
     standing: suspend (Float, Float) -> JSONObject?, june: @Composable (JSONObject?, Modifier) -> Unit, deck: @Composable (Modifier) -> Unit, line: @Composable (String, Float) -> Unit,
-    now: @Composable (Modifier) -> Unit, none: Boolean, hold: () -> Unit, keys: List<Any?>, modifier: Modifier,
+    now: @Composable (Modifier) -> Unit, none: Boolean, hold: () -> Unit, snap: () -> Unit, tick: () -> Unit, reach: () -> Unit, keys: List<Any?>, modifier: Modifier,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.layout { measurable, constraints ->
@@ -1184,13 +1255,47 @@ private fun Page(
         val here = reader.atFoot && present
         // Most of the page, leaving the line being said in sight over it.
         val full = minOf(tall * 0.76f, tall - top - 84f).coerceAtLeast(DeckHeight.value + 110f)
-        val goal = if (reader.atFoot && present) 0f else if (reader.raised && band) full else DeckHeight.value
-        with(density) { reader.rest = ((tall - (if (reader.atFoot && present) DeckHeight.value else goal)).dp).roundToPx(); reader.bar = top.dp.roundToPx(); reader.give = 24.dp.roundToPx() }
+        // Her sheet stays where a hand leaves it; near the top it goes over to June live.
+        val least = DeckHeight.value + 110f
+        val most = (tall - top - 48f).coerceAtLeast(least)
+        val size = if (reader.size == 0f) full else reader.size.coerceIn(least, most)
+        val goal = if (reader.atFoot && present) 0f else if (reader.rising) tall else if (reader.raised && band) size else DeckHeight.value
+        with(density) { reader.rest = ((tall - (if (reader.atFoot && present) DeckHeight.value else if (reader.rising) size else goal)).dp).roundToPx(); reader.bar = top.dp.roundToPx(); reader.give = 24.dp.roundToPx() }
         var pulled by remember { mutableStateOf(0f) }
-        val up by androidx.compose.animation.core.animateFloatAsState((goal - pulled).coerceIn(if (goal == 0f) 0f else DeckHeight.value, full), if (moving && pulled == 0f) tween(240) else androidx.compose.animation.core.snap(), label = "sheet")
+        val up by androidx.compose.animation.core.animateFloatAsState((goal - pulled).coerceIn(if (goal == 0f) 0f else DeckHeight.value, tall), if (moving && pulled == 0f) tween(240) else androidx.compose.animation.core.snap(), label = "sheet")
         val live by produceState<JSONObject?>(null, width, tall, keys) { standing(width, tall)?.let { value = it } }
-        val raised by produceState<JSONObject?>(null, width, full, keys) { standing(width, full)?.let { value = it } }
-        LazyColumn(Modifier.fillMaxSize(), state = list) {
+        // What she is laid out for: her words keep over the keys at any height, under a hand as well.
+        val stands = if (reader.raised && pulled != 0f) (size - pulled).coerceIn(least, most) else size
+        val laid by androidx.compose.runtime.rememberUpdatedState(stands)
+        val raised by produceState<JSONObject?>(null, width, keys) { snapshotFlow { laid }.collect { h -> standing(width, h)?.let { value = it } } }
+        val reached by androidx.compose.runtime.rememberUpdatedState(reach)
+        val today by androidx.compose.runtime.rememberUpdatedState(present)
+        LaunchedEffect(reader.rising) {
+            if (!reader.rising) return@LaunchedEffect
+            if (moving) delay(250)
+            reached()
+            // Another day's page gives way to today's first.
+            kotlinx.coroutines.withTimeoutOrNull(3000) { snapshotFlow { today && reader.atFoot }.first { it } }
+            reader.rising = false
+        }
+        val snaps by androidx.compose.runtime.rememberUpdatedState(snap)
+        val stays by androidx.compose.runtime.rememberUpdatedState(here)
+        val holds = remember(reader) {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                    if (!stays || reader.placing > 0 || source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return Offset.Zero
+                    val moves = reader.pull(available.y) ?: run { snaps(); return available }
+                    return Offset(0f, available.y - moves)
+                }
+                // Let go, it is thrown clear or springs back: the page itself does not coast.
+                override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (!stays || !reader.pulling) return androidx.compose.ui.unit.Velocity.Zero
+                    if (available.y > reader.give * 30) snaps()
+                    return available
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize().nestedScroll(holds), state = list) {
             item(key = "bar") { Box(Modifier.height(top.dp)) }
             items(ids, key = { it }) { id -> Box(Modifier.padding(horizontal = bleed)) { line(id, width - 2 * bleed.value) } }
             // June's place, live: the whole page.
@@ -1203,17 +1308,33 @@ private fun Page(
             val corner = (14f * ((up - DeckHeight.value) / 60f).coerceIn(0f, 1f)).dp
             val round = RoundedCornerShape(topStart = corner, topEnd = corner)
             Box(
-                Modifier.align(Alignment.TopStart).offset(0.dp, (tall - up).dp).fillMaxWidth().height(full.dp).clip(round).background(palette.page)
+                Modifier.align(Alignment.TopStart).offset(0.dp, (tall - up).dp).fillMaxWidth().height(maxOf(stands, up).dp).clip(round).background(palette.page)
                     // What is done on the sheet stays on it, not on the lines behind.
                     .pointerInput(Unit) { detectTapGestures { } }
                     .draggable(
-                        rememberDraggableState { d -> pulled += d / density.density }, androidx.compose.foundation.gestures.Orientation.Vertical,
+                        rememberDraggableState { d ->
+                            if (!reader.rising) {
+                                pulled += d / density.density
+                                if (goal - pulled > most) { reader.rising = true; pulled = 0f; tick() }
+                            }
+                        }, androidx.compose.foundation.gestures.Orientation.Vertical,
                         onDragStarted = { hold() },
-                        onDragStopped = { v -> if (reader.raised) { if (pulled > 60 || v > 900) reader.raised = false } else if (pulled < -40 || v < -900) { reader.raised = true; reader.following = true }; pulled = 0f },
+                        onDragStopped = { v ->
+                            val at = goal - pulled
+                            if (reader.rising) Unit
+                            // Only a hard throw, or all but the keys gone, folds it.
+                            else if (reader.raised) { if (at < DeckHeight.value + 60 || v > 1400 * density.density) reader.raised = false else reader.size = at.coerceIn(least, most) }
+                            else if (pulled < -40 || v < -900) { if (at >= least) reader.size = at.coerceIn(least, most); reader.raised = true; reader.following = true }
+                            pulled = 0f
+                        },
                     ),
             ) {
                 if (band && up > DeckHeight.value + 2) {
-                    june(raised, Modifier.fillMaxSize().graphicsLayer { alpha = ((up - DeckHeight.value) / 60f).coerceIn(0f, 1f) })
+                    june(raised, Modifier.fillMaxWidth().height(stands.dp).graphicsLayer {
+                        alpha = ((up - DeckHeight.value) / 60f).coerceIn(0f, 1f)
+                        // Drawn higher than she was laid out for, she grows with it.
+                        transformOrigin = TransformOrigin(0.5f, 0f); scaleX = maxOf(1f, up / stands); scaleY = scaleX
+                    })
                     Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(36.dp, 4.dp).background(Color.White.copy(alpha = 0.75f), RoundedCornerShape(2.dp)))
                 }
             }
@@ -1338,11 +1459,15 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
         }
         val id = row.getString("id")
         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        // While he is answering, a tap marks one more or lets it go.
+        val flag = remember(row.optJSONObject("flag")?.toString()) { row.optJSONObject("flag")?.let(::Flag) }
+        val flagged = Flags.has(id)
         val hold = if (held.selecting == id) Modifier else Modifier.pointerInput(id) {
-            detectTapGestures(onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) }, onTap = { held.choose("") })
+            detectTapGestures(onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) }, onTap = { if (Flags.answering && flag != null && held.chosen.isEmpty()) Flags.toggle(flag) else held.choose("") })
         }.semantics { onLongClick("What to do with this message") { held.choose(id); true } }
-        Row(Modifier.fillMaxWidth().then(hold).then(if (lit) Modifier.border(3.dp, palette.noteLine, RoundedCornerShape(16.dp)) else Modifier), horizontalArrangement = if (his) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.fillMaxWidth().then(hold).then(if (flagged) Modifier.border(3.dp, palette.accent, RoundedCornerShape(16.dp)) else if (lit) Modifier.border(3.dp, palette.noteLine, RoundedCornerShape(16.dp)) else Modifier), horizontalArrangement = if (his) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
             if (his) Time(row, link, palette, replays, marked)
+            if (his && flagged) Icon(FlagIcon, "Marked to answer", Modifier.padding(end = 6.dp, bottom = 10.dp).size(18.dp), tint = palette.accent)
             val selects = held.selecting == id
             val artifact = row.optJSONObject("artifact")
             when {
@@ -1351,7 +1476,7 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
                     Modifier.weight(1f, fill = false).then(if (selects) Modifier else Modifier.combinedClickable(
                         remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Open its task", onLongClickLabel = "What to do with this message",
                         onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) },
-                    ) { held.choose(""); row.optJSONObject("report")?.let(held.task) }), verticalAlignment = Alignment.Bottom,
+                    ) { if (Flags.answering && flag != null && held.chosen.isEmpty()) return@combinedClickable Flags.toggle(flag); held.choose(""); row.optJSONObject("report")?.let(held.task) }), verticalAlignment = Alignment.Bottom,
                 ) {
                     Clanker(row.getJSONObject("crew"), 40f, false, avatar, palette)
                     Printed(text, row.getJSONObject("crew").getJSONObject("look"), decisions, selects, Modifier.padding(start = 2.dp).weight(1f, fill = false))
@@ -1361,6 +1486,19 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
                         .border(if (his) 1.5.dp else 2.5.dp, if (his) palette.noteLine else palette.balloonLine, RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // What this answers: a line of each, which goes to where it was said.
+                    row.optJSONArray("re")?.let { re -> for (i in 0 until re.length()) re.getJSONObject(i).let { q ->
+                        Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min).combinedClickable(
+                            onClickLabel = "Go to it", role = Role.Button, onLongClickLabel = "What to do with this message",
+                            onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) },
+                        ) { held.quoted(q) }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.width(3.dp).fillMaxHeight().background(palette.noteInk.copy(alpha = 0.45f), RoundedCornerShape(2.dp)))
+                            Column {
+                                Text("${q.optString("name")} · ${q.optString("time")}", style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.noteInk.copy(alpha = 0.8f)))
+                                Text(q.optString("text"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = TextStyle(fontFamily = Style.caption, fontSize = 14.sp, color = palette.noteInk.copy(alpha = 0.8f)))
+                            }
+                        }
+                    } }
                     if (text.isNotEmpty()) Selectable(selects) {
                         if (his) Text(text, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 16.sp, color = palette.noteInk))
                         else Text(juneText(row, palette), style = TextStyle(fontFamily = Style.lettering, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = palette.balloonInk))
@@ -1368,10 +1506,12 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
                     row.optJSONArray("files")?.let { Files(it, palette) }
                 }
             }
+            if (!his && flagged) Icon(FlagIcon, "Marked to answer", Modifier.padding(start = 6.dp, bottom = 10.dp).size(18.dp), tint = palette.accent)
             if (!his) Time(row, link, palette, replays, marked)
         }
         if (held.chosen == id) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, if (his) Alignment.End else Alignment.Start)) {
-            Key("▶ Replay", strong = true, palette) { held.choose(""); held.replay(id) }
+            if (flag != null) Key(if (flagged) "Unmark" else "Answer", strong = true, palette) { held.choose(""); Flags.toggle(flag) }
+            Key("▶ Replay", strong = false, palette) { held.choose(""); held.replay(id) }
             if (text.isNotEmpty()) {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 Key("Copy", strong = false, palette) { held.choose(""); context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("June", text)) }
@@ -1381,8 +1521,8 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
     }
 }
 
-/** The message a long press picked out, with its actions under it, and the one whose words are being selected. REPLAY starts at one, and TASK opens a report's. */
-private class Picked(val replay: (String) -> Unit, val task: (JSONObject) -> Unit) {
+/** The message a long press picked out, with its actions under it, and the one whose words are being selected. REPLAY starts at one, TASK opens a report's, and QUOTED goes to what one of his answers. */
+private class Picked(val replay: (String) -> Unit, val task: (JSONObject) -> Unit, val quoted: (JSONObject) -> Unit) {
     var chosen by mutableStateOf("")
         private set
     var selecting by mutableStateOf("")

@@ -389,6 +389,8 @@ export type AgentSummary = {
 	ownTerminal?: boolean;
 	/** What the user will likely say next to it, while it rests after a turn (src/suggest.ts); the board adds it. */
 	suggestion?: string;
+	/** All of them, `suggestion` first, when the agent asked something and there is more than one answer. */
+	suggestions?: string[];
 };
 
 function sameHost(address: string, prefix: string): boolean {

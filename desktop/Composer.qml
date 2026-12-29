@@ -10,6 +10,7 @@ import QtQml.Models
 import QtQuick.Shapes
 import Qt.labs.folderlistmodel
 import "keys.mjs" as KeyNav
+import "flags.mjs" as Flags
 
 Rectangle {
   id: composer
@@ -32,6 +33,9 @@ Rectangle {
   // What waits for the next message ({ kind, name, mimeType, data }), how to drop one, attach the clipboard (calling
   // `fallback` to paste words when it holds no picture or file), and pick files.
   property var attachments: []
+  // Messages this answers (flags.mjs), and how one is let go.
+  property var flags: []
+  property var unflag: id => {}
   property var unattach: (index) => {}
   // The window's Preview.qml, or anything with its open, show, close, next and previous: a picture about to be sent opens in it (Jon, 2026-12-28).
   property var preview: null
@@ -51,7 +55,7 @@ Rectangle {
   // A task's reply in Dialog (TaskDetail.qml): its own placeholder, the keyboard's selection marked
   // on its edge, and + only where files can be read (CANATTACH).
   property bool memo: false
-  property string placeholder: Theme.consoleStyle ? "› message june" : "to june…"
+  property string placeholder: (Theme.consoleStyle ? "› " : "") + (flags.length === 1 ? "answer " + (flags[0].name === "Me" ? "it" : flags[0].name) + "…" : flags.length > 1 ? "answer all " + flags.length + "…" : Theme.consoleStyle ? "message june" : "to june…")
   property bool selected: false
   property bool canAttach: true
   // The newest picture in IMAGEDIRS not yet taken since the attachments last emptied, as the terminal's bar has it
@@ -105,6 +109,24 @@ Rectangle {
   }
   signal enteredInsert()
 
+  // The microphone (Hearing.qml), where this computer can recognise speech: while it records for this bar, the bar is its.
+  property var ear: null
+  readonly property bool speaking: ear !== null && ear.owner === composer && ear.stage !== ""
+  readonly property bool hears: ear !== null && ear.able && input.text === "" && enabled
+  onVisibleChanged: if (!visible) ear?.leaves(composer)
+  Component.onDestruction: ear?.leaves(composer)
+  Connections {
+    target: composer.ear
+    function onHeard(owner, words, edit) {
+      if (owner !== composer) return;
+      if (!edit && !composer.memo && composer.send(words, false, true)) { composer.putAway = composer.suggestion; return; }
+      input.text = words;
+      // A task's page sends what its box holds.
+      if (!edit && composer.memo) { composer.send(words, false); return; }
+      input.cursorPosition = input.length;
+      input.forceActiveFocus();
+    }
+  }
   function clear() { input.clear(); }
   function focusInput() { input.forceActiveFocus(); }
   function cursorToEnd() { input.cursorPosition = input.length; }
@@ -127,22 +149,29 @@ Rectangle {
 
   // What the one answered will likely hear next (SuggestionStrip.qml), over the empty box: its words edit it, its arrow or
   // Ctrl+Enter send it, Right puts it in the box, ✕ puts it away for this turn (PUTAWAY), and typing ignores it.
+  // SUGGESTIONS are the answers to a question, when there are several, or June asks it (OfferStack.qml).
+  property var suggestions: []
+  // The question they answer: another one is offered afresh, whatever was put away before.
+  property string turn: ""
+  onTurnChanged: putAway = ""
   property string suggestion: ""
   property string putAway: ""
-  readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && attachments.length === 0 && enabled
-  function sendSuggestion() {
+  readonly property bool stacked: suggestions.length > 0
+  readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && attachments.length === 0 && flags.length === 0 && enabled
+  function sendSuggestion(words) {
     putAway = suggestion;
-    input.text = suggestion;
+    input.text = words ?? suggestion;
     recallAt = -1;
     if (send(input.text, false)) input.clear();
   }
-  function editSuggestion() {
-    input.text = suggestion;
+  function editSuggestion(words) {
+    input.text = words ?? suggestion;
     input.cursorPosition = input.length;
     input.forceActiveFocus();
   }
-  readonly property real suggestTray: suggestionShown ? 42 : 0
-  readonly property real tray: attachments.length > 0 ? 54 : 0
+  readonly property real suggestTray: !suggestionShown ? 0 : stacked ? offerView.implicitHeight + 12 : 42
+  readonly property real flagTray: flags.length > 0 ? 42 : 0
+  readonly property real tray: (attachments.length > 0 ? 54 : 0) + flagTray
   // The phone's compose bar: Theme.barHeight for a line, as tall as the boards' section bars beside it, growing with
   // more; the section bars' fill and line, a pill.
   readonly property real words: Math.min(Math.max(Theme.barHeight, input.contentHeight + 24), 220)
@@ -155,8 +184,18 @@ Rectangle {
   border.width: selected ? 2.5 : !normalMode && input.activeFocus ? 1.5 : 1
   clip: true
 
+  OfferStack {
+    id: offerView
+    visible: composer.suggestionShown && composer.stacked
+    x: 12; y: 10
+    width: composer.width - 24
+    answers: composer.suggestions
+    onSend: words => composer.sendSuggestion(words)
+    onEdit: words => composer.editSuggestion(words)
+    onDismiss: composer.putAway = composer.suggestion
+  }
   SuggestionStrip {
-    visible: composer.suggestionShown
+    visible: composer.suggestionShown && !composer.stacked
     x: 14; y: 8
     width: composer.width - 28
     text: composer.suggestion
@@ -165,11 +204,49 @@ Rectangle {
     onDismiss: composer.putAway = composer.suggestion
   }
 
+  // What it answers, one chip each; one pressed is let go.
+  ListView {
+    id: flagView
+    visible: composer.flags.length > 0
+    x: 26; y: 8
+    width: composer.width - 52; height: 30
+    orientation: ListView.Horizontal
+    spacing: 6
+    clip: true
+    model: composer.flags
+    onCountChanged: positionViewAtEnd()
+    delegate: Rectangle {
+      id: chip
+      required property var modelData
+      required property int index
+      height: 30; radius: 6
+      width: Math.min(flagWords.implicitWidth + 52, flagView.count === 1 ? flagView.width : 230)
+      color: Theme.noteFill; border.color: Theme.noteLine; border.width: 1.5
+      StageGlyph { x: 8; anchors.verticalCenter: parent.verticalCenter; kind: "flag"; span: 13; ink: Theme.accent }
+      Text {
+        id: flagWords
+        x: 27; anchors.verticalCenter: parent.verticalCenter
+        width: Math.min(implicitWidth, chip.width - 50)
+        elide: Text.ElideRight; textFormat: Text.StyledText; maximumLineCount: 1
+        text: "<b>" + chip.modelData.name.replace(/[<&]/g, "") + "</b> " + chip.modelData.text.slice(0, 160).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        font.family: Theme.caption; font.pixelSize: 13; color: Theme.noteInk
+      }
+      Text { anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter; text: "✕"; font.pixelSize: 12; color: Theme.noteLine }
+      MouseArea {
+        objectName: "composerUnflag" + index
+        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+        Accessible.role: Accessible.Button; Accessible.name: "Stop answering " + chip.modelData.name + ": " + chip.modelData.text.slice(0, 60)
+        Accessible.onPressAction: composer.unflag(chip.modelData.id)
+        onClicked: composer.unflag(chip.modelData.id)
+      }
+    }
+  }
+
   // Attached pictures as thumbnails and files by name, above the words.
   ListView {
     id: shelfView
-    visible: composer.tray > 0
-    x: 26; y: 10
+    visible: composer.attachments.length > 0
+    x: 26; y: 10 + composer.flagTray
     width: composer.width - 52; height: 40
     orientation: ListView.Horizontal
     spacing: 8
@@ -280,6 +357,28 @@ Rectangle {
     MouseArea { id: recentArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.attachRecent() }
   }
 
+  Item {
+    id: micButton
+    objectName: "composerMic"
+    visible: composer.hears
+    width: 36; height: 36
+    anchors.right: parent.right; anchors.rightMargin: voiceButton.visible ? 41 : 5
+    anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+    Accessible.role: Accessible.Button
+    Accessible.name: "Speak"
+    Accessible.onPressAction: composer.ear.start(composer)
+    ToolTip.text: composer.ear?.noticeFor === composer ? composer.ear.notice : "Speak"
+    ToolTip.visible: micArea.containsMouse || composer.ear?.noticeFor === composer
+    Shape {
+      anchors.centerIn: parent
+      width: 24; height: 24
+      scale: 0.85
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath { strokeWidth: -1; fillColor: micArea.containsMouse ? Theme.accent : Theme.muted; PathSvg { path: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" } }
+    }
+    MouseArea { id: micArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.ear.start(composer) }
+  }
+
   Button {
     id: voiceButton
     objectName: "composerVoice"
@@ -288,27 +387,36 @@ Rectangle {
     anchors.right: parent.right
     anchors.rightMargin: 5
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: (composer.words - height) / 2
-    width: 104; height: 38
+    anchors.bottomMargin: 5
+    width: 36; height: 36
+    padding: 0
+    // A picture for each way (Jon, 2026-12-29: the names ran out of the bar): no sound, one wave, two, or struck out.
+    readonly property bool lost: composer.voice?.status.state === "unavailable"
     text: composer.voice?.status.mode === "all" ? "Read all" : composer.voice?.automatic ? "Filtered" : "Manual"
     Accessible.name: text + ", " + (composer.voice?.output ?? "")
-    ToolTip.text: (composer.voice?.output ?? "") + (enabled ? " · Choose speech mode" : " · Manual only")
+    ToolTip.text: (lost ? "Unavailable" : text) + " · " + (composer.voice?.output ?? "") + (enabled ? "" : " · Manual only")
     ToolTip.visible: hovered || activeFocus
     background: Rectangle {
-      radius: Theme.consoleStyle ? 4 : 16
-      color: voiceButton.hovered || composer.voice?.automatic ? Theme.rule : "transparent"
+      radius: Theme.consoleStyle ? 4 : 18
+      color: voiceButton.hovered ? Theme.rule : "transparent"
       border.width: voiceButton.activeFocus ? 1 : 0
       border.color: Theme.accent
     }
-    contentItem: Column {
-      Text {
-        width: parent.width; text: voiceButton.text; font.family: Theme.lettering; font.pixelSize: 13
-        color: Theme.balloonInk; horizontalAlignment: Text.AlignHCenter
-      }
-      Text {
-        width: parent.width; text: composer.voice?.status.state === "unavailable" ? "Unavailable" : composer.voice?.output ?? ""
-        font.pixelSize: 11; textFormat: Text.PlainText; elide: Text.ElideLeft
-        color: Theme.balloonInk; horizontalAlignment: Text.AlignHCenter
+    contentItem: Item {
+      Shape {
+        anchors.centerIn: parent
+        width: 24; height: 24
+        scale: 0.85
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+          strokeWidth: -1
+          fillColor: voiceButton.hovered || composer.voice?.automatic && !voiceButton.lost ? Theme.accent : Theme.muted
+          PathSvg {
+            path: "M3 9v6h4l5 5V4L7 9H3z" + (voiceButton.lost ? "M20.6 8 L22 9.4 L19.4 12 L22 14.6 L20.6 16 L18 13.4 L15.4 16 L14 14.6 L16.6 12 L14 9.4 L15.4 8 L18 10.6z"
+              : (composer.voice?.automatic ? "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" : "")
+              + (composer.voice?.status.mode === "all" ? "M14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" : ""))
+          }
+        }
       }
     }
     onClicked: {
@@ -351,7 +459,7 @@ Rectangle {
   ScrollView {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + (composer.hasRecent ? 36 : 0) + 6 : 18
-    anchors.rightMargin: voiceButton.visible ? 114 : 18
+    anchors.rightMargin: (voiceButton.visible ? 46 : 18) + (micButton.visible ? 36 : 0)
     anchors.topMargin: composer.tray + composer.suggestTray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {
@@ -394,8 +502,9 @@ Rectangle {
         }
         // Ctrl+I: the newest picture, as its button; one further back each press.
         if (event.key === Qt.Key_I && (event.modifiers & Qt.ControlModifier) && composer.hasRecent) { composer.attachRecent(); event.accepted = true; return; }
-        // Backspace before any words takes the last file off.
+        // Backspace before any words takes the last file off, then the last message it answers.
         if (event.key === Qt.Key_Backspace && input.text === "" && composer.attachments.length > 0) { composer.unattach(composer.attachments.length - 1); event.accepted = true; return; }
+        if (event.key === Qt.Key_Backspace && input.text === "" && composer.flags.length > 0) { composer.unflag(composer.flags[composer.flags.length - 1].id); event.accepted = true; return; }
         // Ctrl+V, or Shift+Insert (keyd sends it for Super+V on Jon's desktops).
         if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
           composer.paste(() => input.paste());
@@ -408,6 +517,11 @@ Rectangle {
             { ctrl: (event.modifiers & Qt.ControlModifier) !== 0, shift: (event.modifiers & Qt.ShiftModifier) !== 0, alt: (event.modifiers & Qt.AltModifier) !== 0, meta: (event.modifiers & Qt.MetaModifier) !== 0 });
           if (step === "send") { composer.sendSuggestion(); event.accepted = true; return; }
           if (step === "edit") { composer.editSuggestion(); event.accepted = true; return; }
+        }
+        if (composer.suggestionShown && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+          const nth = KeyNav.offerStep(input.text, composer.suggestions, event.key - Qt.Key_0,
+            { ctrl: (event.modifiers & Qt.ControlModifier) !== 0, shift: (event.modifiers & Qt.ShiftModifier) !== 0, alt: (event.modifiers & Qt.AltModifier) !== 0, meta: (event.modifiers & Qt.MetaModifier) !== 0 });
+          if (nth >= 0) { composer.sendSuggestion(composer.suggestions[nth]); event.accepted = true; return; }
         }
         // Up in the empty box, or on the first line of one recalled and unchanged; Down on its last line.
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) && composer.history.length > 0) {
@@ -424,6 +538,13 @@ Rectangle {
         event.accepted = true;
       }
     }
+  }
+
+  Rectangle {
+    visible: composer.speaking
+    anchors.fill: parent; radius: composer.radius; color: Theme.surface
+    border.color: Theme.accent; border.width: 1.5
+    MicRow { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.barHeight; ear: composer.ear; visible: composer.speaking; onVisibleChanged: if (!visible) input.forceActiveFocus() }
   }
 
   // Eye-catching beacon rim and wash drawn over the bar during focusFlash.

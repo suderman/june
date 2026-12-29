@@ -33,6 +33,7 @@ import "console.mjs" as Console
 import "desktop.mjs" as Desktop
 import "attach.mjs" as Attach
 import "draft.mjs" as Draft
+import "flags.mjs" as Flags
 import "outbox.mjs" as Outbox
 import "readcache.mjs" as Cache
 import "board.mjs" as Board
@@ -1332,6 +1333,9 @@ ShellRoot {
     staged: root.stageInWindow || root.stageInOverlay
     news: root.past === null
   }
+  // The microphone in the compose bars, June's and the clankers'. She is quiet while he speaks.
+  property alias ear: hearing
+  Hearing { id: hearing; hush: () => { if (speech.status.playing) speech.act("stop"); } }
   // Where the living comic is in sight. Over the ordinary window, the overlay's is the one that speaks.
   property bool stageInWindow: false
   property bool stageInOverlay: false
@@ -1419,6 +1423,23 @@ ShellRoot {
   // The task sheets' unsent replies, kept on disk by task (ReplyKeeper.qml), so a restart loses none (Jon, 2026-12-18).
   ReplyKeeper { id: replyKeeper }
   readonly property var replyDrafts: replyKeeper
+  // Messages marked to be answered (flags.mjs), kept with the unsent replies until they are. While `answering`, the compose
+  // bar stays with what is being read, in the search bar's place.
+  readonly property var flags: Flags.kept(replyKeeper.texts["june|flags"] ?? "")
+  property bool answering: false
+  function setFlags(next) { replyKeeper.set("june|flags", Flags.keep(next)); }
+  /** Mark a line (stage-history.mjs), or let it go; with TEXT, only those words of it. */
+  function flag(beat, text) {
+    const f = Flags.flagOf(beat);
+    let next = flags;
+    if (text !== "") { f.text = Flags.excerpt(text, Flags.LETTERS); next = next.filter(o => o.id !== f.id); }
+    const was = next.length;
+    next = Flags.toggled(next, f);
+    if (next.length === was && was > 0) { say("an answer takes " + Flags.MOST + " messages at most"); return; }
+    setFlags(next);
+    answering = next.length > 0;
+  }
+  function unflag(id) { setFlags(flags.filter(f => f.id !== id)); }
   // Keep a refused send recoverable even if its window closed while awaiting the reply.
   readonly property QtObject frameDrafts: QtObject {
     readonly property bool loaded: replyKeeper.loaded
@@ -2046,7 +2067,10 @@ ShellRoot {
   // kept. Offline it waits there, shown at the foot of the chat, and goes on the next hello.
   // What the user said to June today, newest first, for Up in each of her compose bars.
   readonly property var youSaid: Strip.youSaid(view.items)
-  function submit(text, followUp) {
+  // Answers June has ready for what she just asked (src/answers.ts), one tap each over the compose bar.
+  readonly property var offers: view.state?.offers ?? null
+  readonly property var offered: linked && offers ? offers.answers.map(o => o.text) : []
+  function submit(text, followUp, voice) {
     const input = Strip.readInput(text);
     if (input.kind === "empty" && outbox.length === 0) return true;
     if (input.kind === "refuse") { say(input.message); return false; }
@@ -2055,7 +2079,8 @@ ShellRoot {
       return true;
     }
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; your balloon is kept"); return false; }
-    if (!handoff.send(input.kind === "empty" ? "" : input.text, outbox, followUp)) return false;
+    if (!handoff.send(Flags.answer(flags, input.kind === "empty" ? "" : input.text), outbox, followUp, voice)) return false;
+    setFlags([]); answering = false;
     if (!linked) say(refused ? "saved; it waits until this device is paired again" : "saved; June gets it when she is reachable");
     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
     backToToday();
@@ -2088,7 +2113,9 @@ ShellRoot {
     // What shows the conversation: the comic, or the living comic while this device has it on.
     readonly property var talk: root.livingShown ? livingTalk : list
     // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
-    readonly property bool searchBar: masthead.onDays || (root.livingShown && livingTalk.reading)
+    readonly property bool answering: root.livingShown && livingTalk.reading && root.answering && root.flags.length > 0
+    readonly property bool searchBar: !answering && (masthead.onDays || (root.livingShown && livingTalk.reading))
+    onAnsweringChanged: if (answering && root.shown && !root.overlayNormal) Qt.callLater(() => composer.focusInput())
     readonly property string activeColumn: boardsPaper.fits ? root.overlayColumn : root.overlayTab
     property var hints: []
     property string hintTyped: ""
@@ -2118,6 +2145,7 @@ ShellRoot {
       function onReadingChanged() {
         if (!root.shown || !root.livingShown) return;
         const typing = !root.overlayNormal && !overlayTasks.hasKeys && window.activeColumn === "chat";
+        root.answering = false;
         if (livingTalk.reading) { window.typedLive = typing; if (typing && !masthead.chosen) Qt.callLater(() => { if (window.searchBar) window.carryToFind(); }); return; }
         masthead.daysLens = false; window.putAwayFind();
         if (typing || window.typedLive) Qt.callLater(() => { if (!window.searchBar) composer.focusInput(); });
@@ -2137,7 +2165,7 @@ ShellRoot {
     }
     function enterInsert() {
       // Typing is talking to her: from the days lens, back to chat.
-      if (masthead.onDays) masthead.toChat();
+      if (masthead.onDays && !window.answering) masthead.toChat();
       if (window.searchBar) livingTalk.landOnNewest();
       if (!boardsPaper.fits && root.overlayTab !== "chat") root.overlayTab = "chat";
       root.overlayNormal = false;
@@ -2359,6 +2387,7 @@ ShellRoot {
         else masthead.cycleSection();
         return;
       }
+      if (res.action === "flag") { if (root.livingShown) livingTalk.flagSpot(); return; }
       if (res.action === "jumpHeading") {
         if (window.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
         else if (window.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
@@ -2881,13 +2910,19 @@ ShellRoot {
         normalMode: root.overlayNormal
         // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
         opacity: root.cardSteady ? 1 : page.inputPhase
-        send: (text, followUp) => root.submit(text, followUp)
+        ear: root.ear
+        send: (text, followUp, voice) => { const there = window.answering; if (!root.submit(text, followUp, voice)) return false; if (there) livingTalk.landOnNewest(); return true; }
         history: root.youSaid
         stop: () => root.stopJune()
+        turn: root.offers?.for ?? ""
+        suggestions: root.offered
+        suggestion: root.offered[0] ?? ""
         draft: root.draft
         setDraft: text => root.draft = text
         attachments: root.outbox
         unattach: index => root.unattach(index)
+        flags: root.flags
+        unflag: id => root.unflag(id)
         preview: preview
         paste: fallback => root.pasteInto(fallback)
         pick: () => filePicker.open()

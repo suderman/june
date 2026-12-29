@@ -98,7 +98,7 @@ export const CLANKER_SAID = "A worker's clanker joined the panel";
  * What came before the reply at `i`: the user's last message, or the clankers that spoke since it, which opened the
  * panel; and the index of that message (-1 when none).
  */
-function saidBefore(items: readonly ViewItem[], i: number): { said: string; j: number } {
+export function saidBefore(items: readonly ViewItem[], i: number): { said: string; j: number } {
 	const workers: string[] = [];
 	let j = i - 1;
 	for (; j >= 0; j--) {
@@ -111,7 +111,7 @@ function saidBefore(items: readonly ViewItem[], i: number): { said: string; j: n
 }
 
 /** Up to `count` exchanges before index `end`, oldest first: each user message with June's last settled reply to it. */
-function exchangesBefore(items: readonly ViewItem[], end: number, count: number): Exchange[] {
+export function exchangesBefore(items: readonly ViewItem[], end: number, count: number): Exchange[] {
 	const out: Exchange[] = [];
 	let replied: Assistant | undefined;
 	for (let k = end - 1; k >= 0 && out.length < count; k--) {

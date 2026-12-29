@@ -83,11 +83,20 @@ object Outbox {
         flush()
     }
 
+    private var gone = ""
+    private var goneAt = 0L
+    /**
+     * Whether WORDS are only what was just sent, handed back: a field that loses the keyboard as it is cleared reports what
+     * the keyboard still held. They would stand in the bar to be sent twice.
+     */
+    fun echo(words: String) = draft.isEmpty() && words.isNotEmpty() && words == gone && android.os.SystemClock.uptimeMillis() - goneAt < 1500
+
     /**
      * The outbox kept what Send took (TEXT and the attachments named by KEYS): those leave the draft, and anything typed
      * or added while it was being kept stays.
      */
     fun clearSent(text: String, keys: Set<String>) {
+        gone = text; goneAt = android.os.SystemClock.uptimeMillis()
         val rest = when {
             words == text -> ""
             text.isNotEmpty() && words.startsWith(text) -> words.removePrefix(text).trimStart()
@@ -110,13 +119,15 @@ object Outbox {
     internal fun chat(context: Context, screen: Screen?, voice: Boolean, used: () -> Unit): SendMessage {
         val app = context.applicationContext
         val selected = items
+        val flags = Flags.list
         return { text, done ->
             val attachments = queued(selected)
             val shot = screen?.let { listOf(QueuedFile(java.util.UUID.randomUUID().toString(), "screen from ${it.app}", "image/jpeg", true) to Base64.decode(it.jpeg(), Base64.NO_WRAP)) }.orEmpty()
             // Pictures first, as the daemon numbers them, the screen after the ones Jon added.
-            Delivery.send(app, "chat", text, attachments.filter { it.first.picture } + shot + attachments.filterNot { it.first.picture }, voice = voice) { error ->
+            Delivery.send(app, "chat", answer(flags, text), attachments.filter { it.first.picture } + shot + attachments.filterNot { it.first.picture }, voice = voice) { error ->
                 if (error == null) {
                     clearSent(if (voice) "" else text, selected.map { it.key }.toSet())
+                    Flags.done(flags)
                     if (screen != null) used()
                 }
                 done(error)

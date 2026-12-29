@@ -36,7 +36,10 @@ FloatingWindow {
   // What shows the conversation: the comic, or the living comic while this device has it on.
   readonly property var talk: shell.livingShown ? living : strip
   // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
-  readonly property bool searchBar: masthead.onDays || (shell.livingShown && living.reading)
+  // Answering marked messages keeps the compose bar with what is being read (shell.qml flags).
+  readonly property bool answering: shell.livingShown && living.reading && shell.answering && shell.flags.length > 0
+  readonly property bool searchBar: !answering && (masthead.onDays || (shell.livingShown && living.reading))
+  onAnsweringChanged: if (answering && visible && !normalMode) Qt.callLater(() => composer.focusInput())
   // True only while this window is both shown and the compositor's active window (Window.active can stay true while hidden).
   readonly property bool focused: visible && column.Window.active
   // Modal keyboard state: INSERT (typing in composer) ↔ NORMAL (hjkl/np/Z/[/]/SPC/?).
@@ -78,6 +81,7 @@ FloatingWindow {
     function onReadingChanged() {
       if (!win.visible || !win.shell.livingShown) return;
       const typing = !win.normalMode && !windowTasks.hasKeys && win.activeColumn === "chat";
+      win.shell.answering = false;
       if (living.reading) { win.typedLive = typing; if (typing && !masthead.chosen) Qt.callLater(() => { if (win.searchBar) win.carryToFind(); }); return; }
       masthead.daysLens = false; win.putAwayFind();
       if (typing || win.typedLive) Qt.callLater(() => { if (!win.searchBar) composer.focusInput(); });
@@ -119,7 +123,7 @@ FloatingWindow {
   }
   function enterInsert() {
     // Typing is talking to her: from the days lens, back to chat (Jon, 2026-12-11).
-    if (masthead.onDays) masthead.toChat();
+    if (masthead.onDays && !win.answering) masthead.toChat();
     if (win.searchBar) living.landOnNewest();
     if (!win.layout.columns && win.tab !== "chat") win.shell.windowTab = "chat";
     normalMode = false;
@@ -266,6 +270,7 @@ FloatingWindow {
       else masthead.cycleSection();
       return;
     }
+    if (res.action === "flag") { if (win.shell.livingShown) living.flagSpot(); return; }
     if (res.action === "jumpHeading") {
       if (win.activeColumn === "agents") activeAgentsBoard().stepSection(res.delta);
       else if (win.activeColumn === "projects") activeProjectsBoard().stepSection(res.delta);
@@ -800,13 +805,20 @@ FloatingWindow {
       anchors.leftMargin: 16
       anchors.rightMargin: 16
       anchors.bottomMargin: win.layout.columns ? 16 : 8
-      send: (text, followUp) => win.shell.submit(text, followUp)
+      // Answered from what was said, she is live again to hear it.
+      ear: win.shell.ear
+      send: (text, followUp, voice) => { const there = win.answering; if (!win.shell.submit(text, followUp, voice)) return false; if (there) living.landOnNewest(); return true; }
       history: win.shell.youSaid
       stop: () => win.shell.stopJune()
+      turn: win.shell.offers?.for ?? ""
+      suggestions: win.shell.offered
+      suggestion: win.shell.offered[0] ?? ""
       draft: win.shell.draft
       setDraft: text => win.shell.draft = text
       attachments: win.shell.outbox
       unattach: index => win.shell.unattach(index)
+      flags: win.shell.flags
+      unflag: id => win.shell.unflag(id)
       preview: preview
       paste: fallback => win.shell.pasteInto(fallback)
       pick: () => windowPicker.open()

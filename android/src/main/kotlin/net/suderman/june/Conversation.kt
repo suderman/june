@@ -349,6 +349,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val living = remember { LivingHold() }
     val reading = StyleChoice.living && !StyleChoice.console && living.reading
     val onDays = juneLens == "days" || link.past != null || reading
+    // Answering marked messages (Flags.kt) keeps the compose bar with what is being read, in the search's place.
+    val answering = reading && Flags.answering
+    val searches = onDays && !answering
+    LaunchedEffect(reading) { Flags.answering = false }
     val dayAt = if (reading) living.at else ""
     var juneQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -714,7 +718,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             )
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-                            LensSwitch(JuneLenses, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
+                            LensSwitch(JuneLabels, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
                                 if (i == 0) juneToChat() else juneToDays()
                             }
                         }
@@ -761,7 +765,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                         // Days again, as on the desktop: the search put away and back to today (Jon, 2026-12-11).
-                        LensSwitch(JuneLenses, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
+                        LensSwitch(JuneLabels, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
                             if (i == 0) juneToChat() else juneToDays()
                         }
                     }
@@ -886,16 +890,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // A spoken message (Dictation.kt): its button shows once this phone can recognise speech.
         val dictation = Dictation.shown(context)
         var hears by remember { mutableStateOf(Ear.installed(context)) }
-        androidx.lifecycle.compose.LifecycleResumeEffect(chat && !onDays) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(chat && !searches) {
             hears = Ear.installed(context)
-            if (chat && !onDays) Dictation.back()
+            if (chat && !searches) Dictation.back()
             onPauseOrDispose {}
         }
-        LaunchedEffect(chat && !onDays) { if (!chat || onDays) Dictation.left() }
+        LaunchedEffect(chat && !searches) { if (!chat || searches) Dictation.hers() }
         // A kept recording says why in its own bar.
         val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""
         val sentBefore = remember(dictation) { dictation.sent }
-        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) { link.speech.reclaim(); link.backToToday() } }
+        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) { link.speech.reclaim(); link.backToToday(); if (reading) living.live() } }
         LaunchedEffect(Outbox.draft) { sendNotice = ""; if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
         // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
         LaunchedEffect(Unit) { Delivery.refresh(context) }
@@ -931,6 +935,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     link.speech.reclaim()
                     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
                     link.backToToday()
+                    if (reading) living.live()
                 } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
             }
         }
@@ -992,10 +997,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 Text("✕", fontSize = 15.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 8.dp))
                             } else Text("+ add screen from ${offered.app}", fontSize = 13.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 4.dp))
                         }
+                        if (Flags.list.isNotEmpty()) FlagChips(palette, Modifier.padding(top = 8.dp))
                         if (waiting.isNotEmpty()) AttachedChips(waiting, palette, Modifier.fillMaxWidth().padding(top = 8.dp), dictation.stage == Dictating.Stage.Idle) { Outbox.remove(it) }
                     }
                     // With no words the microphone has Send's place in the bar, so what is attached is sent from here.
-                    if (canSend && !onDays && hears && Outbox.draft.isEmpty() && dictation.stage == Dictating.Stage.Idle)
+                    if (canSend && !searches && hears && Outbox.draft.isEmpty() && dictation.stage == Dictating.Stage.Idle)
                         Box(Modifier.padding(end = 4.dp, bottom = 8.dp)) { SendArrow(palette, true, send) }
                 }
                 if (spokenNotice.isNotEmpty()) Text(
@@ -1008,9 +1014,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         val chatComposeBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
-                value = field,
-                onValueChange = { field = it; Outbox.draft = it.text },
-                placeholder = if (showing != null) "about this screen..." else "to june...",
+                // Cleared with the draft, not a frame after it: the page may turn from the bar in between.
+                value = if (field.text == Outbox.draft) field else androidx.compose.ui.text.input.TextFieldValue(Outbox.draft, androidx.compose.ui.text.TextRange(Outbox.draft.length)),
+                onValueChange = { if (!Outbox.echo(it.text)) { field = it; Outbox.draft = it.text } },
+                placeholder = if (showing != null) "about this screen..." else if (Flags.list.size > 1) "answer all ${Flags.list.size}..." else if (Flags.list.isNotEmpty()) "answer ${Flags.list[0].name.replace("Me", "it")}..." else "to june...",
                 palette = palette,
                 canSend = canSend,
                 onSend = send,
@@ -1018,8 +1025,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 dictating = dictation.takeIf { (hears && !keeping && Outbox.draft.isEmpty()) || it.stage != Dictating.Stage.Idle },
                 onRecord = {
                     if (!keeping && Outbox.draft.isEmpty()) {
-                        val files = if (anything) Outbox.chat(context, showing, voice = true) { used = true } else null
+                        val files = if (anything || Flags.list.isNotEmpty()) Outbox.chat(context, showing, voice = true) { used = true } else null
                         dictation.start(withFiles = files)
+                    }
+                },
+                offers = if (showing != null || anything || Flags.list.isNotEmpty() || keeping || link.status !is LinkStatus.Linked) emptyList() else link.state.raw.optJSONObject("offers")?.optJSONArray("answers").objects().map { it.optString("text") }.filter { it.isNotEmpty() },
+                turn = link.state.raw.optJSONObject("offers")?.optString("for").orEmpty(),
+                onSendSuggestion = { text ->
+                    keeping = true
+                    Outbox.chat(context, null, voice = false) {}(text) { error ->
+                        keeping = false
+                        if (error == null) { link.speech.reclaim(); link.backToToday() } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
                     }
                 },
                 onRecentImage = addRecent,
@@ -1048,7 +1064,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val juneField = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(juneAsk) { if (juneAsk > 0) { kotlinx.coroutines.delay(300); runCatching { juneField.requestFocus() }; keyboard?.show() } }
         val juneBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
-            if (!onDays && !(reading && dictation.stage == Dictating.Stage.Idle)) chatComposeBar(mod, framed)
+            if (!searches && !(reading && !answering && dictation.stage == Dictating.Stage.Idle)) chatComposeBar(mod, framed)
             else {
                 val frame = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(23.dp)
                 DeskField(
@@ -1198,7 +1214,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             },
                     ) {
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
-                        if (chatWeight > 0.001f && (offered != null || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
+                        if (chatWeight > 0.001f && (offered != null || Flags.list.isNotEmpty() || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
                             Box(
                                 Modifier.fillMaxWidth()
                                     .clipToBounds()
@@ -1261,7 +1277,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                                 translationX = (chatPos - pos) * (size.width + 16.dp.toPx())
                                                 alpha = kotlin.math.sqrt(chatWeight)
                                             }
-                                            .lensSwipe(juneSwipe, if (onDays || reading) juneQuery.isEmpty() else field.text.isEmpty(), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
+                                            .lensSwipe(juneSwipe, if (searches) juneQuery.isEmpty() else field.text.isEmpty(), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
                                         false,
                                     )
                                 }
@@ -1348,6 +1364,8 @@ private val PageIcon by lazy { strokeIcon("Files", "M13.5 3H6V21H18V7.5ZM13.5 3V
 
 /** June's lenses, as her masthead switches them. */
 private val JuneLenses = listOf("chat", "days")
+/** What they are called (Jon, 2026-12-29): June live, and what was said. */
+private val JuneLabels = listOf("live", "chat")
 
 internal fun asOf(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
     .format(java.time.format.DateTimeFormatter.ofPattern("EEE H:mm"))

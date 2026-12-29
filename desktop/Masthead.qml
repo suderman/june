@@ -107,7 +107,8 @@ Item {
     y: Math.max(masthead.implicitHeight, masthead.band) - height
     width: Theme.consoleStyle ? 156 : 132
     height: 32
-    sections: [{ id: "chat", label: "chat" }, { id: "days", label: "days" }]
+    // June live, and what was said (Jon, 2026-12-29).
+    sections: [{ id: "chat", label: "live" }, { id: "days", label: "chat" }]
     current: masthead.onDays ? "days" : "chat"
     onPicked: id => masthead.pickLens(id)
   }

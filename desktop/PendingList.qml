@@ -4,6 +4,7 @@
 // same id, after what waits), edit (back to the draft, to go later with a new id) and delete. Nothing shows when the
 // outbox is empty. At most a few rows show; the rest scroll.
 import QtQuick
+import "flags.mjs" as Flags
 
 Rectangle {
   id: list
@@ -45,7 +46,7 @@ Rectangle {
             id: words
             objectName: "pendingWords"
             width: parent.width
-            text: modelData.text
+            text: Flags.glance(modelData.text)
             maximumLineCount: 2
             elide: Text.ElideRight
             wrapMode: Text.Wrap

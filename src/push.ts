@@ -13,6 +13,9 @@
 // A reply notified through ntfy.ts pushes "reply ID TIME" to a phone that speaks replies while its app is closed: it
 // connects and asks for that reply's words itself (android Speaking.kt). TIME, in milliseconds, keeps it from
 // speaking one that reached it late.
+//
+// A phone that makes June's notifications itself hears "notice ID TIME" for each reply meant for it, and asks for the
+// words and the answers prepared for them (the `notice` request; android Notices.kt).
 import { readFileSync } from "node:fs";
 import type { Agents, Boards } from "./board.ts";
 import { writeAtomic } from "./harness/files.ts";
@@ -21,7 +24,7 @@ import type { Logger } from "./runtime.ts";
 type Post = (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
 
 export type PushesOptions = {
-	/** Where each device's address is kept: { device: endpoint }, or { device: { endpoint, floor, replies } } for a phone
+	/** Where each device's address is kept: { device: endpoint }, or { device: { endpoint, floor, replies, notices } } for a phone
 	 * that takes those pushes too. */
 	file: string;
 	/** The ntfy server's origin, from ntfy.url; without one, pushes are off. */
@@ -38,10 +41,12 @@ export type PushesOptions = {
  * and which permissions and questions wait (by terminal or task). A push goes when it changes.
  */
 export function floorSignature(agents: Pick<Agents, "workers" | "needs">): string {
+	// A question's prepared answers come some seconds after it, and belong on its notification.
+	const answers = (task: string | undefined) => agents.workers.reduce((n, w) => (task && w.taskKey === task ? n + (w.suggestions?.length ?? (w.suggestion ? 1 : 0)) : n), 0);
 	const working = agents.workers.filter((w) => w.status === "working").length;
 	const alerts = agents.needs
 		.filter((n) => n.kind === "blocked" || n.kind === "asks")
-		.map((n) => (n.kind === "blocked" && n.worker ? `${n.worker.host}/${n.worker.terminal}` : `task:${n.task ?? ""}`))
+		.map((n) => (n.kind === "blocked" && n.worker ? `${n.worker.host}/${n.worker.terminal}` : `task:${n.task ?? ""}${answers(n.task) > 0 ? ` ${answers(n.task)}` : ""}`))
 		.sort();
 	return JSON.stringify([working, agents.needs.length, alerts]);
 }
@@ -52,6 +57,8 @@ export class Pushes {
 	/** Devices that asked for floor pushes; an older app reads any push as the agenda's, so it is sent only those. */
 	#floorDevices = new Set<string>();
 	#replyDevices = new Set<string>();
+	/** Devices whose app shows June's replies as notifications of its own. */
+	#noticeDevices = new Set<string>();
 	#pushed: string | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#floor: string | undefined;
@@ -69,6 +76,7 @@ export class Pushes {
 				this.#endpoints[device] = endpoint;
 				if ((kept as { floor?: unknown })?.floor === true) this.#floorDevices.add(device);
 				if ((kept as { replies?: unknown })?.replies === true) this.#replyDevices.add(device);
+				if ((kept as { notices?: unknown })?.notices === true) this.#noticeDevices.add(device);
 			}
 		} catch {}
 		this.#pushed = options.boards.revisions().agenda;
@@ -77,17 +85,19 @@ export class Pushes {
 	}
 
 	/** DEVICE's push address, from its distributor; refused unless it is on the ntfy server. */
-	register(device: string, endpoint: string, floor = false, replies = false): void {
+	register(device: string, endpoint: string, floor = false, replies = false, notices = false): void {
 		if (!this.#o.origin) throw new Error("Pushes need ntfy.url in June's config");
 		if (!this.#allowed(endpoint)) throw new Error(`A push address must be on ${this.#o.origin}`);
-		if (this.#endpoints[device] === endpoint && this.#floorDevices.has(device) === floor && this.#replyDevices.has(device) === replies) return;
+		if (this.#endpoints[device] === endpoint && this.#floorDevices.has(device) === floor && this.#replyDevices.has(device) === replies && this.#noticeDevices.has(device) === notices) return;
 		this.#endpoints[device] = endpoint;
 		if (floor) this.#floorDevices.add(device);
 		else this.#floorDevices.delete(device);
 		if (replies) this.#replyDevices.add(device);
 		else this.#replyDevices.delete(device);
+		if (notices) this.#noticeDevices.add(device);
+		else this.#noticeDevices.delete(device);
 		const kept = Object.fromEntries(Object.entries(this.#endpoints).map(([d, e]) => {
-			const takes = { ...(this.#floorDevices.has(d) ? { floor: true } : {}), ...(this.#replyDevices.has(d) ? { replies: true } : {}) };
+			const takes = { ...(this.#floorDevices.has(d) ? { floor: true } : {}), ...(this.#replyDevices.has(d) ? { replies: true } : {}), ...(this.#noticeDevices.has(d) ? { notices: true } : {}) };
 			return [d, Object.keys(takes).length > 0 ? { endpoint: e, ...takes } : e];
 		}));
 		writeAtomic(this.#o.file, `${JSON.stringify(kept)}\n`);
@@ -98,6 +108,12 @@ export class Pushes {
 	/** Reply or clanker report ITEM arrived: a phone that speaks while closed hears its id. */
 	reply(item: string): void {
 		this.#send(`reply ${item} ${Date.now()}`, this.#replyDevices);
+	}
+
+	/** Reply ITEM is to be notified of: tells each phone that does so itself, and says whether there is one. */
+	notice(item: string): boolean {
+		this.#send(`notice ${item} ${Date.now()}`, this.#noticeDevices);
+		return this.#noticeDevices.size > 0;
 	}
 
 	/** Patter ITEM arrived: a phone that speaks while closed decides whether to say it based on its patter setting. */

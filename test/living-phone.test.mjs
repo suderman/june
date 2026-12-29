@@ -171,3 +171,24 @@ test("the phone asks what June does next, with the drawing, the shot and the mov
 	assert.equal(comic.direct({ wants: "surprised-startled-front", shot: "close" }, 390, 420, 62).steps[0].frame.shot, "close");
 	assert.equal(comic.direct({ done: ["drowse"], roll: 0.4, hour: 12, quiet: 0 }, 390, 420, 62).name, "content");
 });
+
+test("the phone gets an errand for the clankers at work whole: who goes, how they look and what they drop", () => {
+	const comic = living(() => art), board = { hosts: [{ host: "a", ok: true }], workers: [{ host: "a", terminal: "t1", agent: "claude", status: "working" }, { host: "a", terminal: "t2", agent: "codex", status: "idle" }] };
+	const crew = comic.onFloor(board, true);
+	assert.deepEqual(crew.map((one) => one.harness), ["claude"]);
+	assert.deepEqual(comic.onFloor(board, false), [], "a kept board may be about work long ended");
+	assert.equal(comic.floor([], [], [0, 0, 0], 0), null);
+	const e = comic.floor(crew, [], [0.1, 0.5, 0.1], 0, "mug");
+	assert.equal(e.name, "mug");
+	assert.ok(e.rate > 0 && e.wait > 0 && e.actors.every((a) => a.track.length % 4 === 0 && /^#/.test(a.ink)));
+	assert.ok(e.props.every((p) => p.kind === "paper" || p.path !== ""), "everything but paper has its shape");
+});
+test("a mishap and a feeling bring their sign, with where it goes beside her", () => {
+	const all = { poses: ["surprised-startled-front", "exasperated-weary-sigh-front", "idle-attentive"].map((id) => still(id, id.split("-")[0])), rooms: art.rooms, companions: null };
+	const does = living(() => all).direct({ crash: 0.5 }, 411, 700);
+	assert.equal(does.name, "sigh");
+	assert.equal(does.steps[0].sign.name, "bang");
+	assert.ok(does.steps[0].sign.balloon && does.steps[0].frame.sign.size >= 44);
+	assert.equal(living(() => all).direct({ wants: "exasperated-weary-sigh-front", shot: "anchor", act: true }, 411, 700).steps[0].sign.name, "anger");
+	assert.equal(living(() => all).direct({ wants: "exasperated-weary-sigh-front", shot: "anchor" }, 411, 700).steps[0].sign, null);
+});

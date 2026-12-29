@@ -46,7 +46,7 @@ import { createPatter, type PatterTiming } from "./patter.ts";
 import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
 import { aloud, glossaryFile, meant } from "./glossary.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
-import { createNtfy } from "./ntfy.ts";
+import { createNtfy, notificationText } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
 import { createLooseEnds } from "./loose.ts";
 import { createOpenExtension, createOpenPass, summary as openSummary } from "./open.ts";
@@ -101,6 +101,7 @@ import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
+import { startOffers } from "./answers.ts";
 import { loadManifest, startExpressions } from "./expression.ts";
 import { TEMPLATES } from "./init.ts";
 import { CreatedTasks } from "./created.ts";
@@ -296,6 +297,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			attach: (send) => attachView(root, BG, send, "expressions"),
 			log,
 		});
+		// Up to three answers to a reply that asks something, by the same model that picks her face.
+		const offers = expression && startOffers({ root, models: options.models, model: expression, attach: (send) => attachView(root, BG, send, "offers"), log });
 		// Focus lasts for the turn June tied her hair up in: once the main thread goes quiet, she lets it down again. A held
 		// focus lasts across turns until the user has been quiet for focusHoldMs; a hold left from before a restart or /new,
 		// which start relaxed, is dropped.
@@ -520,7 +523,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
 		}, (words) => aloud(words, paths.data), cast.voices, log);
-		const scope: Scope = { speech, voice, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { speech, voice, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -539,7 +542,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		}
 		log.info("june_started", { pid: process.pid, socket: paths.socket, conversation: root.id, ...(remote ? { remote: remote.port } : {}) });
 		// Replies meant for the phone, pushed through ntfy while its app is closed.
-		const ntfy = config.ntfy ? createNtfy({ observed: services.ntfy, url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, posted: (item) => pushes.reply(item), patter: (item) => pushes.patter(item), log }) : undefined;
+		const ntfy = config.ntfy ? createNtfy({ observed: services.ntfy, url: config.ntfy.url, state: `${paths.state}/ntfy.json`, viewing: () => appViews.count > 0, notice: (item) => pushes.notice(item), posted: (item) => pushes.reply(item), patter: (item) => pushes.patter(item), log }) : undefined;
+		if (ntfy) scope.ntfy = ntfy;
 		const ntfyView = ntfy ? await attachView(root, BG, (reply) => ntfy.onView(reply), "ntfy", { hidden }) : undefined;
 
 		let closing: Promise<void> | undefined;
@@ -553,7 +557,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				runners?.close();
 				await remote?.close();
 				stopPatter?.();
+				ntfy?.stop();
 				await expressions?.stop();
+				await offers?.stop();
 				if (unfocus) clearInterval(unfocus);
 				stopReflection?.();
 				stopSituation();
@@ -614,7 +620,9 @@ type Scope = CommandScope & { speech: ReturnType<typeof speechHub>; voice: Retur
 	dataDir: string;
 	pushes: Pick<Pushes, "register">;
 	taskbar?: Pick<TaskbarStore, "state" | "apply" | "onChange">;
-	expressions?: ReturnType<typeof startExpressions> };
+	expressions?: ReturnType<typeof startExpressions>;
+	offers?: ReturnType<typeof startOffers>;
+	ntfy?: ReturnType<typeof createNtfy> };
 /** The sky a view sends with its state, and how it learns of a change. */
 type SkySource = Pick<Situation, "sky" | "onSky">;
 /** The boards' revisions a view sends with its state, and their contents for the requests. */
@@ -825,8 +833,16 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 			case "push": {
 				if (local || device === undefined) throw new Error("Push addresses come from a paired phone");
 				if (typeof request.endpoint !== "string") throw new Error("push needs an endpoint");
-				scope.pushes.register(device, request.endpoint, request.floor === true, request.replies === true);
+				scope.pushes.register(device, request.endpoint, request.floor === true, request.replies === true, request.notices === true);
 				return send({ type: "push", requestId: request.requestId });
+			}
+			case "notice": {
+				if (typeof request.item !== "string") throw new Error("notice needs a reply");
+				// Taken at once, so ntfy does not say it too; the answers may still be a few seconds away.
+				const item = scope.ntfy?.take(request.item);
+				if (!item) return send({ type: "notice", requestId: request.requestId, item: request.item });
+				const answers = (await scope.offers?.settled(item.id, 12_000)) ?? [];
+				return send({ type: "notice", requestId: request.requestId, item: item.id, text: notificationText(item), ...(item.at !== undefined ? { at: item.at } : {}), ...(answers.length > 0 ? { answers } : {}) });
 			}
 			case "task": {
 				if (typeof request.key !== "string" || typeof request.edit?.action !== "string") throw new Error("task needs a key and an edit");
@@ -955,7 +971,10 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				if (followUp && (typeof followUp.key !== "string" || followUp.session !== (worker.session ?? ""))) throw new Error("That session has changed; open the task again");
 				scope.log.info("board_say", { host: request.host, terminal: request.terminal, agent: request.agent, chars: words.length, files: files.length, device: device ?? "socket" });
 				// How often the suggestion is taken, as is or edited, and how often something else is said (src/suggest.ts).
-				if (worker.suggestion && words !== "") scope.log.info("suggestion_outcome", { host: request.host, terminal: request.terminal, outcome: suggestionOutcome(worker.suggestion, words) });
+				if (worker.suggestion && words !== "") {
+					const took = (worker.suggestions ?? [worker.suggestion]).map((s) => suggestionOutcome(s, words));
+					scope.log.info("suggestion_outcome", { host: request.host, terminal: request.terminal, outcome: took.find((o) => o === "sent") ?? took.find((o) => o === "edited") ?? "other" });
+				}
 				// Files go beside the terminal first (hc put), and their paths after the words, as a picture pasted
 				// into the terminal arrives: Claude Code attaches an image by its path, and other agents can read one.
 				const paths: string[] = [];

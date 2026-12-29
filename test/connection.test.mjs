@@ -15,7 +15,7 @@ test("Qt binds Play and Stop to the pressed reply and output", { skip: !qml, tim
 	const dir = await mkdtemp(join(tmpdir(), "june-gestures-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["SpeechButtons.qml", "strip.mjs", "clankers.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["SpeechButtons.qml", "strip.mjs", "flags.mjs", "clankers.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -103,7 +103,7 @@ test("Qt renders artifact beats in both looks, bounds previews and copies full l
 	const dir = await mkdtemp(join(tmpdir(), "june-artifacts-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "scroll.mjs", "ConsolePanel.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "scroll.mjs", "ConsolePanel.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	await copyFile(new URL("../shared/task-states.mjs", import.meta.url), join(dir, "ui", "shared", "task-states.mjs"));
@@ -219,7 +219,7 @@ test("Qt shows still or pulsing typing dots in an empty streaming comic balloon 
 	const dir = await mkdtemp(join(tmpdir(), "june-dots-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -369,7 +369,7 @@ test("Qt caps a long pasted note at about ten lines and shows all of it in the p
 	const dir = await mkdtemp(join(tmpdir(), "june-note-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -621,7 +621,7 @@ test("Qt's right-click take menu preserves left selection, targets the reply, an
 	const dir = await mkdtemp(join(tmpdir(), "june-menu-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["TakeMenu.qml", "compose.mjs", "strip.mjs", "clankers.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["TakeMenu.qml", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	// Only Quickshell's singleton wrapper is replaced; use the actual palette and menu with Qt Quick Test.
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
@@ -1521,7 +1521,7 @@ test("Qt draws a worker's clanker beside June, saying its own headline, at deskt
 	const dir = await mkdtemp(join(tmpdir(), "june-clanker-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -2468,7 +2468,7 @@ test("Qt recalls earlier replies with Up in an empty reply box and Down back to 
 	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "TerminalCompose.qml", "SuggestionStrip.qml", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "TerminalCompose.qml", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -2540,7 +2540,7 @@ test("Qt offers a suggestion over an empty reply box: its arrow or Ctrl+Enter se
 	const dir = await mkdtemp(join(tmpdir(), "june-suggest-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "TerminalCompose.qml", "SuggestionStrip.qml", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "TerminalCompose.qml", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -2554,6 +2554,24 @@ Item {
   width: 500; height: 300
   property var sent: []
   Composer { id: bar; width: 480; canAttach: false; send: (text) => { root.sent = root.sent.concat([text]); return true; } }
+  QtObject {
+    id: ear
+    property bool able: true
+    property var owner: null
+    property string stage: ""
+    property bool edit: false
+    property var levels: [0.2, 0.7]
+    property int seconds: 3
+    property string notice: ""
+    property var noticeFor: null
+    property string asked: ""
+    signal heard(var owner, string words, bool edit)
+    function start(bar) { owner = bar; stage = "recording"; asked = "start"; }
+    function finish(toEdit) { edit = toEdit; stage = "working"; asked = toEdit ? "edit" : "send"; }
+    function cancel() { owner = null; stage = ""; asked = "cancel"; }
+    function leaves(bar) { if (owner === bar) cancel(); }
+    function say(words) { const bar = owner; owner = null; stage = ""; heard(bar, words, edit); }
+  }
   TerminalCompose { id: term; y: 150; width: 480; canSend: true; send: words => { root.sent = root.sent.concat(["term:" + words]); return true; } }
   function find(item, name) {
     if (item.objectName === name && item.visible) return item;
@@ -2563,7 +2581,7 @@ Item {
   TestCase {
     name: "Suggest"
     when: windowShown
-    function init() { root.sent = []; bar.clear(); bar.putAway = ""; bar.suggestion = ""; term.clear(); term.putAway = ""; term.suggestion = ""; }
+    function init() { root.sent = []; bar.clear(); bar.putAway = ""; bar.suggestion = ""; bar.suggestions = []; term.clear(); term.putAway = ""; term.suggestion = ""; term.suggestions = []; }
     function test_none() {
       verify(root.find(bar, "suggestionStrip") === null, "no suggestion, no strip");
       const plain = bar.height;
@@ -2612,6 +2630,30 @@ Item {
       tryVerify(() => root.find(bar, "suggestionStrip") !== null, 2000, "the next turn's comes back");
       compare(root.sent, []);
     }
+    function test_microphone() {
+      verify(root.find(bar, "composerMic") === null, "no recogniser, no microphone");
+      bar.ear = ear; term.ear = ear;
+      const mic = root.find(bar, "composerMic");
+      verify(mic !== null);
+      mouseClick(mic);
+      verify(ear.owner === bar && root.find(bar, "micRow") !== null && root.find(term, "micRow") === null, "it records for this bar only");
+      mouseClick(root.find(bar, "micSend"));
+      compare(ear.asked, "send");
+      ear.say("hello there");
+      compare(root.sent, ["hello there"]); compare(bar.text, "");
+      mouseClick(root.find(term, "terminalSend"));
+      verify(root.find(term, "micRow") !== null);
+      keyClick(Qt.Key_Tab);
+      compare(ear.asked, "edit");
+      ear.say("run it again");
+      compare(term.text, "run it again"); compare(root.sent.length, 1);
+      mouseClick(root.find(term, "terminalSend"));
+      compare(root.sent[1], "term:run it again", "with words it sends them");
+      mouseClick(root.find(term, "terminalSend"));
+      keyClick(Qt.Key_Escape);
+      compare(ear.asked, "cancel"); verify(root.find(term, "micRow") === null);
+      bar.ear = null; term.ear = null;
+    }
     function test_terminal() {
       term.suggestion = "looks good, ship it";
       tryVerify(() => root.find(term, "suggestionStrip") !== null);
@@ -2622,6 +2664,36 @@ Item {
       keyClick(Qt.Key_Return, Qt.ControlModifier);
       compare(root.sent, ["term:looks good, ship it"]);
       verify(root.find(term, "suggestionStrip") === null);
+    }
+    function test_stack() {
+      const plain = bar.height;
+      bar.turn = "7"; bar.suggestions = ["yes, push it", "run the tests first", "leave it for now, I want to read the whole change myself before anything goes out to anybody else"]; bar.suggestion = bar.suggestions[0];
+      tryVerify(() => root.find(bar, "offer2") !== null);
+      verify(root.find(bar, "suggestionStrip") === null, "one or the other");
+      tryVerify(() => bar.height > plain + 100, 2000, "the bar holds all three");
+      verify(root.find(bar, "offer2").height > root.find(bar, "offer1").height, "a long one wraps");
+      mouseClick(root.find(bar, "offer1"));
+      compare(root.sent, ["run the tests first"]);
+      verify(root.find(bar, "offerStack") === null, "answered: gone");
+      compare(bar.height, plain);
+      bar.turn = "9";
+      tryVerify(() => root.find(bar, "offerStack") !== null, 2000, "another question's come back, the same words or not");
+      mouseClick(root.find(bar, "offer0"), 30, 18, Qt.RightButton);
+      compare(bar.text, "yes, push it", "to edit");
+      bar.clear(); bar.focusInput();
+      keyClick(Qt.Key_3);
+      compare(bar.text, "3", "a digit alone is typed");
+      keyClick(Qt.Key_Backspace);
+      keyClick(Qt.Key_2, Qt.ControlModifier);
+      compare(root.sent.length, 2);
+      bar.turn = "10";
+      mouseClick(root.find(bar, "offerDismiss"));
+      verify(root.find(bar, "offerStack") === null, "put away");
+      bar.suggestions = [];
+      term.suggestions = ["go", "stop"]; term.suggestion = "go";
+      tryVerify(() => root.find(term, "offer1")?.y > 30);
+      mouseClick(root.find(term, "offer1"));
+      compare(root.sent[2], "term:stop");
     }
   }
 }

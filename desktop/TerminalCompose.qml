@@ -46,18 +46,37 @@ Rectangle {
   onHistoryChanged: recallAt = recallAt >= 0 ? history.indexOf(input.text) : -1
   // What the session will likely hear next, while it rests (SuggestionStrip.qml, as the chat's composer has it): its words
   // or Right edit it in the box, its arrow or Ctrl+Enter send it, ✕ puts it away for this turn, and typing ignores it.
+  // SUGGESTIONS are the answers to a question, when there are several, or June asks it (OfferStack.qml).
+  property var suggestions: []
   property string suggestion: ""
   property string putAway: ""
+  readonly property bool stacked: suggestions.length > 0
   readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && canSend
-  readonly property real suggestTray: suggestionShown ? 40 : 0
-  function sendSuggestion() {
+  readonly property real suggestTray: !suggestionShown ? 0 : stacked ? offerView.implicitHeight + 10 : 40
+  function sendSuggestion(words) {
     putAway = suggestion;
-    if (send(suggestion)) clear();
+    if (send(words ?? suggestion)) clear();
   }
-  function editSuggestion() {
-    input.text = suggestion;
+  function editSuggestion(words) {
+    input.text = words ?? suggestion;
     input.cursorPosition = input.length;
     input.forceActiveFocus();
+  }
+  // The microphone (Hearing.qml), where this computer can recognise speech: while it records for this bar, the bar is its.
+  property var ear: null
+  readonly property bool speaking: ear !== null && ear.owner === bar && ear.stage !== ""
+  readonly property bool hears: ear !== null && ear.able && input.text === "" && canSend
+  onVisibleChanged: if (!visible) ear?.leaves(bar)
+  Component.onDestruction: ear?.leaves(bar)
+  Connections {
+    target: bar.ear
+    function onHeard(owner, words, edit) {
+      if (owner !== bar) return;
+      if (!edit && bar.send(words)) { bar.putAway = bar.suggestion; return; }
+      input.text = words;
+      input.cursorPosition = input.length;
+      input.forceActiveFocus();
+    }
   }
   function clear() { input.clear(); taken = ({}); recallAt = -1; }
   function focusInput() { input.forceActiveFocus(); }
@@ -142,8 +161,21 @@ Rectangle {
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked() }
   }
 
+  OfferStack {
+    id: offerView
+    visible: bar.suggestionShown && bar.stacked
+    x: 10; y: 8
+    width: bar.width - 20
+    answers: bar.suggestions
+    ink: bar.colors.fg
+    muted: Qt.alpha(bar.colors.fg, 0.55)
+    accent: bar.colors.cursor
+    onSend: words => bar.sendSuggestion(words)
+    onEdit: words => bar.editSuggestion(words)
+    onDismiss: bar.putAway = bar.suggestion
+  }
   SuggestionStrip {
-    visible: bar.suggestionShown
+    visible: bar.suggestionShown && !bar.stacked
     x: 12; y: 6
     width: bar.width - 24
     text: bar.suggestion
@@ -207,6 +239,10 @@ Rectangle {
           if (step === "send") { bar.sendSuggestion(); event.accepted = true; return; }
           if (step === "edit") { bar.editSuggestion(); event.accepted = true; return; }
         }
+        if (bar.suggestionShown && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+          const nth = KeyNav.offerStep(input.text, bar.suggestions, event.key - Qt.Key_0, { ctrl: mods === Qt.ControlModifier });
+          if (nth >= 0) { bar.sendSuggestion(bar.suggestions[nth]); event.accepted = true; return; }
+        }
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && mods === 0 && bar.history.length > 0) {
           const r = KeyNav.recallStep(input.text, input.cursorPosition, bar.history, bar.recallAt, event.key === Qt.Key_Up);
           bar.recallAt = r.at;
@@ -228,19 +264,37 @@ Rectangle {
     id: sendButton
     objectName: "terminalSend"
     readonly property bool ready: bar.canSend && input.text.trim() !== ""
+    // With nothing written it is the microphone, as on the phone.
+    readonly property bool mic: bar.hears && !ready
+    Accessible.role: Accessible.Button; Accessible.name: mic ? "Speak" : "Send"
+    ToolTip.text: bar.ear?.noticeFor === bar ? bar.ear.notice : "Speak"
+    ToolTip.visible: mic && (sendArea.containsMouse || bar.ear?.noticeFor === bar)
     anchors.right: parent.right; anchors.rightMargin: 6
     anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 34) / 2
     width: 34; height: 34; radius: Theme.consoleStyle ? 4 : 17
     color: ready ? bar.colors.cursor : Qt.rgba(1, 1, 1, 0.08)
     Glyph {
       anchors.centerIn: parent
-      d: "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"
-      tint: sendButton.ready ? bar.colors.bg : Qt.alpha(bar.colors.fg, 0.45)
+      d: sendButton.mic ? "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" : "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"
+      tint: sendButton.ready ? bar.colors.bg : Qt.alpha(bar.colors.fg, sendButton.mic ? 0.8 : 0.45)
     }
     MouseArea {
-      anchors.fill: parent
-      cursorShape: sendButton.ready ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onClicked: if (sendButton.ready) { bar.putAway = bar.suggestion; if (bar.send(input.text)) bar.clear(); }
+      id: sendArea
+      anchors.fill: parent; hoverEnabled: true
+      cursorShape: sendButton.ready || sendButton.mic ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: if (sendButton.mic) bar.ear.start(bar); else if (sendButton.ready) { bar.putAway = bar.suggestion; if (bar.send(input.text)) bar.clear(); }
+    }
+  }
+
+  Rectangle {
+    visible: bar.speaking
+    anchors.fill: parent; radius: bar.radius; color: bar.colors.bg
+    border.color: Qt.alpha(bar.colors.cursor, 0.8); border.width: 1
+    MicRow {
+      anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.barHeight
+      ear: bar.ear; visible: bar.speaking
+      ink: bar.colors.fg; muted: Qt.alpha(bar.colors.fg, 0.55); accent: bar.colors.cursor; onAccent: bar.colors.bg
+      onVisibleChanged: if (!visible) input.forceActiveFocus()
     }
   }
 }

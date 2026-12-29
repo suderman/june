@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -135,6 +136,9 @@ object RecentGallery {
  * empty and ON_SEND_SUGGESTION is given (Jon, 2026-12-21): its arrow sends it as it is, a tap on its words puts it in the
  * box to edit with the keyboard up, ✕ puts it away for this turn, and typing ignores it. The box is never filled.
  *
+ * OFFERS are the answers to a question (src/answers.ts; Jon, 2026-12-28, from Muse), stacked there in the suggestion's place:
+ * a tap sends one, a long press puts it in the box. TURN is the question, so another one's are offered afresh.
+ *
  * With DICTATING and an empty field, the microphone has Send's place, and the page puts Send beside what is attached
  * (SendArrow; Jon, 2026-12-28). A recording takes the whole bar.
  *
@@ -158,6 +162,8 @@ internal fun ComposeBar(
     chatMenu: androidx.compose.runtime.MutableState<Boolean>? = null,
     suggestion: String = "",
     onSendSuggestion: ((String) -> Unit)? = null,
+    offers: List<String> = emptyList(),
+    turn: String = "",
     speech: Link? = null,
     dictating: Dictating? = null,
     onRecord: (() -> Unit)? = null,
@@ -166,8 +172,9 @@ internal fun ComposeBar(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     // This turn's suggestion once sent, answered or put away; the next turn's comes back.
-    var putAway by remember { mutableStateOf("") }
-    val offered = onSendSuggestion != null && suggestion.isNotEmpty() && suggestion != putAway && value.text.isEmpty()
+    var putAway by remember(turn) { mutableStateOf("") }
+    val first = offers.firstOrNull() ?: suggestion
+    val offered = onSendSuggestion != null && first.isNotEmpty() && first != putAway && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
@@ -207,17 +214,19 @@ internal fun ComposeBar(
             )
             .padding(horizontal = 4.dp, vertical = 3.dp),
     ) {
-    if (offered) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val edit: (String) -> Unit = { words ->
+        onValueChange(TextFieldValue(words, TextRange(words.length)))
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+    }
+    if (offered && offers.isNotEmpty()) Offers(offers, palette, ink, action, { putAway = first; onSendSuggestion?.invoke(it) }, edit) { putAway = first }
+    else if (offered) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
                 .weight(1f)
                 .background(action.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
                 .border(1.dp, action.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                .clickable(onClickLabel = "Edit the suggestion", role = Role.Button) {
-                    onValueChange(TextFieldValue(suggestion, TextRange(suggestion.length)))
-                    runCatching { focus.requestFocus() }
-                    keyboard?.show()
-                }
+                .clickable(onClickLabel = "Edit the suggestion", role = Role.Button) { edit(suggestion) }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) { BasicText(suggestion, style = fieldStyle.copy(fontStyle = FontStyle.Italic), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         Box(Modifier.width(6.dp))
@@ -315,6 +324,35 @@ internal fun ComposeBar(
 }
 
 /** The round arrow that sends, dim while there is nothing to. */
+/** Up to three whole answers, one above the other in dashed outlines: a tap sends one, holding it puts it in the box. */
+@Composable
+private fun Offers(offers: List<String>, palette: Style.Palette, ink: Color, action: Color, send: (String) -> Unit, edit: (String) -> Unit, dismiss: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val corner = if (palette.console) 5.dp else 16.dp
+    Column(Modifier.fillMaxWidth().padding(start = 3.dp, end = 3.dp, top = 4.dp, bottom = 5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("tap to answer, hold to edit", Modifier.weight(1f).padding(start = 12.dp), style = TextStyle(color = palette.muted, fontSize = 12.sp))
+            Box(Modifier.size(SLOT, 28.dp).clickable(onClickLabel = "Put the answers away", role = Role.Button, onClick = dismiss), contentAlignment = Alignment.Center) {
+                Icon(ChipCross, "Put the answers away", Modifier.size(16.dp), tint = palette.muted)
+            }
+        }
+        for (words in offers) Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(corner)).background(action.copy(alpha = 0.06f))
+                .drawBehind {
+                    drawRoundRect(
+                        action.copy(alpha = 0.7f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))),
+                    )
+                }
+                .combinedClickable(
+                    role = Role.Button, onClickLabel = "Send this answer", onLongClickLabel = "Edit this answer",
+                    onClick = { send(words) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); edit(words) },
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) { BasicText(words, style = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 20.sp), maxLines = 4, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
 @Composable
 internal fun SendArrow(palette: Style.Palette, canSend: Boolean, onSend: () -> Unit) = Box(
     Modifier.size(SLOT).background(if (canSend) palette.action else palette.pill, CircleShape).clickable(enabled = canSend, onClick = onSend),
@@ -557,7 +595,8 @@ private fun composeIcon(name: String, path: String): ImageVector =
         .build()
 
 private val PlusIcon by lazy { composeIcon("Plus", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
-private val ChipCross by lazy { composeIcon("Remove", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
+internal val FlagIcon by lazy { composeIcon("Flag", "M5 3H7.5V21.5H5Z M9 4H21L17.5 8.75L21 13.5H9Z") }
+internal val ChipCross by lazy { composeIcon("Remove", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
 private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z") }
 private val MicrophoneIcon by lazy {
     composeIcon("Microphone", "M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z")

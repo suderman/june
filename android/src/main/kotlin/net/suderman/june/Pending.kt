@@ -38,7 +38,7 @@ fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Style.Palette)
         for (e in entries) {
             val failed = e.state == QueuedEntry.FAILED
             Column(Modifier.fillMaxWidth().background(palette.field, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                val words = (if (e.kind == "capture") "TODO: " else "") + e.text.ifBlank { e.files.joinToString(", ") { it.name } }
+                val words = (if (e.kind == "capture") "TODO: " else "") + glance(e.text).ifBlank { e.files.joinToString(", ") { it.name } }
                 Text(words, color = palette.pageInk, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val attached = if (e.files.isNotEmpty() && e.text.isNotBlank()) " · ${e.files.size} attached" else ""
                 val status = when (e.state) {

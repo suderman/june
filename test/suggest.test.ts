@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createSuggest, offerable, suggestionKey, suggestionOutcome, suggestRequest, suggestRoute, wantsSuggestion } from "../src/suggest.ts";
+import { createSuggest, offerable, offerables, suggestionKey, suggestionOutcome, suggestRequest, suggestRoute, wantsSuggestion } from "../src/suggest.ts";
 
 test("a suggestion is offered only when the model wrote a message", () => {
 	assert.equal(offerable("  go ahead and push it  "), "go ahead and push it");
@@ -73,8 +73,13 @@ test("the model that did the turn guesses: Claude's through Claude Code, any oth
 	const claude = async (model: string, system: string, prompt: string) => { asked.push(["claude", model, system.includes("next message Jon"), prompt.endsWith("What will Jon type next?")]); return "yes, push it\n"; };
 	const suggest = createSuggest({ models: models as never, claude });
 	const input = { user: "Jon", items: [], said: "Done. Push?" };
-	assert.equal(await suggest({ ...input, model: "claude-opus-5-5" }), "yes, push it");
-	assert.equal(await suggest({ ...input, model: "gpt-6.3-astra" }), "ship it");
+	assert.deepEqual(await suggest({ ...input, model: "claude-opus-5-5" }), ["yes, push it"]);
+	assert.deepEqual(await suggest({ ...input, model: "gpt-6.3-astra" }), ["ship it"]);
 	await assert.rejects(suggest({ ...input, model: "gemini-4-neon" }), /cannot reach gemini-4-neon/, "a model June cannot reach makes none");
 	assert.deepEqual(asked, [["claude", "claude-opus-5-5", true, true], ["models", { provider: "openai-codex", id: "gpt-6.3-astra" }, "low"]]);
+});
+
+test("a question gets up to three different answers, one a line", () => {
+	assert.deepEqual(offerables("1. yes, push it\n- run the tests first\n\nYes, push it\nnothing\nleave it for now\nand a fifth"), ["yes, push it", "run the tests first", "leave it for now"]);
+	assert.deepEqual(offerables("nothing"), []);
 });

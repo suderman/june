@@ -530,6 +530,12 @@ internal object Dictation {
         Dictating(PhoneMicrophone(app), Ear(app), PhoneAlert(app)) { words, done -> Delivery.send(app, "chat", words, emptyList(), voice = true, done = done) }
     }.also { made = it }
 
+    /** One for each clanker's compose bar (Jon, 2026-12-29), apart from June's, so what is said to one can only go to it. */
+    private val asides = HashMap<String, Dictating>()
+    fun aside(context: Context, key: String): Dictating = asides.getOrPut(key) {
+        context.applicationContext.let { app -> Dictating(PhoneMicrophone(app), Ear(app), PhoneAlert(app)) { _, done -> done(IllegalStateException("nobody to tell")) } }
+    }
+
     /** What the bar shows: a message that waits for him, once the screen's own is done with. */
     fun shown(context: Context): Dictating = of(context).let { own -> if (own.stage == Dictating.Stage.Idle) kept.firstOrNull() ?: own else own }
 
@@ -541,14 +547,16 @@ internal object Dictation {
         message.changed = { if (it == Dictating.Stage.Idle) kept -= message }
     }
 
-    val onScreen get() = made?.open == true
+    val onScreen get() = made?.open == true || asides.values.any { it.open }
     /** June keeps quiet while Jon speaks (Speech.kt). */
     val recording get() = onScreen || free.any { it.open }
     /** Something spoken without a screen is still on its way to the outbox. */
     val underway get() = free.any { it.underway }
     /** She waits with making more speech while his is recognised, in the same process. */
-    val listening get() = made?.listening == true || free.any { it.listening } || kept.any { it.listening }
+    val listening get() = made?.listening == true || asides.values.any { it.listening } || free.any { it.listening } || kept.any { it.listening }
 
-    fun left() { made?.left(); kept.forEach { it.left() } }
+    fun left() { hers(); asides.values.forEach { it.left() } }
+    /** June's own bar left the screen; a clanker's may be on it. */
+    fun hers() { made?.left(); kept.forEach { it.left() } }
     fun back() { made?.back(); kept.forEach { it.back() } }
 }

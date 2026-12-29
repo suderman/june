@@ -116,6 +116,9 @@ class Link(private val context: Context) {
         private set
     var agents: JSONObject? by mutableStateOf(null)
         private set
+    /** Whether the agents board was read over the link that is up now, not kept from before it. */
+    var agentsCurrent by mutableStateOf(false)
+        private set
     private var boardsWanted = false
     private var agendaRevision = ""
     private var agentsRevision = ""
@@ -1423,7 +1426,7 @@ class Link(private val context: Context) {
                         }
                         "agents" -> {
                             boardAsks.remove(reply.optString("requestId"))?.let { toast(it) }
-                            agents = reply.optJSONObject("agents")
+                            agents = reply.optJSONObject("agents"); agentsCurrent = true
                             agents?.let { FloorNotice.update(context, it) }
                             agentsRevision = reply.optString("revision")
                             agentsFetchedAt = System.currentTimeMillis()
@@ -1523,7 +1526,7 @@ class Link(private val context: Context) {
                     }
                     val wasLinked = status is LinkStatus.Linked
                     checking = false
-                    status = LinkStatus.Offline(reason)
+                    status = LinkStatus.Offline(reason); agentsCurrent = false
                     if (wasLinked) {
                         daysRequest = ""
                         dayRequest = ""

@@ -113,11 +113,11 @@ There is one conversation, so =/new= and =/compact= from any surface affect all 
 * Spoken replies
 *Manual* is the default. In the comic, hover over a bubble on desktop or long-press it on Android. With the desktop keyboard in normal mode, press =m= and type the corner hint to focus the control. Press Space to activate it or Escape to return. Choose the triangle (*Play reply* or *Play aside*) to listen. Press the two bars to pause and the triangle to resume where you left off. A pause lasts up to five minutes. Changing output or leaving the conversation while paused cancels playback. While loading or connected to an older daemon, the square stops playback. In the console, Play and Stop stay below the message. Both looks work in history. *Play reads the selected message even if it contains sensitive information*, regardless of the automatic setting. That permission ends with the selection. *Stop* interrupts playback and clears pending speech. The desktop window, overlay and mini composer share a listener. Android has the same controls in the conversation and assistant sheet.
 
-Open the speech menu beside the composer for the output shown there. On the phone it is an icon: a speaker, or headphones for any other output, with no wave for Manual, one for filtered and two for everything, and the menu names the output and shows each choice with its icon. Changing the setting interrupts playback and discards pending speech.
+Open the speech menu beside the composer for the output shown there. It is an icon: a speaker, or headphones for any other output, with no wave for Manual, one for filtered and two for everything, and the menu names the output and shows each choice with its icon. Changing the setting interrupts playback and discards pending speech.
 
 - *Manual* waits for Play.
 - *Automatic · filtered* reads new replies, patter (on the phone only if you choose it, see below) and follow-ups in order, skipping messages with suspected credentials or codes. This is the setting for previously enabled Automatic outputs.
-- *Automatic · read everything* includes sensitive messages. Choose it explicitly for each output where you want it. The desktop composer shows *Read all*.
+- *Automatic · read everything* includes sensitive messages. Choose it explicitly for each output where you want it.
 
 On the phone, *Speak patter* in the same menu decides whether the small things June says while she works are read out too. It is off until you choose it, and covers every output and [[*Talk to June without the phone in hand][hands-free]]. Patter always shows, and *Play aside* reads it either way. The desktop and the terminal read patter whenever they are on Automatic.
 
@@ -202,6 +202,18 @@ The daemon still picks the reply, applies the filter and allows one listener. It
 
 The worker loads when the desktop first listens and takes about 550 MB. It keeps the model and the voice's conditioning in memory only, and never writes or logs words, audio or paths. Losing focus silences it at once but leaves it loaded for ten minutes. Choosing =kit= or closing the desktop ends it.
 
+** Speak to June at the computer
+With the recognition files on the computer, a microphone stands in June's compose bar while it is empty, and in a clanker's in its terminal and on its task's page. Press it and speak. The bar shows the time and how loud you are. The arrow or Enter sends the words, ✎ or Tab puts them in the box to edit, and ✕ or Escape throws the recording away. June stops talking when you start. The sound and the words are made out on this computer and kept nowhere; June gets only the words, corrected from her glossary like the phone's.
+
+Build the worker with =nix build .#hearing -o ~/.local/state/june/hearing-worker=, put the model of [[*Talk to June on the phone][the phone]] in a folder, then write =~/.local/state/june/hearing.json=. No restart is needed, and without the file there is no microphone.
+
+#+begin_src json
+{
+  "worker": "/path/to/hearing-worker/bin/june-hearing",
+  "model": "/path/to/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+}
+#+end_src
+
 ** A voice on the phone
 June's Android app can speak with the same model and recipe on the phone. Install the app, attach the phone, and copy the files from a computer that has them:
 
@@ -282,6 +294,11 @@ Codes and addresses in an answer are read too, unless you chose *Automatic · Fi
 The files take about 660 MB. They go over ADB into June's private storage in the same way as the voice, and each one is checked. A model without the weights its encoder needs, or with more than 200 MB inside the encoder, is refused before anything is copied, since the phone would read all of that into memory. An installation that is interrupted takes back what it copied. June's settings on the phone show whether the files are there and can remove them, and what an installation left behind if the phone was unplugged. The model is [[https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2][Parakeet TDT 0.6B v2]] by NVIDIA under [[https://creativecommons.org/licenses/by/4.0/][CC BY 4.0]], exported to ONNX by the [[https://github.com/k2-fsa/sherpa-onnx][sherpa-onnx]] project. It hears English only.
 
 It loads at the first tap, in the same process as the voice, and lets go two minutes after the last recording. It takes about 150 MB, plus the model file, which Android keeps in memory only while there is room. Neither the sound nor the words are logged. =adb logcat -s June:I= shows only timings.
+
+* Answer from a notification
+When June asks something while her app is closed, the phone's notification carries the answers she prepared as buttons, with *Reply* for your own words. A clanker's question does the same. A button sends its answer and puts the notification away. If the answer could not be kept, the notification says so.
+
+A watch that shows the phone's notifications offers the same buttons, such as a Garmin under *Actions*. On a locked phone Android asks you to unlock first; a watch on your wrist does not. A permission prompt never gets buttons: look at it before you allow it.
 
 * Telegram
 =june telegram= is the Telegram bridge: a separate client of the daemon's socket, run as the =june-telegram= user service when =programs.june.telegram.enable= is set (the default when =programs.june.telegram.allowedUsers= is not empty). It needs =TELEGRAM_BOT_TOKEN= in one of =programs.june.environmentFiles=, and allowed user ids from =telegram.allowedUsers= or =TELEGRAM_ALLOWED_USERS=. It takes text, photos, and other files up to 20 MB with their captions: an image sent as a file goes to June inline like a photo, and any other file lands in her inbox. Voice notes, audio, video, and stickers get a short refusal. It answers with rich Markdown, shows June's reply as a draft while she writes it, keeps patter in one edited message per wait, and offers =/stop=, =/new=, =/status=, =/compact=, and =/help=. June's own notices reach it when the user last spoke there. Its state is =$XDG_STATE_HOME/june/telegram.json=; see "Telegram bridge" in [[file:architecture.org][architecture]].

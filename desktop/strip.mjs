@@ -4,6 +4,7 @@
 // Array.prototype.at, Object.hasOwn, object spread, or tagged template literals (Qt 6.12's incremental GC sweeps
 // ExecutableCompilationUnit::templateObjects without a write barrier).
 import { clankerState, harnessName } from "./clankers.mjs";
+import { brief, parse } from "./flags.mjs";
 
 /** A fresh copy of the view after `reply`, a `view` reply from the daemon; any other reply returns `view` as it was. */
 export function applyView(view, reply) {
@@ -434,7 +435,7 @@ export const NEEDS_YOU = ["blocked", "asks"];
  */
 export function noteText(item, pictures = true, files = true) {
 	const lines = [];
-	const words = (item.text ?? "").trim();
+	const words = brief((item.text ?? "").trim());
 	if (words) lines.push(words);
 	if (pictures && item.imageCount) lines.push(item.imageCount === 1 ? "+ picture" : `+ ${item.imageCount} pictures`);
 	if (files) for (const file of item.files ?? []) lines.push(`+ ${file.name}`);
@@ -448,7 +449,7 @@ export function youSaid(items, max = 50) {
 	for (let i = list.length - 1; i >= 0 && out.length < max; i--) {
 		const item = list[i];
 		if (!item || item.kind !== "user" || item.private === true) continue;
-		const text = String(item.text ?? "").trim();
+		const text = parse(String(item.text ?? "").trim()).text;
 		if (text !== "" && out.indexOf(text) < 0) out.push(text);
 	}
 	return out;

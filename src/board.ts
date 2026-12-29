@@ -772,7 +772,7 @@ export class Boards {
 	/** Each live session's last reply by host/terminal, and the status change it was read at (src/said.ts). */
 	#said = new Map<string, { stamp: string; said?: Said; limit?: Limit }>();
 	/** Each resting session's suggestion by host/terminal, for the turn KEY it answers (suggestionKey); no TEXT when none came. */
-	#suggestions = new Map<string, { key: string; text?: string }>();
+	#suggestions = new Map<string, { key: string; texts?: string[] }>();
 	#suggesting = false;
 	#roster?: { logins: SlotStatus[]; quotas: Quota[] };
 	#agendaRun?: Promise<Held<Agenda>>;
@@ -987,11 +987,11 @@ export class Boards {
 				this.#suggestions.set(slot, { key });
 				try {
 					const thread = await this.#o.herdr.thread(worker.host, worker.agent, worker.session, worker.pid).catch(() => undefined);
-					const text = await suggest({ user, ...(task ? { task: task.title } : {}), items: thread?.items ?? [], said: worker.said!.text, model });
+					const texts = await suggest({ user, ...(task ? { task: task.title } : {}), items: thread?.items ?? [], said: worker.said!.text, model });
 					if (this.#suggestions.get(slot)?.key !== key) continue;
-					this.#suggestions.set(slot, { key, ...(text ? { text } : {}) });
-					this.#o.log.info("suggestion_made", { host: worker.host, terminal: worker.terminal, agent: worker.agent, model, offered: text !== undefined, ...(text ? { chars: text.length } : {}) });
-					if (text) this.#recompute();
+					this.#suggestions.set(slot, { key, texts });
+					this.#o.log.info("suggestion_made", { host: worker.host, terminal: worker.terminal, agent: worker.agent, model, offered: texts.length > 0, count: texts.length, chars: texts.join("").length });
+					if (texts.length > 0) this.#recompute();
 				} catch (error) {
 					this.#o.log.warn("suggestion_failed", { host: worker.host, terminal: worker.terminal, error: (error as Error).message.slice(0, 200) });
 				}
@@ -1465,7 +1465,7 @@ export class Boards {
 			shaped.workers = shaped.workers.map((w) => {
 				const held = this.#suggestions.get(`${w.host}/${w.terminal}`);
 				const task = w.taskKey ? agenda.tasks[w.taskKey] : undefined;
-				return held?.text && held.key === suggestionKey(w) && wantsSuggestion(w, task) ? { ...w, suggestion: held.text } : w;
+				return held?.texts?.length && held.key === suggestionKey(w) && wantsSuggestion(w, task) ? { ...w, suggestion: held.texts[0]!, ...(held.texts.length > 1 ? { suggestions: held.texts } : {}) } : w;
 			});
 			const value = { ...shaped, dispatch, ...(this.#o.services ? { services: this.#o.services.rows(), fleet: this.#o.services.fleet?.() } : {}), ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);

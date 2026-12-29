@@ -187,6 +187,7 @@ class ConversationActivity : ComponentActivity() {
     // over the lock screen, and one made while the phone was unlocked would otherwise show the conversation there.
     // isDeviceLocked, not isKeyguardLocked: the phone wants the user's credentials, whatever shows on screen.
     override fun onStart() {
+        Notices.seen(this)
         super.onStart()
         Keep.restore(this)
         locked = getSystemService(KeyguardManager::class.java).isDeviceLocked

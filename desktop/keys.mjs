@@ -736,8 +736,10 @@ export function helpSections(surface, column, sheet) {
 				["RET", "open artifact / link"],
 				["c", "copy focused panel"],
 				["/", "search history"],
-				["[ / ]", "chat ↔ days"],
-				["d", "days: month & search"],
+				["[ / ]", "live ↔ chat"],
+				["d", "chat: month & search"],
+				["r", "mark this message to reply to"],
+				["Ctrl+1–3", "send a prepared answer"],
 				["< / > / .", "prev / next day / today"],
 			],
 		}
@@ -892,6 +894,8 @@ export function dispatchNormalKey(ev, ctx) {
 	if (text === "c") return { action: "copy" };
 	if (text === "/") return { action: "search" };
 	if (text === "d") return { action: "calendar" };
+	// r marks the message the living comic's list stands at, to answer it (flags.mjs).
+	if (column === "chat" && text === "r") return { action: "flag" };
 	if (column === "chat" && text === "<") return { action: "stepDay", delta: -1 };
 	if (column === "chat" && text === ">") return { action: "stepDay", delta: 1 };
 	// . is today, the day now (Jon, 2026-12-11), between < and >.
@@ -932,4 +936,10 @@ export function suggestionStep(text, suggestion, key, mods) {
 	if (key === "enter" && m.ctrl && !m.shift && !m.alt && !m.meta) return "send";
 	if (key === "right" && !m.ctrl && !m.shift && !m.alt && !m.meta) return "edit";
 	return null;
+}
+
+/** Which of ANSWERS over the empty box TEXT a key sends: Ctrl+1 the first, and so on, DIGIT being the number pressed. -1 for none. */
+export function offerStep(text, answers, digit, mods) {
+	const m = mods || {};
+	return text === "" && m.ctrl && !m.shift && !m.alt && !m.meta && digit >= 1 && digit <= answers.length ? digit - 1 : -1;
 }

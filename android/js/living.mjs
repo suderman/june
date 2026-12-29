@@ -4,8 +4,11 @@
 import { excerpt } from "../../desktop/Code.mjs";
 import * as clankers from "../../desktop/clankers.mjs";
 import * as compose from "../../desktop/compose.mjs";
+import * as flags from "../../desktop/flags.mjs";
+import * as floor from "../../desktop/floor.mjs";
 import * as history from "../../desktop/stage-history.mjs";
 import * as light from "../../desktop/light.mjs";
+import * as marks from "../../desktop/marks.mjs";
 import * as scenery from "../../desktop/scenery.mjs";
 import * as stage from "../../desktop/stage.mjs";
 import * as direct from "../../desktop/direct.mjs";
@@ -49,6 +52,9 @@ export function living(art) {
 		const out = { id: b.id, plays: b.who !== "note", opens: how.opens, missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, date: b.day, time: talk.clock(b.time), at: (b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3) + " ") + talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
 		if (b.artifact) out.artifact = Object.assign({}, b.artifact, { excerpt: excerpt(b.artifact) });
 		if (b.who === "clanker") { out.crew = crew(b, about); out.report = b.report; }
+		// What marking it keeps, and what an answer of the user's answers.
+		if (flags.canFlag(b)) out.flag = flags.flagOf(b);
+		if (b.re) out.re = b.re.map((f) => Object.assign({ time: talk.clock(f.at.slice(11)) }, f));
 		if (b.still) out.still = poses()[stage.poseOf(b)] ?? null;
 		// A picture of the user's is named by its place in the message, every other file by the message and its number.
 		if ((b.files ?? []).length > 0) out.files = filesOf(b, b.files);
@@ -94,6 +100,10 @@ export function living(art) {
 		};
 	}
 	function lastFace(t, at) { for (let i = at - 1; i >= 0; i--) if (t.beats[i].who === "june") return poses()[stage.poseOf(t.beats[i])] ?? null; return null; }
+	/** A reaction with all it takes to draw it, or null. */
+	function sign(name) { const m = marks.MARKS[name]; return m ? { name, moves: m.moves, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
+	/** Where she is seen in a shot, with where a reaction goes beside her there. */
+	function framed(shot, drawing, place, width, height, foot) { const f = direct.frame(shot, drawing, place, width, height, foot); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
 	/** How a replay is left at line AT: from there on, or held or let go where that line is the one being said. */
 	function replay(t, at) {
@@ -186,6 +196,8 @@ export function living(art) {
 		},
 		/** A voice's words so far, PARTS as talk.spoken() takes them, as subtitles for screen ID, and her mouth in each twelfth of a second. */
 		words(id, parts, mouth) { return { cues: talk.spoken(parts, screens[id].most), lips: mouths(mouth) }; },
+		/** The line a quote RE is of on screen ID, or "" while it is not there. */
+		whence(id, re) { const t = screens[id].t, i = t === null ? -1 : flags.whence(t.beats, re); return i < 0 ? "" : t.beats[i].id; },
 		/** The line that opens the exchange BY away from line FROM's, or its day's first with "day"; "" past either end. */
 		beside(id, from, by) {
 			const { t } = screens[id];
@@ -208,7 +220,7 @@ export function living(art) {
 			const plate = room ? scenery.choosePlate(rooms.plates, scenery.season(new Date(moment)), 0) : null;
 			const outside = light.skyLook(L, sky && sky.condition && Math.abs(now - moment) < light.WEATHER_MS ? sky.condition : ""), win = at ? at.window : null;
 			return {
-				place, size: [width, height, foot],
+				place, size: [width, height, foot], sign: marks.signPlace(place, width),
 				scene: {
 					kind: "room", ground: light.graded(dark ? "#34242d" : "#f6dccb", L), room: at ? { url: room.url, place: at } : null, window: win, sky: outside,
 					falling: win && outside.falling ? light.fallingPath(outside.falling, win.w, win.h, 0) : "",
@@ -220,16 +232,30 @@ export function living(art) {
 		/**
 		 * What June does next, for a stage laid out as `stand` has it: { name, steps }, each step with its drawing, the frame it is
 		 * seen in and direct.mjs's timing, or null. WHAT is { shot, wants } for a line, { words, n } for the Nth thing at work,
-		 * { poke, asleep }, or { done, roll, hour, quiet } for a routine (`gag` names one).
+		 * { poke, asleep }, { crash } for a mishap on the floor behind her, or { done, roll, hour, quiet } for a routine (`gag` names one).
 		 */
 		direct(what, width, height, foot = 0) {
 			const place = stage.layout(width, height, foot), all = poses();
 			let name = "", steps = [];
-			if (what.wants !== undefined) steps = [{ pose: what.wants, shot: what.shot }];
-			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [does]; }
-			else { name = what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet); steps = direct.stepsOf(name); }
+			if (what.wants !== undefined) steps = [{ pose: what.wants, shot: what.shot, mark: what.act ? marks.signOf(all[what.wants]?.expression ?? "") : "" }];
+			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
+			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
-			return { name, steps: steps.map((step) => Object.assign({}, step, { curve: direct.curve(step.move), every: direct.MOVES[step.move] ?? 0, drawing: all[step.pose], frame: direct.frame(step.shot, all[step.pose], place, width, height, foot) })) };
+			return { name, steps: steps.map((step) => Object.assign({}, step, { curve: direct.curve(step.move), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
+		},
+		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
+		onFloor(agents, current) { return floor.onFloor(agents, current); },
+		/** The next errand on the floor behind her, for CREW as onFloor has it: its tracks, the drawings and shapes it takes, and the wait after it. */
+		floor(crew, done, rolls, turn, named) {
+			const e = floor.errand(crew.length, done, rolls, named);
+			if (e === null) return null;
+			const actors = [];
+			for (const [i, a] of e.actors.entries()) {
+				const who = crew[(turn + i) % crew.length], drawn = {};
+				for (const [, state] of a.shows) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left" }; }
+				actors.push(Object.assign({}, a, { art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
+			}
+			return Object.assign({}, e, { rate: floor.RATE, wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });
 		},
 		/** Seconds until her next routine. */
 		lull(roll, hour) { return direct.lull(roll, hour); },

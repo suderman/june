@@ -72,6 +72,8 @@ Item {
   property var sentHistory: []
   // What the session will likely hear next, while it rests (src/suggest.ts), offered over the compose bar's empty box.
   property string suggestion: ""
+  property var suggestions: []
+  property var ear: null
   // The media the session's last reply names (board.mjs saidMedia), as thumbnails over the compose bar until put away;
   // a later reply naming other media brings them back (Jon, 2026-12-19). Where media is read from and on which host,
   // and the terminal's folder, for a relative path Ctrl+clicked on the grid.
@@ -473,6 +475,8 @@ Item {
     send: words => pane.sendWords(words)
     history: pane.sentHistory
     suggestion: pane.suggestion
+    suggestions: pane.suggestions
+    ear: pane.ear
     onFieldFocusedChanged: if (fieldFocused) pane.wantMessages()
     appKey: event => pane.appKey(event)
     pasteFiles: () => {

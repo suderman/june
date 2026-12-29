@@ -219,6 +219,8 @@
             android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" android:excludeFromRecents="true"
             android:taskAffinity="" android:windowSoftInputMode="stateVisible" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- The answers on June's notifications (Notices.kt), from the shade or a watch. -->
+        <receiver android:name=".NoticeReceiver" android:exported="false" />
         <!-- ntfy's UnifiedPush answers and pushes (Push.kt); a broadcast without June's token is dropped. -->
         <receiver android:name=".PushReceiver" android:exported="true">
             <intent-filter>

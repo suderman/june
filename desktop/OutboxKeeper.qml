@@ -49,9 +49,9 @@ Item {
   // done(false) when the write failed (the caller keeps the draft). "" when it is refused at once, and then done is
   // never called, so the caller handles that refusal once.
   // KIND is "capture" for a TODO from the desk's field, sent behind a busy June, with WHERE saying what the desk showed.
-  function keep(text, attachments, followUp, done, kind, where) {
+  function keep(text, attachments, followUp, done, kind, where, voice) {
     if (!loaded || newer) return "";
-    const e = Outbox.entry(Outbox.newId(), text, attachments, followUp ? "followUp" : "steer", now(), zone, kind ?? "chat", where ?? "");
+    const e = Outbox.entry(Outbox.newId(), text, attachments, followUp ? "followUp" : "steer", now(), zone, kind ?? "chat", where ?? "", voice === true);
     if (Outbox.add(entries, e) === null) return "";
     const steps = e.files.map(f => ({ put: [e.id, f.key, f.data] }));
     steps.push({ save: true, adding: e, done: done });

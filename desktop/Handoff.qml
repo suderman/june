@@ -24,7 +24,7 @@ Item {
   function rekeyed(items) { return items.map(a => Object.assign({}, a, { key: Draft.newKey() })); }
 
   // A message from a compose bar into the outbox. False when it was refused at once (the bar keeps the words).
-  function send(words, attachments, followUp) {
+  function send(words, attachments, followUp, voice) {
     keeping += 1;
     const id = keeper.keep(words, attachments, followUp, ok => {
       if (!ok) {
@@ -37,7 +37,7 @@ Item {
       handoff.keeping -= 1;
       if (!ok) handoff.drafts.now();
       handoff.kept(words, ok);
-    });
+    }, undefined, undefined, voice);
     if (id === "") {
       keeping -= 1;
       host.say("not saved on this device; your balloon is kept");

@@ -328,7 +328,7 @@ test("a resting session gets a suggestion for its latest turn, once; one at work
 		return "";
 	});
 	const asked: string[] = [];
-	const suggest = async (input: { said: string; user: string; model: string }) => { assert.equal(input.model, "claude-opus-5-5", "the model that did the turn"); asked.push(input.said); return `yes, push it (${asked.length})`; };
+	const suggest = async (input: { said: string; user: string; model: string }) => { assert.equal(input.model, "claude-opus-5-5", "the model that did the turn"); asked.push(input.said); return [`yes, push it (${asked.length})`]; };
 	const boards = new Boards({ config: { ...config, user: { name: "Jon" }, org: { ...config.org, root: "/o" } }, herdr, suggest, seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({ "id:run": { ...evalTask("A dispatched run", 1_000), id: "run", state: "WORK" } })) });
 	t.after(() => boards.stop());
 	await boards.agents(0);

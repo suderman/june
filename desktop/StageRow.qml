@@ -4,6 +4,7 @@ import QtQuick
 import "stage-talk.mjs" as Talk
 import "strip.mjs" as Strip
 import "light.mjs" as Light
+import "flags.mjs" as Flags
 
 Item {
   id: row
@@ -24,6 +25,9 @@ Item {
   property bool lit: false
   // The tape stands at it: Play begins here.
   property bool marked: false
+  // Marked to be answered (flags.mjs).
+  property bool flagged: false
+  readonly property bool flaggable: !noted && Flags.canFlag(beat)
   readonly property bool his: beat.who === "user"
   readonly property bool crew: beat.who === "clanker"
   // Something about the talk that nobody says: a notice, or a reply that failed.
@@ -31,10 +35,11 @@ Item {
   readonly property bool coded: Boolean(beat.artifact)
   // A moment kept as a picture: she stands beside her words as she did when she said them.
   readonly property bool pictured: Boolean(beat.still) && !host.sorting
-  readonly property real most: Math.min(560, width * (his ? 0.76 : 0.86))
+  readonly property real most: Math.min(560, width * (his ? 0.76 : 0.86), width - 100)
   visible: plan.show
   // For the pilot's checks: its time and its words.
   readonly property Item timeBox: timeButton.visible ? timeButton : null
+  readonly property Item flagBox: flagButton.visible ? flagButton : null
   readonly property Item wordsBox: crew ? report.item : pictured ? picture : said
   height: visible ? (block.y + block.height + 10) * grown : 0
 
@@ -83,15 +88,36 @@ Item {
       visible: !row.crew && !row.pictured && !row.noted && !row.coded
       readonly property real inside: row.most - 30
       x: row.his ? parent.width - width : 0
-      width: Math.max(said.visible ? said.width : 0, files.visible ? files.width : 0) + 30
-      height: (said.visible ? said.height : 0) + 20 + (files.visible ? files.height + (said.visible ? 8 : 0) : 0)
+      width: Math.max(said.visible ? said.width : 0, files.visible ? files.width : 0, quotes.visible ? quotes.width : 0) + 30
+      height: said.y + (said.visible ? said.height : 0) + 10 + (files.visible ? files.height + (said.visible ? 8 : 0) : 0)
       radius: 16
       color: row.his ? Theme.noteFill : Theme.balloon
-      border.color: row.saying ? Theme.accent : row.lit ? Theme.noteLine : row.his ? Theme.noteLine : Theme.balloonLine
-      border.width: row.saying || row.lit ? 3.5 : row.his ? 1.5 : 2.5
+      border.color: row.saying || row.flagged ? Theme.accent : row.lit ? Theme.noteLine : row.his ? Theme.noteLine : Theme.balloonLine
+      border.width: row.saying || row.lit || row.flagged ? 3.5 : row.his ? 1.5 : 2.5
+      // What this answers: a line of each, which goes to where it was said.
+      Column {
+        id: quotes
+        visible: (row.beat.re ?? []).length > 0
+        x: 15; y: 10
+        width: visible ? Math.min(bubble.inside, 340) : 0
+        spacing: 5
+        Repeater {
+          model: row.beat.re ?? []
+          delegate: Item {
+            id: quote
+            required property var modelData
+            width: quotes.width; height: from.height + what.height
+            Rectangle { width: 3; height: parent.height; radius: 1.5; color: Theme.noteInk; opacity: 0.45 }
+            Text { id: from; x: 11; text: quote.modelData.name + " · " + Talk.clock(quote.modelData.at.slice(11)); font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 12; color: Theme.noteInk; opacity: 0.8 }
+            Text { id: what; x: 11; y: from.height; width: parent.width - x; text: quote.modelData.text; textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 1; font.family: Theme.caption; font.pixelSize: 13; color: Theme.noteInk; opacity: 0.8 }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: row.host.toQuoted(quote.modelData) }
+          }
+        }
+      }
       TextEdit {
         id: said
-        x: 15; y: 10
+        x: 15; y: quotes.visible ? quotes.y + quotes.height + 8 : 10
         width: Math.min(natural.implicitWidth + 2, bubble.inside)
         visible: row.beat.text !== ""
         text: !bubble.visible ? "" : (row.his ? Talk.lettered(row.beat.text) : Strip.markup(row.beat.text, row.host.lettering))
@@ -105,14 +131,14 @@ Item {
         selectionColor: Theme.highlight
         selectedTextColor: color
         onLinkActivated: url => row.host.link(url)
-        onSelectedTextChanged: row.host.choose(said)
+        onSelectedTextChanged: row.host.choose(said, row.beat)
         HoverHandler { cursorShape: said.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
         Text { id: natural; visible: false; text: said.text; textFormat: Text.RichText; font: said.font }
       }
       Column {
         id: files
         visible: (row.beat.files ?? []).length > 0
-        x: 15; y: said.visible ? said.y + said.height + 8 : 10
+        x: 15; y: said.visible ? said.y + said.height + 8 : said.y
         spacing: 6
         Repeater {
           model: row.beat.files ?? []
@@ -152,13 +178,13 @@ Item {
           id: slip
           y: Math.max(0, Math.min(robot.eye.y - 24, parent.height - height))
           x: robot.width + 12
-          maxWidth: row.width - x - 70
+          maxWidth: row.width - x - 102
           harness: row.beat.harness
           text: row.beat.text
           pixelSize: 19
           tail: ({ edge: "left", at: Math.min(h / 2, 27), base: 13, tip: { x: -14, y: Math.min(h / 2, 27) - 2 } })
-          Connections { target: slip.edit; function onSelectedTextChanged() { row.host.choose(slip.edit); } }
-          Rectangle { visible: row.saying || row.lit; anchors.fill: parent; anchors.margins: -4; color: "transparent"; radius: 8; border.width: 3; border.color: row.saying ? Theme.accent : Theme.noteLine }
+          Connections { target: slip.edit; function onSelectedTextChanged() { row.host.choose(slip.edit, row.beat); } }
+          Rectangle { visible: row.saying || row.lit || row.flagged; anchors.fill: parent; anchors.margins: -4; color: "transparent"; radius: 8; border.width: 3; border.color: row.saying || row.flagged ? Theme.accent : Theme.noteLine }
         }
       }
     }
@@ -227,9 +253,9 @@ Item {
           text: Strip.markup(row.beat.text, row.host.lettering)
           tail: ({ edge: "right", at: h / 2, base: 18, tip: { x: w + 20, y: h / 2 + 4 } })
           onLink: url => row.host.link(url)
-          Connections { target: words.edit; function onSelectedTextChanged() { row.host.choose(words.edit); } }
+          Connections { target: words.edit; function onSelectedTextChanged() { row.host.choose(words.edit, row.beat); } }
         }
-        Rectangle { anchors.fill: parent; color: "transparent"; border.color: row.saying ? Theme.accent : Theme.neon ? Theme.edge : Theme.ink; border.width: row.saying ? 4 : 3 }
+        Rectangle { anchors.fill: parent; color: "transparent"; border.color: row.saying || row.flagged ? Theme.accent : Theme.neon ? Theme.edge : Theme.ink; border.width: row.saying || row.flagged ? 4 : 3 }
       }
     }
 
@@ -237,7 +263,7 @@ Item {
     StageTime {
       id: timeButton
       // The one that opens an exchange always shows. Any other line's comes up under the pointer, to replay from there.
-      visible: !row.noted && (row.plan.plays !== null || over.hovered || row.saying || row.marked)
+      visible: !row.noted && (row.plan.plays !== null || over.hovered || row.saying || row.marked || row.flagged)
       x: row.pictured ? 10 : row.his ? bubble.x - width - 4 : row.crew ? (report.item?.end ?? 0) + 4 : row.coded ? code.width + 4 : Math.min(bubble.width + 4, row.width - width)
       y: row.pictured ? parent.height - height - 6 : parent.height - height + 6
       solid: row.pictured
@@ -245,10 +271,19 @@ Item {
       on: row.heard || row.saying; paused: row.paused; fresh: row.plan.missed; strong: row.marked
       onClicked: row.host.replayAt(row.at)
     }
+    // Beside the time: to mark it, and answer it with any others (Jon, 2026-12-28).
+    StageFlag {
+      id: flagButton
+      visible: row.flaggable && (row.flagged || over.hovered)
+      on: row.flagged; solid: row.pictured
+      x: row.his ? timeButton.x - width : timeButton.x + timeButton.width
+      y: timeButton.y + (row.pictured ? -1 : 0)
+      onClicked: row.host.flag(row.beat)
+    }
   }
   HoverHandler { id: over }
-  // On a touch screen a held line replays from there; a pointer's drag and double click still select its words.
-  TapHandler { acceptedDevices: PointerDevice.TouchScreen; onLongPressed: if (!row.noted && !row.host.selecting) row.host.replayAt(row.at) }
+  // On a touch screen a held line is marked to be answered, its time beside it replays from there; a pointer's drag and double click still select its words.
+  TapHandler { acceptedDevices: PointerDevice.TouchScreen; onLongPressed: if (row.flaggable && !row.host.selecting) row.host.flag(row.beat) }
   // A clanker's report opens the task it came from (Jon, 2026-12-28), and in a list of finds any other line goes to where it was said. Over the words, which would keep the press to
   // themselves; a drag still selects them.
   Item {

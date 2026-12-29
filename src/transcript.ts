@@ -20,6 +20,9 @@ export type { Surface } from "../shared/sources.ts";
 export type ArtTake = { take: number; previous?: number; expression?: string; pose?: string; side?: "left" | "right"; selectedAt?: number };
 export type ArtContext = { said: string; earlier: { said: string; replied: string }[] };
 
+/** An answer the user can give with one tap (answers.ts): `text` is sent as it is, `label` names it on a small button. */
+export type Offer = { label: string; text: string };
+
 export type ViewItem =
 	/** `private` marks June's own check, shown only in detail. */
 	/** `files` are those the message brought to June's inbox, with where they were saved. */
@@ -62,6 +65,8 @@ export type ViewState = {
 	compacting: boolean;
 	/** The face June shows for her newest reply that has one (see expression.ts), "idle" when none in the view has. */
 	expression: string;
+	/** Answers prepared for her newest reply, `for`, when it asks something (answers.ts), until the user says anything. */
+	offers?: { for: string; answers: Offer[] };
 	/** Where home is and the weather now, from Home Assistant (see situation.ts); added by the daemon, not the fold. */
 	sky?: Sky;
 	/** How many dispatched tasks June is following and that are still going; added by the daemon, not the fold. */
@@ -131,6 +136,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 	const tools = new Map<string, Extract<ViewItem, { kind: "tool" }>>();
 	const background = new Set<string>();
 	let hidden = false;
+	let offers: ViewState["offers"];
 	/** The source of the input being answered, and where a notice was routed. */
 	let answering = "";
 	let surface: Surface | undefined;
@@ -210,6 +216,12 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 				// The face picked for a reply, after it settled; it rides on the reply's item.
 				const reply = items.findLast((item) => item.kind === "assistant" && item.id === String(entry.data?.for));
 				if (reply?.kind === "assistant" && (typeof entry.data?.expression === "string" || Number.isInteger(entry.data?.take))) applyArt(reply, entry.data, id);
+				break;
+			}
+			case "june.offers": {
+				const newest = items.findLast((item) => (item.kind === "assistant" || item.kind === "user") && !item.private);
+				const answers = Array.isArray(entry.data?.offers) ? entry.data.offers.filter((o: any) => typeof o?.text === "string" && typeof o.label === "string") : [];
+				if (newest?.kind === "assistant" && newest.id === String(entry.data?.for) && answers.length > 0) offers = { for: newest.id, answers };
 				break;
 			}
 			case "june.work":
@@ -320,6 +332,7 @@ export function fold(entries: readonly Entry[], docs: Readonly<Record<string, un
 		model: agent?.model?.modelId ? `${agent.model.modelId}${agent.thinkingLevel ? `:${agent.thinkingLevel}` : ""}` : "",
 		compacting: (live.compactions?.length ?? 0) > 0,
 		expression: face?.expression ?? "idle",
+		...(offers && items.findLast((item) => (item.kind === "assistant" || item.kind === "user") && !item.private)?.id === offers.for ? { offers } : {}),
 		...(retry ? { notice: `retrying: ${retry.error}` } : live.compactionFailure ? { notice: `compaction failed: ${live.compactionFailure.error}` } : {}),
 	};
 	return { items, state, earlier };

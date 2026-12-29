@@ -81,7 +81,7 @@ function attached(f, picture, extra) {
  * laptop's suspend pauses it, and its wall clock is network-synced, so the daemon's skew correction is the honest
  * figure (see "Offline clients" in docs/interfaces.org).
  */
-export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, kind = "chat", where = "") {
+export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, kind = "chat", where = "", voice = false) {
 	const e = {
 		v: VERSION,
 		id,
@@ -100,6 +100,8 @@ export function entry(id, text, attachments, whenBusy, writtenAt, writtenZone, k
 	};
 	// A capture's hint at what the desk showed, for June to place it ("the desk, open lens: WORK").
 	if (kind === "capture" && where) e.where = String(where).slice(0, WHERE_MAX);
+	// Spoken: its words are a recogniser's, which the daemon puts right from the glossary.
+	if (voice) e.voice = true;
 	return e;
 }
 
@@ -244,6 +246,7 @@ function entryOf(o) {
 		doneAt: num(o.doneAt),
 	};
 	if (o.kind === "capture" && typeof o.where === "string" && o.where) e.where = o.where.slice(0, WHERE_MAX);
+	if (o.voice === true) e.voice = true;
 	return e;
 }
 
@@ -299,6 +302,7 @@ export function parse(output) {
 export function frame(e, features, now) {
 	const late = now - e.writtenAt > LATE_MS;
 	const request = { op: "submit", requestId: e.id, source: "gui", text: e.text, whenBusy: late ? "followUp" : e.whenBusy };
+	if (e.voice) request.voice = true;
 	// A capture from the desk's field (as from the phone's widget): its own kind, or to an older daemon the old words.
 	if (e.kind === "capture") {
 		if (features.indexOf("capture") >= 0) {

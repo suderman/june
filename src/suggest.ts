@@ -18,11 +18,13 @@ import type { ThreadItem } from "./thread.ts";
  */
 export type SuggestInput = { user: string; task?: string; items: readonly ThreadItem[]; said: string; model: string };
 
-/** Guesses the user's next message for INPUT; undefined when there is no clear one. */
-export type Suggest = (input: SuggestInput, signal?: AbortSignal) => Promise<string | undefined>;
+/** Guesses the user's next message for INPUT, likeliest first: one, up to three different ones when the agent asked something, none when there is no clear one. */
+export type Suggest = (input: SuggestInput, signal?: AbortSignal) => Promise<string[]>;
 
 /** The most a suggestion carries; longer is not one message the user would type. */
 export const SUGGESTION_MAX = 240;
+/** The most answers to one question. */
+export const SUGGESTIONS = 3;
 /** The turns before the last reply the model reads. */
 const TURNS = 12;
 /** The most of each earlier turn, and of the last reply, the model reads. */
@@ -32,8 +34,8 @@ const SAID_CHARS = 8_000;
 export function suggestRules(user: string): string {
 	return `You guess the next message ${user} will type to a coding agent, right after the agent's turn ended. ${user} reads the agent's last reply and answers it.
 Write the single message ${user} is most likely to send, in their own words: match the length, tone, casing and punctuation of their earlier messages in this session. Most often that is the obvious next step: going ahead with what the agent proposed or offered, answering the agent's question the way ${user} most likely would, or asking for the check or fix that is plainly still missing.
-Keep it under 25 words. When the agent offers choices, pick the one ${user} would pick. When there is no clear next message, reply with nothing at all.
-Never write as the agent, never imitate automatic notices or system messages, and never thank or praise. Never ask to close, snooze or approve; ${user} has buttons for those. Output only the message, without quotation marks.`;
+Keep it under 25 words. When the agent asks ${user} something or offers choices, write up to ${SUGGESTIONS} different answers instead, one per line, the likeliest first, each a whole message that decides something else and says what it agrees to; never invent a fact only ${user} would know. Otherwise write one message on one line. When there is no clear next message, reply with nothing at all.
+Never write as the agent, never imitate automatic notices or system messages, and never thank or praise. Never ask to close, snooze or approve; ${user} has buttons for those. Output only what ${user} would type, without quotation marks.`;
 }
 
 /** The model's request: the rules, then the session's recent turns as one transcript, ending on the agent's last reply. */
@@ -61,6 +63,12 @@ export function offerable(text: string): string | undefined {
 	if (/^(agent|assistant|system)\s*:/i.test(line)) return undefined;
 	if (line.length > SUGGESTION_MAX) return undefined;
 	return line;
+}
+
+/** The messages worth offering from the model's TEXT, one a line: all different, numbers and bullets dropped. */
+export function offerables(text: string): string[] {
+	const lines = text.split(/\n+/).map((l) => offerable(l.replace(/^\s*(?:[-*•]|\d[.)])\s+/, ""))).filter((l) => l !== undefined);
+	return lines.filter((l, i) => lines.findIndex((o) => o.toLowerCase() === l.toLowerCase()) === i).slice(0, SUGGESTIONS);
 }
 
 /** Whether the user's task wants suggestions; the agenda export reads SUGGEST, and a repeating task's REPEAT_TO_STATE. */
@@ -133,12 +141,12 @@ export function createSuggest(options: { models: Models; claude: AskClaude; time
 		const request = suggestRequest(input);
 		const [system, ask] = request.messages.map((m) => String((m as { content: unknown }).content));
 		const route = suggestRoute(input.model);
-		if (route.via === "claude") return offerable(await options.claude(route.model, system!, ask!, both));
+		if (route.via === "claude") return offerables(await options.claude(route.model, system!, ask!, both));
 		const model = models.getModel(route.provider, route.model);
 		if (model === undefined) throw new Error(`June cannot reach ${input.model}`);
 		const answer = await models.completeSimple(model, request, { signal: both, cacheRetention: "none", maxTokens: 2000, reasoning: "low" as never });
 		if (answer.stopReason === "error" || answer.stopReason === "aborted") throw new Error(answer.errorMessage ?? answer.stopReason);
 		const text = answer.content.find((block) => block.type === "text")?.text ?? "";
-		return offerable(text);
+		return offerables(text);
 	};
 }

@@ -626,6 +626,7 @@ internal fun TerminalPage(
         // Handed to the shared capsule when there is one; drawn here, under the terminal, when not.
         // A sideways swipe on it goes through the sessions as the heads line up, round and round as the desktop's [ and ].
         val swipe = bar?.swipe ?: rememberBarSwipe()
+        val dictation = rememberAside(context, target.key)
         val compose: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
                 value = draft,
@@ -655,6 +656,11 @@ internal fun TerminalPage(
                 onFocusChange = { composing = it },
                 // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
                 suggestion = if (editor || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
+                offers = if (editor || here?.worker?.optString("status") == "working") emptyList() else here?.worker?.optJSONArray("suggestions").strings(),
+                dictating = dictation?.takeIf { here?.worker != null || it.stage != Dictating.Stage.Idle },
+                onRecord = {
+                    here?.worker?.let { to -> dictation?.start { words, done -> ClankerWords.say(context, to.optString("host"), to.optString("terminal"), to.optString("agent"), words) { why -> done(why?.let(::IllegalStateException)) } } }
+                },
                 onSendSuggestion = if (attached) { text ->
                     view.send(text)
                     draft = androidx.compose.ui.text.input.TextFieldValue("")

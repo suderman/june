@@ -2,6 +2,9 @@
 // alerts `app`, as one answering a phone message or a notice routed there does) is posted to the user's ntfy topic,
 // once, unless the June app has the conversation open, where it already shows. A tap opens the app on it. The watcher
 // reads the same folded view clients do; a receipt of the newest entry it has seen keeps a restart from sending again.
+//
+// A phone whose app makes June's notifications itself, with her prepared answers as buttons (answers.ts), is told only the
+// reply's id (push.ts) and asks for the rest; the topic gets the reply only when no phone asked.
 import { readFileSync } from "node:fs";
 import { writeAtomic } from "./harness/files.ts";
 import { orgToMarkdown } from "./org.ts";
@@ -51,6 +54,12 @@ export function createNtfy(options: {
 	state: string;
 	/** Whether the June app has the conversation open on a phone, where the reply already shows. */
 	viewing: () => boolean;
+	/**
+	 * Tells the phones that show June's replies as notifications of their own (push.ts) of reply ITEM; true when there is
+	 * one. The reply goes to the ntfy topic only if none has asked for it within `noticeMs`.
+	 */
+	notice?: (item: string) => boolean;
+	noticeMs?: number;
 	/** Told the id of each reply or clanker report to speak while the phone app is closed (push.ts). */
 	posted?: (item: string) => void;
 	/** Told the id of each patter item routed to the phone, spoken only when patter is enabled on the phone (push.ts). */
@@ -58,13 +67,21 @@ export function createNtfy(options: {
 	observed?: (ok: boolean) => void;
 	log: Logger;
 	post?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status: number }>;
-}): { onView(reply: Reply): void } {
+}): {
+	onView(reply: Reply): void;
+	/** A phone asks for reply ID to notify of: the reply, or undefined when it is gone or already went to ntfy. */
+	take(id: string): Extract<ViewItem, { kind: "assistant" }> | undefined;
+	stop(): void;
+} {
 	const post = options.post ?? ((url, init) => fetch(url, init));
 	let seen: number | undefined;
 	try {
 		seen = Number(JSON.parse(readFileSync(options.state, "utf8")).seen) || undefined;
 	} catch {}
 	let items: ViewItem[] = [];
+	/** Replies a phone was told of and has not asked for, and those one has. */
+	const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; send: () => void }>();
+	const taken = new Set<string>();
 	const save = () => writeAtomic(options.state, `${JSON.stringify({ seen })}\n`);
 	const send = (item: Extract<ViewItem, { kind: "assistant" }>) =>
 		post(options.url, { method: "POST", body: notificationText(item), headers: { Title: "June", Click: OPEN_APP, Tags: "speech_balloon" } }).then(
@@ -94,12 +111,27 @@ export function createNtfy(options: {
 				if (item.kind === "assistant" && item.streaming) break;
 				seen = order;
 				if (options.viewing()) continue;
-				if (pushable(item)) void send(item);
+				if (pushable(item)) {
+					if (options.notice?.(item.id)) {
+						const late = () => { pending.delete(item.id); void send(item); };
+						pending.set(item.id, { timer: setTimeout(late, options.noticeMs ?? 20_000), send: late });
+					} else void send(item);
+				}
 				const voice = speakable(item);
 				if (voice === "reply") options.posted?.(item.id);
 				else if (voice === "patter") options.patter?.(item.id);
 			}
 			save();
+		},
+		take(id) {
+			const waiting = pending.get(id);
+			if (waiting) { clearTimeout(waiting.timer); pending.delete(id); taken.add(id); }
+			const item = items.find((i) => i.id === id);
+			return taken.has(id) && item && pushable(item) ? item : undefined;
+		},
+		stop() {
+			// Nothing is lost to a restart: what no phone took goes to ntfy now.
+			for (const { timer, send } of [...pending.values()]) { clearTimeout(timer); send(); }
 		},
 	};
 }

@@ -586,6 +586,8 @@ Item {
           item.messages = Qt.binding(() => overlay.messages);
           item.sentHistory = Qt.binding(() => overlay.editor ? [] : Board.replyHistory([], overlay.shell?.threads?.[overlay.threadKey] ?? null));
           item.suggestion = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? "" : String(overlay.worker.suggestion ?? ""));
+          item.ear = Qt.binding(() => overlay.shell?.ear ?? null);
+          item.suggestions = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? [] : overlay.worker.suggestions ?? []);
           item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
         }
         if (item.previewMedia) {

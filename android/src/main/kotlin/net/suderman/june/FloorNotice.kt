@@ -3,9 +3,7 @@ package net.suderman.june
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import org.json.JSONObject
 
@@ -22,7 +20,7 @@ object FloorNotice {
     private fun prefs(context: Context) = context.getSharedPreferences("floor", Context.MODE_PRIVATE)
 
     /** What waits on the user that sounds: a session's permission or question, or a task's question. */
-    data class Ask(val id: String, val title: String, val text: String, val task: String)
+    data class Ask(val id: String, val title: String, val text: String, val task: String, val answers: List<Prepared> = emptyList(), val to: JSONObject? = null)
 
     /** How many work and how many need the user, and what asks, from the daemon's agents board (src/board.ts Agents). */
     fun read(agents: JSONObject): Triple<Int, Int, List<Ask>> {
@@ -42,7 +40,17 @@ object FloorNotice {
                     val name = who?.optString("rosterAgent")?.ifEmpty { null } ?: who?.optString("agent")?.ifEmpty { null } ?: "An agent"
                     Ask("$host/$terminal", "$name on $host is waiting on you", title.ifEmpty { "A permission or a question in its terminal" }, task)
                 }
-                "asks" -> Ask("task:$task", "A question for you", title, task)
+                "asks" -> {
+                    // Whose session still stands by its task: what it asked, and the answers prepared for it (src/suggest.ts).
+                    val who = workers.firstOrNull { it.optString("taskKey") == task && it.optString("status").let { s -> s != "working" && s != "blocked" } && it.optJSONObject("said")?.optString("text")?.isNotBlank() == true }
+                    if (who == null) Ask("task:$task", "A question for you", title, task)
+                    else {
+                        val answers = who.optJSONArray("suggestions").strings().ifEmpty { listOfNotNull(who.optString("suggestion").ifEmpty { null }) }.map { Prepared(button(it), it) }
+                        val name = who.optString("rosterAgent").ifEmpty { who.optString("agent") }.replaceFirstChar(Char::uppercase)
+                        Ask("task:$task", listOf("$name asks", title).filter { it.isNotEmpty() }.joinToString(" · "), gist(who.getJSONObject("said").getString("text")), task, answers,
+                            JSONObject().put("host", who.optString("host")).put("terminal", who.optString("terminal")).put("agent", who.optString("agent")))
+                    }
+                }
                 else -> null
             }
         }
@@ -68,7 +76,7 @@ object FloorNotice {
         else manager.notify(ONGOING_ID, Notification.Builder(context, QUIET)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentTitle(words)
-            .setContentIntent(open(context, Uri.parse("june://agents"), ONGOING_ID))
+            .setContentIntent(Notices.open(context, Uri.parse("june://agents"), ONGOING_ID))
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setCategory(Notification.CATEGORY_STATUS)
             .build())
@@ -76,15 +84,21 @@ object FloorNotice {
         val alerted = prefs(context).getStringSet("alerted", emptySet()).orEmpty()
         val now = asks.map { it.id }.toSet()
         for (gone in alerted - now) manager.cancel(gone.hashCode())
-        for (ask in asks) if (ask.id !in alerted) manager.notify(ask.id.hashCode(), Notification.Builder(context, ALERT)
+        // One that comes to have answers is drawn again with them, quietly; one he has put away stays away.
+        val drawn = prefs(context).getStringSet("drawn", emptySet()).orEmpty()
+        val up = manager.activeNotifications.map { it.id }.toSet()
+        fun face(ask: Ask) = "${ask.id} ${listOf(ask.title, ask.text, ask.answers).hashCode()}"
+        for (ask in asks) if (ask.id !in alerted || ask.to != null && face(ask) !in drawn && ask.id.hashCode() in up) if (ask.to != null)
+            Notices.show(context, null, ask.id.hashCode(), ALERT, ask.title, ask.text, System.currentTimeMillis(), ask.answers, ask.to, AgendaWidget.taskUri(ask.task))
+        else manager.notify(ask.id.hashCode(), Notification.Builder(context, ALERT)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(ask.title)
             .setContentText(ask.text)
-            .setContentIntent(open(context, if (ask.task.isNotEmpty()) AgendaWidget.taskUri(ask.task) else Uri.parse("june://agents"), ask.id.hashCode()))
+            .setContentIntent(Notices.open(context, if (ask.task.isNotEmpty()) AgendaWidget.taskUri(ask.task) else Uri.parse("june://agents"), ask.id.hashCode()))
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .build())
-        prefs(context).edit().putStringSet("alerted", now).apply()
+        prefs(context).edit().putStringSet("alerted", now).putStringSet("drawn", asks.map(::face).toSet()).apply()
     }
 
     /** "3 at work · 1 needs you"; "" when the floor is quiet. */
@@ -92,11 +106,6 @@ object FloorNotice {
         if (working > 0) "$working at work" else null,
         if (needs > 0) "$needs ${if (needs == 1) "needs" else "need"} you" else null,
     ).joinToString(" · ")
-
-    private fun open(context: Context, uri: Uri, code: Int): PendingIntent = PendingIntent.getActivity(context, code,
-        Intent(context, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW).setData(uri)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /** A push said the floor moved: read the agents board in the background and show it. Blocks. */
     fun fetch(context: Context) {

@@ -1,8 +1,9 @@
 // June's own conversation as the living comic reads it: the items her daemon sends (src/transcript.ts ViewItem) become the
 // scroll's lines ("beats", see stage-talk.mjs). It keeps what was said and the files that came with it. Tool calls and
 // patter stay out, as they do in the design, and private items are never shown. Plain JavaScript for QML and Node alike.
-import { dateKey, noteFiles, noteText, shownFiles } from "./strip.mjs";
+import { dateKey, noteFiles, shownFiles } from "./strip.mjs";
 import { harnessName } from "./clankers.mjs";
+import { parse } from "./flags.mjs";
 
 // The faces worth a panel of their own among the words: she reacted, rather than answered.
 const REACTIONS = ["confused", "delighted", "exasperated", "laughing", "skeptical", "surprised"];
@@ -50,7 +51,9 @@ export function beatsOf(days, { attached = "", today = "", now = Date.now(), pos
 				const files = [];
 				for (let n = 0; n < (item.imageCount ?? 0); n++) files.push({ name: "", preview: "picture", url: attached ? `${attached}${item.id}/${n}` : "" });
 				for (const file of noteFiles(item, now)) files.push(Object.assign(file, { url: attached && !file.expired ? `${attached}${item.id}/file/${file.n}` : "" }));
-				add(Object.assign({ id: item.id, who: "user", text: noteText(item, false, false) }, files.length > 0 ? { files } : {}));
+				// An answer to marked messages: his own words, with what they answer apart (flags.mjs).
+				const said = parse(String(item.text ?? "").trim());
+				add(Object.assign({ id: item.id, who: "user", text: said.text }, said.flags.length > 0 ? { re: said.flags } : {}, files.length > 0 ? { files } : {}));
 			} else if (item.kind === "worker") {
 				add({ id: item.id, who: "clanker", text: item.text, name: item.clanker || harnessName(item.harness), harness: harnessName(item.harness), signal: item.signal, report: { session: item.session ?? "", title: item.title ?? "" } });
 			} else if (item.kind === "shown") {

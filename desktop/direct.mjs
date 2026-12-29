@@ -94,7 +94,7 @@ export const GAGS = {
 	doze: { late: true, steps: [
 		{ pose: "idle-attentive", shot: "anchor", s: 2.4, cut: "blink", eyes: "half", nod: 0.35 },
 		{ pose: "idle-attentive", shot: "anchor", s: 1.1, cut: "same", nod: 0 },
-		{ pose: "idle-attentive", shot: "close", s: 5.5, cut: "same", eyes: "shut", nod: 1 },
+		{ pose: "idle-attentive", shot: "close", s: 5.5, cut: "same", eyes: "shut", nod: 1, mark: "sleep" },
 		{ pose: "surprised-startled-front", shot: "close", s: 1.5, cut: "snap" },
 		{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 2.2, cut: "blink" },
 		{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 2.6, cut: "blink" },
@@ -302,6 +302,23 @@ export const GAGS = {
 		{ pose: "smug-eyes-closed-grin-front", shot: "close", s: 2.4, cut: "blink" },
 	] },
 };
+/** What she makes of a clanker's mishap behind her. She is tidy, they are clever, and neither will ever change. */
+export const REACTIONS = {
+	sigh: [{ pose: "surprised-startled-front", shot: "anchor", s: 0.9, cut: "snap", mark: "bang" }, { pose: "exasperated-weary-sigh-front", shot: "anchor", s: 2.8, cut: "blink" }],
+	palm: [{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.2, cut: "snap" }, { pose: "exasperated-facepalm", shot: "waist", s: 3, cut: "blink", mark: "anger" }],
+	giggle: [{ pose: "surprised-startled-front", shot: "anchor", s: 0.8, cut: "snap", mark: "bang" }, { pose: "laughing-soft-chuckle-front", shot: "anchor", s: 2.8, cut: "blink", move: "giggle" }],
+	look: [{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.6, cut: "blink", mark: "dots" }, { pose: "skeptical-raised-eyebrow", shot: "anchor", s: 2.6, cut: "blink" }],
+	stern: [{ pose: "determined-hands-on-hips", shot: "full", s: 3, cut: "snap", mark: "anger" }, { pose: "wry-knowing-smile-front", shot: "anchor", s: 2.4, cut: "blink" }],
+	sleeves: [{ pose: "exasperated-weary-sigh-front", shot: "anchor", s: 1.8, cut: "blink" }, { pose: "determined-sleeve-adjust-front-s73004", shot: "waist", s: 3, cut: "blink" }],
+	nothing: [{ pose: "smug-eyes-closed-grin-front", shot: "anchor", s: 3.4, cut: "blink" }],
+	cringe: [{ pose: "exasperated-standing-cringe-front", shot: "waist", s: 2.4, cut: "snap", mark: "sweat" }, { pose: "gentle-reassuring-smile-front", shot: "anchor", s: 2.4, cut: "blink" }],
+	shrug: [{ pose: "surprised-startled-front", shot: "anchor", s: 0.9, cut: "snap", mark: "bang" }, { pose: "exasperated-standing-shrug-front", shot: "full", s: 2.8, cut: "blink" }],
+};
+/** Her answer to a mishap by `roll`, none of the last two (`done`), or "" where she has no drawing for any. */
+export function reactionOf(poses, done, roll) {
+	const able = Object.keys(REACTIONS).filter((name) => REACTIONS[name].every((step) => Boolean(poses[step.pose]))), fresh = able.filter((name) => done.slice(-2).indexOf(name) < 0);
+	return fresh.length > 0 ? fresh[Math.min(fresh.length - 1, Math.floor(roll * fresh.length))] : able[0] || "";
+}
 /** One small thing, between routines: a look or a stretch, and back. */
 export const FIDGETS = {
 	glance: [{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 2.6, cut: "blink" }],
@@ -373,7 +390,7 @@ export function pokeOf(n, asleep, poses, roll = 0) {
 	return ways.length > 0 ? ways[Math.min(ways.length - 1, Math.floor(roll * ways.length))] : "";
 }
 /** The steps of a routine or of the answer to a poke. */
-export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || []);
+export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || REACTIONS[name] || []);
 
 const HOURS_LATE = [22, 6];
 const isLate = (hour) => hour >= HOURS_LATE[0] || hour < HOURS_LATE[1];

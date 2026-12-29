@@ -738,6 +738,7 @@ internal fun TaskSheet(
     val toSession = listener != null && threads != null && answer.optString("how") == "say"
     val resumes = answer.optString("how") == "resume"
     val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads, if (sentKey == session.optString("key")) sentAt else 0L) else null
+    val dictation = rememberAside(context, "task:$slot")
     val sayToSession: (String) -> Unit = { text ->
         val words = text.trim()
         // Files go beside its terminal, their paths after the words (src/daemon.ts say).
@@ -855,6 +856,19 @@ internal fun TaskSheet(
                     // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
                     suggestion = if (toSession && !listener!!.optBoolean("working")) listener.optString("suggestion") else "",
                     sendSuggestion = if (toSession) { text -> sayToSession(text) } else null,
+                    answers = if (toSession && !listener!!.optBoolean("working")) listener.optJSONArray("suggestions").strings() else emptyList(),
+                    dictating = dictation,
+                    record = {
+                        // To a live session at once, wherever the page is by then; otherwise into the box, since sending it there resumes the task.
+                        val to = listener?.takeIf { toSession }
+                        dictation?.start { words, done ->
+                            if (to == null) { onReply(words); done(null) }
+                            else ClankerWords.say(context, to.optString("host"), to.optString("terminal"), to.optString("agent"), words) { why ->
+                                if (why == null) { sentKey = to.optString("key"); sentAt = System.currentTimeMillis() }
+                                done(why?.let(::IllegalStateException))
+                            }
+                        }
+                    },
                 )
                 if (at > 0.001f && reading != null) DocTools(
                     Modifier.graphicsLayer { translationX = (1f - at) * size.width; alpha = at }, reading,
@@ -2009,7 +2023,7 @@ private fun ReplyBar(
     modifier: Modifier, text: String, onText: (String) -> Unit, pending: androidx.compose.runtime.snapshots.SnapshotStateList<Attachment>,
     picks: ReplyPicks, camera: (() -> Unit)?, photos: (() -> Unit)?, documents: (() -> Unit)?,
     busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, send: () -> Unit,
-    suggestion: String = "", sendSuggestion: ((String) -> Unit)? = null,
+    suggestion: String = "", sendSuggestion: ((String) -> Unit)? = null, answers: List<String> = emptyList(), dictating: Dictating? = null, record: () -> Unit = {},
 ) {
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
     LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
@@ -2030,6 +2044,10 @@ private fun ReplyBar(
         attach = photos != null,
         // Not over attached files, as the desktop's: they would go with it.
         suggestion = if (pending.isEmpty()) suggestion else "",
+        offers = if (pending.isEmpty()) answers else emptyList(),
+        // As on June's bar; with files waiting, the arrow that sends them keeps its place.
+        dictating = dictating?.takeIf { (pending.isEmpty() && !busy) || it.stage != Dictating.Stage.Idle },
+        onRecord = record,
         onSendSuggestion = sendSuggestion?.let { say -> { text: String -> if (!busy) say(text) } },
     ) { dismiss ->
         androidx.compose.material3.DropdownMenuItem(text = { Text("camera") }, onClick = { dismiss(); camera?.invoke() })

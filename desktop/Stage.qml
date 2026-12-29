@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Shapes
 import "stage.mjs" as Stage
 import "direct.mjs" as Direct
+import "marks.mjs" as Marks
 import "clankers.mjs" as Clankers
 import "light.mjs" as Light
 import "scenery.mjs" as Scenery
@@ -93,6 +94,28 @@ Item {
     if (Direct.mayCut(shot, to, time - cutAt)) { shot = to; cutAt = time; }
   }
 
+  // ---- The floor behind her ----
+  // Whose clankers are truly at work (floor.mjs onFloor), and what she last made of their mishaps.
+  property var floorCrew: []
+  property var minded: []
+  function mishap() {
+    // Not in the middle of a routine of her own, nor every time.
+    if (!idling || gag !== "" || pending !== "" || Math.random() < 0.2) return;
+    const name = Direct.reactionOf(poses, minded, Math.random());
+    if (name === "") return;
+    minded = minded.concat([name]).slice(-3);
+    routine(name); stepAt = time + 0.25;
+  }
+  // Her wordless reaction: a routine's own, dots while she thinks, or what she feels as she begins to speak.
+  readonly property string sign: {
+    if (!full || showing) return "";
+    if (gag !== "") return step >= 0 && pending === "" ? Direct.stepsOf(gag)[step]?.mark ?? "" : "";
+    if (toiling) return /thinking/.test(working) ? "dots" : "";
+    return felt;
+  }
+  property string felt: ""
+  property real feltFrom: 0
+
   // ---- Left to herself ----
   // What she is doing with nothing to say: at work, one thing after another, or a routine (direct.mjs GAGS), a step at a time.
   readonly property bool idling: full && !fresh && working === "" && beat !== null
@@ -127,7 +150,7 @@ Item {
   function routine(name) {
     const next = name || Direct.nextGag(poses, done, Math.random(), hour, time - idleFrom);
     if (next === "" || Direct.stepsOf(next).length === 0) { gagAt = time + 60; return; }
-    if (!Direct.POKES[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
+    if (Direct.GAGS[next] || Direct.FIDGETS[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
     for (const s of Direct.stepsOf(next)) figure.hold(s.pose);
     gag = next; step = -1; stepAt = time;
   }
@@ -192,6 +215,7 @@ Item {
     before = b.who === "june" ? poses[wants] ?? null : before;
     const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
+    felt = act && b.who === "june" && !b.mark ? Marks.signOf(poses[wants]?.expression ?? "") : ""; feltFrom = time;
     if (how === "cut") settle(wants);
     else if (how === "jolt") {
       settle(wants);
@@ -268,6 +292,8 @@ Item {
   function play(dt) {
     time += dt;
     direct();
+    floor.play(dt);
+    if (felt !== "" && time > feltFrom + Marks.SIGN_S) felt = "";
     // Eyes: a cue's own, or a blink every few seconds, now and then a double.
     if (lids.length === 0 && time > blinkAt) {
       lids = [["half", time + 0.05], ["shut", time + 0.14], ["half", time + 0.2]];
@@ -385,6 +411,17 @@ Item {
       }
     }
 
+    // Out on the floor between the room and her, as near as the camera has the room.
+    StageFloor {
+      id: floor
+      width: stage.width; height: stage.height
+      transform: Scale { origin.x: stage.view.faceX; origin.y: stage.view.faceY; xScale: Math.max(1, stage.view.zoom); yScale: xScale }
+      clankers: stage.clankers
+      crew: stage.floorCrew
+      on: stage.full && stage.visible && stage.floorCrew.length > 0 && !stage.showing
+      dusk: Math.max(0, Math.min(1, (1 - stage.light.figureBrightness) * 6))
+      onCrash: stage.mishap()
+    }
     Item {
       id: actor
       property real hopY: 0
@@ -433,6 +470,13 @@ Item {
     Accessible.role: Accessible.Button; Accessible.name: "Poke June"
     Accessible.onPressAction: stage.poke()
     onClicked: stage.poke()
+  }
+  StageMark {
+    sign: stage.sign
+    time: stage.time
+    moves: stage.full
+    readonly property var place: Marks.signPlace(stage.view, stage.width)
+    x: place.x; y: place.y; width: place.size
   }
   // Whichever clanker she is answering, or that is speaking, hovers at her side.
   StageCrew {
@@ -530,7 +574,8 @@ Item {
   Rectangle { anchors.fill: parent; visible: Theme.neon; color: "transparent"; border.color: Theme.edge; border.width: 1.5 }
 
   // For the pilot's checks.
+  function errand(name) { floor.send(name); }
   function report() {
-    return { shot: shot, gag: gag, step: step, toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+    return { sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
   }
 }

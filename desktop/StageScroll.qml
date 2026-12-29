@@ -10,6 +10,7 @@ import QtQuick
 import QtQuick.Effects
 import "stage.mjs" as Stage
 import "stage-talk.mjs" as Talk
+import "flags.mjs" as Flags
 
 FocusScope {
   id: talk
@@ -34,6 +35,8 @@ FocusScope {
   // When the line of a replay was said, in ms, for the room to have the light of then; 0 with June live.
   readonly property real saidThen: band ? Talk.saidAt(t.beats[t.play.list[t.play.k]]) : 0
   property string motion: "full"
+  // The clankers truly at work, floor.mjs onFloor.
+  property var floorCrew: []
   property bool auto: true
   property string today: day.today
   property string working: ""
@@ -71,6 +74,7 @@ FocusScope {
   // Where the reader is: `atFoot` is with June, live, and else they are in the list. Only their hand or a key changes it,
   // never the talk growing or a picture loading under them.
   property bool atFoot: !past
+  readonly property real sheetUp: sheet.up
   // A past day opens on its end, and stays there while its lines are laid out.
   property bool opening: past
   // The line the reader was last brought to, by id: where Play begins until they scroll on.
@@ -397,6 +401,8 @@ FocusScope {
       view.snap(view.end);
     });
   }
+  /** Her sheet has the whole page already: she is live under it without the page moving. */
+  function risen() { if (past) { leavePast(); return; } reachLive(); Qt.callLater(() => { if (atFoot) view.go(view.end); }); }
   function reachLive() { arriveLive(s => band ? Talk.close(s) : s); }
   function toNow() { arriveLive(s => Talk.now(s)); }
   /** The deck's last key: the tape runs on to June live, or there, to what waits. */
@@ -408,11 +414,23 @@ FocusScope {
   function send(beat) { arriveLive(s => Talk.send(s, beat)); }
   function arrive(unit) { working = ""; take(Talk.arrive(t, unit, away)); }
   // The one selection there is: taking up another lets go of the last.
-  function choose(edit) {
+  property var heldBeat: null
+  function choose(edit, beat) {
+    if (edit.selectedText !== "") heldBeat = beat ?? null;
     if (edit.selectedText !== "") { if (held && held !== edit) { const was = held; held = edit; was.deselect(); } else held = edit; }
     else if (held === edit) held = null;
     copyBar.follow();
   }
+
+  // ---- Marked to be answered (flags.mjs) ----
+  // By line: { id: true }.
+  property var flagged: ({})
+  signal flag(var beat)
+  signal quote(var beat, string text)
+  /** Mark the line the tape stands at, or take its mark off. */
+  function flagSpot() { const b = t.beats[spot]; if (!atFoot && b && Flags.canFlag(b)) flag(b); }
+  /** To a quoted line, where the list has it. */
+  function toQuoted(re) { const i = Flags.whence(t.beats, re); if (i >= 0) landOn(i); }
 
   // ---- The place in the scroll ----
   property var keep: null
@@ -473,6 +491,7 @@ FocusScope {
     ListModel { id: feed }
     Flickable {
       id: view
+      objectName: "stageView"
       width: body.width
       // Down to the sheet's round corners, which it shows through.
       height: body.height - Math.max(0, sheet.up - sheet.radius)
@@ -482,11 +501,18 @@ FocusScope {
       interactive: !snapping
       // How much of the list shows once the sheet is where it is going. Its last line rests on the sheet at `last`, and at
       // `end` June has the whole page. Nothing rests between the two.
-      readonly property real rest: body.height - sheet.goal
+      readonly property real rest: body.height - (sheet.rising ? sheet.held : sheet.goal)
       readonly property real last: Math.max(0, foot.y - rest)
       readonly property real end: foot.y
       // How far a hand pulls before the page goes over to the other.
       readonly property real give: 24
+      // June's own place holds on a little to fingers on a trackpad or the screen (Jon, 2026-12-29): it follows with less and
+      // less of their way, springs back when let go, and past four times `give` snaps clear. `slack` is how far it lags. A
+      // wheel's notch goes over at once, as ever.
+      property bool fingers: false
+      property real slack: 0
+      function stretch(pulled) { const far = give * 6.5; return far * (1 - 1 / (pulled * 0.6 / far + 1)); }
+      NumberAnimation { id: catches; target: view; property: "slack"; to: 0; duration: 240; easing.type: Easing.OutCubic }
       property bool ours: false
       function stop() { slide.stop(); cancelFlick(); }
       function go(y) { stop(); ours = true; contentY = Math.max(0, y); placed = contentY; ours = false; }
@@ -514,14 +540,15 @@ FocusScope {
           view.follow();
         }
       }
-      WheelHandler { target: null; blocking: false; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: { view.wheeled = Date.now(); hand.restart(); } }
+      WheelHandler { target: null; blocking: false; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => { view.fingers = event.phase !== Qt.NoScrollPhase; view.wheeled = Date.now(); hand.restart(); } }
       // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
       onEndChanged: follow()
       onLastChanged: follow()
+      function home() { if (talk.atFoot && !handled && !snapping) snap(end); }
       function follow() {
         // On its way over to June or the list, it is not placed there: it glides.
         if (handled || snapping || slide.running) return;
-        if (talk.atFoot) { if (contentY !== end) go(end); }
+        if (talk.atFoot) { if (end - contentY > 1 && end - contentY < give * 4 + 1) Qt.callLater(home); else if (contentY !== end) go(end); }
         else if (talk.opening || contentY > last) go(last);
       }
       // A hand is on the page, or its glide has not run out: then the page places nothing itself.
@@ -533,18 +560,20 @@ FocusScope {
       property real placed: 0
       onContentYChanged: {
         Qt.callLater(look);
+        if (talk.atFoot && !catches.running) { const d = end - contentY; slack = (fingers || dragging) && d > 0 && d < give * 5 || slack !== 0 && snapping ? stretch(Math.max(0, d)) - Math.max(0, d) : 0; }
         // Nor is the page shifting as the bars around it change with June live or the list.
         if (ours || talk.going || slide.running || !handled || Math.abs(contentY - placed) <= 1) return;
         placed = -1e9;
         talk.opening = false;
-        if (talk.atFoot) { if (contentY < end - give) talk.leave(); return; }
+        if (talk.atFoot) { if (contentY < end - give * (fingers || dragging ? 4 : 1)) { catches.restart(); talk.leave(); } return; }
         talk.cursor = ""; talk.following = false;
         if (contentY <= last + give) return;
         // A replay is not left by a throw from further up: that stops on the newest line.
         if (talk.band && began < last - give) { momentum.coast.stop(); go(last); } else talk.reachLive();
       }
       onMovementStarted: slide.stop()
-      NumberAnimation { id: slide; target: view; property: "contentY"; duration: 320; easing.type: Easing.OutCubic }
+      // Leaving, she flies out of the way a little too far, and the list settles.
+      NumberAnimation { id: slide; target: view; property: "contentY"; duration: talk.atFoot ? 320 : 400; easing.type: talk.atFoot ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 0.7 }
       Glide { id: momentum; view: view; enabled: !view.snapping }
       onRestChanged: Qt.callLater(look)
       // The topmost line in sight, by id: the first with half of it showing, or half the page of it. Looked for once per move: bound to the rows, it would run again for each one that shifts.
@@ -558,6 +587,7 @@ FocusScope {
       Column {
         id: column
         x: talk.gutter
+        transform: Translate { y: view.slack }
         // A talk too short to fill the page stands at its foot.
         y: Math.max(talk.head, body.height - sheet.folded - height)
         width: view.width - talk.gutter * 2
@@ -574,6 +604,7 @@ FocusScope {
             paused: (heard || saying) && talk.t.play.on === "paused"
             lit: talk.lit === at
             marked: !talk.atFoot && talk.spot === at
+            flagged: talk.flagged[beat.id] === true
           }
         }
         Text {
@@ -585,7 +616,7 @@ FocusScope {
         }
       }
       // June's place, live: the whole page, at the foot of the scroll.
-      Item { id: foot; y: column.y + column.height; width: view.width; height: body.height }
+      Item { id: foot; y: column.y + column.height; width: view.width; height: body.height; transform: Translate { y: view.slack } }
     }
 
     // ---- The sheet: the media controls, and June over the list while she replays something ----
@@ -594,14 +625,23 @@ FocusScope {
       readonly property real folded: keys.implicitHeight
       // Most of the page, leaving the line being said in sight over it.
       readonly property real full: Math.max(folded + 120, Math.min(body.height - talk.head - 84, Math.round(body.height * 0.76)))
-      readonly property real goal: talk.atFoot ? 0 : talk.raised && talk.band ? full : folded
+      // It stays where a hand leaves it, `size` once one has; near the top it goes over to June live (Jon, 2026-12-29).
+      readonly property real least: Math.min(full, folded + 110)
+      readonly property real most: Math.max(least, body.height - talk.head - 48)
+      property real size: 0
+      readonly property real held: size === 0 ? full : Math.max(least, Math.min(most, size))
+      // What she is laid out for: her words keep over the keys at any height, under a hand as well.
+      readonly property real stands: talk.raised && pulled !== 0 ? Math.max(least, Math.min(most, held - pulled)) : held
+      property bool rising: false
+      readonly property real goal: talk.atFoot ? 0 : rising ? body.height : talk.raised && talk.band ? held : folded
+      Timer { interval: talk.motion === "still" ? 1 : 250; running: sheet.rising; onTriggered: { talk.risen(); sheet.rising = false; } }
       // How far it is up, and how far a hand has it down from where it was.
       property real pulled: 0
-      property real up: talk.atFoot ? 0 : Math.max(folded, Math.min(full, goal - pulled))
+      property real up: talk.atFoot ? 0 : Math.max(folded, Math.min(body.height, goal - pulled))
       Behavior on up { enabled: !pull.active && talk.opened && talk.motion !== "still"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
       visible: up > 0
       y: body.height - up
-      width: body.width; height: full + radius
+      width: body.width; height: Math.max(stands, up) + radius
       // Folded, the keys stand on the page itself, with nothing drawn round them. The corners are the raised picture's.
       radius: 14 * Math.max(0, Math.min(1, (up - folded) / 60))
       color: Theme.paper
@@ -612,15 +652,21 @@ FocusScope {
         id: pull
         target: null
         xAxis.enabled: false
-        onTranslationChanged: if (active) sheet.pulled = translation.y
+        onTranslationChanged: {
+          if (!active || sheet.rising) return;
+          sheet.pulled = translation.y;
+          if (sheet.goal - sheet.pulled > sheet.most) { sheet.rising = true; sheet.pulled = 0; }
+        }
         onActiveChanged: {
           if (active) { if (!talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; } return; }
-          const by = sheet.pulled;
-          if (talk.raised ? by > 60 : by < -40) talk.fold();
+          const by = sheet.pulled, at = sheet.goal - by;
+          if (sheet.rising) return;
+          if (talk.raised) { if (at < sheet.folded + 60 || centroid.velocity.y > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
+          else if (by < -40) { if (at >= sheet.least) sheet.size = Math.min(sheet.most, at); talk.fold(); }
           sheet.pulled = 0;
         }
       }
-      Item { id: sheetPlace; x: 0; y: 0; width: parent.width; height: sheet.full; opacity: Math.min(1, (sheet.up - sheet.folded) / 60) }
+      Item { id: sheetPlace; x: 0; y: 0; width: parent.width; height: sheet.stands; transformOrigin: Item.Top; scale: Math.max(1, sheet.up / sheet.stands); opacity: Math.min(1, (sheet.up - sheet.folded) / 60) }
       Grabber { z: 2; visible: sheet.up > sheet.folded + 60; anchors.horizontalCenter: parent.horizontalCenter; y: -8; onClicked: talk.fold() }
     }
     StageKeys {
@@ -674,6 +720,8 @@ FocusScope {
     weather: talk.weather
     working: talk.working
     motion: talk.motion
+    // A replay has the room to itself: nobody working now was there then.
+    floorCrew: talk.band ? [] : talk.floorCrew
     subtitle: talk.late ? { who: talk.line.who, harness: talk.line.harness ?? "", words: "…", lit: 0 } : talk.band && talk.cold && talk.opener ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.opener.words, lit: 0 } : talk.telling && talk.t.play !== null && talk.t.play.on !== "done" && talk.up.at >= 0 ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.ready[talk.up.at].words, lit: talk.up.lit } : null
     Component.onCompleted: { const now = Talk.shown(talk.t); perform(talk.t.beats[now.at], now.lead >= 0 ? talk.t.beats[now.lead] : null, false); }
     // The tape runs: the picture squiggles past.
@@ -786,6 +834,7 @@ FocusScope {
     }
     Connections { target: view; function onContentYChanged() { copyBar.follow(); } }
     PressTab { small: true; kind: "primary"; text: copyBar.done ? "Copied" : "Copy"; onClicked: { talk.held.copy(); copyBar.done = true; } Accessible.role: Accessible.Button; Accessible.name: text }
+    PressTab { small: true; visible: talk.heldBeat !== null && Flags.canFlag(talk.heldBeat); text: "Answer"; onClicked: { talk.quote(talk.heldBeat, talk.held.selectedText); talk.held.deselect(); } Accessible.role: Accessible.Button; Accessible.name: "Answer the selected words" }
     PressTab { small: true; text: "Select all"; onClicked: talk.held.selectAll(); Accessible.role: Accessible.Button; Accessible.name: text }
   }
 
@@ -819,6 +868,6 @@ FocusScope {
     const i = t.beats.findIndex(b => b.id === name);
     const r = i < 0 ? null : rowOf(i);
     if (!r) return null;
-    return r.visible ? { row: box(r, 0, 0, r.width, r.height), time: r.timeBox ? box(r.timeBox, 0, 0, r.timeBox.width, r.timeBox.height) : null, words: r.wordsBox ? box(r.wordsBox, 0, 0, r.wordsBox.width, r.wordsBox.height) : null } : null;
+    return r.visible ? { row: box(r, 0, 0, r.width, r.height), time: r.timeBox ? box(r.timeBox, 0, 0, r.timeBox.width, r.timeBox.height) : null, flag: r.flagBox ? box(r.flagBox, 0, 0, r.flagBox.width, r.flagBox.height) : null, words: r.wordsBox ? box(r.wordsBox, 0, 0, r.wordsBox.width, r.wordsBox.height) : null } : null;
   }
 }
