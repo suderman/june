@@ -87,7 +87,7 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
 
 /** What is being covered, whose work it is and how far along, in the corner of the stage as a panel's narration has it (desktop/StageCaption.qml). A press opens the job. */
 @Composable
-internal fun StageCaption(card: JSONObject, palette: Style.Palette, modifier: Modifier) {
+internal fun StageCaption(card: JSONObject, palette: Style.Palette, brief: Boolean, modifier: Modifier) {
     val open = androidx.compose.ui.platform.LocalUriHandler.current
     val task = card.optString("task")
     val steps = card.optJSONObject("steps")?.takeIf { it.optInt("all") > 1 }
@@ -96,9 +96,9 @@ internal fun StageCaption(card: JSONObject, palette: Style.Palette, modifier: Mo
     val neon = palette.neon
     val ink = if (neon) Color(0xFFFFECB3) else Color(0xFF1B1A1F)
     Column(modifier.background(if (neon) Color(0xFF332815) else Color(0xFFFFF3C4), shape).border(2.dp, if (palette.neon) palette.line else Style.ink, shape)
-        .then(if (task.isEmpty()) Modifier else Modifier.clickable(onClickLabel = "Open its task", role = Role.Button) { open.openUri(task) }).padding(horizontal = 11.dp, vertical = 7.dp)) {
-        Text(card.optString("title"), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 19.sp, color = ink), maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (under.isNotEmpty()) Text(under, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = if (card.optBoolean("urgent")) palette.accent else ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        .then(if (task.isEmpty()) Modifier else Modifier.clickable(onClickLabel = "Open its task", role = Role.Button) { open.openUri(task) }).padding(horizontal = if (brief) 8.dp else 11.dp, vertical = if (brief) 3.dp else 7.dp)) {
+        Text(card.optString("title"), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (brief) 13.sp else 15.sp, lineHeight = if (brief) 17.sp else 19.sp, color = ink), maxLines = if (brief) 1 else 3, overflow = TextOverflow.Ellipsis)
+        if (under.isNotEmpty() && !brief) Text(under, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = if (card.optBoolean("urgent")) palette.accent else ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
