@@ -153,6 +153,8 @@ private class Step(spec: JSONObject) {
     val to: String = spec.optString("to")
     val eyes: String = spec.optString("eyes")
     val nod = spec.optDouble("nod", 0.0).toFloat()
+    /** The room she is in from here on, "" for the same one. */
+    val room: String = spec.optString("room")
     /** One round of her movement, 32 times { across, down, tilt, head }, and how many seconds it takes. */
     private val curve = spec.optJSONArray("curve")?.let { c -> FloatArray(c.length()) { c.getDouble(it).toFloat() } } ?: FloatArray(0)
     private val every = spec.optDouble("every", 0.0).toFloat()
@@ -224,6 +226,8 @@ private class Acting {
     var signAt = 0f
     var signTill = 0f
     fun react(to: Sign?, seconds: Float) { if (to == null || to.name != sign?.name) signAt = time; sign = to; signTill = time + seconds }
+    /** The room she idles in (direct.mjs whereabouts); "" is her study, where everything is said. */
+    var where by mutableStateOf("")
     private var steps = emptyList<Step>()
     private var stepAt = 0f
     var absent by mutableStateOf(false)
@@ -261,6 +265,7 @@ private class Acting {
         step++
         stepAt = time + now.seconds + now.hidden
         absent = now.hidden > 0
+        if (now.room.isNotEmpty()) where = now.room
         toNod = now.nod
         react(now.sign, now.seconds)
         val side = { way: String -> if (way == "left") -1f else if (way == "right") 1f else 0f }
@@ -393,7 +398,7 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
+private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     val place = stand.getJSONObject("place")
@@ -486,16 +491,23 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
             true
         }
     }
-    LaunchedEffect(idling, size3) {
+    // Whatever is said, she says at her desk.
+    LaunchedEffect(idling) { if (!idling) acting.where = "" }
+    LaunchedEffect(idling, size3, roams) {
         if (!idling) return@LaunchedEffect
         val from = System.currentTimeMillis()
         val alone = { JSONObject().put("done", JSONArray((if (foundAsleep == java.time.LocalDate.now()) listOf("morning") else emptyList()) + did.filter { it != "morning" })).put("quiet", (System.currentTimeMillis() - scene.optLong("said", from).coerceAtMost(from)) / 1000) }
         var first = true
+        // Out of sight she has moved on by herself, and is found where she is.
+        val belongs: suspend () -> String = { if (roams) whereabouts(hour(), alone()) else "study" }
+        acting.where = belongs()
         try {
             while (true) {
                 delay((lull(hour(), if (first) alone() else JSONObject()) * 1000).toLong()); first = false
                 while (acting.gag.isNotEmpty()) delay(500)
-                if (perform(alone().put("roll", Math.random()).put("hour", hour()))) {
+                val to = belongs()
+                if (to != acting.where && perform(JSONObject().put("gag", "to-$to"))) { while (acting.gag.isNotEmpty()) delay(300); continue }
+                if (perform(alone().put("roll", Math.random()).put("hour", hour()).put("where", acting.where))) {
                     if (acting.gag == "morning") foundAsleep = java.time.LocalDate.now()
                     did.add(acting.gag); if (did.size > 24) did.removeAt(0)
                     while (acting.gag.isNotEmpty()) delay(300)
@@ -546,6 +558,12 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         val filter = remember(room.getString("grade"), figure.toString()) { figureFilter(room) }
         Box(Modifier.fillMaxSize().then(if (slides.isEmpty()) Modifier else Modifier.drawWithContent { her.record { this@drawWithContent.drawContent() }; drawLayer(her) })) {
         Box(Modifier.fillMaxSize().graphicsLayer { val near = frame?.zoom ?: 1.06f; scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) }) { SceneView(room, avatar, artVersion) }
+        // One room gives way to the next through the light of the page.
+        val shown = acting.where
+        var before by remember { mutableStateOf(shown) }
+        val dip = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(shown) { if (moving && shown.ifEmpty { "study" } != before.ifEmpty { "study" }) { before = shown; dip.snapTo(1f); delay(200); dip.animateTo(0f, tween(420)) } else before = shown }
+        if (dip.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dip.value }.background(Style.color(room.getString("ground"))))
         // The floor going on behind her, as near as the camera has the room.
         StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, mishap, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
@@ -1112,7 +1130,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val moment = if (band) scene?.optLong("said") ?: minute
             else past?.let { runCatching { java.time.LocalDate.parse(it.date).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull() } ?: (minute / 60_000 * 60_000)
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
-            if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble())?.let(::JSONObject) else null
+            if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble(), acting.where.ifEmpty { "study" })?.let(::JSONObject) else null
         }
         LaunchedEffect(Unit) { if (!Habits.known) decisions.callOrNull("living.habits")?.let { Habits.learn(JSONObject(it)) } }
         // The clankers truly at work, on errands behind her; a replay has the room to itself.
@@ -1130,7 +1148,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(floorCrew, sent, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (scene != null && stand != null) Stage(floorCrew, sent, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }
@@ -1146,8 +1164,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
         }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
-        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }

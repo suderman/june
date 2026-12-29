@@ -142,7 +142,15 @@ Item {
   property var slideX: ({ x: 0, v: 0, to: 0 })
   property var slideY: ({ x: 0, v: 0, to: 0 })
   property var sink: ({ x: 0, v: 0, to: 0 })
-  onIdlingChanged: { stopGag(); if (idling) { idleFrom = time; gagAt = time + Direct.settle(Math.random(), hour, quiet(), done); } }
+  // The room she idles in, on an ordinary day of today. Whatever is said, she says at her desk.
+  property bool roams: true
+  property string where: Direct.DESK
+  function belongs() { return roams ? Direct.whereabouts(Date.now(), hour, quiet(), done, scenery.rooms.map(r => r.id)) : Direct.DESK; }
+  onRoamsChanged: if (idling) where = belongs()
+  // Out of sight she has moved on by herself, and is found where she is.
+  onVisibleChanged: if (visible) Qt.callLater(found)
+  function found() { if (!visible || !idling || belongs() === where) return; stopGag(); if (pose !== Stage.LISTENING) turn(Stage.LISTENING); where = belongs(); }
+  onIdlingChanged: { stopGag(); where = Direct.DESK; if (idling) { where = belongs(); idleFrom = time; gagAt = time + Direct.settle(Math.random(), hour, quiet(), done); } }
   /** Seconds since anyone said anything. */
   function quiet() { return said > 0 ? (Date.now() - said) / 1000 : time - idleFrom; }
   onToilingChanged: {
@@ -156,7 +164,8 @@ Item {
   }
   /** Begin a routine by NAME, or whichever comes next. */
   function routine(name) {
-    const next = name || Direct.nextGag(poses, done, Math.random(), hour, quiet());
+    const to = "to-" + belongs();
+    const next = name || (belongs() !== where && Direct.stepsOf(to).every(s => Boolean(poses[s.pose])) ? to : Direct.nextGag(poses, done, Math.random(), hour, quiet(), where));
     if (next === "" || Direct.stepsOf(next).length === 0) { gagAt = time + 60; return; }
     if (Direct.GAGS[next] || Direct.FIDGETS[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
     for (const s of Direct.stepsOf(next)) figure.hold(s.pose);
@@ -196,6 +205,7 @@ Item {
     step++;
     stepAt = time + now.s + (now.hidden ?? 0);
     absent = Boolean(now.hidden);
+    if (now.room) where = now.room;
     sink.to = now.nod ?? 0;
     // Free of the wait between cuts: a routine is timed as a whole.
     cutAt = -100; nextShot = now.shot;
@@ -373,7 +383,7 @@ Item {
   readonly property var place: Stage.layout(width, height, foot)
   readonly property var spec: poses[pose]
   readonly property var light: Light.look(hour, sun)
-  readonly property var room: Scenery.chooseRoom(scenery.rooms, "desk", 0, Theme.neon)
+  readonly property var room: Scenery.roomNamed(scenery.rooms, idling ? where : Direct.DESK, Theme.neon)
   readonly property var roomPlace: room && width > 0 && height > 0 ? placeRoom(width, height) : null
   readonly property var plate: room ? Scenery.choosePlate(scenery.plates, Scenery.season(moment > 0 ? new Date(moment) : new Date()), 0) : null
   readonly property var sky: Light.skyLook(light, weather)
@@ -402,6 +412,16 @@ Item {
         sky: stage.sky
         light: stage.light
         blur: stage.view.blur
+      }
+      // One room gives way to the next through the light of the page.
+      Rectangle {
+        id: dip
+        anchors.fill: parent
+        color: Light.graded(Theme.tints[1], stage.light)
+        opacity: 0; visible: opacity > 0
+        readonly property string shown: stage.room?.id ?? ""
+        onShownChanged: if (stage.full && stage.visible) dipping.restart()
+        SequentialAnimation { id: dipping; PropertyAction { target: dip; property: "opacity"; value: 1 } PauseAnimation { duration: 140 } NumberAnimation { target: dip; property: "opacity"; to: 0; duration: 420; easing.type: Easing.OutCubic } }
       }
     }
     // The jolt's lines, ruled again by hand every other drawing while they land, then left on the page.
@@ -601,6 +621,6 @@ Item {
   // For the pilot's checks.
   function errand(name) { floor.send(name); }
   function report() {
-    return { sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+    return { sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, where: room?.id ?? "", toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
   }
 }

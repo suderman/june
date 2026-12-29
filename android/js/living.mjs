@@ -216,12 +216,12 @@ export function living(art) {
 			const { t, about } = screens[id], i = t === null ? -1 : t.beats.findIndex((b) => b.id === from);
 			return i < 0 ? null : { day: talk.dayName(t.beats[i].day, about.today), list: talk.moments(t, i).map((m) => Object.assign(m, { id: t.beats[m.at].id })) };
 		},
-		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her at MOMENT, for the strip's own SceneView. The weather is NOW's, so a moment hours from it has a clear sky. */
-		stand(id, width, height, moment, sky, dark, foot = 0, now = moment) {
+		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her at MOMENT, for the strip's own SceneView. The weather is NOW's, so a moment hours from it has a clear sky. WHERE names another room than her study. */
+		stand(id, width, height, moment, sky, dark, foot = 0, now = moment, where = direct.DESK) {
 			const place = stage.layout(width, height, foot), rooms = art().rooms;
 			const L = light.look(light.hourOf(moment), light.sunFor(moment, sky));
 			screens[id].most = place.most;
-			const room = scenery.chooseRoom(rooms.rooms, "desk", 0, dark === true);
+			const room = scenery.roomNamed(rooms.rooms, where, dark === true);
 			const at = room && width > 0 && height > 0 ? scenery.placeRoom(room, width, height, "right") : null;
 			const plate = room ? scenery.choosePlate(rooms.plates, scenery.season(new Date(moment)), 0) : null;
 			const outside = light.skyLook(L, sky && sky.condition && Math.abs(now - moment) < light.WEATHER_MS ? sky.condition : ""), win = at ? at.window : null;
@@ -238,14 +238,14 @@ export function living(art) {
 		/**
 		 * What June does next, for a stage laid out as `stand` has it: { name, steps }, each step with its drawing, the frame it is
 		 * seen in and direct.mjs's timing, or null. WHAT is { shot, wants } for a line, { words, n } for the Nth thing at work,
-		 * { poke, asleep }, { crash } for a mishap on the floor behind her, or { done, roll, hour, quiet } for a routine (`gag` names one).
+		 * { poke, asleep }, { crash } for a mishap on the floor behind her, or { done, roll, hour, quiet, where } for a routine (`gag` names one).
 		 */
 		direct(what, width, height, foot = 0) {
 			const place = stage.layout(width, height, foot), all = poses();
 			let name = "", steps = [];
 			if (what.wants !== undefined) steps = [{ pose: what.wants, shot: what.shot, mark: what.act ? marks.signOf(all[what.wants]?.expression ?? "") : "" }];
 			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
-			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet); steps = direct.stepsOf(name); }
+			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet, what.where); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
 			return { name, steps: steps.map((step, i) => Object.assign({}, step, { asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
 		},
@@ -270,6 +270,8 @@ export function living(art) {
 			const f = show.frame(one, pw, ph, width, height, foot, size);
 			return Object.assign(f, { loop: f.ring ? show.loop(f.ring).map((p) => [p.x, p.y]) : null, corner: show.corner(f, width, height, foot, size) });
 		},
+		/** The room she is in at NOW, as direct.mjs has it. */
+		whereabouts(now, hour, alone) { return direct.whereabouts(now, hour, alone.quiet, alone.done, art().rooms.rooms.map((r) => r.id)); },
 		/** Seconds until her next routine; ALONE is { quiet, done } for the first since she came into view. */
 		lull(roll, hour, alone) { return alone.done ? direct.settle(roll, hour, alone.quiet, alone.done) : direct.lull(roll, hour); },
 		/** A clanker's printout at the size its words take: its torn outline, and its stripes and holes in the light look. */

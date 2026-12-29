@@ -93,3 +93,37 @@ test("her mouth moves in the routines she makes a noise in", () => {
 	assert.equal(Direct.saying({}, 1), 0);
 	for (const name of [...Object.keys(Direct.GAGS), ...Object.keys(Direct.FIDGETS)]) for (const step of Direct.stepsOf(name)) assert.ok(!step.say || Direct.SAYS[step.say], name);
 });
+
+test("left alone she goes round the house by the clock, and is at her desk for anyone who needs her", () => {
+	const rooms = ["study", "living-room", "kitchen", "reading-nook", "hallway"], day = 86400000, at = (ms, hour, quiet = 9000, done = ["morning"]) => Direct.whereabouts(ms, hour, quiet, done, rooms);
+	assert.equal(at(1e12, 14, 60), "study", "just spoken to");
+	assert.equal(at(1e12, 7, 5 * 3600, []), "study", "asleep at her desk, until somebody finds her");
+	assert.equal(Direct.whereabouts(1e12, 20, 9000, [], ["study"]), "study", "nowhere else to go");
+	const found = {};
+	for (let n = 0; n < 7 * 48; n++) {
+		const ms = n * 1800000 + 5 * day, hour = (n % 48) / 2, where = at(ms, hour);
+		assert.equal(at(ms + 1799000, hour), where, "she stays for the half hour");
+		found[where] = (found[where] ?? 0) + 1;
+	}
+	for (const room of rooms) assert.ok(found[room] > 20, `${room}: ${JSON.stringify(found)}`);
+	const wake = (d) => Array.from({ length: 34 }, (_, i) => at((d * 48 + 12 + i) * 1800000, 6 + i / 2)).join();
+	assert.notEqual(wake(6), wake(7), "no day is the last one again");
+});
+
+test("each room has routines of its own, and nothing at a desk happens away from it", () => {
+	const desk = /laptop|naps-at-desk|digging-files|clipboard|papers|writing-notes/;
+	let dice = 3;
+	const roll = () => (dice = (Math.imul(dice, 1103515245) + 12345) & 0x7fffffff) / 0x80000000;
+	for (const where of ["kitchen", "reading-nook", "living-room", "hallway"]) {
+		let done = [];
+		for (let i = 0; i < 300; i++) {
+			const next = Direct.nextGag(all, done, roll(), i % 24, i % 2 ? 60 : 4000, where);
+			assert.ok(next, where);
+			for (const step of Direct.stepsOf(next)) assert.doesNotMatch(step.pose, desk, `${next} in the ${where}`);
+			done = done.concat(next).slice(-Direct.REMEMBERED);
+		}
+		const walk = Direct.stepsOf("to-" + where), gone = walk.findIndex((s) => s.room === where);
+		assert.ok(walk[gone].hidden > 0 && walk[gone - 1].to === "left" && walk[gone + 1].from === "right", "the room changes while she is out of it");
+	}
+	assert.match(Direct.nextGag(all, ["glance"], 0, 14, 60, "kitchen"), /teatime|cookie|noodles|coffee|empty|kind/);
+});

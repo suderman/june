@@ -188,7 +188,7 @@ export const GAGS = {
 		{ pose: "warm-standing-small-wave-front", shot: "waist", s: 3, cut: "snap", from: "below" },
 	] },
 	// Detective June. The case is that something moved.
-	detective: { steps: [
+	snoop: { steps: [
 		{ pose: "skeptical-raised-eyebrow", shot: "anchor", s: 2.4, cut: "blink" },
 		{ pose: "wry-standing-side-glance-left", shot: "waist", s: 2.6, cut: "blink", mark: "dots" },
 		{ pose: "skeptical-doubtful-front", shot: "close", s: 2.6, cut: "snap" },
@@ -586,8 +586,60 @@ export function pokeOf(n, asleep, poses, roll = 0) {
 	const ways = Object.keys(POKES).filter((name) => name.replace(/\d$/, "") === mood && POKES[name].every((step) => Boolean(poses[step.pose])));
 	return ways.length > 0 ? ways[Math.min(ways.length - 1, Math.floor(roll * ways.length))] : "";
 }
-/** The steps of a routine or of the answer to a poke. */
-export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || REACTIONS[name] || []);
+
+// ---- About the house ----
+/** The room she works in, answers in and is replayed in. The others are for when nobody needs her (Jon, 2026-12-29). */
+export const DESK = "study";
+/** Seconds after the last word before she gets up from her desk, and between one room and the next. */
+export const LINGERS = 240;
+export const ROOM_EVERY = 1800;
+/** Her rounds by the hour, one room every half hour, never the same twice running. No round fits a day evenly, so no day is like the last. */
+const ROUNDS = [
+	[6, ["living-room", "reading-nook", "living-room", "study", "kitchen"]],
+	[11, ["kitchen", "study", "hallway", "study", "reading-nook"]],
+	[17, ["study", "kitchen", "study", "reading-nook", "study", "living-room", "hallway"]],
+	[22, ["living-room", "kitchen", "reading-nook", "study", "hallway"]],
+	[24, ["living-room", "reading-nook", "living-room", "study", "kitchen"]],
+];
+/** What each room is for: these come up first there. */
+const ROOM_OWN = {
+	kitchen: ["teatime", "cookie", "noodles", "coffee", "empty", "kind", "tea", "mug"],
+	"reading-nook": ["novel", "knit", "burrito", "plant", "read", "content", "chin"],
+	"living-room": ["game", "burrito", "dance", "disco", "solo", "gum", "snore", "hum", "drowse"],
+	hallway: ["ballad", "entrance", "portrait", "twirl", "gossip", "cool", "stand", "lean"],
+};
+/** What only her desk will do for: there is a desk in the drawing, or paperwork. */
+const DESK_ONLY = ["filing", "nails", "moustache", "spotless", "nap", "clipboard", "consult", "neat", "notes", "pen", "idea"];
+/** Whether routine NAME can be done in room WHERE. */
+export const suits = (name, where) => !where || where === DESK || DESK_ONLY.indexOf(name) < 0;
+/** How she comes into each room. She has left the last one to the left, so she comes in from the right. */
+const ARRIVES = {
+	study: ["determined-sleeve-adjust-front-s73004", "waist"], kitchen: ["curious-standing-finger-at-lip", "waist"], "reading-nook": ["warm-contented-eyes-closed-front", "anchor"],
+	"living-room": ["idle-big-yawn-front", "anchor"], hallway: ["smug-standing-arms-folded-grin", "waist"],
+};
+/** Her walk to another room. The step marked `room` is the one the room changes in, with her out of the picture. */
+export const WALKS = {};
+for (const where of Object.keys(ARRIVES)) {
+	const [pose, shot] = ARRIVES[where];
+	WALKS["to-" + where] = [
+		{ pose: "idle-standing-arms-loosely-folded-left", shot: "waist", s: 1.3, cut: "blink" },
+		{ pose: "idle-standing-arms-loosely-folded-left", shot: "waist", s: 0.9, cut: "same", to: "left" },
+		{ pose, shot, s: 0.1, cut: "same", hidden: 1.7, room: where },
+		{ pose, shot, s: 3.2, cut: "snap", from: "right" },
+	];
+}
+/**
+ * The room she is in at NOW (in ms), the HOUR there and QUIET seconds since anyone spoke, of the ROOMS there are (their
+ * ids): by the clock alone, so every screen finds her in the same one. She is at her desk until she has been left in
+ * peace for a while, and in the morning until somebody has found her asleep there (`done`).
+ */
+export function whereabouts(now, hour, quiet, done, rooms) {
+	if (quiet < LINGERS || foundAsleep(hour, quiet, done)) return DESK;
+	const round = ROUNDS.find(([until]) => hour < until) || ROUNDS[0], where = round[1][Math.floor(now / 1000 / ROOM_EVERY) % round[1].length];
+	return rooms.indexOf(where) >= 0 ? where : DESK;
+}
+/** The steps of a routine, of the answer to a poke, or of a walk to another room. */
+export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || REACTIONS[name] || WALKS[name] || []);
 /** Whether she is asleep, or nearly, in step AT of routine NAME: a poke then wakes her. */
 export function asleepAt(name, at) {
 	const step = GAGS[name] && GAGS[name].late ? GAGS[name].steps[at] : null;
@@ -608,10 +660,10 @@ export const REMEMBERED = 24;
 /**
  * The next thing for idle June: its name, from those whose drawings there are, a fidget and a routine by turns, and never
  * one she did lately (`done`, the latest last). Late at night, or after half an hour of `quiet` (in seconds), a third of
- * the routines are her nodding off.
+ * the routines are her nodding off. WHERE is the room she is in: what that room is for comes first.
  */
-export function nextGag(poses, done, roll, hour, quiet) {
-	const able = (all) => Object.keys(all).filter((name) => stepsOf(name).every((step) => Boolean(poses[step.pose])));
+export function nextGag(poses, done, roll, hour, quiet, where = DESK) {
+	const able = (all) => Object.keys(all).filter((name) => suits(name, where) && stepsOf(name).every((step) => Boolean(poses[step.pose])));
 	const gags = able(GAGS), fidgets = able(FIDGETS), last = done.length > 0 ? done[done.length - 1] : "";
 	const wasGag = Boolean(GAGS[last]) && fidgets.length > 0, all = wasGag || gags.length === 0 ? fidgets : gags;
 	const sleepy = !wasGag && (isLate(hour) || quiet > 1800);
@@ -622,7 +674,8 @@ export function nextGag(poses, done, roll, hour, quiet) {
 	if (open.length === 0) return "";
 	// Those not done lately, and if that is all of them, the ones done longest ago.
 	const fresh = open.filter((name) => done.indexOf(name) < 0), old = open.slice().sort((a, b) => done.lastIndexOf(a) - done.lastIndexOf(b));
-	const from = fresh.length > 0 ? fresh : old.slice(0, Math.max(1, Math.ceil(old.length / 3)));
+	const own = fresh.filter((name) => (ROOM_OWN[where] || []).indexOf(name) >= 0);
+	const from = own.length > 0 ? own : fresh.length > 0 ? fresh : old.slice(0, Math.max(1, Math.ceil(old.length / 3)));
 	const at = sleepy && late.length > 0 ? (roll - 1 / 3) * 1.5 : roll;
 	return from[Math.min(from.length - 1, Math.max(0, Math.floor(at * from.length)))];
 }

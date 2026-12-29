@@ -144,6 +144,12 @@ export function chooseRoom(rooms, setting, seed = 0, dark = false) {
 	return !art || art === room ? room : Object.assign({}, art, { id: room.id, settings: room.settings });
 }
 
+/** The room called `id`, in the light or dark look; her usual one where there is no such room. */
+export function roomNamed(rooms, id, dark = false) {
+	const named = rooms.filter((r) => r.id === id);
+	return chooseRoom(named.length > 0 ? named : rooms, "desk", 0, dark);
+}
+
 /** The view through the window for the season, by `seed` among several; null when the set has none for it. */
 export function choosePlate(plates, which, seed = 0) {
 	const fit = plates.filter((p) => p.season === which);
