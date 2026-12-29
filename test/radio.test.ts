@@ -36,6 +36,9 @@ test("only work of the projects is on the air", () => {
 	assert.equal(onAir(task("a")), true);
 	assert.equal(onAir(task("a", { file: "areas/health.org" })), false);
 	assert.equal(onAir(task("a", { file: "finance/finance.org" })), false);
+	assert.equal(onAir(task("a", { file: "projects/finance/finance.org" })), false, "nor when they are kept as a project");
+	assert.equal(onAir(task("a", { file: "projects/health/notes.org" })), false);
+	assert.equal(onAir(task("a", { file: "projects/finance-page/finance-page.org" })), true);
 	assert.equal(onAir(task("a", { tags: ["Private"] })), false);
 	assert.equal(onAir(task("a", { protected: true })), false);
 	const { agent: _, ...nobodys } = task("a");

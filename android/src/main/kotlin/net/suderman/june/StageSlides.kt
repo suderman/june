@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -141,7 +142,12 @@ private fun HeldUp(name: String, w: Float, h: Float, lettering: Float, placed: (
     val her = minOf(150f, minOf(w, h) * 0.25f).coerceAtLeast(76f)
     LaunchedEffect(w, h) { placed(JSONObject().put("corner", JSONObject().put("x", w - her - 14.0).put("y", 14).put("w", her.toDouble()).put("h", her * 1.08))) }
     Box(Modifier.fillMaxSize().background(TicketGround).padding(top = (14 + her * 0.72f).dp, bottom = DeckHeight + (lettering * 3.1f + 10).dp).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
-        card(minOf(w * 0.88f, 460f))
+        // On a short stage, with the keyboard up or files waiting, the whole card is smaller rather than cut off.
+        Box(Modifier.layout { measurable, room ->
+            val it = measurable.measure(room.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+            val by = minOf(1f, room.maxHeight.toFloat() / it.height.coerceAtLeast(1))
+            layout((it.width * by).toInt(), (it.height * by).toInt()) { it.placeWithLayer(0, 0) { scaleX = by; scaleY = by; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) } }
+        }) { card(minOf(w * 0.88f, 460f)) }
     }
 }
 

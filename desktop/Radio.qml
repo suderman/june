@@ -95,15 +95,16 @@ Item {
   // June's own words, or a clanker's report read out: anything heard here that is not the programme.
   readonly property bool juneSpeaks: speech.active && (speech.status.playing ?? "") !== "" && !Rules.isRadio(speech.status.playing) && speech.status.state !== "unavailable"
   onJuneSpeaksChanged: hold("june", juneSpeaks)
-  // The sound goes to another output, as when headphones are pulled out: it is not played to the room.
-  property string version: ""
+  // The sound goes to another output, as when headphones are pulled out: it is not played to the room. The helper looks its
+  // output up anew after a lost connection, and names none meanwhile, so what counts is where it last was.
+  property string output: ""
   Connections {
     target: radio.speech
     function onStatusChanged() {
-      const now = radio.speech.status.version ?? "";
-      if (now === radio.version) return;
-      const was = radio.version;
-      radio.version = now;
+      const now = radio.speech.status.output ?? "";
+      if (now === "" || now === "No output" || now === radio.output) return;
+      const was = radio.output;
+      radio.output = now;
       if (was !== "" && radio.mine && (radio.s.phase !== "" || radio.s.heard.length > 0)) radio.carry(Rules.pause(radio.s, true, Date.now(), "output"));
     }
   }

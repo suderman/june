@@ -61,10 +61,12 @@ export function oclock(now: number): string {
 	return near === 45 ? `about quarter to ${after}` : near < 30 ? `about ${near} past ${hour}` : `about ${60 - near} to ${after}`;
 }
 
-/** The work a worker is on, or has reported: tasks of the projects, never the household's or anything marked private. */
-export function onAir(task: Task): boolean {
-	return areaOf(task.file) === "projects" && task.protected !== true && !task.tags.some((t) => t.toLowerCase() === "private") && (task.agent !== undefined || task.sessions.length > 0);
-}
+/** Projects about the household's own affairs, wherever they are kept. */
+const PERSONAL = /(^|\/)(finances?|money|tax(es)?|health|medical|legal|family|journal|diary)(\/|\.org$)/i;
+/** Work that may be named aloud: a project's, never the household's or anything marked private. */
+const open = (task: Task) => areaOf(task.file) === "projects" && !PERSONAL.test(task.file) && task.protected !== true && !task.tags.some((t) => t.toLowerCase() === "private");
+/** The work a worker is on, or has reported. */
+export const onAir = (task: Task): boolean => open(task) && (task.agent !== undefined || task.sessions.length > 0);
 /** The checklist under a task's own Checklist heading. */
 export function boxesOf(text: string): Box[] {
 	const list = /^\*+ Checklist[ \t]*\n([\s\S]*?)(?=^\*+ |$(?![\s\S]))/m.exec(text)?.[1] ?? "";
@@ -174,7 +176,7 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[] }> = {
 		about: "what is still planned for today",
 		look({ agenda }) {
 			const today = agenda.days.find((d) => d.date === agenda.today)?.entries ?? [];
-			const left = [...new Set(today.filter((e) => e.type === "scheduled" || e.type === "deadline").map((e) => e.task))].map((k) => agenda.tasks[k]).filter((t): t is Task => t !== undefined && t.state === "TODO" && areaOf(t.file) === "projects" && t.protected !== true && !t.tags.includes("private"));
+			const left = [...new Set(today.filter((e) => e.type === "scheduled" || e.type === "deadline").map((e) => e.task))].map((k) => agenda.tasks[k]).filter((t): t is Task => t !== undefined && t.state === "TODO" && open(t));
 			return left.length === 0 ? [] : [`${cap(count(left.length, "thing is", "things are"))} on the plan for today.`, `One of them: ${left[0]!.title}.`];
 		},
 	},
