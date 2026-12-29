@@ -903,7 +903,9 @@ test("overdue progress resumes once after restart and keeps its original expiry"
 		await new Promise((resolve) => setTimeout(resolve, 2_500));
 		daemon = await openTestDaemon({ ...tmp, faux, extensions });
 		const reports = async () => (await daemon.root.context(BG)).entries.filter((e) => (e.data as { source?: string })?.source === "follow");
-		await until(async () => ((await live()).state.checkpoint as { checks: number }).checks >= 1 && !(await daemon.status()).busy);
+		// The check is saved a moment before its update reaches her conversation, so one that is due is waited for by itself,
+		// and an expired one is given a few checks in which to turn up wrongly.
+		await until(async () => ((await live()).state.checkpoint as { checks: number }).checks >= (expired ? 3 : 1) && (expired || (await reports()).length > 0) && !(await daemon.status()).busy);
 		assert.equal((await reports()).length, expired ? 0 : 1, "no catch-up flood or expired progress update");
 		const saved = await live();
 		await daemon.close();
