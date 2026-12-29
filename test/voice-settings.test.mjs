@@ -294,6 +294,7 @@ Item {
       loader.active = true;
       const talk = loader.item, at = () => talk.report(), top = () => talk.where(at().spot).row[1];
       tryCompare(talk, "first", 0);
+      tryVerify(() => at().end > 0 && at().y === at().end, 5000, "at rest, live");
       wheel(120);
       tryVerify(() => !at().atFoot && Math.abs(at().y - at().last) < 1.5);
       wait(900);
@@ -335,6 +336,8 @@ Item {
       loader.active = true;
       const talk = loader.item, at = () => talk.report(), words = () => at().subtitle?.words ?? "";
       tryCompare(talk, "first", 0);
+      // A turn of the wheel is lost on a page still coming to rest, as it is on a slow machine.
+      tryVerify(() => at().end > 0 && at().y === at().end, 5000, "at rest, live");
       wheel(120);
       tryVerify(() => !at().atFoot);
       wait(900);
