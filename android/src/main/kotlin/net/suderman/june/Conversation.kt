@@ -353,6 +353,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val answering = reading && Flags.answering
     val searches = onDays && !answering
     LaunchedEffect(reading) { Flags.answering = false }
+    // The row of what is being answered opens and closes, rather than being there at once.
+    val chips = remember { androidx.compose.animation.core.MutableTransitionState(Flags.list.isNotEmpty()) }
+    chips.targetState = Flags.list.isNotEmpty()
     val dayAt = if (reading) living.at else ""
     var juneQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
@@ -997,7 +1000,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 Text("✕", fontSize = 15.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 8.dp))
                             } else Text("+ add screen from ${offered.app}", fontSize = 13.sp, color = palette.muted, modifier = Modifier.padding(horizontal = 4.dp))
                         }
-                        if (Flags.list.isNotEmpty()) FlagChips(palette, Modifier.padding(top = 8.dp))
+                        androidx.compose.animation.AnimatedVisibility(
+                            chips, enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(180)) + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(180)) + androidx.compose.animation.fadeOut(),
+                        ) { FlagChips(palette, Modifier.padding(top = 8.dp)) }
                         if (waiting.isNotEmpty()) AttachedChips(waiting, palette, Modifier.fillMaxWidth().padding(top = 8.dp), dictation.stage == Dictating.Stage.Idle) { Outbox.remove(it) }
                     }
                     // With no words the microphone has Send's place in the bar, so what is attached is sent from here.
@@ -1214,7 +1220,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             },
                     ) {
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
-                        if (chatWeight > 0.001f && (offered != null || Flags.list.isNotEmpty() || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
+                        if (chatWeight > 0.001f && (offered != null || chips.currentState || chips.targetState || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
                             Box(
                                 Modifier.fillMaxWidth()
                                     .clipToBounds()

@@ -6,6 +6,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -156,6 +157,9 @@ private class Step(spec: JSONObject) {
     private val curve = spec.optJSONArray("curve")?.let { c -> FloatArray(c.length()) { c.getDouble(it).toFloat() } } ?: FloatArray(0)
     private val every = spec.optDouble("every", 0.0).toFloat()
     val moves get() = curve.isNotEmpty() && every > 0
+    /** What her mouth does all the while, a level a frame, twelve a second. */
+    private val says = spec.optJSONArray("says")?.let { c -> IntArray(c.length()) { c.getInt(it) } } ?: IntArray(0)
+    fun says(into: Float): Int? = if (says.isEmpty()) null else says[(into.coerceAtLeast(0f) * 12).toInt() % says.size]
     fun move(kind: Int, time: Float): Float {
         val at = time / every % 1f * 32
         val i = at.toInt().coerceIn(0, 31)
@@ -323,7 +327,7 @@ private class Acting {
         eyes = lids.firstOrNull()?.first?.let { if (it == "swap") "shut" else it } ?: ""
         // A routine may keep them half or wholly shut.
         if (gag.isNotEmpty() && pending == null) steps.getOrNull(step)?.eyes?.takeIf { it.isNotEmpty() }?.let { eyes = it }
-        mouth = if (pending == null) level else 0
+        mouth = if (pending != null) 0 else (if (gag.isNotEmpty()) steps.getOrNull(step)?.let { it.says(time - (stepAt - it.seconds - it.hidden)) } else null) ?: level
         glow += (shine - glow) * minOf(1f, dt * 14)
         // A phone too busy to draw every step still gets there on time.
         val steps = max(2, kotlin.math.ceil(dt / 0.02f).toInt())
@@ -1025,7 +1029,21 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         hold.toDay = { date -> val id = if (past != null) null else ids.firstOrNull { rows[it]?.optString("date") == date }; if (id != null) { whole(); goingTo = id }; id != null }
         hold.land = { id -> (past == null && id in ids).also { if (it) { whole(); land(id) } } }
     }
+    held.rest = { if (landscape) null else reader.rest }
     LaunchedEffect(reader.atFoot) { if (reader.atFoot) held.choose("") }
+    LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) held.choose("") }
+    // The bars under the page grew, for what is being answered: the message marked stays over them, as does the last line.
+    var foot by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reader.rest) {
+        val grew = reader.rest < foot
+        if (grew && !landscape && !reader.atFoot && !(band && reader.raised) && !reader.held) {
+            val line = list.layoutInfo.visibleItemsInfo.filter { Flags.has(it.key.toString()) }.map { it.offset + it.size }.filter { it <= foot + reader.give }.maxOrNull() ?: 0
+            val last = if (reader.top != Int.MAX_VALUE && reader.top <= foot + reader.give) reader.top else 0
+            val over = maxOf(line, last) - reader.rest
+            if (over > 0) reader.place { list.scrollBy(over.toFloat()) }
+        }
+        foot = reader.rest
+    }
     // The visits, for back and forward: each time a key, a time or the counter takes the tape somewhere. Live is none.
     val visits = scene?.optInt("visits") ?: 0
     LaunchedEffect(stage, visits) { if (visits > 0) hold.visited(scene?.optString("visit").orEmpty(), true, past?.date) }
@@ -1119,8 +1137,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
         }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
-        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
+        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }
@@ -1244,6 +1262,9 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     }
 }
 
+/** Whether her sheet, UP dp high, is at the top of a page TALL dp high, where letting go of it goes live. */
+internal fun tops(up: Float, tall: Float) = up > tall - 16f
+
 /** Pulled this many times `give`, June's place snaps away. */
 internal const val SNAPS = 4f
 /** How far June's place comes for a pull of PULLED px: six tenths of it at first, then ever less (StageScroll.qml stretch). */
@@ -1288,11 +1309,13 @@ private fun Page(
         val today by androidx.compose.runtime.rememberUpdatedState(present)
         LaunchedEffect(reader.rising) {
             if (!reader.rising) return@LaunchedEffect
-            if (moving) delay(250)
-            reached()
-            // Another day's page gives way to today's first.
-            kotlinx.coroutines.withTimeoutOrNull(3000) { snapshotFlow { today && reader.atFoot }.first { it } }
-            reader.rising = false
+            // However this ends, the sheet can be taken hold of again.
+            try {
+                if (moving) delay(250)
+                reached()
+                // Another day's page gives way to today's first.
+                kotlinx.coroutines.withTimeoutOrNull(3000) { snapshotFlow { today && reader.atFoot }.first { it } }
+            } finally { reader.rising = false }
         }
         val snaps by androidx.compose.runtime.rememberUpdatedState(snap)
         val stays by androidx.compose.runtime.rememberUpdatedState(here)
@@ -1323,6 +1346,8 @@ private fun Page(
             // Folded, the keys stand on the page itself, with nothing drawn round them. The corners are the raised picture's.
             val corner = (14f * ((up - DeckHeight.value) / 60f).coerceIn(0f, 1f)).dp
             val round = RoundedCornerShape(topStart = corner, topEnd = corner)
+            // Gone from under a hand, it keeps nothing of the pull.
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { pulled = 0f } }
             Box(
                 Modifier.align(Alignment.TopStart).offset(0.dp, (tall - up).dp).fillMaxWidth().height(maxOf(stands, up).dp).clip(round).background(palette.page)
                     // What is done on the sheet stays on it, not on the lines behind.
@@ -1330,14 +1355,17 @@ private fun Page(
                     .draggable(
                         rememberDraggableState { d ->
                             if (!reader.rising) {
-                                pulled += d / density.density
-                                if (goal - pulled > most) { reader.rising = true; pulled = 0f; tick() }
+                                val was = tops(goal - pulled, tall)
+                                pulled = (pulled + d / density.density).coerceAtLeast(goal - tall)
+                                if (tops(goal - pulled, tall) != was) tick()
                             }
                         }, androidx.compose.foundation.gestures.Orientation.Vertical,
                         onDragStarted = { hold() },
                         onDragStopped = { v ->
                             val at = goal - pulled
                             if (reader.rising) Unit
+                            // Let go at the very top, and only there, it goes on to June live (Jon, 2026-12-29).
+                            else if (tops(at, tall)) reader.rising = true
                             // Only a hard throw, or all but the keys gone, folds it.
                             else if (reader.raised) { if (at < DeckHeight.value + 60 || v > 1400 * density.density) reader.raised = false else reader.size = at.coerceIn(least, most) }
                             else if (pulled < -40 || v < -900) { if (at >= least) reader.size = at.coerceIn(least, most); reader.raised = true; reader.following = true }
@@ -1351,7 +1379,7 @@ private fun Page(
                         // Drawn higher than she was laid out for, she grows with it.
                         transformOrigin = TransformOrigin(0.5f, 0f); scaleX = maxOf(1f, up / stands); scaleY = scaleX
                     })
-                    Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(36.dp, 4.dp).background(Color.White.copy(alpha = 0.75f), RoundedCornerShape(2.dp)))
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(36.dp, 4.dp).background(if (pulled != 0f && tops(up, tall)) palette.accent else Color.White.copy(alpha = 0.75f), RoundedCornerShape(2.dp)))
                 }
             }
         }
@@ -1481,25 +1509,28 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
         val hold = if (held.selecting == id) Modifier else Modifier.pointerInput(id) {
             detectTapGestures(onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) }, onTap = { if (Flags.answering && flag != null && held.chosen.isEmpty()) Flags.toggle(flag) else held.choose("") })
         }.semantics { onLongClick("What to do with this message") { held.choose(id); true } }
-        Row(Modifier.fillMaxWidth().then(hold).then(if (flagged) Modifier.border(3.dp, palette.accent, RoundedCornerShape(16.dp)) else if (lit) Modifier.border(3.dp, palette.noteLine, RoundedCornerShape(16.dp)) else Modifier), horizontalArrangement = if (his) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+        Row(Modifier.fillMaxWidth().then(hold), horizontalArrangement = if (his) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
             if (his) Time(row, link, palette, replays, marked)
-            if (his && flagged) Icon(FlagIcon, "Marked to answer", Modifier.padding(end = 6.dp, bottom = 10.dp).size(18.dp), tint = palette.accent)
             val selects = held.selecting == id
             val artifact = row.optJSONObject("artifact")
+            // One outline, its own: his picked message, one marked to be answered, or the one just gone to.
+            val picked = held.chosen == id
+            val edge = if (picked) palette.pageInk else if (flagged) palette.accent else if (lit) palette.noteLine else null
+            Box(Modifier.weight(1f, fill = false)) {
             when {
-                artifact != null -> Box(Modifier.weight(1f, fill = false).widthIn(max = most.dp).heightIn(max = 300.dp)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth()) }
+                artifact != null -> Box(Modifier.widthIn(max = most.dp).heightIn(max = 300.dp).then(if (edge != null) Modifier.border(2.5.dp, edge, RoundedCornerShape(8.dp)) else Modifier)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth()) }
                 who == "clanker" -> Row(
-                    Modifier.weight(1f, fill = false).then(if (selects) Modifier else Modifier.combinedClickable(
+                    (if (selects) Modifier else Modifier.combinedClickable(
                         remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Open its task", onLongClickLabel = "What to do with this message",
                         onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) },
-                    ) { if (Flags.answering && flag != null && held.chosen.isEmpty()) return@combinedClickable Flags.toggle(flag); held.choose(""); row.optJSONObject("report")?.let(held.task) }), verticalAlignment = Alignment.Bottom,
+                    ) { if (Flags.answering && flag != null && held.chosen.isEmpty()) return@combinedClickable Flags.toggle(flag); held.choose(""); row.optJSONObject("report")?.let(held.task) }).then(if (edge != null && !flagged) Modifier.border(2.5.dp, edge, RoundedCornerShape(8.dp)) else Modifier), verticalAlignment = Alignment.Bottom,
                 ) {
                     Clanker(row.getJSONObject("crew"), 40f, false, avatar, palette)
                     Printed(text, row.getJSONObject("crew").getJSONObject("look"), decisions, selects, Modifier.padding(start = 2.dp).weight(1f, fill = false))
                 }
                 else -> Column(
-                    Modifier.weight(1f, fill = false).widthIn(max = most.dp).background(if (his) palette.noteFill else palette.balloon, RoundedCornerShape(16.dp))
-                        .border(if (his) 1.5.dp else 2.5.dp, if (his) palette.noteLine else palette.balloonLine, RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 10.dp),
+                    Modifier.widthIn(max = most.dp).background(if (his) palette.noteFill else palette.balloon, RoundedCornerShape(16.dp))
+                        .border(if (his) (if (edge != null) 2.5.dp else 1.5.dp) else 2.5.dp, edge ?: if (his) palette.noteLine else palette.balloonLine, RoundedCornerShape(16.dp)).padding(horizontal = 15.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // What this answers: a line of each, which goes to where it was said.
@@ -1522,20 +1553,70 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
                     row.optJSONArray("files")?.let { Files(it, palette) }
                 }
             }
-            if (!his && flagged) Icon(FlagIcon, "Marked to answer", Modifier.padding(start = 6.dp, bottom = 10.dp).size(18.dp), tint = palette.accent)
+            Pennant(flagged, palette, Modifier.align(if (his) Alignment.TopStart else Alignment.TopEnd).offset(x = if (his) (-9).dp else 9.dp, y = (-9).dp))
+            if (picked) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                Options(his, held, palette, buildList {
+                    if (flag != null) add(Option(if (flagged) "Unmark" else "Answer", FlagIcon) { Flags.toggle(flag) })
+                    add(Option("Replay", PlayIcon) { held.replay(id) })
+                    if (text.isNotEmpty()) {
+                        add(Option("Copy", CopyIcon) { context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("June", text)) })
+                        add(Option("Select", SelectIcon) { held.selecting = id })
+                    }
+                })
+            }
+            }
             if (!his) Time(row, link, palette, replays, marked)
         }
-        if (held.chosen == id) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, if (his) Alignment.End else Alignment.Start)) {
-            if (flag != null) Key(if (flagged) "Unmark" else "Answer", strong = true, palette) { held.choose(""); Flags.toggle(flag) }
-            Key("▶ Replay", strong = false, palette) { held.choose(""); held.replay(id) }
-            if (text.isNotEmpty()) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                Key("Copy", strong = false, palette) { held.choose(""); context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("June", text)) }
-                Key("Select text", strong = false, palette) { held.choose(""); held.selecting = id }
+    }
+}
+
+/** The flag on the corner of a message marked to be answered. It lies over the edge, so marking moves nothing. */
+@Composable
+private fun Pennant(on: Boolean, palette: Style.Palette, modifier: Modifier) {
+    val up by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 700f), label = "pennant")
+    if (up > 0.01f) Box(modifier.graphicsLayer { scaleX = up; scaleY = up }.size(24.dp).background(palette.page, androidx.compose.foundation.shape.CircleShape).padding(2.dp).background(palette.accent, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Icon(FlagIcon, "Marked to answer", Modifier.size(12.dp), tint = Color.White)
+    }
+}
+
+private class Option(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val act: () -> Unit)
+
+/**
+ * What to do with the message picked out, in one strip floating by it (Jon, 2026-12-29): over it, or under it where there is
+ * no room, always within the part of the page that shows, and nothing on the page moves for it. A tap elsewhere, Back or a
+ * scroll puts it away.
+ */
+@Composable
+private fun Options(his: Boolean, held: Picked, palette: Style.Palette, options: List<Option>) {
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val place = remember(his, held) { object : androidx.compose.ui.window.PopupPositionProvider {
+        override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: IntSize): IntOffset =
+            IntOffset((if (his) anchorBounds.right - popupContentSize.width else anchorBounds.left).coerceIn(0, maxOf(0, windowSize.width - popupContentSize.width)), beside(anchorBounds.top, anchorBounds.bottom, popupContentSize.height, held.top, held.foot, gap))
+    } }
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween(130)) }
+    val shape = RoundedCornerShape(14.dp)
+    // It takes that tap itself, so nothing under it is pressed.
+    androidx.compose.ui.window.Popup(place, onDismissRequest = { held.choose("") }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        Row(
+            Modifier.graphicsLayer { alpha = shown.value; val v = 0.92f + 0.08f * shown.value; scaleX = v; scaleY = v; transformOrigin = TransformOrigin(if (his) 1f else 0f, 1f) }
+                .background(palette.surface, shape).border(2.dp, palette.line, shape).padding(4.dp),
+        ) {
+            for ((i, option) in options.withIndex()) Column(
+                Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { held.choose(""); option.act() }.width(66.dp).padding(top = 9.dp, bottom = 7.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(option.icon, null, Modifier.size(20.dp), tint = if (i == 0 && option.icon === FlagIcon) palette.accent else palette.surfaceInk)
+                Text(option.label, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.surfaceInk), maxLines = 1)
             }
         }
     }
 }
+
+/** Where a strip HIGH tall goes by a message from TOP to BOTTOM, within FROM and TO: over it, else under it, else as low as it can over a message taller than both. */
+internal fun beside(top: Int, bottom: Int, high: Int, from: Int, to: Int, gap: Int): Int =
+    if (top - gap - high >= from) minOf(top - gap - high, to - gap - high) else if (bottom + gap + high <= to) maxOf(bottom + gap, from) else maxOf(from, to - gap - high)
 
 /** The message a long press picked out, with its actions under it, and the one whose words are being selected. REPLAY starts at one, TASK opens a report's, and QUOTED goes to what one of his answers. */
 private class Picked(val replay: (String) -> Unit, val task: (JSONObject) -> Unit, val quoted: (JSONObject) -> Unit) {
@@ -1543,6 +1624,12 @@ private class Picked(val replay: (String) -> Unit, val task: (JSONObject) -> Uni
         private set
     var selecting by mutableStateOf("")
     fun choose(id: String) { chosen = id; selecting = "" }
+    /** The part of the page that shows, down the window, and what lies over its foot. */
+    var top = 0
+    private var end = 0
+    var rest: () -> Int? = { null }
+    val foot get() = rest()?.let { top + it } ?: end
+    fun shows(page: androidx.compose.ui.geometry.Rect) { top = page.top.toInt(); end = page.bottom.toInt() }
 }
 
 /** Words to select while ON: a long press on a message is otherwise for the message. */

@@ -221,6 +221,8 @@ internal fun TerminalPage(
     LaunchedEffect(stream) { stream.onLeave = { view.hideKeyboard(); view.clearFocus(); link.leaveTerminal() } }
     var grid by remember(target) { mutableIntStateOf(0) }
     var zoomingSp by remember(target) { mutableStateOf<Float?>(null) }
+    // Scrolled back into what was said, where the ready answers would only be in the way (Jon, 2026-12-29).
+    var back by remember(target) { mutableStateOf(false) }
     LaunchedEffect(termColors) {
         if (view.setColors(termColors) && active && state is TerminalStream.State.Attached) {
             stream.stop()
@@ -234,6 +236,7 @@ internal fun TerminalPage(
         view.onGrid = { c, r, _, _ -> grid = c * 10_000 + r }
         view.onFontSize = { sp -> Terminals.setFontSize(context, sp) }
         view.onZooming = { sp -> zoomingSp = sp }
+        view.onBack = { away -> back = away }
         onDispose {
             stream.release()
             view.release()
@@ -655,8 +658,8 @@ internal fun TerminalPage(
                 framed = framed,
                 onFocusChange = { composing = it },
                 // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
-                suggestion = if (editor || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
-                offers = if (editor || here?.worker?.optString("status") == "working") emptyList() else here?.worker?.optJSONArray("suggestions").strings(),
+                suggestion = if (editor || back || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
+                offers = if (editor || back || here?.worker?.optString("status") == "working") emptyList() else here?.worker?.optJSONArray("suggestions").strings(),
                 dictating = dictation?.takeIf { here?.worker != null || it.stage != Dictating.Stage.Idle },
                 onRecord = {
                     here?.worker?.let { to -> dictation?.start { words, done -> ClankerWords.say(context, to.optString("host"), to.optString("terminal"), to.optString("agent"), words) { why -> done(why?.let(::IllegalStateException)) } } }
@@ -1067,7 +1070,7 @@ private val SaveIcon by lazy { iconOf("Save", "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1
 private val PasteIcon by lazy { iconOf("Paste", "M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z") }
 
 /** Double-sheet icon for copying the terminal's text. */
-private val CopyIcon by lazy { iconOf("CopyAll", "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z") }
+internal val CopyIcon by lazy { iconOf("CopyAll", "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z") }
 
 /** Frame-fit icon for resetting pinch-to-zoom font size back to default. */
 private val ResetZoomIcon by lazy { iconOf("ResetZoom", "M17 4h3c1.1 0 2 .9 2 2v2h-2V6h-3V4zM4 8V6h3V4H4c-1.1 0-2 .9-2 2v2h2zm16 8v2h-3v2h3c1.1 0 2-.9 2-2v-2h-2zM7 18H4v-2H2v2c0 1.1.9 2 2 2h3v-2zM18 8H6v8h12V8z") }

@@ -219,8 +219,14 @@ internal fun ComposeBar(
         runCatching { focus.requestFocus() }
         keyboard?.show()
     }
-    if (offered && offers.isNotEmpty()) Offers(offers, palette, ink, action, { putAway = first; onSendSuggestion?.invoke(it) }, edit) { putAway = first }
-    else if (offered) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // They slide open and shut, still to be seen while they go.
+    var stood by remember { mutableStateOf(offers) }
+    if (offers.isNotEmpty()) androidx.compose.runtime.SideEffect { stood = offers }
+    androidx.compose.animation.AnimatedVisibility(
+        offered && offers.isNotEmpty(), enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeOut(),
+    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { putAway = first; onSendSuggestion?.invoke(it) }, edit) { putAway = first } }
+    if (offered && offers.isEmpty()) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
                 .weight(1f)
@@ -596,6 +602,8 @@ private fun composeIcon(name: String, path: String): ImageVector =
 
 private val PlusIcon by lazy { composeIcon("Plus", "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
 internal val FlagIcon by lazy { composeIcon("Flag", "M5 3H7.5V21.5H5Z M9 4H21L17.5 8.75L21 13.5H9Z") }
+internal val PlayIcon by lazy { composeIcon("Replay", "M7 4.5V19.5L19.5 12Z") }
+internal val SelectIcon by lazy { composeIcon("Select text", "M5 4H19V7.5H17V6H13V18H15.5V20H8.5V18H11V6H7V7.5H5Z") }
 internal val ChipCross by lazy { composeIcon("Remove", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
 private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z") }
 private val MicrophoneIcon by lazy {

@@ -92,9 +92,13 @@ internal object Flags {
 @Composable
 internal fun FlagChips(palette: Style.Palette, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
+    // They stay to be seen while their row closes.
+    var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Flags.list) }
+    if (Flags.list.isNotEmpty()) androidx.compose.runtime.SideEffect { shown = Flags.list }
+    val flags = Flags.list.ifEmpty { shown }
     androidx.compose.runtime.LaunchedEffect(Flags.list.size) { scroll.animateScrollTo(scroll.maxValue) }
     Row(modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (flag in Flags.list) androidx.compose.runtime.key(flag.id) {
+        for (flag in flags) androidx.compose.runtime.key(flag.id) {
             Row(
                 Modifier.height(40.dp).clip(RoundedCornerShape(8.dp)).background(palette.noteFill).border(1.5.dp, palette.noteLine, RoundedCornerShape(8.dp))
                     .clickable(onClickLabel = "Stop answering this", role = Role.Button) { Flags.toggle(flag) }.padding(horizontal = 10.dp),
@@ -103,7 +107,7 @@ internal fun FlagChips(palette: Style.Palette, modifier: Modifier = Modifier) {
                 Icon(FlagIcon, null, Modifier.size(14.dp), tint = palette.accent)
                 Text(
                     buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(flag.name) }; append(" " + flag.text.take(120)) },
-                    Modifier.widthIn(max = if (Flags.list.size == 1) 280.dp else 190.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Modifier.widthIn(max = if (flags.size == 1) 280.dp else 190.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontFamily = Style.caption, fontSize = 14.sp, color = palette.noteInk),
                 )
                 Icon(ChipCross, null, Modifier.size(15.dp), tint = palette.noteLine)

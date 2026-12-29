@@ -85,6 +85,17 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     var onModifiersUsed: () -> Unit = {}
     /** A tap, before the view takes the keyboard: the page lets go of its compose box. */
     var onTap: () -> Unit = {}
+
+    /** Whether the newest lines are away under what a finger has scrolled back to. */
+    var onBack: (Boolean) -> Unit = {}
+
+    /** Rows scrolled back, as fingers have gone: a program that scrolls itself never says where it is. */
+    private var back = 0
+    private fun back(rows: Int) {
+        val was = back > 2
+        back = rows.coerceIn(0, 12 * maxOf(this.rows, 1))
+        if (back > 2 != was) onBack(back > 2)
+    }
     /** A long press: the page offers copying and pasting. */
     var onLongPress: () -> Unit = {}
     /**
@@ -544,6 +555,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         val rowsMoved = floor(abs(scrollRemainder)).toInt() * if (scrollRemainder < 0) -1 else 1
         if (rowsMoved == 0) return
         scrollRemainder -= rowsMoved
+        back(back + rowsMoved)
         // A finger moving down shows older lines, as a wheel turned up does.
         val col = ((x - paddingLeft - offsetX) / cellWidth).toInt().coerceIn(0, maxOf(cols - 1, 0))
         val row = ((y - paddingTop) / cellHeight).toInt().coerceIn(0, maxOf(rows - 1, 0))
@@ -712,6 +724,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
             TerminalBridge.nativeScroll(handle, 0)
             TerminalBridge.nativeKey(handle, key, all, text, unshifted)
         }
+        back(0)
         if (ctrl || alt) { ctrl = false; alt = false; onModifiersUsed() }
         if (bytes.isNotEmpty()) onInput(bytes, false)
     }
@@ -723,6 +736,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         if (text.length > 1 && '\n' in text) return paste(text.toString())
         if (!ctrl && !alt && '\n' !in text) {
             synchronized(lock) { if (handle != 0L) TerminalBridge.nativeScroll(handle, 0) }
+            back(0)
             onInput(text.toString().toByteArray(Charsets.UTF_8), false)
             return
         }

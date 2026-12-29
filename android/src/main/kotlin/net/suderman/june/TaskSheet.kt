@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -773,6 +774,8 @@ internal fun TaskSheet(
     }
     val keyboard = WindowInsets.isImeVisible
     val writing by androidx.compose.runtime.rememberUpdatedState(composing && keyboard)
+    // The ready answers stand over the reply only while the newest words are in sight (Jon, 2026-12-29).
+    var newestShows by remember(slot) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(key, foreground) { if (foreground) runCatching { focus.requestFocus() } }
 
@@ -854,9 +857,9 @@ internal fun TaskSheet(
                         }
                     },
                     // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
-                    suggestion = if (toSession && !listener!!.optBoolean("working")) listener.optString("suggestion") else "",
+                    suggestion = if (toSession && newestShows && !listener!!.optBoolean("working")) listener.optString("suggestion") else "",
                     sendSuggestion = if (toSession) { text -> sayToSession(text) } else null,
-                    answers = if (toSession && !listener!!.optBoolean("working")) listener.optJSONArray("suggestions").strings() else emptyList(),
+                    answers = if (toSession && newestShows && !listener!!.optBoolean("working")) listener.optJSONArray("suggestions").strings() else emptyList(),
                     dictating = dictation,
                     record = {
                         // To a live session at once, wherever the page is by then; otherwise into the box, since sending it there resumes the task.
@@ -1123,7 +1126,7 @@ internal fun TaskSheet(
                         shown == "task" -> TaskView(page, d, taskList, key, revision, readOnly || locked, actions, edit, opened, { opened = it }) { name, value -> copy(context, name, value) }
                         // A passage selected in an agent's words goes into the reply as a quote (QuotableSelection).
                         else -> androidx.compose.runtime.CompositionLocalProvider(LocalQuote provides if (readOnly) null else { passage: String -> onReply(quoteReply(reply, passage)); Unit }) {
-                            DialogView(page, d, dialogList, colours, actions.open, foreground && view == "dialog", { writing }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
+                            DialogView(page, d, dialogList, colours, actions.open, foreground && view == "dialog", { writing }, { newestShows = it }, toNewest && (page != null || pageNote == "unsupported"), sessionView) { toNewest = false }
                         }
                     }
                 }
@@ -1481,7 +1484,7 @@ private fun SessionList(links: List<JSONObject>, open: (String) -> Unit) {
  * the heading's text (an older June), the boards' Dialog entries stand in, without notices.
  */
 @Composable
-private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, showing: Boolean, writing: () -> Boolean, toNewest: Boolean, sv: SessionView?, arrived: () -> Unit) {
+private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, colours: Colours, open: (String) -> Unit, showing: Boolean, writing: () -> Boolean, newest: (Boolean) -> Unit, toNewest: Boolean, sv: SessionView?, arrived: () -> Unit) {
     val p = LocalPalette.current
     // A boards' entry as a message: the same words without notices or grouping.
     val stand = { e: JSONObject ->
@@ -1598,11 +1601,23 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     }
     // The keyboard coming up under a reader at the newest words keeps those in view.
     var atEnd by remember(list) { mutableStateOf(false) }
+    var near by remember(list) { mutableStateOf(false) }
     LaunchedEffect(list) { androidx.compose.runtime.snapshotFlow { list.isScrollInProgress }.collect { if (!it) atEnd = !list.canScrollForward } }
     LaunchedEffect(list) {
         androidx.compose.runtime.snapshotFlow { list.layoutInfo.viewportSize.height }.collect {
             if (atEnd && writing() && !list.isScrollInProgress) list.scrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            else if (atEnd && near && !list.isScrollInProgress) list.scrollBy(10_000f)
         }
+    }
+    // Leaving the end takes further than reaching it: the answers going makes the page longer, which must not bring them back.
+    val slack = with(androidx.compose.ui.platform.LocalDensity.current) { 280.dp.toPx() }
+    LaunchedEffect(list) {
+        androidx.compose.runtime.snapshotFlow {
+            val at = list.layoutInfo
+            val last = at.visibleItemsInfo.lastOrNull()
+            val left = if (last == null || last.index < at.totalItemsCount - 1) Float.MAX_VALUE else (last.offset + last.size - at.viewportEndOffset).toFloat()
+            if (!list.canScrollForward) true else if (left > slack) false else null
+        }.collect { if (it != null && it != near) { near = it; newest(it) } }
     }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         // Each item's own key (heading.mjs gives every one); a repeat, which would crash the list, gets a suffix.
