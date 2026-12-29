@@ -80,6 +80,7 @@ private class Errand(val spec: JSONObject) {
     private val rate = spec.getDouble("rate").toFloat()
     val seconds = spec.getDouble("seconds").toFloat()
     val crash = spec.optDouble("crash", -1.0).toFloat()
+    val cues = spec.optJSONArray("cues").cues()
     val actors = spec.getJSONArray("actors").let { list -> List(list.length()) { Actor(list.getJSONObject(it), rate) } }
     val props = spec.getJSONArray("props").let { list -> List(list.length()) { Prop(list.getJSONObject(it), rate) } }
 }
@@ -89,13 +90,14 @@ private class Errand(val spec: JSONObject) {
  * works out the next errand (android/js/living.mjs `floor`). It draws only while one of them is about.
  */
 @Composable
-internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, onCrash: () -> Unit, modifier: Modifier) {
+internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, onCrash: () -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
     var errand by remember { mutableStateOf<Errand?>(null) }
     var time by remember { mutableFloatStateOf(0f) }
     var tall by remember { mutableFloatStateOf(0f) }
     val art = remember(artVersion) { mutableStateMapOf<String, ImageBitmap>() }
     val crash by rememberUpdatedState(onCrash)
     val next by rememberUpdatedState(ask)
+    val sound by rememberUpdatedState(onSound)
     LaunchedEffect(crew, on, artVersion) {
         errand = null
         if (!on || crew == "[]") return@LaunchedEffect
@@ -114,9 +116,11 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             time = 0f; errand = now
             var was = 0L
             var crashed = now.crash < 0
+            var cues = now.cues
             while (time < now.seconds) {
                 delay(30)
                 withFrameNanos { at -> time += if (was == 0L) 0.03f else ((at - was) / 1e9f).coerceIn(0f, 0.2f); was = at }
+                while (cues.isNotEmpty() && time >= cues.first().second) { sound(cues.first().first); cues = cues.drop(1) }
                 if (!crashed && time >= now.crash) { crashed = true; crash() }
             }
             errand = null
@@ -182,6 +186,8 @@ internal class Sign(spec: JSONObject) {
         val line = spec.optDouble("line", 0.0).toFloat()
     }
     val name: String = spec.getString("name")
+    /** What it sounds like, "" for nothing (desktop/sounds.mjs). */
+    val sound: String = spec.optString("sound")
     val moves: String = spec.getString("moves")
     val balloon: Path = PathParser().parsePathString(spec.getString("balloon")).toPath()
     val parts = spec.getJSONArray("parts").let { list -> List(list.length()) { Part(list.getJSONObject(it)) } }

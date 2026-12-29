@@ -113,6 +113,11 @@ fun JunePage(link: Link, decisions: Decisions, palette: Style.Palette, tab: Stri
                             }
                             LensSwitch(listOf("off", "on"), if (StyleChoice.living) 1 else 0) { i -> StyleChoice.live(context, i == 1) }
                         }
+                        if (!p.console && StyleChoice.living) Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("sounds", style = p.type.row.copy(color = p.pageInk))
+                            LensSwitch(StyleChoice.Sounds, StyleChoice.Sounds.indexOf(StyleChoice.sounds)) { i -> StyleChoice.sound(context, StyleChoice.Sounds[i]) }
+                            Text(when (StyleChoice.sounds) { "off" -> "Nothing but voices."; "answers" -> "What comes of something you do: a poke, sending, a slide."; else -> "June about the house and the clankers too." }, style = p.type.meta.copy(color = p.muted))
+                        }
                     }
                 }
             }

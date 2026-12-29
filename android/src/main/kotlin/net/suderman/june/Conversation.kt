@@ -101,6 +101,10 @@ object StyleChoice {
     /** The living comic in the strip's place, a trial: off unless turned on in Settings. */
     var living by mutableStateOf(false)
         private set
+    /** How much sounds in it (desktop/sounds.mjs LEVELS): nothing, what comes of something the user does, or June's idling and the clankers too. */
+    val Sounds = listOf("off", "answers", "everything")
+    var sounds by mutableStateOf("answers")
+        private set
     private var loaded = false
 
     fun load(context: android.content.Context) {
@@ -110,11 +114,17 @@ object StyleChoice {
         console = prefs.getBoolean("console", false)
         scheme = prefs.getString("scheme", "") ?: ""
         living = prefs.getBoolean("living", false)
+        sounds = prefs.getString("sounds", null)?.takeIf { it in Sounds } ?: "answers"
     }
 
     fun set(context: android.content.Context, on: Boolean) {
         console = on
         context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putBoolean("console", on).apply()
+    }
+
+    fun sound(context: android.content.Context, level: String) {
+        sounds = level
+        context.getSharedPreferences("look", android.content.Context.MODE_PRIVATE).edit().putString("sounds", level).apply()
     }
 
     fun live(context: android.content.Context, on: Boolean) {

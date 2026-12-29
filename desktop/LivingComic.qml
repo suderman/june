@@ -64,6 +64,9 @@ Item {
     if (!item.expression) return "idle-attentive";
     return Compose.choosePose(shell.poses, { expression: item.expression }, "", item.id)?.id ?? "idle-attentive";
   }
+  // Whether it is on the screen in front of someone, not only shown: a window on another workspace makes no sound.
+  property bool insight: true
+  Connections { target: comic.shell; function onSubmitted() { scroll.item?.effect("send", true); } }
   readonly property var marksArt: shell.poses.length > 0 ? shell.poses[0].faceMarks ?? ({}) : ({})
 
   // The moment the room shows: when the line of a replay was said (Jon, 2026-12-28), noon of a day opened alone, or now.
@@ -150,6 +153,9 @@ Item {
       flagged: { const on = {}; for (const f of comic.shell.flags) on[f.id] = true; return on; }
       onFlag: beat => comic.shell.flag(beat, "")
       onQuote: (beat, text) => comic.shell.flag(beat, text)
+      sounds: comic.shell.livingSounds
+      insight: comic.insight
+      hushed: comic.shell.quiet || comic.shell.ear.stage === "recording"
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
       onTask: report => {

@@ -40,6 +40,7 @@ import "board.mjs" as Board
 import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
 import "history.mjs" as Hist
+import "sounds.mjs" as Sounds
 
 ShellRoot {
   id: root
@@ -604,7 +605,7 @@ ShellRoot {
     id: livingPrefs
     __printErrors: false
     path: root.livingFolder + "setting.json"
-    onLoaded: { try { root.livingComic = JSON.parse(text()).on === true; } catch (e) {} }
+    onLoaded: { try { const kept = JSON.parse(text()); root.livingComic = kept.on === true; root.livingSounds = Sounds.levelOf(kept.sounds); } catch (e) {} }
   }
   FileView {
     __printErrors: false
@@ -613,8 +614,12 @@ ShellRoot {
   }
   function setLivingComic(on) {
     livingComic = on;
-    livingPrefs.setText(JSON.stringify({ on: on }) + "\n");
+    keepLiving();
   }
+  // How much sounds in it, one of sounds.mjs LEVELS.
+  property string livingSounds: Sounds.LEVEL
+  function setLivingSounds(level) { livingSounds = Sounds.levelOf(level); keepLiving(); }
+  function keepLiving() { livingPrefs.setText(JSON.stringify({ on: livingComic, sounds: livingSounds }) + "\n"); }
   // What the living comic shows above the live view, which holds only the newest entries: the whole of June's today and
   // the day before, by date. Asked for once when the setting goes on, with each fresh view and as the day turns
   // (SCROLLWANTED says which were last asked for); the list of days itself comes far more often. SCROLLASKS has each
@@ -2070,6 +2075,8 @@ ShellRoot {
   // Answers June has ready for what she just asked (src/answers.ts), one tap each over the compose bar.
   readonly property var offers: view.state?.offers ?? null
   readonly property var offered: linked && offers ? offers.answers.map(o => o.text) : []
+  // A message has gone into the outbox.
+  signal submitted()
   function submit(text, followUp, voice) {
     const input = Strip.readInput(text);
     if (input.kind === "empty" && outbox.length === 0) return true;
@@ -2080,6 +2087,7 @@ ShellRoot {
     }
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; your balloon is kept"); return false; }
     if (!handoff.send(Flags.answer(flags, input.kind === "empty" ? "" : input.text), outbox, followUp, voice)) return false;
+    submitted();
     setFlags([]); answering = false;
     if (!linked) say(refused ? "saved; it waits until this device is paired again" : "saved; June gets it when she is reachable");
     // Sent from a past day, the message joins today's conversation, so the strip follows it there.

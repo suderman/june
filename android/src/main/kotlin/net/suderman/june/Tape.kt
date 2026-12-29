@@ -133,13 +133,29 @@ internal class Tape {
     }
 }
 
-/** The deck's own sounds (desktop/StageClicks.qml): a key going down and the tape winding. They go by the media volume, as June's voice does: a phone on vibrate still plays its tapes. */
-internal class Clicks(context: android.content.Context) {
-    private val pool = android.media.SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
+/**
+ * The living comic's sounds (desktop/StageClicks.qml), as much of them as the setting has. The deck's own are a key going down
+ * and the tape winding. They go by the media volume, as June's voice does: a phone on vibrate still plays its tapes. The effects are June's and the
+ * clankers' (desktop/sounds.mjs), and keep to what holds for her voice: none in a call or Do Not Disturb, none while someone is
+ * being recorded, and none that nobody asked for from a phone that is not to ring.
+ */
+internal class Clicks(private val context: android.content.Context) {
+    private val manager = context.getSystemService(android.media.AudioManager::class.java)
+    private val notices = context.getSystemService(android.app.NotificationManager::class.java)
+    private val pool = android.media.SoundPool.Builder().setMaxStreams(5).setAudioAttributes(
         android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
     ).build()
-    private val made = listOf("key", "back", "on").associateWith { name -> runCatching { context.assets.openFd("sounds/tape-$name.wav").use { pool.load(it, 1) } }.getOrDefault(0) }
-    fun play(name: String) { made[name]?.takeIf { it != 0 }?.let { pool.play(it, 1f, 1f, 1, 0, 1f) } }
+    private val made = context.assets.list("sounds").orEmpty().associate { file -> file.removeSuffix(".wav") to runCatching { context.assets.openFd("sounds/$file").use { pool.load(it, 1) } }.getOrDefault(0) }
+    private fun sound(name: String, volume: Float = 1f) { made[name]?.takeIf { it != 0 }?.let { pool.play(it, volume, volume, 1, 0, 1f) } }
+    fun play(name: String) { if (StyleChoice.sounds != "off") sound("tape-$name") }
+    /** One of the effects; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. */
+    fun effect(name: String, answer: Boolean, volume: Float = 1f) {
+        if (StyleChoice.sounds != "everything" && !(StyleChoice.sounds == "answers" && answer)) return
+        if (manager.mode != android.media.AudioManager.MODE_NORMAL || Dictation.recording) return
+        if (notices.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return
+        if (!answer && manager.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+        sound(name, volume)
+    }
     fun release() = pool.release()
 }
 

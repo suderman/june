@@ -718,6 +718,7 @@ FloatingWindow {
       shell: win.shell
       showing: visible && win.visible
       voiced: showing && !win.shell.stageInOverlay
+      insight: win.shell.windowVisible && !win.shell.stageInOverlay
       covered: juneFind.visible
       Binding { target: win.shell; property: "stageInWindow"; value: living.showing }
       visible: win.shell.livingShown && (win.layout.columns || win.tab === "chat")

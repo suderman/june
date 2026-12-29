@@ -11,6 +11,7 @@ import QtQuick.Effects
 import "stage.mjs" as Stage
 import "stage-talk.mjs" as Talk
 import "slides.mjs" as Slides
+import "sounds.mjs" as Sounds
 import "flags.mjs" as Flags
 
 FocusScope {
@@ -378,9 +379,23 @@ FocusScope {
   }
   // The line the tape last left, for the clock to run from.
   property var wound: null
-  function wind(way) { wound = t.beats[spot] ?? null; tape.run(way); clicks.item?.wind(way); }
+  function wind(way) { wound = t.beats[spot] ?? null; tape.run(way); if (sounds !== "off") clicks.item?.wind(way); }
   // Loaded with the page, so the first press is on time. A computer without Qt's sound has none.
-  Loader { id: clicks; source: "StageClicks.qml" }
+  Loader { id: clicks; source: "StageClicks.qml"; onLoaded: item.effects = Qt.binding(() => talk.sounds !== "off") }
+  // How much sounds (sounds.mjs LEVELS), whether anyone can see her, and whether to keep quiet: a recording, or do not disturb.
+  property string sounds: Sounds.LEVEL
+  property bool insight: true
+  property bool hushed: false
+  // The last sound asked for that was let through, for a test to read.
+  property string effected: ""
+  /** One of the effects. Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. */
+  function effect(name, answer) {
+    const speaking = voice.beat !== "";
+    if (!Sounds.may(sounds, answer) || !insight || hushed || (speaking && name !== "slide")) return;
+    effected = name;
+    clicks.item?.effect(name, speaking ? 0.5 : 1);
+  }
+  onSlideChanged: if (slide >= 0) effect("slide", true)
   function step(by) { const to = by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, by); if (to >= 0) landOn(to); else if (by === 1) newest(); }
   /** Bring June up on her sheet, or fold it down to its keys; what is playing plays on. */
   function fold() {
@@ -688,7 +703,7 @@ FocusScope {
       before: talk.atFoot || Talk.after(talk.t, talk.spot, -1) >= 0
       waiting: talk.waiting
       heard: talk.holding ? talk.heard : 0
-      onDown: clicks.item?.key()
+      onDown: if (talk.sounds !== "off") clicks.item?.key()
       onChoose: talk.choosing = !talk.choosing
       onPress: talk.press()
       onSeek: by => talk.seekBy(by)
@@ -701,6 +716,7 @@ FocusScope {
   Stage {
     id: june
     parent: talk.band ? sheetPlace : foot
+    onSounded: (name, answer) => talk.effect(name, answer)
     anchors.fill: parent
     // Out of sight she stands still, whatever is said.
     visible: talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2
@@ -861,7 +877,7 @@ FocusScope {
     return Object.assign(june.report(), {
       count: t.beats.length, met: t.met, waiting: waiting, away: away, atFoot: atFoot, scene: t.scene.map(i => t.beats[i].id),
       play: p ? { list: p.list.map(i => t.beats[i].id), k: p.k, id: t.beats[p.list[p.k]].id, where: p.where, on: p.on, aloud: p.aloud } : null,
-      voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, chimes: voice.chimes, heard: heard, late: late, news: t.play ? t.play.news === true : false,
+      voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, effect: effected, chimes: voice.chimes, heard: heard, late: late, news: t.play ? t.play.news === true : false,
       y: view.contentY, end: view.end, viewH: view.height, when: keys.time, filter: filter, shows: plan.filter(p => p.show).length,
       selected: held ? held.selectedText : "", lit: lit, working: working, band: band, raised: raised, up: sheet.up, last: view.last, spot: t.beats[spot]?.id ?? "", tape: tape.running ? tape.way : 0, cold: cold, stageH: june.height, pageH: body.height, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, choosing: choosing, moments: moments.length, talking: talking, holding: holding, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
     });

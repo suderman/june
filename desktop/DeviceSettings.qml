@@ -3,6 +3,7 @@
 // are gone when the desktop client restarts. The colour scheme is the page's appearance switch.
 import QtQuick
 import QtQuick.Controls
+import "sounds.mjs" as Sounds
 
 Flow {
   id: device
@@ -57,6 +58,13 @@ Flow {
     text: "living comic (trial)"
     on: device.shell?.livingComic ?? false
     onClicked: device.shell.setLivingComic(!device.shell.livingComic)
+  }
+  // Pressed through: off, what comes of something you do, and June's idling and the clankers too.
+  Pill {
+    visible: device.shell?.livingShown ?? false
+    text: "sounds: " + (device.shell?.livingSounds ?? "off")
+    on: (device.shell?.livingSounds ?? "off") !== "off"
+    onClicked: device.shell.setLivingSounds(Sounds.nextLevel(device.shell.livingSounds))
   }
   // The console has no light to preview.
   Pill {

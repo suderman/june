@@ -32,6 +32,10 @@ object Delivery {
     var paused by mutableStateOf(false)
         private set
 
+    /** How many messages this process has put in the outbox: a new one is heard going (LivingComic.kt), one that was already waiting is not. */
+    var kept by mutableStateOf(0)
+        private set
+
     /** Told on the main thread the id of each message June has just taken (HandsFree.kt). */
     var taken: ((String) -> Unit)? = null
 
@@ -69,7 +73,7 @@ object Delivery {
                     true
                 },
                 arrange = arrangements(app),
-                done = { r -> r.exceptionOrNull()?.let { Log.w(TAG, "outbox: not kept: $it") }; main.post { done(r.exceptionOrNull()) } },
+                done = { r -> r.exceptionOrNull()?.let { Log.w(TAG, "outbox: not kept: $it") }; main.post { if (r.isSuccess) kept++; done(r.exceptionOrNull()) } },
                 after = { refresh(app); flush(app) },
                 log = { Log.w(TAG, it) },
             )

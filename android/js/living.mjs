@@ -15,6 +15,7 @@ import * as stage from "../../desktop/stage.mjs";
 import * as direct from "../../desktop/direct.mjs";
 import * as talk from "../../desktop/stage-talk.mjs";
 import * as show from "../../desktop/slides.mjs";
+import * as sounds from "../../desktop/sounds.mjs";
 
 const CELS = "daemon:cels/";
 
@@ -247,7 +248,7 @@ export function living(art) {
 			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
 			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet, what.where); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
-			return { name, steps: steps.map((step, i) => Object.assign({}, step, { asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
+			return { name, steps: steps.map((step, i) => Object.assign({}, step, { cues: sounds.ofStep(name, i, step.mark), answer: Boolean(direct.POKES[name]), asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
 		},
 		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
 		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },
@@ -263,7 +264,7 @@ export function living(art) {
 				for (const [, state] of a.shows) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left", lit: lit(d) }; }
 				actors.push(Object.assign({}, a, { art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
 			}
-			return Object.assign({}, e, { rate: floor.RATE, wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });
+			return Object.assign({}, e, { rate: floor.RATE, cues: sounds.ofErrand(e), wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });
 		},
 		/** Where slide ONE's picture of PW by PH stands on a stage (slides.mjs frame), the ring round its part, and the corner she looks on from. */
 		slide(one, pw, ph, width, height, foot, size) {

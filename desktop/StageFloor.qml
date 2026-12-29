@@ -5,6 +5,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import "clankers.mjs" as Clankers
 import "floor.mjs" as Floor
+import "sounds.mjs" as Sounds
 
 Item {
   id: floor
@@ -16,6 +17,9 @@ Item {
   property real dusk: 0
   // June hears it.
   signal crash()
+  // One of theirs is heard (sounds.mjs).
+  signal sounded(string name)
+  property var cues: []
   property var errand: null
   property var cast: []
   property real t: 0
@@ -33,12 +37,13 @@ Item {
     cast = to.actors.map((a, i) => crew[(next + i) % crew.length]);
     next = (next + to.actors.length) % crew.length;
     done = done.concat([to.name]).slice(-6);
-    t = 0; crashed = false; errand = to;
+    t = 0; crashed = false; errand = to; cues = Sounds.ofErrand(to);
   }
   function play(dt) {
     if (!on) return;
     if (errand === null) { wait -= dt; if (wait <= 0 && crew.length > 0) send(""); return; }
     t += dt;
+    while (cues.length > 0 && cues[0][1] <= t) { const name = cues[0][0]; cues = cues.slice(1); sounded(name); }
     if (!crashed && errand.crash !== null && t >= errand.crash) { crashed = true; crash(); }
     if (t >= errand.seconds) { errand = null; wait = Floor.pause(crew.length, Math.random()); }
   }

@@ -10,6 +10,7 @@ import "marks.mjs" as Marks
 import "clankers.mjs" as Clankers
 import "light.mjs" as Light
 import "scenery.mjs" as Scenery
+import "sounds.mjs" as Sounds
 
 Item {
   id: stage
@@ -157,7 +158,17 @@ Item {
     shifts = -1; shiftAt = 0;
     if (toiling) stopGag(); else if (full && beat !== null) { nextShot = "anchor"; const to = resting(asked); if (pose !== to || pending !== "") { figure.hold(to); turn(to); } else cutTo("anchor"); }
   }
+  // What is heard of her (sounds.mjs): `answer` when it comes of something the user did.
+  signal sounded(string name, bool answer)
+  property var cues: []
+  function cue() {
+    const due = cues.filter(c => c.at <= time);
+    if (due.length === 0) return;
+    cues = cues.filter(c => c.at > time);
+    for (const c of due) sounded(c.name, c.answer);
+  }
   function stopGag() {
+    cues = [];
     if (gag === "") return;
     gag = ""; step = -1; absent = false;
     for (const p of [slideX, slideY, sink]) { p.x = 0; p.v = 0; p.to = 0; }
@@ -176,6 +187,7 @@ Item {
   property real pokedAt: -100
   function poke() {
     if (!idling) return;
+    sounded("poke", true);
     if (time > pokedAt + Direct.FORGIVEN) pokes = 0;
     const asleep = Direct.asleepAt(gag, step), name = Direct.pokeOf(pokes, asleep, poses, Math.random());
     pokedAt = time;
@@ -203,6 +215,7 @@ Item {
     }
     if (!figure.has(now.pose)) { figure.hold(now.pose); stepAt = time + 0.2; return; }
     step++;
+    cues = cues.concat(Sounds.ofStep(gag, step, now.mark).map(c => ({ name: c[0], at: time + c[1], answer: Boolean(Direct.POKES[gag]) })));
     stepAt = time + now.s + (now.hidden ?? 0);
     absent = Boolean(now.hidden);
     if (now.room) where = now.room;
@@ -234,6 +247,7 @@ Item {
     const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
     felt = act && b.who === "june" && !b.mark ? Marks.signOf(poses[wants]?.expression ?? "") : ""; feltFrom = time;
+    if (full && felt !== "" && Sounds.ofMark(felt) !== "") sounded(Sounds.ofMark(felt), true);
     if (how === "cut") settle(wants);
     else if (how === "jolt") {
       settle(wants);
@@ -310,6 +324,7 @@ Item {
   function play(dt) {
     time += dt;
     direct();
+    cue();
     floor.play(dt);
     if (felt !== "" && time > feltFrom + Marks.SIGN_S) felt = "";
     // Eyes: a cue's own, or a blink every few seconds, now and then a double.
@@ -451,6 +466,7 @@ Item {
       on: stage.full && stage.visible && stage.floorCrew.length > 0 && !stage.showing
       dusk: Math.max(0, Math.min(1, (1 - stage.light.figureBrightness) * 6))
       onCrash: stage.mishap()
+      onSounded: name => stage.sounded(name, false)
     }
     Item {
       id: actor

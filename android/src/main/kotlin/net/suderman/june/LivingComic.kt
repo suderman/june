@@ -153,6 +153,9 @@ private class Step(spec: JSONObject) {
     val to: String = spec.optString("to")
     val eyes: String = spec.optString("eyes")
     val nod = spec.optDouble("nod", 0.0).toFloat()
+    /** What sounds in it, how many seconds in (desktop/sounds.mjs), and whether it all answers something the user did. */
+    val cues = spec.optJSONArray("cues").cues()
+    val answer = spec.optBoolean("answer")
     /** The room she is in from here on, "" for the same one. */
     val room: String = spec.optString("room")
     /** One round of her movement, 32 times { across, down, tilt, head }, and how many seconds it takes. */
@@ -168,6 +171,8 @@ private class Step(spec: JSONObject) {
         return curve[i * 4 + kind] + (curve[(i + 1) % 32 * 4 + kind] - curve[i * 4 + kind]) * (at - i)
     }
 }
+/** [[sound, seconds], ...] as sounds.mjs has them. */
+internal fun JSONArray?.cues(): List<Pair<String, Float>> = if (this == null) emptyList() else List(length()) { getJSONArray(it).let { cue -> cue.getString(0) to cue.getDouble(1).toFloat() } }
 private fun JSONObject.steps(): List<Step> = getJSONArray("steps").let { list -> List(list.length()) { Step(list.getJSONObject(it)) } }
 
 /** The least time between two cuts, and how long a poke is held against you (direct.mjs CUT_EVERY, FORGIVEN, WORK_EVERY). */
@@ -228,6 +233,9 @@ private class Acting {
     fun react(to: Sign?, seconds: Float) { if (to == null || to.name != sign?.name) signAt = time; sign = to; signTill = time + seconds }
     /** The room she idles in (direct.mjs whereabouts); "" is her study, where everything is said. */
     var where by mutableStateOf("")
+    /** What is heard of her: its name, and whether it answers something the user did. */
+    var sound: (String, Boolean) -> Unit = { _, _ -> }
+    private var cues = emptyList<Triple<String, Float, Boolean>>()
     private var steps = emptyList<Step>()
     private var stepAt = 0f
     var absent by mutableStateOf(false)
@@ -255,7 +263,7 @@ private class Acting {
     }
     fun perform(name: String, does: List<Step>) { stop(); gag = name; steps = does; step = -1; stepAt = time; pending = null; lids.clear() }
     fun stop() {
-        sign = null; gag = ""; steps = emptyList(); step = -1; absent = false; toX = 0f; toY = 0f; toNod = 0f; offX = 0f; offY = 0f
+        cues = emptyList(); sign = null; gag = ""; steps = emptyList(); step = -1; absent = false; toX = 0f; toY = 0f; toNod = 0f; offX = 0f; offY = 0f
         for (s in listOf(slideX, slideY, sink)) { s.x = 0f; s.v = 0f }
     }
     private fun direct(ready: (Drawing) -> Boolean) {
@@ -264,6 +272,7 @@ private class Acting {
         if (!ready(now.drawing)) return
         step++
         stepAt = time + now.seconds + now.hidden
+        cues = cues + now.cues.map { (name, at) -> Triple(name, time + at, now.answer) }
         absent = now.hidden > 0
         if (now.room.isNotEmpty()) where = now.room
         toNod = now.nod
@@ -312,6 +321,8 @@ private class Acting {
     fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, held: Float, ready: (Drawing) -> Boolean) {
         time += dt
         direct(ready)
+        val due = cues.filter { it.second <= time }
+        if (due.isNotEmpty()) { cues = cues - due.toSet(); due.forEach { sound(it.first, it.third) } }
         if (sign != null && gag.isEmpty() && time > signTill) sign = null
         if (busy) quietFrom = time else if (gag.isEmpty() && time > quietFrom + held && lids.isEmpty()) turn(idle, true)
         if (lids.isEmpty() && time > blinkAt) {
@@ -401,6 +412,10 @@ half4 main(float2 at) {
 private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
+    // Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it.
+    val clicks = LocalClicks.current
+    val sounds: (String, Boolean) -> Unit = { name, answer -> if (telling.level == null || name == "slide") clicks?.effect(name, answer, if (telling.level == null) 1f else 0.5f) }
+    androidx.compose.runtime.SideEffect { acting.sound = sounds }
     val place = stand.getJSONObject("place")
     val room = stand.getJSONObject("scene")
     val anchor = place.getDouble("face").toFloat() * density
@@ -445,7 +460,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         val seen = if (fresh && (act || playing) && moving) direct(JSONObject().put("wants", scene.optString("wants")).put("shot", scene.optString("shot")).put("act", act && june))?.steps()?.first() else direct(anchored)?.steps()?.first()
         acting.turn(if (!fresh) listening else if (act || playing || !moving) wanted else idle, act, seen?.frame)
         // What she feels as she begins to say it.
-        if (act && june) acting.react(seen?.sign, SignSeconds)
+        if (act && june) { acting.react(seen?.sign, SignSeconds); seen?.sign?.sound?.takeIf { it.isNotEmpty() }?.let { acting.sound(it, true) } }
         val crew = scene.optJSONObject("crew")?.optString("name").orEmpty() + scene.optJSONObject("crew")?.optString("harness").orEmpty()
         if (act && crew.isNotEmpty() && crew != crewed) acting.fly()
         crewed = crew
@@ -520,6 +535,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
     val pokes = remember { floatArrayOf(0f, -100f) }
     val poking = androidx.compose.runtime.rememberCoroutineScope()
     val poke: () -> Unit = {
+        acting.sound("poke", true)
         if (acting.time > pokes[1] + Forgiven) pokes[0] = 0f
         val asleep = acting.asleep
         val n = pokes[0].toInt()
@@ -552,6 +568,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         // The pictures her words bring up, and which is up at this word.
         val slides = remember(scene.optJSONArray("slides")?.toString()) { slidesOf(scene.optJSONArray("slides")) }
         val slide = if (slides.isEmpty() || telling.late || stand.optBoolean("low")) -1 else slideAt(slides.map { it.word }, telling.cues.map { it.words }, telling.up, telling.lit)
+        LaunchedEffect(slide) { if (slide >= 0) acting.sound("slide", true) }
         val sliding = slides.getOrNull(slide)?.let { it.file >= 0 } == true
         val her = androidx.compose.ui.graphics.rememberGraphicsLayer()
         val figure = room.getJSONObject("figure")
@@ -565,7 +582,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         LaunchedEffect(shown) { if (moving && shown.ifEmpty { "study" } != before.ifEmpty { "study" }) { before = shown; dip.snapTo(1f); delay(200); dip.animateTo(0f, tween(420)) } else before = shown }
         if (dip.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dip.value }.background(Style.color(room.getString("ground"))))
         // The floor going on behind her, as near as the camera has the room.
-        StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, mishap, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
+        StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
         val drawing = acting.drawing ?: wanted
         val still = drawing?.let { art[it.url] }
@@ -816,6 +833,9 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val context = androidx.compose.ui.platform.LocalContext.current
     val clicks = remember { Clicks(context) }
     androidx.compose.runtime.DisposableEffect(clicks) { onDispose { clicks.release() } }
+    // A message gone into the outbox, from here or spoken.
+    val before = remember { Delivery.kept }
+    LaunchedEffect(Delivery.kept) { if (Delivery.kept != before) clicks.effect("send", true) }
     var lit by remember { mutableStateOf("") }
     val sorting = filter.isNotEmpty()
     // The day's messages, while the counter has them open.
