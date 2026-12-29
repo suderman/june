@@ -306,19 +306,19 @@ private class Pocketed(private val context: Context, private val headset: Headse
 
     override fun acknowledge(begun: () -> Unit, done: () -> Unit) {
         hush()
-        acknowledge(Any().also { word = it }, SystemClock.elapsedRealtime(), begun) { word = null; done() }
+        acknowledge(Any().also { word = it }, SystemClock.elapsedRealtime(), receipt.next(), begun) { word = null; done() }
     }
 
-    private fun acknowledge(mine: Any, asked: Long, begun: () -> Unit, done: () -> Unit) {
+    private fun acknowledge(mine: Any, asked: Long, next: Pair<Int, ByteArray>?, begun: () -> Unit, done: () -> Unit) {
         if (word !== mine) return
-        val pcm = receipt.pcm
+        val pcm = next?.second
         // The headphones come back from the call first: as a call it could go into his microphone.
         val device = headset.output()?.takeIf { !headset.calling && !borrowed.calling && manager.mode == AudioManager.MODE_NORMAL }
         if (pcm == null && !receipt.coming || (pcm == null || device == null) && SystemClock.elapsedRealtime() - asked > PATIENCE) {
             Log.i(TAG, "hands-free: no receipt: ${if (pcm == null) "it is not made" else "no headphones"}")
             return done()
         }
-        if (pcm == null || device == null) { main.postDelayed({ acknowledge(mine, asked, begun, done) }, 50); return }
+        if (pcm == null || device == null) { main.postDelayed({ acknowledge(mine, asked, next ?: receipt.next(), begun, done) }, 50); return }
         val lead = ByteArray(4 * LEAD)
         val track = runCatching { track(Route.SOUND, device, lead, pcm.size) }.getOrNull() ?: return done()
         speaker = track
@@ -335,7 +335,7 @@ private class Pocketed(private val context: Context, private val headset: Headse
             track.write(pcm, 0, pcm.size)
             // Until the silence is over it can still give way.
             val wait = maxOf(0, from + ahead - SystemClock.elapsedRealtime())
-            main.postDelayed({ if (word === mine) { Log.i(TAG, "hands-free: receipt after ${SystemClock.elapsedRealtime() - asked} ms"); begun() } }, wait)
+            main.postDelayed({ if (word === mine) { receipt.said(next.first); Log.i(TAG, "hands-free: receipt ${next.first} after ${SystemClock.elapsedRealtime() - asked} ms"); begun() } }, wait)
             main.postDelayed(::over, wait + pcm.size / 48 + 250)
         }
         main.postDelayed({ follow(0) }, 20)
