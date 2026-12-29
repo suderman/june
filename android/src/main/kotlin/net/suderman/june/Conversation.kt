@@ -710,14 +710,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             val you = presence?.optBoolean("you") == true
                             val shownDay = link.past?.date ?: dayAt.ifEmpty { link.today }
                             val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
-                            if (onDays) Text(
+                            ListeningOr(palette) { mod -> if (onDays) Text(
                                 (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
-                                style = palette.type.meta.copy(color = palette.accent), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = palette.type.meta.copy(color = palette.accent), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = mod,
                             ) else Text(
                                 presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
                                 style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),
-                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = mod,
+                            ) }
                         }
                         if (linked && (link.state.running || link.state.compacting)) Box(
                             Modifier.padding(end = 6.dp).size(36.dp)
@@ -756,14 +756,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         // In days, the day on show and how much was said on it.
                         val shownDay = link.past?.date ?: dayAt.ifEmpty { link.today }
                         val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
-                        if (onDays) Text(
+                        ListeningOr(palette, drop = 4.dp) { mod -> if (onDays) Text(
                             (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
-                            style = palette.type.meta.copy(color = palette.accent), maxLines = 1,
+                            style = palette.type.meta.copy(color = palette.accent), maxLines = 1, modifier = mod,
                         ) else Text(
                             presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
                             style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),
-                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
+                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = mod,
+                        ) }
                     }
                     if (linked && (link.state.running || link.state.compacting)) Box(
                         Modifier.padding(end = 8.dp).size(48.dp)

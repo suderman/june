@@ -201,7 +201,7 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
             else -> when (HandsFree.buds) { Buds.State.Off -> "on · no earbuds"; Buds.State.Connecting -> "on · connecting"; Buds.State.Ready -> "on · ready"; Buds.State.Lost -> "on · earbuds not reached" }
         }, p) { if (HandsFree.on) HandsFree.switch(context, false) else asked.launch(HandsFree.PERMISSIONS) }
         Text(
-            "Touch and hold an earbud to talk to June with the phone locked. After each answer the microphone opens again by itself for six seconds. For Pixel Buds." + when {
+            "Touch and hold an earbud to talk to June with the phone locked. She says so once she has your message. After each answer the microphone opens again by itself for six seconds. For Pixel Buds." + when {
                 lacks.isNotEmpty() -> " It needs the microphone, nearby devices and notifications, which Android's settings for June can allow. The notification shows that June listens, and stops her."
                 HandsFree.on && !shows -> " Its notification shows that June listens, and stops her, and Android's settings hide it. June does not listen where it does not show. Turn on June's notifications and the one named Hands-free, not as silent, and notifications on the lock screen."
                 else -> ""

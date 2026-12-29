@@ -19,6 +19,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -63,6 +64,9 @@ internal object HandsFree {
     /** Whether the buds can be heard. */
     var buds by mutableStateOf(Buds.State.Off)
         private set
+    /** The headphones' microphone takes down what is said, for June's screens. Not that it may, or will. */
+    var hears by mutableStateOf(false)
+        private set
     private var context: Context? = null
     private var link: Buds? = null
     private var talking: Talking? = null
@@ -105,10 +109,11 @@ internal object HandsFree {
         if (link != null) return
         val manager = app.getSystemService(AudioManager::class.java)
         val headset = Headset(manager) { held }
-        val phone = Pocketed(app, headset)
+        val receipt = Receipt(app)
+        val phone = Pocketed(app, headset, receipt)
         lateinit var exchange: Talking
-        val replies = Answering(app, headset, { exchange }) { item -> said += item; if (said.size > SAID) said.removeFirst() }
-        exchange = Talking(phone, replies, later, { wait, told -> turn(app, headset, wait, told) }) { id -> message(app, id) }
+        val replies = Answering(app, headset, receipt, { exchange }) { item -> said += item; if (said.size > SAID) said.removeFirst() }
+        exchange = Talking(phone, replies, later, { wait, told -> receipt.prepare(); turn(app, headset, wait, told) }) { id -> message(app, id) }
         phone.exchange = exchange
         talking = exchange
         val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:hold").apply { setReferenceCounted(false) }
@@ -197,7 +202,7 @@ internal object HandsFree {
     /** The headphones' microphone, open until it is closed, and what listens along in it for when he speaks and stops. */
     private fun turn(app: Context, headset: Headset, wait: Long, told: Told): Turn {
         val sound = Recording()
-        val microphone = PhoneMicrophone(app, headset)
+        val microphone = PhoneMicrophone(app, headset) { hears = it; Log.i(TAG, "hands-free: ${if (it) "hears" else "no longer hears"}") }
         val posted = object : Told {
             override fun opened() { main.post { told.opened() } }
             override fun spoke() { main.post { told.spoke() } }
@@ -231,7 +236,7 @@ internal object HandsFree {
 }
 
 /** The phone during an exchange, in Jon's pocket. */
-private class Pocketed(private val context: Context, private val headset: Headset) : Phone {
+private class Pocketed(private val context: Context, private val headset: Headset, private val receipt: Receipt) : Phone {
     lateinit var exchange: Talking
     private val manager = context.getSystemService(AudioManager::class.java)
     private val awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:hands-free").apply { setReferenceCounted(false) }
@@ -295,6 +300,58 @@ private class Pocketed(private val context: Context, private val headset: Headse
         play(tone, SystemClock.elapsedRealtime(), done)
     }
 
+    /** The receipt that is to be heard, or is, and what plays it. */
+    private var word: Any? = null
+    private var speaker: AudioTrack? = null
+
+    override fun acknowledge(begun: () -> Unit, done: () -> Unit) {
+        hush()
+        acknowledge(Any().also { word = it }, SystemClock.elapsedRealtime(), begun) { word = null; done() }
+    }
+
+    private fun acknowledge(mine: Any, asked: Long, begun: () -> Unit, done: () -> Unit) {
+        if (word !== mine) return
+        val pcm = receipt.pcm
+        // The headphones come back from the call first: as a call it could go into his microphone.
+        val device = headset.output()?.takeIf { !headset.calling && !borrowed.calling && manager.mode == AudioManager.MODE_NORMAL }
+        if (pcm == null && !receipt.coming || (pcm == null || device == null) && SystemClock.elapsedRealtime() - asked > PATIENCE) {
+            Log.i(TAG, "hands-free: no receipt: ${if (pcm == null) "it is not made" else "no headphones"}")
+            return done()
+        }
+        if (pcm == null || device == null) { main.postDelayed({ acknowledge(mine, asked, begun, done) }, 50); return }
+        val lead = ByteArray(4 * LEAD)
+        val track = runCatching { track(Route.SOUND, device, lead, pcm.size) }.getOrNull() ?: return done()
+        speaker = track
+        val from = SystemClock.elapsedRealtime()
+        var ahead = lead.size / 48L
+        fun over() { if (word === mine) { speaker = null; track.release(); done() } }
+        // They went while she says it: it is for nobody else.
+        track.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener { if (word === mine && track.routedDevice.let { it != null && it.id != device.id }) { track.setVolume(0f); over() } }, main)
+        fun follow(looks: Int) {
+            if (word !== mine) return
+            val to = track.routedDevice
+            if (to == null && looks < ROUTE) { track.write(lead, 0, LEAD / 4); ahead += LEAD / 4 / 48; main.postDelayed({ follow(looks + 1) }, 20); return }
+            if (to?.id != device.id) { Log.i(TAG, "hands-free: no receipt: it would go elsewhere"); return over() }
+            track.write(pcm, 0, pcm.size)
+            // Until the silence is over it can still give way.
+            val wait = maxOf(0, from + ahead - SystemClock.elapsedRealtime())
+            main.postDelayed({ if (word === mine) { Log.i(TAG, "hands-free: receipt after ${SystemClock.elapsedRealtime() - asked} ms"); begun() } }, wait)
+            main.postDelayed(::over, wait + pcm.size / 48 + 250)
+        }
+        main.postDelayed({ follow(0) }, 20)
+    }
+
+    override fun hush() {
+        word = null
+        speaker?.let { speaker = null; runCatching { it.setVolume(0f); it.pause(); it.flush() }; it.release() }
+    }
+
+    /** Plays to DEVICE from now on, LEAD first, with room for SIZE more bytes. */
+    private fun track(sound: AudioAttributes, device: AudioDeviceInfo, lead: ByteArray, size: Int) =
+        AudioTrack.Builder().setAudioAttributes(sound).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(lead.size + size + ROUTE * LEAD)
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).build()
+            .apply { setPreferredDevice(device); setStartThresholdInFrames(240); play(); write(lead, 0, lead.size) }
+
     private fun play(tone: Tone, asked: Long, done: () -> Unit) {
         // They take a moment to turn to a call, and to come back. In somebody else's call they stay in it.
         val calling = borrowed.calling || manager.mode != AudioManager.MODE_NORMAL
@@ -307,11 +364,7 @@ private class Pocketed(private val context: Context, private val headset: Headse
         val pcm = context.resources.openRawResource(when (tone) { Tone.Listening -> R.raw.listening; Tone.Sent -> R.raw.sent; Tone.Closed -> R.raw.closed }).use { it.readBytes() }.let { it.copyOfRange(44, it.size) }
         val lead = ByteArray(if (calling) LEAD else 4 * LEAD)
         val sound = if (calling) AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build() else Route.SOUND
-        val track = runCatching {
-            AudioTrack.Builder().setAudioAttributes(sound).setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(lead.size + pcm.size + ROUTE * LEAD)
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).build()
-                .apply { setPreferredDevice(device); setStartThresholdInFrames(240); play(); write(lead, 0, lead.size) }
-        }.getOrNull() ?: return done()
+        val track = runCatching { track(sound, device, lead, pcm.size) }.getOrNull() ?: return done()
         // Silence first, in which Android decides where it goes, and may take a moment to say so.
         fun follow(looks: Int) {
             val to = track.routedDevice
@@ -335,7 +388,7 @@ private class Pocketed(private val context: Context, private val headset: Headse
 }
 
 /** June's end of an exchange. SAID is told the number of each answer read out. */
-private class Answering(private val context: Context, private val headset: Headset, private val exchange: () -> Talking, private val said: (String) -> Unit) : Replies {
+private class Answering(private val context: Context, private val headset: Headset, private val receipt: Receipt, private val exchange: () -> Talking, private val said: (String) -> Unit) : Replies {
     private companion object {
         const val PATIENCE = 10_000L
     }
@@ -384,6 +437,7 @@ private class Answering(private val context: Context, private val headset: Heads
     override fun say(item: String, done: (Ending) -> Unit) {
         saying = done
         said(item)
+        receipt.leave()
         say(item, SystemClock.elapsedRealtime())
     }
 
@@ -424,6 +478,7 @@ private class Answering(private val context: Context, private val headset: Heads
     override fun close() {
         open = false
         hush()
+        receipt.leave()
         Delivery.taken = null
         wire.close()
     }

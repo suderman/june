@@ -28,11 +28,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.group
@@ -623,6 +626,28 @@ private fun DictationRow(dictating: Dictating, palette: Style.Palette, action: C
                 else BasicText(dictating.again, Modifier.semantics { contentDescription = label }, style = style.copy(color = actionInk, fontSize = 14.sp))
             }
         }
+    }
+}
+
+/**
+ * WORDS, the masthead's line under June's name. While an earbud's microphone takes down what is said (HandsFree.kt) the
+ * microphone and "Listening" stand there instead, in a pill that overlaps the line, so nothing moves as it comes and goes.
+ * TalkBack reads it there and does not call it out: that would be recorded, and the tone has told him.
+ * DROP lowers it, clear of the tail of her name where that stands close above.
+ */
+@Composable
+internal fun ListeningOr(palette: Style.Palette, drop: androidx.compose.ui.unit.Dp = 0.dp, words: @Composable (Modifier) -> Unit) = Box {
+    if (!HandsFree.hears) return@Box words(Modifier)
+    words(Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics {})
+    val ink = if (palette.dark) palette.page else Color.White
+    Row(
+        Modifier.matchParentSize().wrapContentSize(Alignment.CenterStart, unbounded = true).offset(y = drop)
+            .background(palette.action, if (palette.console) androidx.compose.ui.graphics.RectangleShape else CircleShape)
+            .padding(start = 7.dp, end = 11.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(MicrophoneIcon, null, Modifier.size(17.dp), tint = ink)
+        BasicText("Listening", style = palette.type.button.copy(color = ink), maxLines = 1)
     }
 }
 

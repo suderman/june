@@ -379,7 +379,9 @@ internal class Watch(private val later: Later, private val size: () -> Long, pri
  * The phone's own microphone, or with HEADSET that of the headphones, over the call channel all of them have. Other
  * sound, June's included, stops while it is open; with HEADSET the exchange has seen to that, and to the call (Turn.kt).
  */
-internal class PhoneMicrophone(context: Context, private val headset: Headset? = null) : Microphone {
+internal class PhoneMicrophone(context: Context, private val headset: Headset? = null,
+    /** Whether what is said now is taken down: from the first sound, however it ends. On the main thread. */
+    private val live: (Boolean) -> Unit = {}) : Microphone {
     private companion object {
         /** The headphones take about a second to turn from music to a call. */
         const val TURN = 4_000L
@@ -459,7 +461,7 @@ internal class PhoneMicrophone(context: Context, private val headset: Headset? =
                     // They went, or were tapped to hang up: never on with the phone's own microphone.
                     made.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener { if (!headset.speaks(made)) stop("Recording stopped: the headphones' microphone closed.") }, main)
                 }
-                capture.run { main.post(started) }?.let(::stop)
+                capture.run { main.post { if (end === mine) live(true); started() } }?.let(::stop)
             } catch (_: RuntimeException) {
                 stop(if (into.millis == 0L) "The microphone did not open." else "The microphone stopped.")
             } finally {
@@ -471,7 +473,7 @@ internal class PhoneMicrophone(context: Context, private val headset: Headset? =
     }
 
     override fun close() {
-        end?.also { end = null }?.invoke()
+        end?.also { end = null; live(false) }?.invoke()
     }
 }
 

@@ -21,6 +21,10 @@ internal interface Phone {
     fun music()
     /** Into the headphones and nowhere else. DONE comes even when it could not be played. */
     fun play(tone: Tone, done: () -> Unit)
+    /** Say in June's voice that she has his message, there too and only as music. BEGUN when it is heard, and DONE as with a tone. */
+    fun acknowledge(begun: () -> Unit, done: () -> Unit)
+    /** No more of that, and neither is told. */
+    fun hush()
     /** What he may see later, without his words: his message waits for June. */
     fun waits()
     /** And that the microphone had been open for as long as it may. */
@@ -52,8 +56,8 @@ internal enum class Her {
     Elsewhere,
 }
 
-/** Something June says about his message TO. Only an ANSWER ends her turn; the rest she says on the way. MUTE is only shown. */
-internal class Reply(val item: String, val answer: Boolean, val to: String, val mute: Boolean = false)
+/** Something June says about his message TO. Only an ANSWER ends her turn; the rest she says on the way. MUTE is only shown. PATTER is about her work, not to him. */
+internal class Reply(val item: String, val answer: Boolean, val to: String, val mute: Boolean = false, val patter: Boolean = false)
 
 /**
  * A conversation with June that needs neither hand nor screen, from a hold on an earbud until one of the two has nothing
@@ -64,6 +68,9 @@ internal class Reply(val item: String, val answer: Boolean, val to: String, val 
  *
  * A pause may have been a thought. So the microphone stays open after it until he has heard that the message is sent. If
  * he goes on, that is his next message (Turn.kt), and June's words about the one before wait until it is sent.
+ *
+ * Once the microphone is closed she also says that she has it: once for all he said in one opening, and only if all of it
+ * went. Her own first words do as well, so they take its place while it has not begun.
  * In the window after an answer even a short word can be his. Let the recogniser try it when the pause detector
  * missed it. Do not extend that exception to the trailing sound after a message, which can include the sent tone.
  */
@@ -182,6 +189,9 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     private var missed = false
     /** The tone for this one is sounding: her words wait for it. */
     private var sounding: Message? = null
+    /** He is still to hear June say that she has what he sent, and that is asked for and not heard yet. */
+    private var owed = false
+    private var early = false
     /** Since he last held an earbud: how often the microphone opened by itself, and whether that is too long ago. */
     private var often = 0
     private var long = false
@@ -256,7 +266,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     /** Open the microphone, by a hold or by itself, but only once he can see that and stop it. BEGUN when it may. */
     private fun listen(wait: Long, begun: () -> Unit = {}) {
         calm()
-        sounding = null
+        quiet()
         if (phone.refuses() != null) return end(Tone.Closed)
         settled = false
         followUp = wait == AGAIN
@@ -276,6 +286,14 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         sounding = null
         settled = true
         stage = Stage.Listening
+    }
+
+    /** Nothing of the receipt is heard from here on, least of all in his microphone. */
+    private fun quiet() {
+        phone.hush()
+        sounding = null
+        owed = false
+        early = false
     }
 
     private fun finish(message: Message) {
@@ -303,6 +321,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
             !message.taken -> { stage = Stage.Sending; after(TAKEN) { phone.waits(); end(Tone.Closed) } }
             !message.told -> {
                 message.told = true
+                owed = true
                 sounding = message
                 stage = Stage.Waiting
                 phone.play(Tone.Sent) { if (sounding === message) { sounding = null; rested() } }
@@ -343,14 +362,14 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 
     private fun moved(message: Message, was: Dictating.Stage, next: Dictating.Stage) {
         if (next != Dictating.Stage.Idle && next != Dictating.Stage.Kept) return
-        working -= message
+        val looked = working.remove(message)
         if (message !in mine) {
             // Words were found where the detector heard nobody, or it failed. Noise is no message of his.
             if (next == Dictating.Stage.Kept && message.round == round && !message.told && !message.text.noise) {
                 message.told = true
                 missed = true
                 next()
-            }
+            } else if (looked && owed) next()
             return
         }
         if (next == Dictating.Stage.Idle && was == Dictating.Stage.Sending) {
@@ -392,13 +411,27 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     }
 
     private fun next() {
-        if (stage != Stage.Waiting || sounding != null || ear != null) return
+        if (stage != Stage.Waiting || ear != null) return
+        // A receipt that is not heard yet gives way.
+        if (early && answers.any { !it.patter }) quiet()
+        if (sounding != null) return
         calm()
         if (missed) {
             missed = false
+            owed = false
             val last = mine.last()
             sounding = last
             return phone.play(Tone.Closed) { if (sounding === last) { sounding = null; next() } }
+        }
+        // What came after his message is still looked at for words of his: they would not have gone.
+        if (owed && (working.none { it.round == round } || answers.any { !it.patter })) {
+            owed = false
+            if (answers.none { !it.patter }) {
+                val last = mine.last()
+                sounding = last
+                early = true
+                return phone.acknowledge({ early = false }) { if (sounding === last) { sounding = null; early = false; next() } }
+            }
         }
         val reply = answers.removeFirstOrNull()
         when {
@@ -436,7 +469,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         mine.clear()
         answers.clear()
         answered = false
-        sounding = null
+        quiet()
         her = Her.Working
         stage = Stage.Idle
         replies.close()
@@ -502,7 +535,7 @@ internal class Answer(private val patter: () -> Boolean) {
                 "assistant" -> if (item.optBoolean("streaming") || item.optString("answers") != "app" || QUIET.matches(item.optString("text"))) null
                     // The daemon marks the one that ends her turn.
                     else Reply(item.getString("id"), answer = item.optString("alert") == "app", to)
-                "patter" -> Reply(item.getString("id"), answer = false, to, mute = !patter())
+                "patter" -> Reply(item.getString("id"), answer = false, to, mute = !patter(), patter = true)
                 else -> null
             }
             if (reply != null && seen.add(reply.item)) out += reply

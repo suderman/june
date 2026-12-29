@@ -92,6 +92,21 @@ class TalkingTest {
         override fun call() = borrowed.call()
         override fun music() = borrowed.music()
         override fun play(tone: Tone, done: () -> Unit) { tones += tone; time.after(400, done) }
+        /** How long the headphones take to come back from the call, and her two words then. Null: this phone has no voice. */
+        var word: Pair<Long, Long>? = null
+        /** Asked for, heard, and heard to the end. */
+        var asked = 0
+        var heard = 0
+        var whole = 0
+        private var stop = {}
+        override fun acknowledge(begun: () -> Unit, done: () -> Unit) {
+            asked++
+            assertFalse("in music, not in a call", "call" in this@TalkingTest.android.out)
+            assertFalse("never into an open microphone", turns.any { it.open })
+            val (wait, long) = word ?: return done()
+            stop = time.after(wait) { heard++; begun(); stop = time.after(long) { stop = {}; whole++; done() } }
+        }
+        override fun hush() { stop(); stop = {} }
         override fun waits() { waits++ }
         override fun full() { fulls++ }
         override fun end() = borrowed.end()
@@ -189,6 +204,139 @@ class TalkingTest {
         assertEquals(2, outbox.size)
         assertNull("and is no failure", alert.notice)
         over()
+    }
+
+    // That June says she has it.
+
+    @Test fun sheSaysOnceThatSheHasItAndThenAnswers() {
+        phone.word = 500L to 600L
+        talking.held(); opens(); val n = says("What is next?")
+        time.pass(3000)
+        assertEquals("not before June has it", 0, phone.asked)
+        talking.taken(ids[n])
+        assertEquals(listOf(Tone.Listening, Tone.Sent), tones)
+        assertEquals("the tone first", 0, phone.asked)
+        time.pass(400)
+        assertEquals(1, phone.asked)
+        assertEquals("nothing says that she listens", Stage.Waiting to false, phone.shown.last())
+        time.pass(500)
+        assertEquals(1, phone.heard)
+        // Her answer comes in the middle of it, and June may tell again that she has his message.
+        answer("7"); talking.taken(ids[n])
+        assertEquals("not over it", emptyList<String>(), asked)
+        time.pass(600)
+        assertEquals("and at once after it", listOf("7"), asked)
+        assertEquals(1, turns.size)
+        june.said(); answer("8"); june.said()
+        assertEquals("once", 1, phone.asked)
+        talking.she(Her.Done)
+        assertEquals("only her answer opens the microphone", 2, turns.size)
+        opens(); talking.taken(ids[says("And then?")]); time.pass(1500)
+        assertEquals("and again for his next", 2, phone.whole)
+        talking.stop(); over()
+    }
+
+    @Test fun herOwnWordsNeverWaitForIt() {
+        phone.word = 500L to 600L
+        // There already, or there before it is heard.
+        talking.held(); opens(); val n = says("One."); talking.taken(ids[n]); answer("7"); time.pass(400)
+        assertEquals(listOf("7"), asked)
+        assertEquals(0, phone.asked)
+        talking.stop(); over()
+        asks(); time.pass(499); aside("8")
+        assertEquals(listOf("7", "8"), asked)
+        time.pass(5000)
+        assertEquals("nor is it said later", 0, phone.heard)
+        talking.stop(); over()
+        // Patter is about her work. It neither takes its place nor cuts it off.
+        asks(); talking.answered(Reply("9", answer = false, june.expects, patter = true))
+        assertEquals("9" in asked, false)
+        time.pass(1100)
+        assertEquals(1, phone.whole)
+        assertEquals("9", asked.last())
+        talking.stop(); over()
+        // Not even when it was there first.
+        talking.held(); opens(); talking.taken(ids[says("Two.")]); talking.answered(Reply("10", answer = false, june.expects, patter = true)); time.pass(400)
+        assertFalse("10" in asked)
+        time.pass(1100)
+        assertEquals(2, phone.whole)
+        assertEquals("10", asked.last())
+        talking.stop(); over()
+    }
+
+    @Test fun sheSaysItOnlyOfWhatSheHasAndAllOfIt() {
+        phone.word = 500L to 600L
+        // It never reached her.
+        talking.held(); opens(); says("One."); time.pass(Talking.TAKEN); over()
+        // Nothing was said, or no words were found.
+        talking.held(); opens(loud = 20); ear.told.silent(); over()
+        talking.held(); opens(); speaks(); val n = pauses(); hearings[n].done!!(null); ear.told.silent(); time.pass(400); talking.stop(); over()
+        assertEquals(0, phone.asked)
+        // One went and what he added did not: the low note says so, and she does not say the contrary.
+        talking.held(); opens(); val one = says("One."); talking.taken(ids[one]); speaks(); hearings[pauses()].done!!(null); time.pass(2000)
+        assertEquals(Tone.Closed, tones.last())
+        assertEquals(0, phone.asked)
+        talking.stop(); over()
+        // So it is with a sound after his message, until it is known whether there were words in it.
+        for (words in listOf("Yeah.", "")) {
+            val before = phone.asked
+            talking.held(); opens(); val n = says("One."); talking.taken(ids[n]); ear.hears(loud = 400, millis = 300); time.pass(2000)
+            assertFalse(ear.open)
+            assertEquals("not before that", before, phone.asked)
+            words(words); time.pass(2000)
+            assertEquals(words, if (words.isEmpty()) before + 1 else before, phone.asked)
+            assertEquals(words, if (words.isEmpty()) Tone.Sent else Tone.Closed, tones.last())
+            talking.stop(); over()
+        }
+        phone.asked = 0; phone.whole = 0
+        // Two at once are one to her.
+        talking.held(); opens(); val two = says("One."); speaks(); talking.taken(ids[two]); time.pass(2000)
+        assertEquals("not into his words", 0, phone.asked)
+        talking.taken(ids[says("Two.")]); time.pass(2000)
+        assertEquals(1, phone.whole)
+        talking.stop(); over()
+        // He went on during the tone.
+        talking.held(); opens(); talking.taken(ids[says("One.")]); speaks(); time.pass(2000)
+        assertEquals(1, phone.asked)
+        talking.taken(ids[says("Two.")]); time.pass(2000)
+        assertEquals(2, phone.whole)
+        talking.stop(); over()
+    }
+
+    @Test fun everythingHeDoesSilencesIt() {
+        phone.word = 500L to 600L
+        // Before it is heard, and in the middle.
+        for (at in listOf(100L, 800L)) for (end in listOf({ talking.stop() }, { talking.interrupted("The headphones went.") }, { talking.interrupted("A call.", Tone.Closed) })) {
+            asks(); time.pass(at)
+            val whole = phone.whole
+            end(); time.pass(5000)
+            assertEquals("$at", whole, phone.whole)
+            over()
+        }
+        // A hold opens his microphone, in which it is not to be heard, nor after it.
+        for (at in listOf(100L, 800L)) {
+            asks(); time.pass(at)
+            val whole = phone.whole; val asked = phone.asked
+            talking.held()
+            assertTrue(ear.open)
+            opens(loud = 20); ear.told.silent(); time.pass(5000)
+            assertEquals("$at", whole, phone.whole)
+            assertEquals(asked, phone.asked)
+            talking.stop(); over()
+        }
+    }
+
+    @Test fun theWordsAreCutFromTheirSilence() {
+        val words = Receipt.words(pcm(900, 0) + pcm(300, 3000) + pcm(100, 0) + pcm(300, 3000) + pcm(700, 0))!!
+        // pcm() is at 16 kHz and her voice at 24, so what is 700 ms there is 467 here, with 40 kept on either side.
+        assertEquals(700 * 16 + 2 * 960, words.size / 2)
+        fun peak(sound: ByteArray) = java.nio.ByteBuffer.wrap(sound).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().let { s -> (0 until s.limit()).maxOf { kotlin.math.abs(s[it].toInt()) } }
+        assertEquals("no further than four times", 12000, peak(words))
+        assertEquals("as loud as a sentence", 24000, peak(Receipt.words(pcm(300, 12000))!!))
+        assertEquals("and never less than it was", 30000, peak(Receipt.words(pcm(300, 30000))!!))
+        assertNull("silence is no receipt", Receipt.words(pcm(900, 20)))
+        assertNull("nor is a voice that goes on and on", Receipt.words(pcm(3000, 3000)))
+        assertNull(Receipt.words(ByteArray(0)))
     }
 
     // When the microphone may open by itself.
@@ -1168,6 +1316,7 @@ class TalkingTest {
         assertEquals("not what he did not want before", listOf("13" to false), read(view(user(10, "mine"), hm(11), june(12), hm(13), state = state(true))))
         patter = false
         assertEquals(listOf("14" to true, "15" to false), read(put(hm(14), june(15))))
+        assertEquals("and it is no word to him", listOf(true, false), answer.read(put(hm(16), june(17))).map { it.patter })
     }
 
     @Test fun aMessageFromAnybodyElseEndsWhatAnswersHim() {
