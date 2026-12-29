@@ -395,12 +395,7 @@ ListView {
 
   // A thin scrub bar on the right, shown while the pointer is over the strip or the bar is held, to sweep through a long
   // day quickly (Jon, 2026-11-27). Holding it stops following the newest panel; letting go at the bottom follows again.
-  HoverHandler { id: stripHover }
-  ScrollBar.vertical: ScrollBar {
-    id: scrub
-    policy: ScrollBar.AsNeeded
-    minimumSize: 0.04
-    padding: 2
+  ScrollBar.vertical: ScrubBar {
     onPressedChanged: {
       if (pressed) {
         glide.stop();
@@ -414,14 +409,6 @@ ListView {
         list.follow = list.atYEnd;
       }
     }
-    contentItem: Rectangle {
-      implicitWidth: 6
-      radius: Theme.consoleStyle ? 0 : 3
-      color: scrub.pressed ? Theme.pageInk : Theme.muted
-      opacity: scrub.pressed ? 0.9 : scrub.hovered ? 0.75 : stripHover.hovered ? 0.45 : 0
-      Behavior on opacity { NumberAnimation { duration: 140 } }
-    }
-    background: null
   }
 
   // Back to the newest panel in one click, whenever the strip is scrolled up at all.

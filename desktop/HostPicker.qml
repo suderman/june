@@ -1,6 +1,7 @@
 // Which host to start WHAT on ("claude · jon"), the first step after an account is picked on the floor's crew lens
 // (Jon, 2026-12-19); StartPicker then asks where. A host that does not answer is listed but cannot be picked.
 import QtQuick
+import QtQuick.Controls
 import "keys.mjs" as KeyNav
 
 Item {
@@ -43,6 +44,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: column

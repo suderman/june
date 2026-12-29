@@ -108,7 +108,7 @@ export function living(art) {
 	}
 	function lastFace(t, at) { for (let i = at - 1; i >= 0; i--) if (t.beats[i].who === "june") return poses()[stage.poseOf(t.beats[i])] ?? null; return null; }
 	/** A reaction with all it takes to draw it, or null. */
-	function sign(name) { const m = marks.MARKS[name]; return m ? { name, sound: sounds.ofMark(name), moves: m.moves, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
+	function sign(name) { const m = marks.MARKS[name]; return m ? { name, sound: sounds.ofMark(name), moves: m.moves, grows: m.grows || 1, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
 	/** Where she is seen in a shot, with where a reaction goes beside her there. */
 	function framed(shot, drawing, place, width, height, foot, quiet) { const f = direct.frame(shot, drawing, place, width, height, foot, quiet); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
@@ -264,10 +264,18 @@ export function living(art) {
 			const actors = [];
 			for (const [i, a] of e.actors.entries()) {
 				const who = crew[(turn + i) % crew.length], drawn = {};
-				for (const [, state] of a.shows) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left", lit: lit(d) }; }
+				for (const state of a.shows.map((one) => one[1]).concat(floor.THROWN)) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left", lit: lit(d) }; }
 				actors.push(Object.assign({}, a, { art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
 			}
 			return Object.assign({}, e, { rate: floor.RATE, cues: sounds.ofErrand(e), wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });
+		},
+		/**
+		 * Errand E, as `floor` or this gave it, once actor WHICH has been poked at (X, Y) of a stage WIDTH by HEIGHT, T seconds in (floor.mjs
+		 * struck). VIEW is how near the camera has her, { faceX, faceY, face, zoom, absent }.
+		 */
+		struck(e, which, t, view, width, height, x, y, roll) {
+			const at = floor.seat(view, width, height, view.absent, x, y), now = floor.struck(e, which, t, at.x, at.y, at.room, roll), short = (one) => Object.assign({}, one, { track: one.track.map((v) => Math.round(v * 1e4) / 1e4) });
+			return Object.assign(now, { cues: sounds.ofErrand(now).filter((one) => one[1] > t), actors: now.actors.map(short), props: now.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, short(p))) });
 		},
 		/** Where slide ONE's picture of PW by PH stands on a stage (slides.mjs frame), the ring round its part, and the corner she looks on from. */
 		slide(one, pw, ph, width, height, foot, size) {

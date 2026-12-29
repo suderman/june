@@ -541,7 +541,7 @@ FocusScope {
       function go(y) { stop(); ours = true; contentY = Math.max(0, y); placed = contentY; ours = false; }
       // Rows made above what is in sight push it down; this follows them, and leaves a hand on the page alone.
       function shift(by) { ours = true; contentY += by; placed = contentY; ours = false; }
-      function glide(y) { const to = Math.max(0, y); if (talk.motion === "still") { go(to); return; } stop(); slide.to = to; slide.start(); }
+      function glide(y) { const to = Math.max(0, y); if (talk.motion === "still") { go(to); return; } stop(); slide.way(contentY, to); }
       // Over to June or the list. What is left of the gesture that did it goes no further: the next one scrolls.
       property bool snapping: false
       property real snapped: 0
@@ -575,7 +575,7 @@ FocusScope {
         else if (talk.opening || contentY > last) go(last);
       }
       // A hand is on the page, or its glide has not run out: then the page places nothing itself.
-      readonly property bool handled: !snapping && (moving || momentum.coast.running || hand.running)
+      readonly property bool handled: !snapping && (moving || momentum.coast.running || hand.running || sweep.pressed)
       property real began: 0
       onHandledChanged: if (handled) began = contentY; else follow()
       Timer { id: hand; interval: 200 }
@@ -595,8 +595,28 @@ FocusScope {
         if (talk.band && began < last - give) { momentum.coast.stop(); go(last); } else talk.reachLive();
       }
       onMovementStarted: slide.stop()
-      // Leaving, she flies out of the way a little too far, and the list settles.
-      NumberAnimation { id: slide; target: view; property: "contentY"; duration: talk.atFoot ? 320 : 400; easing.type: talk.atFoot ? Easing.OutCubic : Easing.OutBack; easing.overshoot: 0.7 }
+      // Leaving, she gets under way gently, for the page around her changes as she goes (Jon, 2026-12-29), flies out a
+      // little too far, and the list settles. A frame that takes long holds a slide up rather than skipping some of it.
+      FrameAnimation {
+        id: slide
+        property real from: 0
+        property real to: 0
+        property real t: 0
+        property bool leaving: false
+        function way(a, b) { from = a; to = b; t = 0; leaving = !talk.atFoot && a > view.last + view.give && b <= view.last + 1; start(); }
+        function eased(k) {
+          if (talk.atFoot) return 1 - Math.pow(1 - k, 3);
+          const u = (leaving ? Math.pow(k, 1.7) : k) - 1;
+          return u * u * (1.7 * u + 0.7) + 1;
+        }
+        onTriggered: {
+          t = Math.min(1, t + Math.min(frameTime, 0.025) / (talk.atFoot ? 0.32 : leaving ? 0.56 : 0.4));
+          view.contentY = from + (to - from) * eased(t);
+          if (t >= 1) stop();
+        }
+      }
+      // The bar at the side takes the list there, and never on into June's place.
+      function scrub(y) { stop(); momentum.coast.stop(); hand.restart(); contentY = Math.max(0, Math.min(last, y)); }
       Glide { id: momentum; view: view; enabled: !view.snapping }
       onRestChanged: Qt.callLater(look)
       // The topmost line in sight, by id: the first with half of it showing, or half the page of it. Looked for once per move: bound to the rows, it would run again for each one that shifts.
@@ -642,6 +662,18 @@ FocusScope {
       // Her picture is never much taller than it is wide, or the room in it would be all ceiling: in a tall window what was
       // last said stands above her.
       Item { id: foot; y: column.y + column.height; width: view.width; height: Math.min(body.height, Math.round(body.width * 1.6)); transform: Translate { y: view.slack } }
+    }
+
+    ScrubBar {
+      id: sweep
+      readonly property real reach: Math.max(1, view.last + view.rest)
+      visible: !talk.atFoot
+      orientation: Qt.Vertical
+      anchors { right: parent.right; top: parent.top }
+      height: view.height
+      size: Math.min(1, view.rest / reach)
+      Binding { target: sweep; property: "position"; value: view.contentY / sweep.reach; when: !sweep.pressed; restoreMode: Binding.RestoreNone }
+      onPositionChanged: if (pressed) view.scrub(position * reach)
     }
 
     // ---- The sheet: the media controls, and June over the list while she replays something ----

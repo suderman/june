@@ -243,6 +243,7 @@ Rectangle {
     spacing: 8
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: results }
+    ScrollBar.vertical: ScrubBar {}
     model: find.rows
     delegate: Item {
       id: row

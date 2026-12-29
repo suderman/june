@@ -392,6 +392,26 @@ void TerminalScreen::scrollToTop() {
   update();
 }
 
+QVariantMap TerminalScreen::extent() {
+  GhosttyTerminalScrollbar bar{};
+  QMutexLocker lock(&m_lock);
+  if (m_term != nullptr) ghostty_terminal_get(m_term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
+  return {{"total", qulonglong(bar.total)}, {"offset", qulonglong(bar.offset)}, {"len", qulonglong(bar.len)}};
+}
+
+void TerminalScreen::scrollTo(int row) {
+  {
+    QMutexLocker lock(&m_lock);
+    if (m_term == nullptr) return;
+    GhosttyTerminalScrollViewport sv{};
+    sv.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW;
+    sv.value.row = size_t(std::max(0, row));
+    ghostty_terminal_scroll_viewport(m_term, sv);
+  }
+  noteScroll();
+  update();
+}
+
 void TerminalScreen::scroll(int rows) {
   QByteArray out = wheel(rows, std::max(0, m_cols / 2), std::max(0, m_rows / 2));
   if (!out.isEmpty()) emit input(out, false);

@@ -7,6 +7,7 @@ import QtQuick.Shapes
 import "stage.mjs" as Stage
 import "direct.mjs" as Direct
 import "marks.mjs" as Marks
+import "floor.mjs" as Floor
 import "clankers.mjs" as Clankers
 import "light.mjs" as Light
 import "scenery.mjs" as Scenery
@@ -105,12 +106,13 @@ Item {
   // Whose clankers are truly at work (floor.mjs onFloor), and what she last made of their mishaps.
   property var floorCrew: []
   property var minded: []
-  function mishap() {
-    // Not in the middle of a routine of her own, nor every time.
-    if (!idling || gag !== "" || pending !== "" || Math.random() < 0.2) return;
+  function mishap(thrown) {
+    // Not in the middle of a routine of her own, nor every time; but one Jon threw she always hears, unless she is asleep.
+    if (!idling || (thrown ? Direct.asleepAt(gag, step) : gag !== "" || pending !== "" || Math.random() < 0.2)) return;
     const name = Direct.reactionOf(poses, minded, Math.random());
     if (name === "") return;
     minded = minded.concat([name]).slice(-3);
+    if (thrown) { stopGag(); pending = ""; lids = []; }
     routine(name); stepAt = time + 0.25;
   }
   // Her wordless reaction: a routine's own, dots while she thinks, or what she feels as she begins to speak.
@@ -198,6 +200,12 @@ Item {
     if (name === "") { hop.v = -4; return; }
     stopGag(); pending = ""; lids = [];
     routine(name); direct();
+  }
+  function pokeClanker(which, atX, atY) {
+    const seat = Floor.seat(view, width, height, absent, atX, atY), hits = floor.strike(which, seat.x, seat.y, seat.room);
+    if (hits === 0) return;
+    sounded("poke", true);
+    bursts.itemAt(pows++ % bursts.count).land(atX, atY, hits - 1, view.face * 0.8);
   }
   function direct() {
     if (toiling && pending === "" && time >= shiftAt) {
@@ -468,7 +476,7 @@ Item {
       crew: stage.floorCrew
       on: stage.full && stage.visible && stage.floorCrew.length > 0 && !stage.showing
       dusk: Math.max(0, Math.min(1, (1 - stage.light.figureBrightness) * 6))
-      onCrash: stage.mishap()
+      onCrash: thrown => stage.mishap(thrown)
       onSounded: name => stage.sounded(name, false)
     }
     Item {
@@ -520,13 +528,29 @@ Item {
     Accessible.onPressAction: stage.poke()
     onClicked: mouse => stage.poke(x + mouse.x, y + mouse.y)
   }
+  // And on whichever clanker is about behind her, at work or not (Jon, 2026-12-29).
+  Repeater {
+    model: floor.errand ? floor.errand.actors.length : 0
+    MouseArea {
+      required property int index
+      readonly property var at: floor.whereabouts(index)
+      readonly property real near: Math.max(1, stage.view.zoom)
+      objectName: "clankerPoke"
+      enabled: floor.on
+      width: Math.max(48, at.size * near * 1.2); height: width
+      x: stage.view.faceX + (at.x - stage.view.faceX) * near - width / 2; y: stage.view.faceY + (at.y - stage.view.faceY) * near - height / 2
+      cursorShape: Qt.PointingHandCursor
+      Accessible.role: Accessible.Button; Accessible.name: "Poke the clanker"
+      onPressed: mouse => { if (!stage.absent && Floor.onHer(stage.view, x + mouse.x, y + mouse.y)) mouse.accepted = false; else stage.pokeClanker(index, x + mouse.x, y + mouse.y); }
+    }
+  }
   // Quick ones overlap.
   Repeater { id: bursts; model: 4; StagePow { time: stage.time } }
   StageMark {
     sign: stage.sign
     time: stage.time
     moves: stage.full
-    readonly property var place: Marks.signPlace(stage.view, stage.width)
+    readonly property var place: Marks.signPlace(stage.view, stage.width, last)
     x: place.x; y: place.y; width: place.size
   }
   // Whichever clanker she is answering, or that is speaking, hovers at her side.

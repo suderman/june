@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sin
@@ -59,6 +60,16 @@ private class Track(spec: JSONArray, private val rate: Float) {
 private fun JSONArray.during(time: Float, long: Float = Float.MAX_VALUE): String {
     for (i in length() - 1 downTo 0) getJSONArray(i).let { if (time >= it.getDouble(0)) return if (time < it.getDouble(0) + long) it.getString(1) else "" }
     return ""
+}
+
+/** A finger on the floor behind June (LivingComic.kt): which clanker is under it, and a poke at one, answered by floor.mjs struck. */
+internal class FloorHand {
+    /** Which actor is at (x, y) of the floor, as wide as it is and a little more, or -1. REACH is the least there is to hit. */
+    var over: (Offset, Float) -> Int = { _, _ -> -1 }
+    /** The errand going on and how far in it is, or null. */
+    var now: () -> Pair<JSONObject, Float>? = { null }
+    /** What a poke made of it, until the floor takes it up. */
+    var thrown: JSONObject? = null
 }
 
 private class Errand(val spec: JSONObject) {
@@ -90,10 +101,11 @@ private class Errand(val spec: JSONObject) {
  * works out the next errand (android/js/living.mjs `floor`). It draws only while one of them is about.
  */
 @Composable
-internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, onCrash: () -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
+internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, hand: FloorHand, onCrash: (Boolean) -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
     var errand by remember { mutableStateOf<Errand?>(null) }
     var time by remember { mutableFloatStateOf(0f) }
     var tall by remember { mutableFloatStateOf(0f) }
+    var broad by remember { mutableFloatStateOf(0f) }
     val art = remember(artVersion) { mutableStateMapOf<String, ImageBitmap>() }
     val crash by rememberUpdatedState(onCrash)
     val next by rememberUpdatedState(ask)
@@ -107,35 +119,46 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             val spec = next(crew)
             if (spec == null) { wait = 10.0; continue }
             wait = spec.getDouble("wait")
-            val now = Errand(spec)
+            var now = Errand(spec)
             for (a in now.actors) for (state in a.art.keys()) a.art.getJSONObject(state).let { d ->
                 val url = d.getString("url")
                 val wide = (a.size * tall / d.getJSONArray("body").getDouble(3)).toInt()
                 if (url !in art && wide > 0) avatar.pose(url, IntSize(wide, wide))?.let { art[url] = it }
             }
-            time = 0f; errand = now
+            time = 0f; hand.thrown = null; errand = now
             var was = 0L
             var crashed = now.crash < 0
             var cues = now.cues
             while (time < now.seconds) {
                 delay(30)
                 withFrameNanos { at -> time += if (was == 0L) 0.03f else ((at - was) / 1e9f).coerceIn(0f, 0.2f); was = at }
+                hand.thrown?.let { now = Errand(it); hand.thrown = null; crashed = false; cues = now.cues; errand = now }
                 while (cues.isNotEmpty() && time >= cues.first().second) { sound(cues.first().first); cues = cues.drop(1) }
-                if (!crashed && time >= now.crash) { crashed = true; crash() }
+                if (!crashed && time >= now.crash) { crashed = true; crash(now.spec.optString("name") == "struck") }
             }
             errand = null
+        }
+    }
+    androidx.compose.runtime.SideEffect {
+        hand.now = { errand?.let { it.spec to time } }
+        hand.over = { at, reach ->
+            errand?.actors?.indexOfLast { a ->
+                val side = max(reach, a.size * minOf(tall, broad * 1.4f) * abs(a.track.value(3, time)) * 1.2f) / 2
+                abs(a.track.value(0, time) * broad - at.x) < side && abs(a.track.value(1, time) * tall - at.y) < side
+            } ?: -1
         }
     }
     val measure = rememberTextMeasurer()
     val shade = remember(filter, dusk) { filter ?: ColorFilter.tint(Color.Black.copy(alpha = 0.12f + 0.2f * dusk), androidx.compose.ui.graphics.BlendMode.SrcAtop) }
     Canvas(modifier.fillMaxSize()) {
-        tall = size.height
+        tall = size.height; broad = size.width
         val now = errand ?: return@Canvas
         for ((n, a) in now.actors.withIndex()) {
             val shown = a.shows.during(time)
             val d = a.art.optJSONObject(shown) ?: continue
             val picture = art[d.getString("url")] ?: continue
-            val wide = a.size * minOf(size.height, size.width * 1.4f) / d.getJSONArray("body").getDouble(3).toFloat()
+            // Further back, it is smaller.
+            val wide = a.size * abs(a.track.value(3, time)) * minOf(size.height, size.width * 1.4f) / d.getJSONArray("body").getDouble(3).toFloat()
             val x = a.track.value(0, time) * size.width
             val y = a.track.value(1, time) * size.height
             withTransform({
@@ -168,7 +191,7 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
                     for (i in 0..2) drawLine(Color(0xFF8D8791), corner + Offset(sheet.width * 0.18f, sheet.height * (0.25f + i * 0.2f)), corner + Offset(sheet.width * (if (i == 2) 0.58f else 0.82f), sheet.height * (0.25f + i * 0.2f)), density, alpha = seen)
                 } else p.shape?.let { shape ->
                     withTransform({ scale(unit / 100, unit / 100, Offset.Zero) }) {
-                        drawPath(shape, if (p.kind == "star") Color(0xFFFFD84A) else dimmed(if (p.kind == "mug") Color(0xFFF2E7CF) else Color(0xFFA9ADB8), dusk), seen)
+                        drawPath(shape, if (p.kind == "star") Color(0xFFFFD84A) else dimmed(when (p.kind) { "mug" -> Color(0xFFF2E7CF); "puff" -> Color(0xFFE4DCCB); else -> Color(0xFFA9ADB8) }, dusk), seen)
                         drawPath(shape, Color(0xFF221E26), seen, Stroke(5f, join = StrokeJoin.Round))
                     }
                 }
@@ -189,6 +212,8 @@ internal class Sign(spec: JSONObject) {
     /** What it sounds like, "" for nothing (desktop/sounds.mjs). */
     val sound: String = spec.optString("sound")
     val moves: String = spec.getString("moves")
+    /** How much bigger than the rest it is. */
+    val grows = spec.optDouble("grows", 1.0).toFloat()
     val balloon: Path = PathParser().parsePathString(spec.getString("balloon")).toPath()
     val parts = spec.getJSONArray("parts").let { list -> List(list.length()) { Part(list.getJSONObject(it)) } }
 }

@@ -1,6 +1,7 @@
 // Visual cues for modal keyboard navigation: a compact Which-Key-style bottom bar for the SPC leader, and a
 // context-aware `?` cheatsheet modal (mirrors Jon's Emacs `SPC ?`). Driven entirely by keys.mjs.
 import QtQuick
+import QtQuick.Controls
 import "keys.mjs" as KeyNav
 
 Item {
@@ -147,6 +148,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         Glide { view: helpFlick }
+        ScrollBar.vertical: ScrubBar {}
 
       Column {
         id: helpBody

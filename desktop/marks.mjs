@@ -25,15 +25,16 @@ export const MARKS = {
 	anger: { balloon: "sharp", moves: "shake", parts: [{ d: "M44 23 C44 34 40 38 29 38 M57 23 C57 34 61 38 72 38 M44 62 C44 51 40 47 29 47 M57 62 C57 51 61 47 72 47", line: 6.5, ink: "#d8342c" }] },
 	sweat: { balloon: "soft", moves: "bob", parts: [{ d: "M50 20 C60 36 66 44 66 53 C66 63 59 69 50 69 C41 69 34 63 34 53 C34 44 40 36 50 20 Z", ink: "#58a9e8" }, { d: "M42 53 C42 58 45 61 49 62", line: 4, ink: "#e6f4ff" }] },
 	laugh: { balloon: "soft", moves: "shake", parts: [{ d: "M24 40 C27 31 37 31 40 40 M60 40 C63 31 73 31 76 40", line: 5.5, ink: "#2a2730" }, { d: "M30 50 L70 50 C68 66 60 71 50 71 C40 71 32 66 30 50 Z", ink: "#d8342c" }] },
-	sleep: { balloon: "thought", moves: "wait", parts: [{ d: "M24 52 L38 52 L24 68 L38 68", line: 5, ink: "#5d6bb8" }, { d: "M42 36 L58 36 L42 54 L58 54", line: 5.5, ink: "#5d6bb8" }, { d: "M62 20 L79 20 L62 38 L79 38", line: 6, ink: "#5d6bb8" }] },
+	// A bigger cloud than the rest have, with all three well inside it (Jon, 2026-12-29).
+	sleep: { balloon: "thought", grows: 1.3, moves: "wait", parts: [{ d: "M31 50 L41 50 L31 62 L41 62", line: 3.8, ink: "#5d6bb8" }, { d: "M45 38 L57 38 L45 51.5 L57 51.5", line: 4.2, ink: "#5d6bb8" }, { d: "M61 25 L74 25 L61 39 L74 39", line: 4.6, ink: "#5d6bb8" }] },
 };
 /** The sign for a line said with an expression, "" for the calm ones: her words say what those feel. */
 export const signOf = (expression) => ({ exasperated: "anger", indignant: "anger", confused: "what", surprised: "bang", laughing: "laugh", cheering: "sparkle", bashful: "sweat" })[expression] || "";
 /** How long a sign stays beside what she says, in seconds. */
 export const SIGN_S = 2.4;
-/** Where a sign goes for a FRAME (direct.mjs) on a stage W wide: beside her crown on the left, where there is room, and always whole. */
-export function signPlace(frame, w) {
-	const size = Math.max(44, Math.min(120, frame.face * 0.46));
+/** Where sign NAME goes for a FRAME (direct.mjs) on a stage W wide: beside her crown on the left, where there is room, and always whole. */
+export function signPlace(frame, w, name) {
+	const size = Math.max(44, Math.min(120, frame.face * 0.46)) * ((MARKS[name] || {}).grows || 1);
 	return { x: Math.max(8, Math.min(w - size - 8, frame.faceX - frame.face * 0.62 - size)), y: Math.max(8, frame.faceY - frame.face * 0.72 - size * 0.35), size };
 }
 

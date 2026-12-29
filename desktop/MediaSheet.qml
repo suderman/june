@@ -2,6 +2,7 @@
 // Shares TaskDetail's band + grip window ergonomics (drag, float, dock, resize, maximize, minimize, dismiss)
 // and Preview.qml's zoom/pan/coast and PDF paging mechanics.
 import QtQuick
+import QtQuick.Controls
 import "Code.mjs" as Code
 import "evidence.mjs" as Evidence
 import "keys.mjs" as KeyNav
@@ -288,6 +289,7 @@ Item {
             contentWidth: width; contentHeight: wordsText.height
             boundsBehavior: Flickable.StopAtBounds
             Glide { view: wordsFlick }
+            ScrollBar.vertical: ScrubBar {}
             TextEdit {
               id: wordsText
               width: parent.width

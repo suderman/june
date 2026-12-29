@@ -37,8 +37,8 @@ export function ofStep(name, at, mark) {
 }
 
 // What is lettered beside a clanker is what it sounds like, and some errands have more to them.
-const LETTERED = [[/clonk/i, "clonk"], [/ding/i, "ding"], [/beep/i, "beep"], [/blip/i, "blip"], [/whrr/i, "whrr"]];
-const MORE = { bump: [["bolts", 0.25], ["dizzy", 0.4]], collide: [["papers", 0.2]], papers: [["papers", 0.1]] };
+const LETTERED = [[/clonk|bonk|crash/i, "clonk"], [/pang/i, "bolts"], [/ding|doink/i, "ding"], [/beep/i, "beep"], [/blip/i, "blip"], [/whrr/i, "whrr"]];
+const MORE = { bump: [["bolts", 0.25], ["dizzy", 0.4]], collide: [["papers", 0.2]], papers: [["papers", 0.1]], struck: [["bolts", 0.15], ["dizzy", 0.6]] };
 /** What sounds in an errand E (floor.mjs), by its clock: a hum as they come, and the rest as it happens. */
 export function ofErrand(e) {
 	const out = [["hover", 0.1]];

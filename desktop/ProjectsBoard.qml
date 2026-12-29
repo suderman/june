@@ -415,6 +415,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: column

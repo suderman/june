@@ -2,6 +2,7 @@
 // clanker/harness assignment which implies AUTO). Creating writes a first-level heading with a generated ID via
 // daemon `create` and opens the new task's sheet immediately.
 import QtQuick
+import QtQuick.Controls
 import "board.mjs" as Board
 
 Item {
@@ -155,6 +156,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: col

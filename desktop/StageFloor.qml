@@ -17,8 +17,8 @@ Item {
   property bool on: false
   // How dark the room is, 0 to 1.
   property real dusk: 0
-  // June hears it.
-  signal crash()
+  // June hears it, and more so when a poke did it.
+  signal crash(bool thrown)
   // One of theirs is heard (sounds.mjs).
   signal sounded(string name)
   property var cues: []
@@ -41,12 +41,26 @@ Item {
     done = done.concat([to.name]).slice(-6);
     t = 0; crashed = false; errand = to; cues = Sounds.ofErrand(to);
   }
+  /** Where actor WHICH is now, and how big. */
+  function whereabouts(which) {
+    const a = errand ? errand.actors[which] : null;
+    if (!a) return { x: -999, y: -999, size: 0 };
+    const at = Floor.sample(a.track, t);
+    return { x: at[0] * width, y: at[1] * height, size: a.size * tall * Math.abs(at[3]) };
+  }
+  /** Actor WHICH was poked at (X, Y), with ROOM in view (floor.mjs seat): off it goes (struck). How often it has been by now. */
+  function strike(which, x, y, room) {
+    if (errand === null || !errand.actors[which]) return 0;
+    errand = Floor.struck(errand, which, t, x, y, room, Math.random());
+    cues = Sounds.ofErrand(errand).filter(one => one[1] > t); crashed = false;
+    return errand.actors[which].hits;
+  }
   function play(dt) {
     if (!on) return;
     if (errand === null) { wait -= dt; if (wait <= 0 && crew.length > 0) send(""); return; }
     t += dt;
     while (cues.length > 0 && cues[0][1] <= t) { const name = cues[0][0]; cues = cues.slice(1); sounded(name); }
-    if (!crashed && errand.crash !== null && t >= errand.crash) { crashed = true; crash(); }
+    if (!crashed && errand.crash !== null && t >= errand.crash) { crashed = true; crash(errand.name === "struck"); }
     if (t >= errand.seconds) { errand = null; wait = Floor.pause(crew.length, Math.random()); }
   }
 
@@ -59,7 +73,8 @@ Item {
       readonly property var who: floor.cast[index] ?? null
       readonly property var at: Floor.sample(modelData.track, floor.t)
       readonly property var art: who ? Clankers.clankerArt(floor.clankers, who.harness, Floor.during(modelData.shows, floor.t)) : null
-      readonly property real wide: modelData.size * floor.tall / (art ? art.body[3] : 1)
+      // Further back, it is smaller.
+      readonly property real wide: modelData.size * floor.tall * Math.abs(at[3]) / (art ? art.body[3] : 1)
       width: wide; height: wide
       x: at[0] * floor.width - width / 2; y: at[1] * floor.height - height / 2
       rotation: at[2] * 180 / Math.PI
@@ -72,9 +87,9 @@ Item {
           id: drawn
           anchors.fill: parent
           source: one.art ? one.art.url : ""
-          sourceSize.width: Math.ceil(one.wide * 1.5)
+          sourceSize.width: Math.ceil(one.modelData.size * floor.tall / (one.art ? one.art.body[3] : 1) * 1.5)
           mirror: one.turned
-          asynchronous: true; mipmap: true
+          asynchronous: true; mipmap: true; retainWhileLoading: true
         }
         ClankerLight { anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; visible: drawn.status === Image.Ready }
         // As far back as the room, and in its light.
@@ -88,8 +103,11 @@ Item {
         text: last
         opacity: says !== "" ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 140 } }
-        x: (parent.width - width) / 2; y: -height * 0.4
-        rotation: -parent.rotation - 5
+        // Over it, whichever way up it is.
+        readonly property real lean: one.rotation * Math.PI / 180
+        readonly property real over: one.height / 2 + height * 0.1
+        x: one.width / 2 - Math.sin(lean) * over - width / 2; y: one.height / 2 - Math.cos(lean) * over - height / 2
+        rotation: -one.rotation - 5
         font.family: Theme.robot; font.bold: true; font.pixelSize: Math.max(15, floor.tall * 0.036)
         color: Clankers.clankerLook(one.who ? one.who.harness : "", true).ink
         style: Text.Outline; styleColor: "#0e0b18"
@@ -121,7 +139,7 @@ Item {
         ShapePath {
           readonly property string kind: prop.modelData.kind
           strokeWidth: 5; strokeColor: "#221e26"; joinStyle: ShapePath.RoundJoin; fillRule: ShapePath.OddEvenFill
-          fillColor: kind === "star" ? "#ffd84a" : Qt.darker(kind === "mug" ? "#f2e7cf" : "#a9adb8", 1.1 + 0.4 * floor.dusk)
+          fillColor: kind === "star" ? "#ffd84a" : Qt.darker(kind === "mug" ? "#f2e7cf" : kind === "puff" ? "#e4dccb" : "#a9adb8", 1.1 + 0.4 * floor.dusk)
           PathSvg { path: Floor.SHAPES[prop.modelData.kind] ?? "" }
         }
       }

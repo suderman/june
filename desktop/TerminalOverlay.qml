@@ -661,6 +661,7 @@ Item {
       ListView {
         id: choices
         Glide { view: choices }
+        ScrollBar.vertical: ScrubBar {}
         anchors { left: parent.left; right: parent.right; top: pickField.bottom; bottom: parent.bottom; margins: 6 }
         clip: true
         keyNavigationEnabled: true
@@ -749,6 +750,7 @@ Item {
     ListView {
       id: bufferList
       Glide { view: bufferList }
+      ScrollBar.vertical: ScrubBar {}
       anchors { left: parent.left; right: parent.right; top: bufferField.bottom; bottom: parent.bottom; margins: 6 }
       clip: true
       keyNavigationEnabled: true

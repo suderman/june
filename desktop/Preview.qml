@@ -4,6 +4,7 @@
 // other file only its name. Esc (the window's shortcut), the close, or a click on the ground closes it. See "Previewing
 // what a message brought" in docs/interfaces.org.
 import QtQuick
+import QtQuick.Controls
 import "Code.mjs" as Code
 import "scroll.mjs" as Scroll
 
@@ -194,6 +195,7 @@ Item {
         contentWidth: width; contentHeight: text.height
         boundsBehavior: Flickable.StopAtBounds
         Glide { view: wordsFlick }
+        ScrollBar.vertical: ScrubBar {}
         TextEdit {
           id: text
           objectName: "text"

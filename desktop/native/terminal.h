@@ -101,6 +101,10 @@ class TerminalScreen : public QQuickPaintedItem {
   Q_INVOKABLE QString linkAt(qreal x, qreal y);
   // Back to the bottom of the history.
   Q_INVOKABLE void scrollToBottom();
+  // {total, offset, len} in rows: the history with the screen, where the view starts in it, and how much it shows.
+  Q_INVOKABLE QVariantMap extent();
+  // The view to start at ROW of it.
+  Q_INVOKABLE void scrollTo(int row);
   // Up to the top of the history.
   Q_INVOKABLE void scrollToTop();
   // ROWS lines through the history (older when negative), as the wheel scrolls: a program that asked for the mouse,

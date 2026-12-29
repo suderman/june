@@ -242,7 +242,7 @@ Sheet {
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       Glide { view: list }
-      ScrollBar.vertical: ScrollBar {}
+      ScrollBar.vertical: ScrubBar {}
 
       Column {
         id: column

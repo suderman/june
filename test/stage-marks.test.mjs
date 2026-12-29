@@ -48,3 +48,9 @@ test("a poke's burst pops up at once, flies apart and is gone when it says", () 
 	assert.ok(Marks.powSize(200, 2) > Marks.powSize(200, 0), "each in a row is bigger");
 	assert.ok(Marks.powSize(20, 0) >= 56 && Marks.powSize(900, 9) <= 130 * 1.36 + 1e-9);
 });
+
+test("she sleeps in a bigger cloud than she thinks in, and it is always whole", () => {
+	const frame = { faceX: 200, faceY: 180, face: 190 }, dots = Marks.signPlace(frame, 620, "dots"), sleep = Marks.signPlace(frame, 620, "sleep");
+	assert.ok(sleep.size > dots.size * 1.2);
+	assert.ok(sleep.x >= 8 && sleep.y >= 8);
+});

@@ -184,6 +184,14 @@ test("the phone gets an errand for the clankers at work whole: who goes, how the
 	assert.equal(e.name, "mug");
 	assert.ok(e.rate > 0 && e.wait > 0 && e.actors.every((a) => a.track.length % 4 === 0 && /^#/.test(a.ink)));
 	assert.ok(e.props.every((p) => p.kind === "paper" || p.path !== ""), "everything but paper has its shape");
+	// Poked, as the phone asks: over the bridge as JSON, with its drawings still at hand.
+	const view = { faceX: 250, faceY: 200, face: 180, zoom: 1.1, absent: false };
+	const now = JSON.parse(JSON.stringify(comic.struck(JSON.parse(JSON.stringify(e)), 0, 1.5, view, 411, 700, 60, 330, 0.4)));
+	assert.equal(now.name, "struck");
+	assert.equal(now.actors[0].hits, 1);
+	assert.ok(now.crash > 2.5 && now.cues.length > 2 && now.cues.every(([, at]) => at > 1.5));
+	assert.ok(now.props.every((p) => p.kind === "paper" || p.path !== ""));
+	assert.ok(JSON.stringify(now).length < 250000, String(JSON.stringify(now).length));
 });
 test("a mishap and a feeling bring their sign, with where it goes beside her", () => {
 	const all = { poses: ["surprised-startled-front", "exasperated-weary-sigh-front", "idle-attentive"].map((id) => still(id, id.split("-")[0])), rooms: art.rooms, companions: null };

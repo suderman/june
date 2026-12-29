@@ -2,6 +2,7 @@
 // chat; a folder where sessions work now or a checkout (board.mjs agentsView places); or one typed in. A pick starts
 // it; NOTICE says it is starting, or why it could not.
 import QtQuick
+import QtQuick.Controls
 import "keys.mjs" as KeyNav
 
 Item {
@@ -54,6 +55,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: column

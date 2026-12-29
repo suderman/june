@@ -5,6 +5,7 @@
 // task's page, a clanker's card or a host's page in a sheet risen over the board, an agent's session in Herdr. See
 // "Agents and projects" in docs/interfaces.org.
 import QtQuick
+import QtQuick.Controls
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
 
@@ -473,6 +474,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: column

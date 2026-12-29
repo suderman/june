@@ -2,6 +2,7 @@
 // and its load, its harnesses with the quota each would spend, its sessions (each opens where it runs), and the
 // clankers that work there.
 import QtQuick
+import QtQuick.Controls
 import "keys.mjs" as KeyNav
 
 Item {
@@ -77,6 +78,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: column

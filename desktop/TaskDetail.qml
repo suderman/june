@@ -1982,6 +1982,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { id: glide; view: flick }
+    ScrollBar.vertical: ScrubBar {}
     // Any scroll but the page's own putting back is the reader's, kept for this view and ending the putting back.
     onContentYChanged: {
       // (A document's rows go before the place changes to the next one's: what that does to the scroll is nobody's.)

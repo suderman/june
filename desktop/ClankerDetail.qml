@@ -2,6 +2,7 @@
 // full clanker card (portrait, name, host, harness, model, quota, directives, history); or the card filled in to
 // create a new clanker or edit this one, where destroying asks once more before it archives the clanker's folder.
 import QtQuick
+import QtQuick.Controls
 import "heading.mjs" as Heading
 import "board.mjs" as Board
 import "keys.mjs" as KeyNav
@@ -125,6 +126,7 @@ Item {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     Glide { view: flick }
+    ScrollBar.vertical: ScrubBar {}
 
     Column {
       id: col

@@ -73,9 +73,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -102,6 +104,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -411,7 +414,7 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
+private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, struck: suspend (JSONObject, Int, Float, JSONObject, Float, Float, Offset) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     // Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. Until she is
@@ -553,9 +556,9 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         poking.launch { perform(JSONObject().put("poke", n).put("asleep", asleep).put("roll", Math.random())) }
     }
     val minded = remember { mutableListOf<String>() }
-    // What she makes of a clanker's mishap: not in the middle of a routine of her own, nor every time.
-    val mishap: () -> Unit = {
-        if (idling && acting.gag.isEmpty() && Math.random() > 0.2) poking.launch {
+    // What she makes of a clanker's mishap: not in the middle of a routine of her own, nor every time; but one Jon threw she always hears, unless she is asleep.
+    val mishap: (Boolean) -> Unit = { thrown ->
+        if (idling && (if (thrown) !acting.asleep else acting.gag.isEmpty() && Math.random() > 0.2)) poking.launch {
             if (perform(JSONObject().put("crash", Math.random()).put("minded", JSONArray(minded)))) { minded.add(acting.gag); if (minded.size > 3) minded.removeAt(0) }
         }
     }
@@ -574,7 +577,33 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
             }
         }
     }
-    Box(modifier.onGloballyPositioned { seen = it.boundsInWindow().height > it.size.height / 4f }.clipToBounds().background(Style.color(room.getString("ground")))) {
+    // A tap on a clanker behind her sends it flying (Jon, 2026-12-29), and goes no further. She stands before them.
+    val hand = remember { FloorHand() }
+    val near = max(1f, frame?.zoom ?: 1f)
+    val clankerAt by androidx.compose.runtime.rememberUpdatedState { at: Offset ->
+        val across = abs(at.x - faceX) / face; val down = (at.y - faceY) / face
+        if (!acting.absent && down > -0.75f && across < (if (down < 0.5f) 0.6f else 1.1f)) -1
+        else hand.over(Offset(faceX + (at.x - faceX) / near, faceY + (at.y - faceY) / near), 48 * density / near)
+    }
+    val strike by androidx.compose.runtime.rememberUpdatedState { which: Int, at: Offset, size: IntSize ->
+        hand.now()?.let { (errand, t) ->
+            acting.sound("poke", true)
+            val hits = errand.getJSONArray("actors").getJSONObject(which).optInt("hits")
+            pows.add(floatArrayOf(at.x, at.y, acting.time, hits.toFloat())); if (pows.size > 4) pows.removeAt(0)
+            val view = JSONObject().put("faceX", faceX).put("faceY", faceY).put("face", face).put("zoom", near).put("absent", acting.absent)
+            poking.launch { struck(errand, which, t, view, size.width.toFloat(), size.height.toFloat(), at)?.let { hand.thrown = it } }
+        }
+    }
+    Box(modifier.onGloballyPositioned { seen = it.boundsInWindow().height > it.size.height / 4f }.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
+            val which = clankerAt(down)
+            if (which < 0) return@awaitEachGesture
+            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            if ((up.position - down).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+            up.consume(); strike(which, down, size)
+        }
+    }.clipToBounds().background(Style.color(room.getString("ground")))) {
         // The pictures her words bring up, and which is up at this word.
         val slides = remember(scene.optJSONArray("slides")?.toString()) { slidesOf(scene.optJSONArray("slides")) }
         val slide = if (slides.isEmpty() || telling.late || stand.optBoolean("low")) -1 else slideAt(slides.map { it.word }, telling.cues.map { it.words }, telling.up, telling.lit)
@@ -592,7 +621,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         LaunchedEffect(shown) { if (moving && shown.ifEmpty { "study" } != before.ifEmpty { "study" }) { before = shown; dip.snapTo(1f); delay(200); dip.animateTo(0f, tween(420)) } else before = shown }
         if (dip.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dip.value }.background(Style.color(room.getString("ground"))))
         // The floor going on behind her, as near as the camera has the room.
-        StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
+        StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, hand, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
         val drawing = acting.drawing ?: wanted
         val still = drawing?.let { art[it.url] }
@@ -641,7 +670,8 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
         }
         acting.sign?.let { sign ->
             val at = frame?.sign ?: stand.getJSONObject("sign").let { floatArrayOf(it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("size").toFloat()) }
-            Canvas(Modifier.fillMaxSize()) { acting.tick; sign(sign, at[0] * density, at[1] * density, at[2] * density, acting.time - acting.signAt) }
+            val more = at[2] * (sign.grows - 1)
+            Canvas(Modifier.fillMaxSize()) { acting.tick; sign(sign, max(8f, at[0] - more) * density, max(8f, at[1] - more * 0.35f) * density, at[2] * sign.grows * density, acting.time - acting.signAt) }
         }
         // Only on her, and only while she has nothing better to do.
         val pokeX = (faceX - face * 0.9f).toInt(); val pokeY = (faceY - face * 0.9f).toInt().coerceAtLeast(0)
@@ -1185,9 +1215,12 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                 turns[0] = (turns[0] + it.getJSONArray("actors").length()) % 60
             }
         }
+        val struck: suspend (JSONObject, Int, Float, JSONObject, Float, Float, Offset) -> JSONObject? = { e, which, t, view, w, h, at ->
+            decisions.callOrNull("living.struck", e, which, t.toDouble(), view, w.toDouble(), h.toDouble(), at.x.toDouble(), at.y.toDouble(), Math.random())?.takeIf { it != "null" }?.let(::JSONObject)
+        }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(floorCrew, sent, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (scene != null && stand != null) Stage(floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }

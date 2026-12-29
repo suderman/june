@@ -392,6 +392,25 @@ Item {
     }
   }
 
+  // Through the session's history, where the program leaves it to the terminal: one with a screen or a mouse of its own
+  // has none here. The module says nothing when it moves, so it is asked while the bar shows.
+  ScrubBar {
+    id: sweep
+    objectName: "terminalScrub"
+    property var extent: ({ total: 1, offset: 0, len: 1 })
+    function read() { const e = screen.extent(); if (e.total !== extent.total || e.offset !== extent.offset || e.len !== extent.len) extent = e; }
+    visible: typeof screen.extent === "function"
+    field: screen
+    ink: pane.colors.fg
+    rest: Qt.alpha(pane.colors.fg, 0.7)
+    anchors { right: parent.right; top: parent.top; bottom: compose.visible ? compose.top : parent.bottom; topMargin: 4; bottomMargin: 6 }
+    orientation: Qt.Vertical
+    size: extent.total > 0 ? extent.len / extent.total : 1
+    Timer { interval: 50; repeat: true; triggeredOnStart: true; running: sweep.visible && (sweep.over || sweep.pressed); onTriggered: sweep.read() }
+    Binding { target: sweep; property: "position"; value: sweep.extent.offset / Math.max(1, sweep.extent.total); when: !sweep.pressed; restoreMode: Binding.RestoreNone }
+    onPositionChanged: if (pressed) screen.scrollTo(Math.round(position * extent.total))
+  }
+
   // herdr-core hears that this viewer is in use while the grid or the compose bar has the keyboard; a move between
   // the two is one change, not a blur and a focus.
   readonly property bool engaged: screen.activeFocus || compose.fieldFocused || findField.activeFocus
