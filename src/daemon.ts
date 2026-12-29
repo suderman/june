@@ -43,6 +43,8 @@ import { createPayloadsExtension } from "./payloads.ts";
 import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote, visualIndex, watchImmich } from "./immich.ts";
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
+import { createRadio, type Radio } from "./radio.ts";
+import { askModels } from "./radio-script.ts";
 import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
 import { aloud, glossaryFile, meant } from "./glossary.ts";
 import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
@@ -134,6 +136,8 @@ export type DaemonOptions = {
 	readonly focusHoldMs?: number;
 	/** Tests shorten patter's waits. */
 	readonly patterTiming?: Partial<PatterTiming>;
+	/** Workshop Radio's sources, models or clock, for tests. */
+	readonly radio?: Partial<Parameters<typeof createRadio>[0]>;
 	/** Tests set the clock and loop speed of the nightly reflection. */
 	readonly reflectionClock?: { now: () => Date; tickMs: number };
 	/** Tests set the clock and loop speed of the heartbeat. */
@@ -250,10 +254,32 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					timing: { openAfterMs: config.patter.openAfterSeconds * 1000, gapsMs: config.patter.gapsSeconds.map((s) => s * 1000), ...options.patterTiming },
 				})
 			: undefined;
+		let rootId: unknown;
+		const radioModels = { producer: config.model.chat, presenter: config.model.patter };
+		// Workshop Radio reads the boards, which are made below, and asks the same models as her chat and her patter.
+		const radio = createRadio({
+			file: `${paths.state}/radio.json`,
+			log,
+			ask: askModels(options.models, radioModels),
+			sources: {
+				agenda: async () => (await boards!.agenda()).value,
+				agents: async () => (await boards!.agents()).value,
+				watch(changed) {
+					const leave = boards!.subscribe(), stop = boards!.onChange(changed);
+					return () => { stop(); leave(); };
+				},
+				page: async (task) => (await org.page(task.file, headingOf(task))).text,
+				steps: async (w) => (await boards!.herdr.activity(w.host, w.agent, w.session, w.pid)).steps,
+				sky: () => situation.sky(),
+				names: () => new Map(readClankers(paths.data).map((c) => [c.slug, c.name])),
+			},
+			...options.radio,
+		});
+		const radioNote = radio.extension((id) => id === rootId, user);
 		// June's working context does the work only: no memory review, task queueing, team actions, patter, or messages to the user.
-		const childless = [memory, show, ...(openItems ? [openItems] : []), ...extensions.filter((e) => e.name === "dispatch" || e.name === "team"), ...(patter ? [patter.extension] : [])];
+		const childless = [memory, show, ...(openItems ? [openItems] : []), ...extensions.filter((e) => e.name === "dispatch" || e.name === "team"), ...(patter ? [patter.extension] : []), radioNote];
 		const work = createWorkExtension(config, () => childless);
-		for (const extension of [prompt.extension, greeting.extension, memory, ...(openItems ? [openItems] : []), show, work, keptImages, payloads, ...(patter ? [patter.extension] : []), ...extensions]) registry.install(extension);
+		for (const extension of [prompt.extension, greeting.extension, memory, ...(openItems ? [openItems] : []), show, work, keptImages, payloads, ...(patter ? [patter.extension] : []), radioNote, ...extensions]) registry.install(extension);
 
 		const workdir = `${paths.state}/files`;
 		mkdirSync(workdir, { recursive: true, mode: 0o700 });
@@ -273,6 +299,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// restart also lets June's hair down: she always starts in default mode.
 		const agent = { model, thinkingLevel: config.model.chat.thinkingLevel as never, cwd: expandHome("~") };
 		const root = await harness.root(BG, { agent });
+		rootId = root.id;
 		timeline = new Timeline((query, limit, cursor, ctx) => root.entries(query, limit, cursor, ctx), hidden);
 		const current = await root.agent(BG);
 		if (
@@ -524,7 +551,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
 		}, (words) => aloud(words, paths.data), cast.voices, log);
-		const scope: Scope = { speech, voice, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { speech, voice, radio, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -558,6 +585,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				runners?.close();
 				await remote?.close();
 				stopPatter?.();
+				radio.stop();
 				ntfy?.stop();
 				await expressions?.stop();
 				await offers?.stop();
@@ -609,7 +637,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { speech: ReturnType<typeof speechHub>; voice: ReturnType<typeof voiceKeeper>; liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create"> & Partial<Pick<TaskEdits, "hostOf">>; org: Pick<Org, "page" | "findTasks" | "grep">;
+type Scope = CommandScope & { radio: Radio; speech: ReturnType<typeof speechHub>; voice: ReturnType<typeof voiceKeeper>; liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create"> & Partial<Pick<TaskEdits, "hostOf">>; org: Pick<Org, "page" | "findTasks" | "grep">;
 	/** The runner hosts, which read their own documents, and this host's name among them. */
 	runners?: RunnerHub;
 	ownHost?: string;
@@ -709,6 +737,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 		write(reply);
 		speech.observe(reply);
 	};
+	const radio = scope.radio.session(send, device ?? scope.ownHost ?? "local");
 	const local = device === undefined;
 	const abort = new AbortController();
 	let withdraw: (() => void) | undefined;
@@ -727,6 +756,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 		switch (request.op) {
 			case "speech": return speech.control(request, appHere);
 			case "voice": return voice.handle(request);
+			case "radio": return radio.handle(request);
 			case "away":
 				seeing(appHere && request.away !== true);
 				return speech.away(request.away === true);
@@ -1255,6 +1285,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 		close() {
 			speech.close();
 			voice.close();
+			radio.close();
 			abort.abort();
 			withdraw?.();
 			appHere = false;

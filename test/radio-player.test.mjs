@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Radio from "../desktop/radio.mjs";
+
+const item = (n, story, more = {}) => ({ kind: "assistant", id: `r${n}`, text: `Line ${n}.`, radio: { story, kind: "recap", title: `Job ${story}`, facts: [], ...more } });
+const next = (...items) => ({ type: "radio", on: true, mine: true, paused: false, items: [], next: items });
+const did = (s) => s.todo.map((t) => (t.say ? `say ${t.say}` : t.send ? `${t.send.action}${t.send.item ? ` ${t.send.item}` : ""}${t.send.cut ? " cut" : ""}` : Object.keys(t)[0]));
+/** The programme on the air here, its first line being said. */
+function onAir(...items) {
+	let s = Radio.tune(Radio.start());
+	assert.deepEqual(did(s), ["on"]);
+	s = Radio.take(s, next(...items), 0);
+	return s;
+}
+
+test("lines are said in order, each told to the daemon as it begins, with the rest its story asks for", () => {
+	let s = onAir(item(1, 1), item(2, 1, { rest: 3000 }), item(3, 2), item(4, 2));
+	assert.deepEqual(did(s), ["at r1", "say r1"]);
+	assert.deepEqual(s.todo[1].lines, ["r1", "r2", "r3"]);
+	assert.deepEqual(s.heard.map((i) => i.id), ["r1"], "only what began was heard");
+	s = Radio.ended(s, 1000);
+	assert.deepEqual(did(s), ["wake"]);
+	s = Radio.tick(s, 1000 + s.todo[0].wake);
+	assert.deepEqual(did(s), ["at r2", "say r2"]);
+	s = Radio.ended(s, 5000);
+	assert.equal(s.todo[0].wake, 3000);
+	assert.deepEqual(did(Radio.tick(s, 7000)), ["wake"], "not a moment sooner");
+	assert.deepEqual(did(Radio.tick(s, 8000)), ["at r3", "say r3"]);
+});
+
+test("a reply that crossed the last line on its way says nothing twice", () => {
+	let s = onAir(item(1, 1), item(2, 1));
+	s = Radio.take(s, next(item(1, 1), item(2, 1), item(3, 2)), 10);
+	assert.deepEqual([did(s), s.phase, s.line.id], [[], "saying", "r1"]);
+	assert.deepEqual(s.next.map((i) => i.id), ["r2", "r3"]);
+	s = Radio.take(s, { ...next(item(2, 1), item(3, 2)), items: [{ ...item(1, 1), at: 5 }] }, 20);
+	assert.equal(s.heard.length, 1);
+});
+
+test("a question cuts in at once, and between two lines it only goes next", () => {
+	const question = [item(5, 3, { kind: "question", cut: true }), item(6, 3, { kind: "question" })], back = item(7, 1, { kind: "bridge" }), again = item(8, 1, { again: "r1" });
+	let s = onAir(item(1, 1), item(2, 1));
+	s = Radio.take(s, next(...question, back, again, item(2, 1)), 100);
+	assert.deepEqual(did(s), ["stop", "at r5 cut", "say r5"]);
+	for (const id of ["r6", "r7", "r8"]) { s = Radio.tick(Radio.ended(s, 200), 1e6); assert.equal(s.line.id, id); }
+	assert.deepEqual(s.heard.map((i) => i.id), ["r5", "r6", "r7", "r8"], "what was cut is there once, as it was said to its end");
+	let calm = Radio.ended(onAir(item(1, 1, { rest: 9000 }), item(2, 2)), 100);
+	calm = Radio.take(calm, next(...question, item(2, 2)), 200);
+	assert.deepEqual(did(calm), ["at r5", "say r5"], "without waiting out the rest, and without having cut anything");
+});
+
+test("pause keeps the place within a line, and June's own voice brings the line back whole", () => {
+	let s = Radio.press(onAir(item(1, 1), item(2, 1)), 50);
+	assert.deepEqual([did(s), s.phase], [["pause", "pause"], "paused"]);
+	assert.equal(Radio.about(s).state, "paused");
+	assert.deepEqual(did(Radio.take(s, { ...next(item(2, 1)), paused: true }, 60)), []);
+	s = Radio.press(s, 70);
+	assert.deepEqual(did(s), ["resume", "resume"]);
+	s = Radio.hold(s, "june", true, 80);
+	assert.deepEqual([did(s), s.phase, Radio.reason(s)], [["stop"], "held", "June has the floor"]);
+	assert.deepEqual(did(Radio.tick(s, 9e9)), [], "however long she takes");
+	s = Radio.hold(s, "june", false, 1000);
+	assert.deepEqual(did(s), ["wake"]);
+	s = Radio.tick(s, 1000 + s.todo[0].wake);
+	assert.deepEqual(did(s), ["say r1"], "the line she cut off, and not told as another");
+});
+
+test("June's voice while it is paused does not start it, nor does a change of hold", () => {
+	let s = Radio.press(onAir(item(1, 1)), 0);
+	s = Radio.hold(s, "june", true, 10);
+	assert.deepEqual([did(s), s.phase], [["stop"], "held"]);
+	s = Radio.tick(Radio.hold(s, "june", false, 20), 1e6);
+	assert.deepEqual(did(s), []);
+	assert.deepEqual(did(Radio.press(s, 2e6)), ["resume", "say r1"]);
+});
+
+test("the sound going to another output pauses it until it is asked for", () => {
+	let s = Radio.dropped(onAir(item(1, 1)), "output", 10);
+	assert.deepEqual([did(s), s.paused, Radio.reason(s)], [["pause"], true, "The sound went somewhere else"]);
+	assert.deepEqual(did(Radio.tick(s, 1e6)), []);
+	s = Radio.press(s, 1e6);
+	assert.deepEqual(did(s), ["resume", "say r1"]);
+});
+
+test("skip leaves the story here at once, whatever the daemon still had on its way", () => {
+	let s = onAir(item(1, 1), item(2, 1), item(3, 2), item(4, 2));
+	s = Radio.skip(s, 10);
+	assert.deepEqual(did(s), ["stop", "skip", "at r3", "say r3"]);
+	s = Radio.take(s, next(item(2, 1), item(3, 2), item(4, 2)), 20);
+	assert.deepEqual(s.next.map((i) => i.id), ["r4"]);
+	s = Radio.skip(s, 30);
+	assert.equal(Radio.about(s).state, "wait");
+	s = Radio.take(s, next(item(9, 5)), 40);
+	assert.deepEqual(did(s), ["at r9", "say r9"]);
+	assert.deepEqual(did(Radio.skip(Radio.press(onAir(item(1, 1), item(3, 2)), 5), 6)), ["stop", "resume", "skip", "at r3", "say r3"], "paused, it goes on");
+});
+
+test("back says this story again, then the one before, and returns to the line it left", () => {
+	let s = onAir(item(1, 1), item(2, 2), item(3, 2), item(4, 3));
+	for (const id of ["r2", "r3"]) { s = Radio.tick(Radio.ended(s, 0), 1e4); assert.equal(s.line.id, id); }
+	s = Radio.back(s, 0);
+	assert.deepEqual(did(s), ["stop", "say r2"], "said again is not heard anew");
+	assert.equal(Radio.about(s).state, "again");
+	s = Radio.back(s, 0);
+	assert.equal(s.line.id, "r1");
+	s = Radio.tick(Radio.ended(s, 0), 1e4);
+	assert.deepEqual([s.line.id, Radio.replaying(s)], ["r3", false]);
+	assert.deepEqual(did(s), ["say r3"]);
+	s = Radio.tick(Radio.ended(s, 0), 1e5);
+	assert.deepEqual(did(s), ["at r4", "say r4"]);
+	s = Radio.replay(s, "r1", 0);
+	s = Radio.skip(s, 0);
+	assert.deepEqual([s.line.id, did(s)], ["r4", ["stop", "say r4"]], "skipping one said again goes back to the programme, not past it");
+});
+
+test("a question during one said again returns to the line it left", () => {
+	let s = onAir(item(1, 1), item(2, 2), item(4, 3));
+	s = Radio.tick(Radio.ended(s, 0), 1e4);
+	s = Radio.replay(s, "r1", 0);
+	s = Radio.take(s, next(item(5, 9, { kind: "question", cut: true }), item(6, 2, { kind: "bridge" }), item(7, 2, { again: "r2" }), item(4, 3)), 10);
+	assert.deepEqual(did(s), ["stop", "at r5 cut", "say r5"]);
+	assert.equal(Radio.replaying(s), false);
+	s = Radio.tick(Radio.ended(Radio.tick(Radio.ended(s, 0), 1e4), 0), 1e5);
+	assert.equal(s.line.id, "r7");
+	assert.ok(!s.heard.some((i) => i.id === "r2"));
+});
+
+test("a line nobody here can say is read, and a voice that keeps failing pauses", () => {
+	let s = Radio.unsaid(onAir(item(1, 1), item(2, 1), item(3, 1)), 2000, 0);
+	assert.deepEqual([did(s), s.mute], [["read"], true]);
+	s = Radio.unsaid(Radio.tick(Radio.ended(s, 0), 1e4), 2000, 1e4);
+	s = Radio.unsaid(Radio.tick(Radio.ended(s, 0), 1e5), 2000, 1e5);
+	assert.deepEqual([s.paused, Radio.reason(s)], [true, "The voice here stopped working"]);
+});
+
+test("another device takes it, and here it can be followed in silence", () => {
+	let s = onAir(item(1, 1), item(2, 1));
+	s = Radio.take(s, { type: "radio", on: true, mine: false, paused: false, device: "gem", items: [] }, 10);
+	assert.deepEqual([did(s), s.wanted, Radio.about(s).state, Radio.about(s).device], [["stop"], false, "elsewhere", "gem"]);
+	s = Radio.take(s, { type: "radio", on: true, mine: false, paused: false, device: "gem", items: [item(2, 1)] }, 20);
+	assert.deepEqual([did(s), s.line.id], [[], "r2"]);
+	for (const press of [Radio.press, Radio.skip, Radio.back, (x, n) => Radio.replay(x, "r1", n)]) assert.deepEqual(did(press(s, 30)), []);
+	assert.deepEqual(did(Radio.linked(s)), ["get"], "a new connection does not take it back");
+	s = Radio.take(s, { type: "radio", on: false, mine: false, paused: false, items: [] }, 40);
+	assert.deepEqual([s.line, Radio.about(s).state], [null, "off"]);
+});
+
+test("a lost connection holds it, and the same line goes on after", () => {
+	let s = Radio.hold(onAir(item(1, 1), item(2, 1)), "link", true, 10);
+	assert.deepEqual([did(s), Radio.reason(s)], [["stop"], "Waiting for June's connection"]);
+	s = Radio.linked(s);
+	assert.deepEqual(did(s), ["get", "on r1"]);
+	s = Radio.take(s, { ...next(item(2, 1)), reset: true, items: [item(1, 1)] }, 5000);
+	assert.deepEqual([did(s), s.line.id], [["say r1"], "r1"]);
+	assert.deepEqual(did(Radio.off(s, 6000)), ["off", "stop"]);
+});
+
+test("what is on is told in words, with the work it is about", () => {
+	const line = item(1, 1, { who: "Moss", state: "WORK", steps: 9, done: 5 });
+	assert.deepEqual(Radio.third(line), { story: 1, title: "Job 1", who: "Moss", state: "at work", steps: { done: 5, all: 9 }, urgent: false, facts: [] });
+	assert.deepEqual(Radio.third(item(2, 1, { kind: "aside", title: "", facts: ["It is snowing."] })).facts, ["It is snowing."]);
+	assert.equal(Radio.third(item(3, 1, { kind: "signoff", title: "" })), null);
+	assert.equal(Radio.about(Radio.start()).state, "off");
+	assert.ok(Radio.isRadio("r12") && !Radio.isRadio("12") && !Radio.isRadio("12#w0"));
+});
+
+test("whatever happens in whatever order, one line sounds at a time and every line begins once", () => {
+	let seed = 3;
+	const random = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+	for (let round = 0; round < 60; round++) {
+		let made = 0, story = 0, queue = [], now = 0, sound = "", s = Radio.tune(Radio.start());
+		const began = [];
+		const carry = (after) => {
+			s = after;
+			for (const t of s.todo) {
+				if (t.stop) sound = "";
+				if (t.pause) assert.ok(sound !== "", "nothing to hold");
+				if (t.say) { assert.ok(sound === "" , `two at once: ${sound} and ${t.say}`); sound = t.say; }
+				if (t.send?.action === "at") { began.push(t.send.item); queue = queue.slice(queue.findIndex((i) => i.id === t.send.item) + 1); }
+				if (t.send?.action === "skip") { const from = s.passed; queue = queue.filter((i) => !from[i.radio.story]); }
+			}
+			assert.equal(sound !== "", s.phase === "saying" || s.phase === "paused", `${sound} in ${s.phase}`);
+			if (sound) assert.equal(s.line.id, sound);
+		};
+		const more = () => { story++; for (let i = 0, n = 1 + random(3); i < n; i++) queue.push(item(++made, story, i === n - 1 ? { rest: 100 } : {})); };
+		more();
+		carry(Radio.take(s, next(...queue), now));
+		for (let i = 0; i < 120; i++) {
+			now += random(2000);
+			const what = random(11);
+			if (what === 0) { more(); carry(Radio.take(s, next(...queue), now)); }
+			else if (what < 5) { if (sound && s.phase === "saying") { sound = ""; carry(Radio.ended(s, now)); } else carry(Radio.tick(s, now)); }
+			else if (what === 5) carry(Radio.press(s, now));
+			else if (what === 6) carry(Radio.skip(s, now));
+			else if (what === 7) carry(Radio.back(s, now));
+			else if (what === 8) carry(Radio.hold(s, "june", random(2) === 0, now));
+			else if (what === 9 && sound) { sound = ""; carry(Radio.dropped(s, random(2) ? "output" : "", now)); }
+			else if (s.heard.length > 0) carry(Radio.replay(s, s.heard[random(s.heard.length)].id, now));
+		}
+		assert.equal(new Set(began).size, began.length);
+		assert.deepEqual([...began].sort((a, b) => a.slice(1) - b.slice(1)), began, "in the order they were made");
+		// Left alone, it goes on.
+		carry(Radio.hold(s, "june", false, now)); if (s.paused) carry(Radio.press(s, now));
+		more(); carry(Radio.take(s, next(...queue), now));
+		for (let i = 0; i < 40 && queue.length > 0; i++) { now += 5000; carry(Radio.tick(s, now)); if (sound) { sound = ""; carry(Radio.ended(s, now)); } }
+		assert.deepEqual(queue, []);
+	}
+});

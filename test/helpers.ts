@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createModels, fauxProvider } from "@earendil-works/pi-ai";
 import type { Extension } from "@earendil-works/pi-durable";
 import type { PatterTiming } from "../src/patter.ts";
+import type { createRadio } from "../src/radio.ts";
 import type { Boards } from "../src/board.ts";
 import type { TaskEdits } from "../src/board-edit.ts";
 import type { Config, Paths } from "../src/config.ts";
@@ -104,6 +105,7 @@ export async function openTestDaemon(options: {
 	/** More providers, such as a separate one for patter so its requests never take June's scripted answers. */
 	providers?: Faux[];
 	patterTiming?: Partial<PatterTiming>;
+	radio?: Partial<Parameters<typeof createRadio>[0]>;
 	focusHoldMs?: number;
 	reflectionClock?: { now: () => Date; tickMs: number };
 	heartbeatClock?: { now: () => Date; tickMs: number };
@@ -134,6 +136,7 @@ export async function openTestDaemon(options: {
 		env: {},
 		...(options.secrets ? { secrets: options.secrets } : {}),
 		...(options.patterTiming ? { patterTiming: options.patterTiming } : {}),
+		...(options.radio ? { radio: options.radio } : {}),
 		...(options.focusHoldMs !== undefined ? { focusHoldMs: options.focusHoldMs } : {}),
 		...(options.reflectionClock ? { reflectionClock: options.reflectionClock } : {}),
 		...(options.heartbeatClock ? { heartbeatClock: options.heartbeatClock } : {}),
