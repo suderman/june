@@ -481,7 +481,8 @@ FocusScope {
       onEndChanged: follow()
       onLastChanged: follow()
       function follow() {
-        if (handled || slide.running) return;
+        // On its way over to June or the list, it is not placed there: it glides.
+        if (handled || snapping || slide.running) return;
         if (talk.atFoot) { if (contentY !== end) go(end); }
         else if (talk.opening || contentY > last) go(last);
       }
@@ -504,7 +505,7 @@ FocusScope {
         if (talk.band && began < last - give) { momentum.coast.stop(); go(last); } else talk.reachLive();
       }
       onMovementStarted: slide.stop()
-      NumberAnimation { id: slide; target: view; property: "contentY"; duration: 260; easing.type: Easing.OutCubic }
+      NumberAnimation { id: slide; target: view; property: "contentY"; duration: 320; easing.type: Easing.OutCubic }
       Glide { id: momentum; view: view; enabled: !view.snapping }
       // The topmost line in sight, by id, looked for once per move: bound to the rows, it would run again for each one that shifts.
       property string topmost: ""

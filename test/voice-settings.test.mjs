@@ -268,8 +268,11 @@ Item {
       tryVerify(() => at().end > 0 && at().y === at().end);
       const keys = JSON.stringify(talk.keyBoxes());
       compare(at().stageH, at().pageH, "live, June has the whole page");
+      let between = false;
+      const there = () => { const r = at(); if (r.y < r.end - 40 && r.y > r.last + 40) between = true; return !r.atFoot && Math.abs(r.y - r.last) < 1.5; };
       wheel(120);
-      tryVerify(() => !at().atFoot && Math.abs(at().y - at().last) < 1.5, 3000, "one notch is the list, at its newest line");
+      tryVerify(there, 3000, "one notch is the list, at its newest line");
+      verify(between, "and the page glides over to it");
       compare(JSON.stringify(talk.keyBoxes()), keys);
       wait(900);
       wheel(360);

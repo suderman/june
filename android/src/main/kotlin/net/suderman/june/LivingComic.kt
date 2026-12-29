@@ -920,7 +920,7 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
         val by = (top - to).toFloat()
         list.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
             if (!moving) scrollBy(by)
-            else { var gone = 0f; androidx.compose.animation.core.animate(0f, by, animationSpec = tween(260, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { v, _ -> gone += scrollBy(v - gone) } }
+            else { var gone = 0f; androidx.compose.animation.core.animate(0f, by, animationSpec = tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { v, _ -> gone += scrollBy(v - gone) } }
         }
     }
 }
