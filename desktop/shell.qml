@@ -1079,6 +1079,8 @@ ShellRoot {
   }
   /** A picture, file or piece of code from her small window wants more room than she has there. */
   function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
+  // Another window was clicked: she lets go of the keyboard first, since going at once would hand it to the window used before.
+  Timer { id: goAway; interval: 80; onTriggered: if (live.keysAway) root.hideMini() }
   function hideMini() {
     // Put away by hand, her news has been seen.
     miniTextAt = 0;
@@ -1140,6 +1142,14 @@ ShellRoot {
       if (!root.liveEnabled || live.speaking) return;
       if (!root.miniShown) root.showMini(); else if (!root.miniInput) root.answerMini();
       if (!live.listen()) root.say(root.ear.able ? "send or clear what is written first" : "no microphone is set up here");
+    }
+    // Another window was clicked (a bind of Hyprland's, which alone sees it): the keyboard is that window's. She goes, with
+    // what was being written kept, unless she is listening. True when she let go of it.
+    function elsewhere(): bool {
+      if (!live.shown || !root.miniInput || live.hovered) return false;
+      live.keysAway = true;
+      if (!live.speaking) goAway.restart();
+      return true;
     }
     // Lights every panel as if at this hour (0 to 24, fractional), to preview the day's light; a negative hour or
     // "now" goes back to each panel's own.

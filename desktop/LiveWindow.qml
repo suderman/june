@@ -25,6 +25,9 @@ PanelWindow {
   property var sky: null
   property string attached: ""
   property bool inputShown: false
+  // Another window was clicked: the keyboard is wherever the pointer is (Hyprland gives it to the window under it), and hers
+  // again when she next opens to be answered.
+  property bool keysAway: false
   // The compose bar's hooks, as the strip's has them.
   property var voice: null
   // The microphone, for her compose bar (Hearing.qml).
@@ -77,7 +80,7 @@ PanelWindow {
   color: "transparent"
   WlrLayershell.layer: WlrLayer.Overlay
   WlrLayershell.namespace: "june-live"
-  WlrLayershell.keyboardFocus: inputShown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+  WlrLayershell.keyboardFocus: !inputShown ? WlrKeyboardFocus.None : keysAway ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
   /** Her microphone, as a press on it; false where there is none, or something is written already. */
   function listen() { if (!composer.hears) { composer.flash(); return false; } ear.start(composer); return true; }
   readonly property bool speaking: composer.speaking
@@ -85,7 +88,7 @@ PanelWindow {
   // Only what is drawn takes the mouse; the rest lets clicks through to the desktop.
   mask: Region { item: drawn }
 
-  onInputShownChanged: if (inputShown) composer.focusInput()
+  onInputShownChanged: if (inputShown) { keysAway = false; composer.focusInput(); }
 
   // There is only typing here: Escape puts her away, whatever has the keys, and what was being written is kept.
   Shortcut {
