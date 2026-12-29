@@ -54,7 +54,7 @@ Item {
     for (const l of legs) {
       let at = -1;
       for (let i = 0; i < drawn.count; i++) if (drawn.get(i).file === l.spec.file) at = i;
-      if (at < 0) { drawn.append({ file: l.spec.file }); all = false; continue; }
+      if (at < 0) { drawn.append({ file: l.spec.file, dir: l.doing ? "acts/" : "moves/" }); all = false; continue; }
       if (reels.itemAt(at)?.status !== Image.Ready) all = false;
       // Asked for last, so let go of last.
       if (at < drawn.count - 1) drawn.move(at, drawn.count - 1, 1);
@@ -167,9 +167,10 @@ Item {
       model: drawn
       delegate: Image {
         required property string file
+        required property string dir
         readonly property var sheet: reel.spec !== null && reel.spec.file === file ? reel.spec : null
         readonly property int frame: sheet !== null && figure.passing !== null ? figure.passing.frame : 0
-        source: figure.sheets + file
+        source: figure.sheets + dir + file
         asynchronous: true
         smooth: true
         opacity: sheet !== null ? 1 : 0

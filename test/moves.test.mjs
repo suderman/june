@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { drawingAt, lasts, reaches, REST, route } from "../desktop/moves.mjs";
+import { drawingAt, lasts, nextAct, reaches, REST, route } from "../desktop/moves.mjs";
 
 const pose = (w, h) => ({ size: [w, h] });
 const poses = { [REST]: pose(1000, 2000), laugh: pose(900, 1200), sigh: pose(800, 1100), wink: pose(700, 1000), again: pose(701, 1000) };
@@ -38,4 +38,14 @@ test("drawings that stop above the foot of the picture are not shown in it", () 
 	assert.equal(reaches(route(moves, poses, REST, "laugh"), view, 440), true);
 	assert.equal(reaches(route(moves, poses, REST, "laugh"), view, 500), false);
 	assert.equal(reaches(route(moves, poses, "laugh", "wink"), view, 440), false);
+});
+
+test("within a pose she does one thing or another, not the same twice running, and nothing drawn for another still", () => {
+	const act = (file, of) => ({ file, of }), size = poses.laugh.size;
+	const acts = { laugh: [act("a", size), act("b", size), act("old", [1, 1])], sigh: [act("c", poses.sigh.size)] };
+	assert.deepEqual([0, 0.99].map((roll) => nextAct(acts, poses, "laugh", "", roll).file), ["a", "b"]);
+	assert.equal(nextAct(acts, poses, "laugh", "a", 0).file, "b");
+	assert.equal(nextAct(acts, poses, "sigh", "c", 0.5).file, "c");
+	assert.equal(nextAct(acts, poses, "wink", "", 0), null);
+	assert.equal(nextAct(undefined, poses, "laugh", "", 0), null);
 });

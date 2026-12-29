@@ -258,6 +258,33 @@ private class Acting {
     /** Her way to the pending drawing, and the drawing of it that is up (desktop/Stage.qml `going`). */
     var going by mutableStateOf<Going?>(null)
     var passing: Pair<Leg, Int>? = null
+    /** Something she does within her drawing (moves.mjs nextAct): the one she would like something for, what she is doing and since when, when she next may, and what she did last. */
+    var wishes by mutableStateOf<Drawing?>(null)
+    private var doing: Leg? = null
+    private var doneFrom = 0f
+    private var doAt = 4f
+    var did = ""
+    private var next: Pair<Drawing, Leg>? = null
+    fun offer(within: Drawing, act: Leg?) { if (act != null) next = within to act else { wishes = null; doAt = time + 3f } }
+    private fun fiddle(quiet: Boolean, idle: Drawing?) {
+        val waiting = gag.isEmpty() && !quietly
+        doing?.let { act ->
+            val n = ((time - doneFrom) / act.each).toInt()
+            if (quiet && n < act.frames) { passing = act to n; return }
+            doing = null; passing = null; blinkAt = max(blinkAt, time + 0.8f)
+            doAt = time + if (waiting) 5f + Math.random().toFloat() * 12f else 0.4f + Math.random().toFloat() * 1.1f
+            return
+        }
+        if (!quiet || absent || going != null || pending != null || lids.isNotEmpty() || time < doAt || waiting && drawing != idle) return
+        val now = steps.getOrNull(step)
+        if (now != null && now.eyes.isNotEmpty()) return
+        val act = next?.takeIf { it.first == drawing }?.second
+        if (act == null) { wishes = drawing; return }
+        if (gag.isNotEmpty() && stepAt - time < act.frames * act.each) { doAt = time + 0.3f; return }
+        doing = act; doneFrom = time; did = act.url; next = null; wishes = null
+    }
+    /** At work, she goes on doing what she is at rather than waiting. */
+    var quietly = false
     /** The two drawings she goes between after this one, to have their movements ready. */
     fun ahead(idle: Drawing?): Pair<Drawing, Drawing>? = if (gag.isEmpty()) null else (steps.getOrNull(step)?.drawing ?: pending ?: drawing)?.let { now -> (steps.getOrNull(step + 1)?.drawing ?: idle)?.takeIf { it != now }?.let { now to it } }
 
@@ -334,7 +361,7 @@ private class Acting {
         else { set(now.drawing, now.frame, now.cut == "snap", snap); cutAt = -100f }
     }
     /** Let go of whatever change she was in. */
-    private fun drop() { pending = null; lids.clear(); going = null; passing = null }
+    private fun drop() { pending = null; lids.clear(); going = null; doing = null; passing = null }
     private fun set(to: Drawing, frame: Frame?, jump: Boolean, instead: () -> Unit) {
         drop(); pending = to; nextFrame = frame
         going = Going(drawing!!, to, jump, time + 0.7f, instead)
@@ -356,6 +383,7 @@ private class Acting {
         this.going = null
         if (!going.there) swap(going.to)
         blinkAt = max(blinkAt, time + 0.8f)
+        doAt = time + if (gag.isEmpty() && !quietly) 3.4f else 0.35f
     }
     private var lids = ArrayDeque<Pair<String, Float>>()
     private var blinkAt = 2.5f
@@ -374,7 +402,7 @@ private class Acting {
         set(to, frame, false, ::blink)
     }
     /** Nothing is on its way: she can stop where she is, eyes open. */
-    val restful get() = pending == null && going == null && sign == null && lids.isEmpty() && mouth == 0 && gag.isEmpty()
+    val restful get() = pending == null && going == null && doing == null && sign == null && lids.isEmpty() && mouth == 0 && gag.isEmpty()
     fun fly() { flight.x = 1f; flight.v = 0f }
     fun rest() {
         stop()
@@ -388,7 +416,7 @@ private class Acting {
      * One drawing of the clock: DT seconds on, her mouth at LEVEL, a clanker's eye going to SHINE, FACE her face's height; READY says a drawing can be cut to.
      * HELD seconds after the last BUSY one she relaxes into IDLE.
      */
-    fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, held: Float, ready: (Drawing) -> Boolean) {
+    fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, held: Float, speaking: Boolean, ready: (Drawing) -> Boolean) {
         time += dt
         direct(ready)
         val due = cues.filter { it.second <= time }
@@ -396,7 +424,8 @@ private class Acting {
         if (sign != null && gag.isEmpty() && time > signTill) sign = null
         if (busy) quietFrom = time else if (gag.isEmpty() && time > quietFrom + held && lids.isEmpty() && going == null) turn(idle, true)
         pass(ready)
-        if (lids.isEmpty() && going == null && time > blinkAt) {
+        fiddle(level == 0 && !speaking, idle)
+        if (lids.isEmpty() && going == null && doing == null && time > blinkAt) {
             lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.14f, "half" to time + 0.2f))
             blinkAt = time + if (Math.random() < 0.15) 0.45f else (2.4 + Math.random() * 3.6).toFloat()
         }
@@ -480,7 +509,7 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, struck: suspend (JSONObject, Int, Float, JSONObject, Float, Float, Offset) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, way: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
+private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, struck: suspend (JSONObject, Int, Float, JSONObject, Float, Float, Offset) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, way: suspend (JSONObject) -> JSONObject?, act: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, roams: Boolean, whereabouts: suspend (Double, JSONObject) -> String, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     // Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. Until she is
@@ -536,6 +565,15 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
         val found = between(going.from, going.to, going.jump, acting.frame, acting.coming)
         going.early = found?.second == true; going.legs = found?.first; going.none = found == null
     }
+    // Something for her to do where she is.
+    LaunchedEffect(acting.wishes) {
+        val within = acting.wishes ?: return@LaunchedEffect
+        val now = JSONObject().put("faceY", (acting.frame?.y ?: (faceY / density)).toDouble()).put("face", (acting.frame?.face ?: (face / density)).toDouble())
+        val act = act(JSONObject().put("pose", within.id).put("last", acting.did).put("height", stand.getJSONArray("size").getDouble(1)).put("now", now).put("roll", Math.random()))?.let(::Leg)
+        if (act != null) (sheets.remove(act.url) ?: avatar.sheet(act.url))?.let { sheets[act.url] = it }
+        while (sheets.size > 3) sheets.remove(sheets.keys.first())
+        acting.offer(within, act?.takeIf { it.url in sheets })
+    }
     // What a routine comes to next is loaded before it is due.
     LaunchedEffect(acting.gag, acting.going == null) { if (acting.going == null) acting.ahead(listening)?.let { (from, to) -> between(from, to, false, acting.frame, acting.frame) } }
     val line = scene.optString("line")
@@ -576,6 +614,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
     val toiling = moving && awake && working.isNotEmpty() && !playing
     val idling = moving && awake && !busy && !fresh
     val hour = { java.time.LocalTime.now().let { it.hour + it.minute / 60.0 } }
+    androidx.compose.runtime.SideEffect { acting.quietly = toiling }
     LaunchedEffect(toiling, working, size3) {
         if (!toiling) return@LaunchedEffect
         acting.stop()
@@ -657,7 +696,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
                 val dt = if (was == 0L) 0.041f else ((now - was) / 1e9f).coerceIn(0f, 0.5f)
                 was = now
                 val open = level.value(acting.time - since)
-                acting.play(dt, if (june) open else 0, if (!june && telling.level != null && speaks.value) 0.25f + open * 0.19f else 0f, face, busy, if (fresh) idle else listening, scene.optDouble("held").toFloat(), ready)
+                acting.play(dt, if (june) open else 0, if (!june && telling.level != null && speaks.value) 0.25f + open * 0.19f else 0f, face, busy, if (fresh) idle else listening, scene.optDouble("held").toFloat(), playing, ready)
             }
         }
     }
@@ -1318,7 +1357,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (scene != null && stand != null) Stage(floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }

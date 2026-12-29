@@ -94,6 +94,19 @@ test("the drawings between two of her poses are asked for by name, for the shot 
 	assert.equal(comic.way({ ...ask, now: { faceY: 200, face: 160 } }).there, false);
 });
 
+test("what she does within a pose is asked for by name, not the same twice running, and only where its drawings reach", () => {
+	const comic = living(() => art), pose = art.poses[0].id, of = [art.poses[0].width, art.poses[0].height];
+	const act = (file) => ({ file, size: [10, 12], columns: 4, frames: 16, face: [5, 3, 2], down: 2, of });
+	const ask = { pose, last: "", height: 500, now: { faceY: 200, face: 160 }, roll: 0 };
+	comic.setCels(CELS);
+	assert.equal(comic.fiddle(ask), null);
+	comic.setCels({ ...CELS, acts: { [pose]: [act("sip.webp"), act("nod.webp")] } });
+	const sip = comic.fiddle(ask);
+	assert.deepEqual([sip.url, sip.frames, sip.back], ["daemon:cels/acts/sip.webp", 16, false]);
+	assert.equal(comic.fiddle({ ...ask, last: sip.url }).url, "daemon:cels/acts/nod.webp");
+	assert.equal(comic.fiddle({ ...ask, now: { faceY: 200, face: 100 } }), null);
+});
+
 test("with a voice, news is said in the present, waits for a reader elsewhere, and is not news when it was there before", () => {
 	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: true };
 	const said = [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0))];

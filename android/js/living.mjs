@@ -263,6 +263,12 @@ export function living(art) {
 			if (!there && !moves.reaches(legs, now, height)) return null;
 			return { there, legs: legs.map((l) => ({ url: `${CELS}moves/${l.spec.file}`, size: l.spec.size, columns: l.spec.columns, frames: l.spec.frames, face: l.spec.face, back: l.back, each: l.each })) };
 		},
+		/** What she does next within POSE (moves.mjs nextAct), not the LAST one again, on a stage HEIGHT tall with her as in NOW; null for nothing. */
+		fiddle({ pose, last, height, now, roll }) {
+			const spec = moves.nextAct(cels.acts, poses(), pose, String(last).replace(`${CELS}acts/`, ""), roll);
+			if (spec === null || !moves.reaches([{ spec }], now, height)) return null;
+			return { url: `${CELS}acts/${spec.file}`, size: spec.size, columns: spec.columns, frames: spec.frames, face: spec.face, back: false, each: moves.DOING };
+		},
 		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
 		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },
 		/** The burst where a poke lands (marks.mjs POW), its look sampled sixty times a second, which Pow (StageFloor.kt) plays by itself. */

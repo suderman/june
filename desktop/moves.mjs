@@ -1,6 +1,7 @@
 // The drawings between two of June's poses (cels/cels.json "moves"), so that she moves from one to the other rather than
 // changing behind a blink. Each movement is a sheet of drawings, her face the same size and in the same place in all of
-// them, as the stage keeps it. One drawn from a to b is played backward from b to a. Shared with the phone.
+// them, as the stage keeps it. One drawn from a to b is played backward from b to a. "acts" are what she does within a pose,
+// from its still back to it: she types, sips, turns a page. Shared with the phone.
 
 /** The pose she comes back to between things, which every other pose has a movement from. */
 export const REST = "idle-attentive";
@@ -47,4 +48,19 @@ export function drawingAt(legs, t) {
 		t -= l.spec.frames * l.each;
 	}
 	return null;
+}
+
+/** Seconds a drawing of an act is up. */
+export const DOING = 0.1;
+
+/** What she does next within pose NAME, by ROLL (0 to 1): one of its acts, not the LAST one again where there is another. Null without any. */
+export function nextAct(acts, poses, name, last, roll) {
+	const size = poses[name] ? poses[name].size : [], all = (acts && acts[name] ? acts[name] : []).filter((s) => s.of[0] === size[0] && s.of[1] === size[1]);
+	const others = all.length > 1 ? all.filter((s) => s.file !== last) : all;
+	return others.length > 0 ? others[Math.min(others.length - 1, Math.floor(roll * others.length))] : null;
+}
+
+/** Seconds until the next: soon while she is at something, now and then while she only waits. */
+export function pause(waiting, roll) {
+	return waiting ? 5 + roll * 12 : 0.4 + roll * 1.1;
 }

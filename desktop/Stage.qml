@@ -22,6 +22,7 @@ Item {
   required property var poses
   // The drawings between her poses, by the two they join, and where their sheets are (moves.mjs).
   property var moves: ({})
+  property var acts: ({})
   property string sheets: ""
   property var marksArt: ({})
   property var scenery: ({ rooms: [], plates: [], props: [] })
@@ -96,6 +97,12 @@ Item {
   // Her way to the pending pose by its own drawings: { legs, jump, by, at, there }. `at` is when she set off, -1 until they
   // are loaded, and `by` when she stops waiting for them. `there` when the pose and its shot are already the new one's.
   property var going: null
+  // What she is doing within her pose: { spec, at }, or null; when she next may, and what she did last.
+  property var doing: null
+  property real doAt: 4
+  property string did: ""
+  // The one she has settled on, while it loads: { pose, spec }.
+  property var meant: null
 
   // ---- The camera ----
   // The shot she is in (direct.mjs frame), the one to cut to with her next drawing, and when the last cut was.
@@ -326,7 +333,24 @@ Item {
   /** Eyes close on the old drawing and open on the new one, so the change of drawing falls behind the blink. */
   function blink() { lids = [["half", time + 0.05], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]]; }
   /** Let go of whatever change she was in. */
-  function drop() { pending = ""; lids = []; going = null; figure.passing = null; }
+  function drop() { pending = ""; lids = []; going = null; doing = null; figure.passing = null; }
+  /** Something small within her pose, when she has the time and nobody is speaking. */
+  function fiddle(quiet) {
+    const waiting = gag === "" && !toiling;
+    if (doing !== null) {
+      const n = Math.floor((time - doing.at) / Moves.DOING);
+      if (quiet && n < doing.spec.frames) { figure.passing = { spec: doing.spec, frame: n }; return; }
+      doing = null; figure.passing = null; doAt = time + Moves.pause(waiting, Math.random()); blinkAt = Math.max(blinkAt, time + 0.8);
+      return;
+    }
+    if (!quiet || !full || absent || showing || going !== null || pending !== "" || lids.length > 0 || time < doAt || (waiting && pose !== Stage.LISTENING)) return;
+    if (gag !== "" && Direct.stepsOf(gag)[step]?.eyes) return;
+    const left = gag !== "" ? stepAt - time : waiting && idling ? gagAt - time : 99;
+    if (meant === null || meant.pose !== pose) meant = { pose: pose, spec: Moves.nextAct(acts, poses, pose, did, Math.random()) };
+    const spec = meant.spec;
+    if (spec === null || left < spec.frames * Moves.DOING || !Moves.reaches([{ spec: spec }], view, height)) { meant = null; doAt = time + (waiting ? 2 : 0.3); return; }
+    if (figure.carry([{ spec: spec, doing: true }])) { doing = { spec: spec, at: time }; did = spec.file; meant = null; }
+  }
   /** Her drawings from here to pose TO, or null: not drawn, or not as far down as either shot would show. */
   function way(to, jump) {
     if (!full || absent) return null;
@@ -353,6 +377,7 @@ Item {
     if (!going.there) swap(); else markBeat.restart();
     going = null;
     blinkAt = Math.max(blinkAt, time + 0.8);
+    doAt = time + 0.35 + (gag === "" && !toiling ? 3 : 0);
   }
   function hush() { murmur = ""; }
   // Everything at rest on the current line, with nothing left over from the last.
@@ -393,7 +418,7 @@ Item {
     if (felt !== "" && time > feltFrom + Marks.SIGN_S) felt = "";
     if (going !== null) pass();
     // Eyes: a cue's own, or a blink every few seconds, now and then a double.
-    if (lids.length === 0 && going === null && time > blinkAt) {
+    if (lids.length === 0 && going === null && doing === null && time > blinkAt) {
       lids = [["half", time + 0.05], ["shut", time + 0.14], ["half", time + 0.2]];
       blinkAt = time + (Math.random() < 0.15 ? 0.45 : 2.4 + Math.random() * 3.6);
     }
@@ -412,6 +437,7 @@ Item {
     else if (murmur !== "") { const f = Math.floor((time - murmurFrom) * 12); if (f >= murmur.length) murmur = ""; else level = Stage.lips(murmur, f); }
     const june = beat !== null && beat.who === "june";
     // With nothing more to say, a face that cannot blink gives way to one that can.
+    fiddle(!heard && subtitle === null && murmur === "");
     if (heard || subtitle !== null || murmur !== "") quietFrom = time;
     else if (gag === "" && !toiling && time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
     // A routine she sings, scolds or snores through moves it too (direct.mjs SAYS).
@@ -721,6 +747,6 @@ Item {
   // For the pilot's checks.
   function errand(name) { floor.send(name); }
   function report() {
-    return { passing: figure.passing ? [figure.passing.spec.file, figure.passing.frame] : null, going: going !== null, pending: pending, sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, where: room?.id ?? "", toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+    return { passing: figure.passing ? [figure.passing.spec.file, figure.passing.frame] : null, going: going !== null, doing: doing !== null ? doing.spec.file : "", pending: pending, sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, where: room?.id ?? "", toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
   }
 }
