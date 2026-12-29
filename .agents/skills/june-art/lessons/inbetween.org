@@ -31,3 +31,9 @@ Half dissolving the last drawing into the finished still doubles her eyes and mo
 
 ** What fails
 A blink in the middle of a movement can smear one eye where an open eye is bent onto a closed one, and asked to blow, she makes smoke (=idle-party-hat-front= and a puff at her hair). Hands raised past the top of the frame come back detached (=idle-party-hat-front=, seed 1). Try another seed. Speckle is worse on a light ground than a dark one, so look at both.
+
+** Paint her talking to get a mouth that moves
+Drawing a mouth by code fails where a pen, a hand or a frown is near her lips. On 2026-12-29 her face alone, cropped to 768 square with the face 470 tall, was given as first and last picture with "She talks to the viewer, saying a whole sentence, her mouth opening wide and closing again and again" for 33 frames. The pen, the hand and the microphone kept still. Four mouths are cut from it: bring each frame's skin back to the still's first, since the light drifts, leave out frames that are smudged on the way, and order them by how much inside of a mouth shows. Lay in only what changed around the lips, with a soft edge.
+
+** Write a cel's boxes for the size the index names
+Ten poses' files are smaller than the =size= in =manifest.json=. Their cels were written for the file's own size, the app left them out as not belonging, and those ten never blinked. Compare =size= in =cels.json= with the manifest for every pose.

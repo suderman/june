@@ -601,6 +601,9 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
     val level = androidx.compose.runtime.rememberUpdatedState { since: Float ->
         telling.level ?: if (june) cue?.murmur?.getOrNull((since * 12).toInt()) ?: 0 else 0
     }
+    // Her words begin: a drawing with no mouth to move gives way to one that has it, as on the desktop (Stage.qml).
+    val begun by remember(telling) { androidx.compose.runtime.derivedStateOf { telling.level != null || telling.up >= 0 } }
+    LaunchedEffect(line, begun) { if (begun && moving && june && scene.optJSONObject("speaks") != null) acting.turn(listening, true) }
     val speaks = androidx.compose.runtime.rememberUpdatedState(scene.optBoolean("crewSpeaks"))
     var since by remember { mutableStateOf(0f) }
     LaunchedEffect(telling.up, line) { since = acting.time }
