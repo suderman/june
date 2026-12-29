@@ -265,8 +265,8 @@ export function living(art) {
 			const f = show.frame(one, pw, ph, width, height, foot, size);
 			return Object.assign(f, { loop: f.ring ? show.loop(f.ring).map((p) => [p.x, p.y]) : null, corner: show.corner(f, width, height, foot, size) });
 		},
-		/** Seconds until her next routine. */
-		lull(roll, hour) { return direct.lull(roll, hour); },
+		/** Seconds until her next routine; ALONE is { quiet, done } for the first since she came into view. */
+		lull(roll, hour, alone) { return alone.done ? direct.settle(roll, hour, alone.quiet, alone.done) : direct.lull(roll, hour); },
 		/** A clanker's printout at the size its words take: its torn outline, and its stripes and holes in the light look. */
 		printout(w, h, line, striped) { return { path: compose.clankerBalloonPath(w, h, null), paper: striped ? compose.clankerPaper(w, h, 15, line) : null }; },
 	};

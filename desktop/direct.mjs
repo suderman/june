@@ -583,6 +583,10 @@ const isLate = (hour) => hour >= HOURS_LATE[0] || hour < HOURS_LATE[1];
 
 /** Seconds of plain breathing and blinking before the next thing she does, `roll` from 0 to 1; longer late at night. A fidget stands between two routines. */
 export const lull = (roll, hour) => (isLate(hour) ? 40 : 22) + roll * 26;
+/** The first look at her in the morning, after a night with nobody about (`quiet`, in seconds): she is found asleep. */
+const foundAsleep = (hour, quiet, done) => hour >= 5 && hour < 11 && quiet > 3 * 3600 && done.indexOf("morning") < 0;
+/** Seconds until the first thing she does once she is left alone, or comes into view: a shorter wait, and none if she is found asleep. */
+export const settle = (roll, hour, quiet, done) => foundAsleep(hour, quiet, done) ? 0.2 : lull(roll, hour) * 0.4;
 /** How many of the last things she did are remembered, so none comes round again soon. */
 export const REMEMBERED = 24;
 /**
@@ -595,8 +599,7 @@ export function nextGag(poses, done, roll, hour, quiet) {
 	const gags = able(GAGS), fidgets = able(FIDGETS), last = done.length > 0 ? done[done.length - 1] : "";
 	const wasGag = Boolean(GAGS[last]) && fidgets.length > 0, all = wasGag || gags.length === 0 ? fidgets : gags;
 	const sleepy = !wasGag && (isLate(hour) || quiet > 1800);
-	// The first thing seen in the morning, after a night with nobody about.
-	if (!wasGag && hour >= 5 && hour < 11 && quiet > 3 * 3600 && gags.indexOf("morning") >= 0 && done.indexOf("morning") < 0) return "morning";
+	if (foundAsleep(hour, quiet, done) && gags.indexOf("morning") >= 0) return "morning";
 	const late = gags.filter((name) => GAGS[name].late && !GAGS[name].early && done.slice(-3).indexOf(name) < 0);
 	if (sleepy && late.length > 0 && roll < 1 / 3) return late[Math.floor(roll * 3 * late.length)];
 	const open = all.filter((name) => !(GAGS[name] && GAGS[name].late));

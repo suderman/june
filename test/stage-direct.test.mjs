@@ -61,6 +61,8 @@ test("routines take turns, she nods off when it is late, and only with the drawi
 	assert.equal(Direct.nextGag(all, [], 0.1, 14, 4000), "doze", "or it has been quiet for long");
 	assert.notEqual(Direct.nextGag(all, ["doze", "glance"], 0.1, 23, 60), "doze", "never twice running");
 	assert.equal(Direct.nextGag(all, [], 0.9, 7, 6 * 3600), "morning", "she is found asleep by whoever is up first");
+	assert.ok(Direct.settle(0.5, 7, 6 * 3600, []) < 1, "without a wait");
+	for (const [done, hour, quiet] of [[["morning"], 7, 6 * 3600], [[], 7, 60], [[], 14, 6 * 3600]]) assert.ok(Direct.settle(0.5, hour, quiet, done) > 5);
 	for (const [done, hour, quiet] of [[["morning", "glance"], 7, 6 * 3600], [[], 7, 60], [[], 14, 6 * 3600]]) assert.notEqual(Direct.nextGag(all, done, 0.9, hour, quiet), "morning", "once, early, and after a night alone");
 	assert.equal(Direct.nextGag({}, [], 0.5, 14, 0), "");
 });

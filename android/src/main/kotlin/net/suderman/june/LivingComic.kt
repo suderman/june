@@ -104,6 +104,8 @@ import kotlin.math.sin
 
 /** The living comic's subtitles and dusk, the same in both schemes, as desktop/Stage.qml has them. */
 private val Dusk = Color(0xFF100C18)
+/** The day she was last found asleep: once a morning, however often the app is opened. */
+private var foundAsleep: java.time.LocalDate? = null
 
 private fun JSONArray?.floats(): FloatArray = FloatArray(this?.length() ?: 0) { this!!.getDouble(it).toFloat() }
 
@@ -387,7 +389,7 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double) -> Double, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
+private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, direct: suspend (JSONObject) -> JSONObject?, lull: suspend (Double, JSONObject) -> Double, frameSlide: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     val place = stand.getJSONObject("place")
@@ -483,12 +485,14 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
     LaunchedEffect(idling, size3) {
         if (!idling) return@LaunchedEffect
         val from = System.currentTimeMillis()
-        var wait = 0.4
+        val alone = { JSONObject().put("done", JSONArray((if (foundAsleep == java.time.LocalDate.now()) listOf("morning") else emptyList()) + did.filter { it != "morning" })).put("quiet", (System.currentTimeMillis() - scene.optLong("said", from).coerceAtMost(from)) / 1000) }
+        var first = true
         try {
             while (true) {
-                delay((lull(hour()) * wait * 1000).toLong()); wait = 1.0
+                delay((lull(hour(), if (first) alone() else JSONObject()) * 1000).toLong()); first = false
                 while (acting.gag.isNotEmpty()) delay(500)
-                if (perform(JSONObject().put("done", JSONArray(did)).put("roll", Math.random()).put("hour", hour()).put("quiet", (System.currentTimeMillis() - scene.optLong("said", from).coerceAtMost(from)) / 1000))) {
+                if (perform(alone().put("roll", Math.random()).put("hour", hour()))) {
+                    if (acting.gag == "morning") foundAsleep = java.time.LocalDate.now()
                     did.add(acting.gag); if (did.size > 24) did.removeAt(0)
                     while (acting.gag.isNotEmpty()) delay(300)
                 }
@@ -1099,7 +1103,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(floorCrew, sent, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour -> decisions.callOrNull("living.lull", Math.random(), hour)?.toDoubleOrNull() ?: 90.0 }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (scene != null && stand != null) Stage(floorCrew, sent, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }

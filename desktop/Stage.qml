@@ -142,7 +142,9 @@ Item {
   property var slideX: ({ x: 0, v: 0, to: 0 })
   property var slideY: ({ x: 0, v: 0, to: 0 })
   property var sink: ({ x: 0, v: 0, to: 0 })
-  onIdlingChanged: { stopGag(); if (idling) { idleFrom = time; gagAt = time + Direct.lull(Math.random(), hour) * 0.4; } }
+  onIdlingChanged: { stopGag(); if (idling) { idleFrom = time; gagAt = time + Direct.settle(Math.random(), hour, quiet(), done); } }
+  /** Seconds since anyone said anything. */
+  function quiet() { return said > 0 ? (Date.now() - said) / 1000 : time - idleFrom; }
   onToilingChanged: {
     shifts = -1; shiftAt = 0;
     if (toiling) stopGag(); else if (full && beat !== null) { nextShot = "anchor"; const to = resting(asked); if (pose !== to || pending !== "") { figure.hold(to); turn(to); } else cutTo("anchor"); }
@@ -154,7 +156,7 @@ Item {
   }
   /** Begin a routine by NAME, or whichever comes next. */
   function routine(name) {
-    const next = name || Direct.nextGag(poses, done, Math.random(), hour, said > 0 ? (Date.now() - said) / 1000 : time - idleFrom);
+    const next = name || Direct.nextGag(poses, done, Math.random(), hour, quiet());
     if (next === "" || Direct.stepsOf(next).length === 0) { gagAt = time + 60; return; }
     if (Direct.GAGS[next] || Direct.FIDGETS[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
     for (const s of Direct.stepsOf(next)) figure.hold(s.pose);
