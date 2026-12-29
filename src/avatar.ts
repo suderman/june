@@ -160,11 +160,14 @@ export type Manifest = {
  * The workers' clankers: every one the same square shape, differing only in art. `states` holds each state's eye point
  * (where a balloon's tail aims) and body box, as fractions of the image; `harnesses` each harness's image per state,
  * `generic` (gray) standing in for any harness without its own. The art faces `facing`; a client mirrors it to face June.
+ * With `glass` and `disc` a client draws the eye and the light it hovers on live (desktop/clanker-life.mjs): `glass` is the eye's
+ * opening as [x, y, half width, half height, tilt in degrees] and the glass in it as [x, y, radius], `disc` the lit underside
+ * of its hover disc as [x, y, half width, half height, tilt], lengths being fractions of the image's width.
  */
 export type Clankers = {
 	size: [number, number];
 	facing?: "left" | "right";
-	states: Record<string, { eye: [number, number]; body: [number, number, number, number] }>;
+	states: Record<string, { eye: [number, number]; body: [number, number, number, number]; glass?: number[]; disc?: number[] }>;
 	harnesses: Record<string, Record<string, Asset>>;
 };
 
@@ -407,6 +410,9 @@ function clankerErrors(data: unknown): string[] {
 	for (const [state, g] of Object.entries((record(c.states) ? c.states : {}) as Clankers["states"])) {
 		if (!Array.isArray(g?.eye) || g.eye.length !== 2 || !g.eye.every(fraction)) errors.push(`clanker state ${state}: eye must be [x, y] fractions`);
 		if (!Array.isArray(g?.body) || g.body.length !== 4 || !g.body.every(fraction)) errors.push(`clanker state ${state}: body must be [x, y, w, h] fractions`);
+		for (const [part, long] of [["glass", 8], ["disc", 5]] as const)
+			if (g?.[part] !== undefined && (!Array.isArray(g[part]) || g[part].length !== long || !g[part].every((n, i) => (i === 4 ? Number.isFinite(n) : fraction(n)))))
+				errors.push(`clanker state ${state}: ${part} must be ${long} numbers, fractions but for the tilt`);
 	}
 	if (!record(c.harnesses)) return [...errors, "clankers harnesses must be an object"];
 	for (const [harness, set] of Object.entries(c.harnesses as Clankers["harnesses"])) {

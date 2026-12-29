@@ -67,3 +67,12 @@ Two of four hair-twirl seeds drew a thought puff or squiggle beside her head, de
 
 ** A bored look stays on the object
 For the nail inspection, Jon preferred 115501, whose eyes never leave her hand, over 115503's half-lidded sideways glance, which the agent had picked. For bored or absorbed performances, a gaze fixed on the prop reads stronger than a knowing look aside.
+
+** Correct her figure with a drawn guide, not with words
+On 2026-12-29 eighteen finished drawings had her chest flatter than the sheet. =masked-repair= over the blouse with words alone failed at both ends: denoise 0.75 drew it too large and tight, 0.6 kept it flat and lost buttons. What worked was to draw the shading first, straight onto the picture: the soft shade under the bust that =idle-attentive= has, in the blouse's own color times about (0.77, 0.68, 0.73), carried down to the belt and fading there. Then 0.3 to 0.5 denoise only settles it into the linework. The mask must reach as far as the shade does, or its edge shows as a line across the cloth. Leave a drawing alone where an arm or a prop covers her chest.
+
+** A replaced drawing keeps the library's own pixels
+The stored source is not always what the library shows: later color fixes went into =poses/= only, so ingesting a touched-up source brought back the blue headset of =idle-magnifying-glass-front=. After ingesting, take the library's pixels everywhere outside the repainted mask, and compare the two pictures outside it before promoting.
+
+** Look at every new crown, and move the blinks with it
+=crown-repair= with =top= 128 and =feathering= 72 gave four whole heads of five at the first seed. The fifth, =idle-bubblegum-front=, grew a second headset band floating over her; two other seeds were clean. Join the new rows over the original with a short blend, so everything below is untouched. The frame grows, so the eye and mouth boxes and =motion.png= in =cels/= move down by as much as her face does.

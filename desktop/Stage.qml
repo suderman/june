@@ -496,6 +496,8 @@ Item {
     clankers: stage.clankers
     beat: stage.crew
     size: stage.place.crew
+    staged: true
+    time: stage.full ? stage.time : 0
     noisy: stage.crewSpeaks
   }
 

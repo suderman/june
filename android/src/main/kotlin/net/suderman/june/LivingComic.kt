@@ -613,7 +613,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, tel
             Box(Modifier.offset((place.getDouble("crewX") - size * 0.75).dp, (place.getDouble("crewY") - size * 0.7).dp).graphicsLayer {
                 acting.tick
                 translationX = acting.crewX * size * 2.2f * density; translationY = (acting.crewY * size + acting.crewX * 40) * density
-            }) { Clanker(crew, size, scene.optBoolean("crewSpeaks"), avatar, palette, filter) { acting.tick; acting.glow } }
+            }) { Clanker(crew, size, scene.optBoolean("crewSpeaks"), avatar, palette, filter, true, { acting.tick; if (moving) acting.time else 0f }) { acting.tick; acting.glow } }
         }
         val size = place.getDouble("size").toFloat()
         if (slides.isNotEmpty()) StageSlides(slides, slide, files, moving, her, Offset(faceX, faceY), face, frameSlide, Modifier.fillMaxSize())
@@ -715,7 +715,7 @@ private fun Lettered(words: String, style: TextStyle, modifier: Modifier, lit: I
 
 /** A clanker's drawing SIZE dp wide in the body, mirrored to face June, over its name; live, with its noise. */
 @Composable
-private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avatar, palette: Style.Palette, filter: ColorFilter? = null, glow: (() -> Float)? = null) {
+private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avatar, palette: Style.Palette, filter: ColorFilter? = null, staged: Boolean = false, time: () -> Float = { 0f }, glow: (() -> Float)? = null) {
     val density = LocalDensity.current.density
     val url = crew.optString("url")
     val full = crew.optJSONArray("size").floats()
@@ -724,6 +724,8 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
     val tall = unit * full[1] / full[0]
     val image by produceState<ImageBitmap?>(null, avatar, url) { value = if (url.isEmpty()) null else avatar.pose(url, IntSize((unit * density).toInt(), (tall * density).toInt())) }
     val turned = crew.optBoolean("turned")
+    val lit = crew.optJSONObject("lit")?.toString()
+    val live = remember(lit) { lit?.let { ClankerLight(JSONObject(it)) } }
     // Its arms and rotor reach past its body, by a quarter each side and a fifth above.
     Column(Modifier.width((size * 1.5f).dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size((size * 1.5f).dp, (size * 0.18f + tall * body[3]).dp)) {
@@ -733,11 +735,14 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
                 val top = (size * 0.18f - body[1] * tall) * density
                 val dst = IntSize((unit * density).toInt(), (tall * density).toInt())
                 drawContext.transform.scale(if (turned) -1f else 1f, 1f, Offset(left + dst.width / 2f, 0f))
+                val at = Offset(left, top)
+                live?.run { under(at, dst.width.toFloat(), time()) }
                 drawImage(picture, dstOffset = IntOffset(left.toInt(), top.toInt()), dstSize = dst, colorFilter = filter)
+                live?.run { over(at, dst.width.toFloat(), time(), glow?.invoke() ?: 0f) }
             }
             val eye = crew.optJSONArray("eyeAt").floats()
-            // Its eye brightens with its voice, since it has no mouth.
-            if (glow != null && eye.size == 2) Canvas(Modifier.fillMaxSize()) {
+            // Its eye brightens with its voice, since it has no mouth; this is for art without the measures for a live eye.
+            if (glow != null && eye.size == 2 && live?.seesLive != true) Canvas(Modifier.fillMaxSize()) {
                 val shine = glow()
                 if (shine < 0.02f) return@Canvas
                 val at = Offset((size * 0.25f + size * (if (turned) body[0] + body[2] - eye[0] else eye[0] - body[0]) / body[2]) * density, (size * 0.18f + tall * (eye[1] - body[1])) * density)
@@ -752,10 +757,13 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
                     shadow = androidx.compose.ui.graphics.Shadow(if (palette.neon) Color(0xFF0E0B18) else Color(0xFFFFFCF5), blurRadius = 4f)),
             )
         }
-        Text(
-            crew.optString("name"), Modifier.padding(top = 2.dp).background(palette.surface, RoundedCornerShape(3.dp)).padding(horizontal = 5.dp),
-            style = TextStyle(fontFamily = Style.robot, fontSize = 15.sp, color = palette.surfaceInk), maxLines = 1,
-        )
+        // Its name is under its disc: lettered in its light on the stage, plain in the list (clankers.mjs clankerName).
+        val called = crew.optJSONObject("called")
+        val drop = called?.let { (it.getDouble("y").toFloat() * unit - tall * body[3]).coerceAtLeast(0f) } ?: 0f
+        val put = Modifier.padding(top = (drop + 1).dp).offset(x = ((called?.getDouble("x")?.toFloat() ?: 0f) * unit).dp)
+        val hand = TextStyle(fontFamily = Style.robot, fontSize = if (staged) max(15f, size * 0.16f).sp else 14.sp, color = palette.pageInk)
+        if (staged) Lettered(crew.optString("name"), hand.copy(color = androidx.compose.ui.graphics.lerp(Style.color(crew.optJSONObject("lit")?.optString("light") ?: crew.optString("subtitle")), Color.White, 0.12f)), put)
+        else Text(crew.optString("name"), put, style = hand, maxLines = 1)
     }
 }
 
@@ -1106,6 +1114,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
             if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble())?.let(::JSONObject) else null
         }
+        LaunchedEffect(Unit) { if (!Habits.known) decisions.callOrNull("living.habits")?.let { Habits.learn(JSONObject(it)) } }
         // The clankers truly at work, on errands behind her; a replay has the room to itself.
         LaunchedEffect(Unit) { link.wantBoards() }
         val floorCrew by produceState("[]", link.agents, link.agentsCurrent, link.past, band, screen) {

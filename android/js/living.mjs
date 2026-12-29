@@ -2,6 +2,7 @@
 // stage-talk.mjs, stage.mjs), kept in the engine between calls. Each read hands back only what changed, since a day holds
 // hundreds of lines and a reply being written changes many times a second.
 import { excerpt } from "../../desktop/Code.mjs";
+import * as habits from "../../desktop/clanker-life.mjs";
 import * as clankers from "../../desktop/clankers.mjs";
 import * as compose from "../../desktop/compose.mjs";
 import * as flags from "../../desktop/flags.mjs";
@@ -40,10 +41,12 @@ export function living(art) {
 		if (!item.expression) return stage.LISTENING;
 		return compose.choosePose(art().poses, { expression: item.expression }, "", item.id)?.id ?? stage.LISTENING;
 	}
+	/** What ClankerLight.kt draws live on a clanker's drawing, or null where the art does not measure it. */
+	const lit = (d) => (d && (d.glass || d.disc) ? { mood: d.mood, state: d.state, light: d.light, glass: d.glass, disc: d.disc } : null);
 	/** A clanker's drawing and colours, for the scroll or the stage. */
 	function crew(b, about) {
 		const drawn = clankers.clankerArt(art().companions, b.harness, clankers.clankerState(b.signal));
-		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, eye: clankers.clankerColours(b.harness).eye, eyeAt: drawn && drawn.eye ? drawn.eye : null, look: clankers.clankerLook(b.harness, about.dark === true) };
+		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, eye: clankers.clankerColours(b.harness).eye, eyeAt: drawn && drawn.eye ? drawn.eye : null, lit: lit(drawn), called: drawn ? clankers.clankerName(drawn) : null, look: clankers.clankerLook(b.harness, about.dark === true) };
 	}
 	function filesOf(b, files) {
 		let n = 0;
@@ -246,6 +249,8 @@ export function living(art) {
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
 			return { name, steps: steps.map((step, i) => Object.assign({}, step, { asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot) })) };
 		},
+		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
+		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },
 		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
 		onFloor(agents, current) { return floor.onFloor(agents, current); },
 		/** The next errand on the floor behind her, for CREW as onFloor has it: its tracks, the drawings and shapes it takes, and the wait after it. */
@@ -255,7 +260,7 @@ export function living(art) {
 			const actors = [];
 			for (const [i, a] of e.actors.entries()) {
 				const who = crew[(turn + i) % crew.length], drawn = {};
-				for (const [, state] of a.shows) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left" }; }
+				for (const [, state] of a.shows) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left", lit: lit(d) }; }
 				actors.push(Object.assign({}, a, { art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
 			}
 			return Object.assign({}, e, { rate: floor.RATE, wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });

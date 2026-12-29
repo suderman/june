@@ -68,6 +68,7 @@ private class Errand(val spec: JSONObject) {
         val shows: JSONArray = spec.getJSONArray("shows")
         val sounds: JSONArray = spec.getJSONArray("sounds")
         val art: JSONObject = spec.getJSONObject("art")
+        val lit = art.keys().asSequence().mapNotNull { state -> art.getJSONObject(state).optJSONObject("lit")?.let { state to ClankerLight(it) } }.toMap()
         val ink = Style.color(spec.getString("ink"))
     }
     class Prop(spec: JSONObject, rate: Float) {
@@ -126,8 +127,9 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
     Canvas(modifier.fillMaxSize()) {
         tall = size.height
         val now = errand ?: return@Canvas
-        for (a in now.actors) {
-            val d = a.art.optJSONObject(a.shows.during(time)) ?: continue
+        for ((n, a) in now.actors.withIndex()) {
+            val shown = a.shows.during(time)
+            val d = a.art.optJSONObject(shown) ?: continue
             val picture = art[d.getString("url")] ?: continue
             val wide = a.size * size.height / d.getJSONArray("body").getDouble(3).toFloat()
             val x = a.track.value(0, time) * size.width
@@ -137,7 +139,12 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
                 rotate(a.track.value(2, time) * 180 / PI.toFloat(), Offset.Zero)
                 // Its drawing faces one way; it goes both.
                 scale(if (d.getBoolean("left") == a.track.value(3, time) > 0) -1f else 1f, 1f, Offset.Zero)
-            }) { drawImage(picture, dstOffset = IntOffset((-wide / 2).toInt(), (-wide / 2).toInt()), dstSize = IntSize(wide.toInt(), wide.toInt()), colorFilter = shade) }
+            }) {
+                val at = Offset(-wide / 2, -wide / 2)
+                a.lit[shown]?.run { under(at, wide, time + n * 5, 0.8f) }
+                drawImage(picture, dstOffset = IntOffset((-wide / 2).toInt(), (-wide / 2).toInt()), dstSize = IntSize(wide.toInt(), wide.toInt()), colorFilter = shade)
+                a.lit[shown]?.run { over(at, wide, time + n * 5, 0f) }
+            }
             val says = a.sounds.during(time, 1.1f)
             if (says.isNotEmpty()) {
                 val words = measure.measure(says, TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(13f, size.height / density * 0.036f).sp, color = a.ink, shadow = Shadow(Color(0xFF0E0B18), blurRadius = 5f)), softWrap = false, maxLines = 1)

@@ -56,13 +56,20 @@ Item {
       width: wide; height: wide
       x: at[0] * floor.width - width / 2; y: at[1] * floor.height - height / 2
       rotation: at[2] * 180 / Math.PI
-      Image {
+      // Its drawing faces one way; it goes both.
+      readonly property bool turned: art !== null && (art.facing === "left") === (at[3] > 0)
+      ClankerLight { under: true; anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; opacity: 0.8 }
+      Item {
         anchors.fill: parent
-        source: one.art ? one.art.url : ""
-        sourceSize.width: Math.ceil(one.wide * 1.5)
-        // Its drawing faces one way; it goes both.
-        mirror: one.art !== null && (one.art.facing === "left") === (one.at[3] > 0)
-        asynchronous: true; mipmap: true
+        Image {
+          id: drawn
+          anchors.fill: parent
+          source: one.art ? one.art.url : ""
+          sourceSize.width: Math.ceil(one.wide * 1.5)
+          mirror: one.turned
+          asynchronous: true; mipmap: true
+        }
+        ClankerLight { anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; visible: drawn.status === Image.Ready }
         // As far back as the room, and in its light.
         layer.enabled: true
         layer.effect: MultiEffect { autoPaddingEnabled: false; blurEnabled: true; blur: 0.1; blurMax: 24; brightness: -0.12 - 0.2 * floor.dusk; saturation: -0.12 - 0.15 * floor.dusk }

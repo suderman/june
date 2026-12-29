@@ -14,6 +14,8 @@ Item {
   property real glow: 0
   property bool noisy: false
   // Set by the stage: how far it is from its place, in pixels, as it flies in and hovers.
+  // Its clock, for its eye and the light it hovers on (ClankerLight.qml); 0 stands still.
+  property real time: 0
   property real offX: 0
   property real offY: 0
   readonly property var art: beat ? Clankers.clankerArt(clankers, beat.harness, Clankers.clankerState(beat.signal)) : null
@@ -25,13 +27,18 @@ Item {
   readonly property real reach: size * 0.25
   readonly property real rotor: size * 0.18
   width: size + reach * 2
-  height: rotor + bodyH + tag.height + 2
+  // On the stage its name is lettered in its light, outlined for whatever is behind; in the list it is plain.
+  property bool staged: false
+  readonly property var place: art ? Clankers.clankerName(art) : ({ x: 0, y: 0, under: false })
+  height: rotor + place.y * unit + tag.height + 2
 
   Item {
     id: flyer
     x: crew.reach + crew.offX; y: crew.rotor + crew.offY
     width: crew.size; height: crew.bodyH
+    ClankerLight { under: true; art: crew.art; mirror: crew.turned; time: crew.time; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
     Image {
+      id: drawn
       x: -(crew.turned ? 1 - crew.body[0] - crew.body[2] : crew.body[0]) * crew.unit
       y: -crew.body[1] * height
       width: crew.unit; height: crew.unit * (crew.art ? crew.art.size[1] / crew.art.size[0] : 1)
@@ -41,11 +48,13 @@ Item {
       asynchronous: true
       mipmap: true
     }
+    ClankerLight { art: crew.art; mirror: crew.turned; time: crew.time; level: crew.glow; visible: drawn.status === Image.Ready; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
+    // Art without the measures for a live eye.
     Shape {
       x: crew.eye.x - crew.reach - width / 2; y: crew.eye.y - crew.rotor - height / 2
       width: crew.size * 0.62; height: width
       opacity: crew.glow * 0.62
-      visible: opacity > 0.02
+      visible: opacity > 0.02 && crew.art !== null && crew.art.glass === null
       ShapePath {
         strokeColor: "transparent"
         fillGradient: RadialGradient {
@@ -69,13 +78,14 @@ Item {
       styleColor: Theme.neon ? "#0e0b18" : "#fffcf5"
     }
   }
-  Rectangle {
+  Text {
     id: tag
-    x: (crew.width - width) / 2 + crew.offX
-    y: crew.rotor + crew.bodyH + (crew.noisy ? 8 : 2) + crew.offY
-    width: name.width + 10; height: name.height
-    radius: 3
-    color: Theme.surface
-    Text { id: name; anchors.centerIn: parent; text: crew.beat ? crew.beat.name ?? "" : ""; font.family: Theme.robot; font.pixelSize: 16; color: Theme.surfaceInk }
+    x: (crew.width - width) / 2 + crew.place.x * crew.unit + crew.offX
+    y: crew.rotor + crew.place.y * crew.unit + (crew.noisy && !crew.place.under ? 8 : 2) + crew.offY
+    text: crew.beat ? crew.beat.name ?? "" : ""
+    font.family: Theme.robot; font.pixelSize: crew.staged ? Math.max(17, crew.size * 0.16) : 15
+    color: crew.staged && crew.art ? Qt.lighter(crew.art.light, 1.12) : Theme.pageInk
+    style: crew.staged ? Text.Outline : Text.Normal
+    styleColor: "#0e0b18"
   }
 }

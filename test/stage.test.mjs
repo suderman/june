@@ -26,6 +26,7 @@ test("June, the subtitles and a clanker keep clear of each other at every size",
 		assert.ok(l.faceY - l.face * 0.75 >= 0 && l.faceX + l.face * 0.6 <= w, `${at} her head`);
 		assert.ok(l.slot.x >= 0 && l.slot.x + l.slot.w <= w && l.slot.y + l.slot.h <= h, at);
 		assert.ok(l.crewX - l.crew * 0.75 >= 0 && l.crewX + l.crew * 0.75 <= l.faceX - l.face * 0.4, `${at} the clanker`);
+		assert.ok(l.crewY + l.crew * 0.7 + 20 <= l.slot.y || l.crewY === l.crew * 0.75, `${at} its name keeps clear of the subtitles`);
 	}
 	assert.equal(Stage.layout.length, 2, "nothing but the stage's own size moves her");
 });

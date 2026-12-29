@@ -53,7 +53,7 @@ export function readClankers(manifest, base) {
 			const file = set[state]?.file;
 			if (typeof file !== "string") continue;
 			const geometry = c.states?.[state] ?? DEFAULT_GEOMETRY;
-			harnesses[name][state] = { url: base + file, size, facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body };
+			harnesses[name][state] = { url: base + file, size, facing, eye: geometry.eye ?? DEFAULT_GEOMETRY.eye, body: geometry.body ?? DEFAULT_GEOMETRY.body, glass: geometry.glass ?? null, disc: geometry.disc ?? null };
 		}
 	}
 	return { harnesses };
@@ -71,7 +71,9 @@ export function mergeClankers(sets) {
 
 /**
  * A worker's clanker in `state`, from merged clankers: its harness's art, else the generic set's, in that state, else
- * idle. `eye` and `body` are fractions of the image; `marks` decorate the state. Null when no set has clankers.
+ * idle. `eye` and `body` are fractions of the image, as are `glass` and `disc` (src/avatar.ts), null where the art does not
+ * measure them; `marks` decorate the state, `mood` is the state asked for and `light` the colour of its eye and hover. Null
+ * when no set has clankers.
  */
 export function clankerArt(clankers, harness, state) {
 	if (!clankers || !clankers.harnesses) return null;
@@ -82,7 +84,7 @@ export function clankerArt(clankers, harness, state) {
 			const art = clankers.harnesses[name][want];
 			if (!art?.url) continue;
 			const meant = CLANKER_STATES[state] ?? CLANKER_STATES.idle;
-			return Object.assign({}, art, { harness: name, state: want, marks: (CLANKER_STATES[want] ?? { marks: [] }).marks, sound: meant.sound });
+			return Object.assign({}, art, { harness: name, state: want, mood: CLANKER_STATES[state] ? state : "idle", light: clankerLight(name), marks: (CLANKER_STATES[want] ?? { marks: [] }).marks, sound: meant.sound });
 		}
 	}
 	return null;
@@ -92,6 +94,21 @@ export function clankerArt(clankers, harness, state) {
 export function clankerColours(harness) {
 	const entry = HARNESSES[harnessName(harness)];
 	return entry ? entry.colours : GENERIC.colours;
+}
+
+/**
+ * Where a clanker's name goes, from the top and the middle of its body, for a drawing one unit wide: just under its hover disc,
+ * lettered in its light with no plate of its own (Jon, 2026-12-29), or under its body where the art does not measure the disc.
+ */
+export function clankerName(art) {
+	const [bx, by, bw, bh] = art.body, d = art.disc, tall = art.size[1] / art.size[0];
+	if (!d) return { x: 0, y: bh * tall, under: false };
+	return { x: (d[0] - bx - bw / 2) * (art.facing === "left" ? -1 : 1), y: d[1] - by * tall + d[3] + 0.016, under: true };
+}
+
+/** The light a clanker's eye and hover disc give off. */
+export function clankerLight(harness) {
+	return clankerColours(harness).neon ?? "#e3d6c8";
 }
 
 /** The colour of a white `#rrggbb` mixed toward `colour` by `amount` (0..1). */
