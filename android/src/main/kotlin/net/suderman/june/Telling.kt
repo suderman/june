@@ -179,11 +179,13 @@ internal class Telling(
         val id = line
         val rest = strings(scene.optJSONArray("rest"))
         val news = scene.optBoolean("news")
+        // Over again while it is being said: the sound in hand is well into it.
+        val over = beat == id
         beat = ""
         Log.i(TAG, "telling: begin line=$id aloud=${scene.optBoolean("aloud")} near=$near rest=${rest.size} news=$news")
         // Held before it began, a line shows how it starts, and Play asks for its voice.
         if (on == "paused") { quiet(); cues = silent(scene).map { Cue(it.words, it.at, it.until, null, emptyList()) }; up = if (cues.isEmpty()) -1 else 0 }
-        else if (scene.optBoolean("aloud") && near) { cues = emptyList(); if (id !in coming) ask(rest, news) } else { quiet(); cues = silent(scene) }
+        else if (scene.optBoolean("aloud") && near) { cues = emptyList(); if (over || id !in coming) ask(rest, news) } else { quiet(); cues = silent(scene) }
         run = scope.launch {
             delay(lead)
             if (on == "paused") { while (on == "paused") delay(40); up = -1; cues = if (aloud) emptyList() else silent(scene) }

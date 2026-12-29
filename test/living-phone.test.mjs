@@ -121,7 +121,9 @@ test("a replay goes on through the talk, pauses, moves by exchange and closes", 
 	assert.deepEqual([one.line, one.band, one.aloud, one.rest, one.first, one.news], ["1", true, true, ["1", "2"], true, false]);
 	assert.deepEqual([comic.act(me, "replay:1", true)].map((s) => [s.on, s.turn]), [["paused", one.turn]]);
 	assert.deepEqual([comic.act(me, "pause", true)].map((s) => [s.on, s.turn]), [["playing", one.turn]]);
-	assert.deepEqual([comic.act(me, "ended", true)].map((s) => [s.line, s.turn, s.rest]), [["2", one.turn + 1, ["2"]]]);
+	// Already at the first line, both go back to its beginning.
+	assert.deepEqual(["day", "before"].map((what) => comic.act(me, what, true)).map((s) => [s.line, s.on, s.turn]), [["1", "playing", one.turn + 1], ["1", "playing", one.turn + 2]]);
+	assert.deepEqual([comic.act(me, "ended", true)].map((s) => [s.line, s.turn, s.rest]), [["2", one.turn + 3, ["2"]]]);
 	assert.deepEqual([comic.act(me, "ended", true)].map((s) => [s.line, s.on, s.first]), [["3", "playing", false]], "on into the next exchange");
 	comic.act(me, "ended", true);
 	assert.equal(comic.act(me, "ended", true).on, "done", "the newest line is the end of it");

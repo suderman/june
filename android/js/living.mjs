@@ -61,11 +61,11 @@ export function living(art) {
 		if ((b.files ?? []).length > 0) out.files = filesOf(b, b.files);
 		return out;
 	}
-	/** Take up the talk as NEXT has it. AT finds a line of the last one in it, where the lines themselves are others. */
-	function take(my, next, at = (i) => i) {
+	/** Take up the talk as NEXT has it. AT finds a line of the last one in it, where the lines themselves are others. OVER: from its beginning, though it is the line being said. */
+	function take(my, next, at = (i) => i, over = false) {
 		const p = next.play, q = my.t === null ? null : my.t.play;
 		const same = p !== null && q !== null && at(q.list[q.k]) === p.list[p.k] && q.where === p.where && q.aloud === p.aloud && q.on !== "done";
-		if (p !== null && !same) my.turn++;
+		if (p !== null && (!same || over)) my.turn++;
 		my.t = next;
 	}
 	/** Who stands on the stage, what they say, and how it goes by. */
@@ -192,7 +192,7 @@ export function living(art) {
 			const my = screens[id];
 			if (my.t === null) return null;
 			const next = act(my.t, what, away === true);
-			take(my, next === my.t && next.ring ? Object.assign({}, next, { ring: false }) : next);
+			take(my, next === my.t && next.ring ? Object.assign({}, next, { ring: false }) : next, undefined, next !== my.t && (what === "before" || what === "day"));
 			const p = my.t.play;
 			if (p !== null && p.where === "band" && (what === "before" || what === "after" || what === "day" || what.startsWith("replay:") || what.startsWith("hold:"))) { my.visit = my.t.beats[p.list[0]].id; my.visits++; }
 			return scene(my);
