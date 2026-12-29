@@ -1966,6 +1966,13 @@ ShellRoot {
         return;
       }
       if (reply.today && reply.at === undefined) { backToToday(); return; }
+      // A moment the living comic already has in its list is found there, with all that was said since below it.
+      if (livingShown && reply.at !== undefined && scrollDays[reply.date] !== undefined) {
+        if (past !== null) { past = null; sync(); }
+        markedPanel = "";
+        landed(String(reply.at));
+        return;
+      }
       if (was !== null && !reply.today) readCache.keepDay(reply.date, reply.items);
       past = { date: reply.date, items: reply.items, at: reply.at ?? "" };
       sync();
@@ -2076,6 +2083,8 @@ ShellRoot {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
     // What shows the conversation: the comic, or the living comic while this device has it on.
     readonly property var talk: root.livingShown ? livingTalk : list
+    // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
+    readonly property bool searchBar: masthead.onDays || (root.livingShown && livingTalk.reading)
     readonly property string activeColumn: boardsPaper.fits ? root.overlayColumn : root.overlayTab
     property var hints: []
     property string hintTyped: ""
@@ -2085,7 +2094,7 @@ ShellRoot {
     function keysBack() {
       if (!root.shown) return;
       if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
-      else if (masthead.onDays) window.enterNormal();
+      else if (window.searchBar) window.enterNormal();
       else composer.focusInput();
     }
     // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
@@ -2093,7 +2102,24 @@ ShellRoot {
     function putAwayFind() { hitOpening = false; overlayField.text = ""; overlayFind.filter = ""; overlayField.letGo(); }
     // A hit chosen, its moment on the way (JuneFind onChooseHit).
     property bool hitOpening: false
+    // The reader was writing to June when they went back to read, so the keys return to that with her.
+    property bool typedLive: false
     Connections { target: root; function onLanded(panel) { if (window.hitOpening) window.putAwayFind(); } }
+    // The living comic went from June live to what was said, or back, as in the window (StripWindow.qml).
+    Connections {
+      target: livingTalk
+      function onReadingChanged() {
+        if (!root.shown || !root.livingShown) return;
+        const typing = !root.overlayNormal && !overlayTasks.hasKeys && window.activeColumn === "chat";
+        if (livingTalk.reading) { window.typedLive = typing; if (typing && !masthead.onDays) Qt.callLater(() => { if (window.searchBar) overlayField.focusField(); }); return; }
+        if (masthead.onDays) masthead.toChat(); else window.putAwayFind();
+        if (typing || window.typedLive) Qt.callLater(() => { if (!window.searchBar) composer.focusInput(); });
+      }
+    }
+    Connections {
+      target: masthead
+      function onOnDaysChanged() { if (root.livingShown && root.past === null) { if (masthead.onDays) livingTalk.readBack(); else livingTalk.landOnNewest(); } }
+    }
     function enterNormal() {
       root.overlayNormal = true;
       root.overlayLeader = false;
@@ -2104,6 +2130,7 @@ ShellRoot {
     function enterInsert() {
       // Typing is talking to her: from the days lens, back to chat.
       if (masthead.onDays) masthead.toChat();
+      if (window.searchBar) livingTalk.landOnNewest();
       if (!boardsPaper.fits && root.overlayTab !== "chat") root.overlayTab = "chat";
       root.overlayNormal = false;
       root.overlayLeader = false;
@@ -2207,6 +2234,7 @@ ShellRoot {
       if (p.moment) { if (at !== p.moment) root.openMoment(Number(p.moment)); }
       else if ((root.past?.date ?? "") !== (p.day ?? "") || at !== "") { if (p.day) root.openDay(p.day); else root.backToToday(); }
       masthead.daysLens = p.june === "days";
+      if (p.juneSearch && root.livingShown) livingTalk.readBack();
       if (p.juneSearch) { overlayField.text = p.juneQuery ?? ""; overlayFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
       if (root.terminalOpen || root.editorOpen) return;
       if (root.overlayNormal) overlayNormalCatcher.forceActiveFocus();
@@ -2375,6 +2403,7 @@ ShellRoot {
       if (res.action === "hint") { window.showHints(); return; }
       if (res.action === "historyMenu") { window.historyMenu(res.delta); return; }
       if (res.action === "helpScroll") { keyOverlay.scrollHelp(res.delta); return; }
+      if (res.action === "search" && root.livingShown && !masthead.onDays) { livingTalk.readBack(); window.openJuneFind(); return; }
       if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
       if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
       if (res.action === "today") { root.backToToday(); return; }
@@ -2414,7 +2443,7 @@ ShellRoot {
       function onPageOpenChanged() { if (root.pageOpen && window.visible) { window.enterNormal(); Qt.callLater(() => { if (root.pageOpen) window.enterNormal(); }); } }
       function onOverlayTabChanged() {
         if (!boardsPaper.fits && root.overlayTab !== "chat") window.enterNormal();
-        else if (window.visible && !root.overlayNormal && !masthead.onDays) composer.focusInput();
+        else if (window.visible && !root.overlayNormal && !window.searchBar) composer.focusInput();
       }
     }
 
@@ -2424,13 +2453,14 @@ ShellRoot {
       if (root.pageOpen) { if (root.identity.name !== "") root.closeIdentity(); else root.pageOpen = false; return true; }
       for (const b of [overlayAgents, overlayProjects, wideAgents, wideProjects])
         if (b.visible && b.hovered && b.dismissSheet()) return true;
+      if (livingTalk.visible && window.activeColumn === "chat" && livingTalk.out()) return true;
       return false;
     }
     Connections {
       target: masthead
       function onBrowseOpenChanged() {
         if (!masthead.browseOpen && window.visible) Qt.callLater(() => {
-          if (root.overlayNormal || masthead.onDays) window.enterNormal();
+          if (root.overlayNormal || window.searchBar) window.enterNormal();
           else composer.focusInput();
         });
       }
@@ -2549,7 +2579,7 @@ ShellRoot {
             quiet: root.quiet
             browser: root
             showDays: boardsPaper.fits || root.overlayTab === "chat"
-            finding: overlayFind.browsing && masthead.onDays
+            finding: overlayFind.browsing && window.searchBar
             onFindWanted: window.openJuneFind()
             onFindDone: window.putAwayFind()
           }
@@ -2678,7 +2708,7 @@ ShellRoot {
             anchors.top: overlayRail.visible ? overlayRail.bottom : overlayDays.visible ? overlayDays.bottom : masthead.bottom
             anchors.bottom: parent.bottom
             // Its newest panel ends just above the compose bar, as live June's does, and the outbox above that.
-            anchors.bottomMargin: page.height - (pendingList.visible ? pendingList.y : composer.y) + 8
+            anchors.bottomMargin: page.height - (pendingList.visible ? pendingList.y : window.searchBar ? overlayField.y : composer.y) + 8
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 16
@@ -2713,7 +2743,9 @@ ShellRoot {
             covered: overlayFind.visible
             Binding { target: root; property: "stageInOverlay"; value: livingTalk.showing }
             visible: root.livingShown && (boardsPaper.fits || root.overlayTab === "chat")
-            anchors { top: list.top; bottom: list.bottom; left: list.left; right: list.right }
+            // June has the column from edge to edge, and what was said keeps the strip's own margins.
+            gutter: 16
+            anchors { top: list.top; topMargin: -8; bottom: list.bottom; left: parent.left; right: parent.right }
             onPreview: item => {
               if (["picture", "pdf", "video", "audio", "file"].includes(item.kind)) overlayTasks.openMedia(item, "chat");
               else preview.show(item);
@@ -2727,7 +2759,8 @@ ShellRoot {
           JuneFind {
             id: overlayFind
             z: 2
-            visible: masthead.onDays && window.talk.visible && browsing
+            visible: window.searchBar && window.talk.visible && browsing
+            calendar: masthead.onDays
             anchors.fill: list
             browser: root
             query: overlayField.text
@@ -2806,7 +2839,7 @@ ShellRoot {
       FindField {
         id: overlayField
         objectName: "juneSearch"
-        visible: masthead.onDays && (boardsPaper.fits || root.overlayTab === "chat")
+        visible: window.searchBar && (boardsPaper.fits || root.overlayTab === "chat")
         opacity: composer.opacity
         anchors.left: composer.left
         anchors.right: composer.right
@@ -2814,7 +2847,7 @@ ShellRoot {
         placeholder: "search what you and June said…"
         takesUp: true
         onAccepted: overlayFind.accept()
-        onEscaped: window.putAwayFind()
+        onEscaped: { if (text === "" && window.searchBar && !masthead.onDays && livingTalk.out()) return; window.typedLive = false; window.putAwayFind(); if (window.searchBar) window.enterNormal(); }
         onDown: overlayFind.stepHit(1)
         onUp: overlayFind.stepHit(-1)
       }
@@ -2828,7 +2861,7 @@ ShellRoot {
         anchors.rightMargin: 16
         anchors.bottom: parent.bottom
         anchors.bottomMargin: (boardsPaper.fits ? 22 : 10 + 46 + 8)
-        visible: (boardsPaper.fits || root.overlayTab === "chat") && !masthead.onDays
+        visible: (boardsPaper.fits || root.overlayTab === "chat") && !window.searchBar
         normalMode: root.overlayNormal
         // Already on screen when the strip grows out of live June or shrinks back to her; otherwise it fades in with it.
         opacity: root.cardSteady ? 1 : page.inputPhase
@@ -2849,7 +2882,7 @@ ShellRoot {
       BarSwipe {
         objectName: "juneBarSwipe"
         anchors.fill: bar
-        bar: masthead.onDays ? overlayField : composer
+        bar: window.searchBar ? overlayField : composer
         visible: bar.visible && masthead.daysShown
         enabled: bar.text === ""
         can: way => way === (masthead.onDays ? -1 : 1)

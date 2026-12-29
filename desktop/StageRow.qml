@@ -234,16 +234,19 @@ Item {
     // ---- The time, which replays the exchange ----
     StageTime {
       id: timeButton
-      visible: row.plan.plays !== null && !row.noted
-      plain: !row.host.replays
+      // The one that opens an exchange always shows. Any other line's comes up under the pointer, to replay from there.
+      visible: !row.noted && (row.plan.plays !== null || over.hovered || row.saying)
       x: row.pictured ? 10 : row.his ? bubble.x - width - 4 : row.crew ? (report.item?.end ?? 0) + 4 : row.coded ? code.width + 4 : Math.min(bubble.width + 4, row.width - width)
       y: row.pictured ? parent.height - height - 6 : parent.height - height + 6
       solid: row.pictured
       time: row.beat.time
-      on: row.heard; paused: row.paused; fresh: row.plan.missed
-      onClicked: row.host.replay(row.plan.plays)
+      on: row.heard || row.saying; paused: row.paused; fresh: row.plan.missed
+      onClicked: row.host.replayAt(row.at)
     }
   }
+  HoverHandler { id: over }
+  // On a touch screen a held line replays from there; a pointer's drag and double click still select its words.
+  TapHandler { acceptedDevices: PointerDevice.TouchScreen; onLongPressed: if (!row.noted && !row.host.selecting) row.host.replayAt(row.at) }
   // In a list of finds, the line itself goes to where it was said. Over the words, which would keep the press to
   // themselves; a drag still selects them.
   Item {

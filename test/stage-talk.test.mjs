@@ -65,12 +65,14 @@ test("on Manual nothing rings and nothing is said aloud unless a time is pressed
 	assert.equal(Talk.replay(s, s.play.list, "live").play.aloud, true, "her own time says aloud what was shown in silence");
 });
 
-test("a replay says every line in turn, stops at the end, and starts over", () => {
+test("a replay says every line in turn, goes on to the newest, and starts over", () => {
 	let s = Talk.replay(Talk.open(history), [0, 1, 2]);
 	const order = [];
 	for (let i = 0; i < 3; i++) { order.push(said(s)[0]); s = Talk.ended(s, true); }
 	assert.deepEqual(order, ["j0", "a0", "a1"]);
-	assert.equal(s.play.on, "done");
+	assert.deepEqual(said(s).slice(1, 3), ["band", "playing"], "on into the next exchange");
+	for (let i = 0; i < 40 && s.play.on !== "done"; i++) s = Talk.ended(s, true);
+	assert.deepEqual([s.play.on, s.play.list[s.play.k]], ["done", s.met - 1], "and stops on the newest line");
 	assert.deepEqual(said(Talk.replay(s, [0, 1, 2])), ["j0", "band", "playing", true]);
 	s = Talk.replay(s, [3, 4]);
 	assert.equal(Talk.replay(s, [3, 4]).play.on, "paused");
@@ -254,4 +256,23 @@ test("words are lit where the voice says each sentence is, while it is still bei
 	assert.deepEqual(Talk.spoken([]), []);
 	assert.equal(Talk.subtitleAt(subs, 5.1).lit, 1);
 	assert.deepEqual([Talk.subtitleAt(subs, 1, { at: 1, lit: 3 }), Talk.subtitleAt(subs, 5.1, { at: 1, lit: 3 }).at, Talk.subtitleAt([], 1, { at: 1, lit: 3 }).at], [{ at: 1, lit: 3 }, 2, -1]);
+});
+
+test("a replay starts at any line and seeks by exchange, held or playing", () => {
+	const s = Talk.open([["u", "9:00", "user"], ["j", "9:00", "june"], ["c", "9:30", "clanker"], ["k", "9:30", "june"], ["v", "10:00", "user"], ["w", "10:00", "june"]].map(([id, time, who], i) => ({ id, time, who, text: id, day: i < 2 ? "2026-01-01" : "2026-01-02" })));
+	const at = (t) => [t.beats[t.play.list[t.play.k]].id, t.play.on];
+	assert.deepEqual(at(Talk.from(s, 3)), ["k", "playing"], "from the line itself, not its exchange's first");
+	const held = Talk.pause(Talk.from(s, 3));
+	assert.deepEqual([at(Talk.seek(held, -1)), at(Talk.seek(held, 1)), at(Talk.seek(held, "day"))], [["u", "paused"], ["v", "paused"], ["c", "paused"]]);
+	assert.equal(Talk.seek(Talk.from(s, 4), 1), null, "nothing is newer than the newest");
+	assert.deepEqual([Talk.after(s, 0, -1), Talk.after(s, 5, 0), Talk.dayStart(s, 5)], [-1, 4, 2]);
+	assert.equal(Talk.close(held).play, null);
+});
+
+test("she holds what she said and showed for five minutes, and the clock runs with the tape", () => {
+	const b = { id: "j", who: "june", day: "2026-01-02", time: "9:00", text: "", files: [{ name: "a" }] }, at = (h, m) => new Date(2026, 0, 2, h, m).getTime();
+	assert.deepEqual([Talk.fresh(b, at(9, 5)), Talk.fresh(b, at(9, 6)), Talk.fresh(null, 0)], [true, false, false]);
+	const s = Talk.open([{ ...b, id: "u", who: "user", files: [{ name: "his" }] }, b, { ...b, id: "k", files: undefined }]);
+	assert.deepEqual([0, 1, 2].map((i) => Talk.brought(s, i).map((f) => f.name)), [[], ["a"], ["a"]]);
+	assert.deepEqual([Talk.between({ ...b, time: "8:00" }, b, 0.5), Talk.between({ ...b, day: "2026-01-01" }, b, 0.5)], ["8:30", "9:00"]);
 });

@@ -1,7 +1,8 @@
 // The living comic in June's own windows, in the comic's place while this device's setting is on (shell.qml livingComic):
-// her conversation as one scroll with her live scene at its foot (StageScroll.qml). Where this computer has a voice of its
-// own, a time replays its exchange, and on Automatic what is new is said or waits; elsewhere it only reads. It answers to the comic's names for moving about (StripList.qml), so a
-// window's keys work on whichever of the two shows.
+// June live, and over her what was said (StageScroll.qml). Where this computer has a voice of its own, a replay is heard, and
+// on Automatic what is new is said or waits; elsewhere both are read. `reading` tells the window which of the two shows, so
+// its bottom bar can search the one and talk to the other. It answers to the comic's names for moving about
+// (StripList.qml), so a window's keys work on whichever comic shows.
 import QtQuick
 import "stage-history.mjs" as History
 import "compose.mjs" as Compose
@@ -18,6 +19,9 @@ Item {
   signal copyText(string text)
   signal link(string url)
   signal letGo()
+  // The reader is in what was said rather than with June, live.
+  readonly property bool reading: past !== null || (scroll.item !== null && !scroll.item.atFoot)
+  property real gutter: 0
 
   readonly property var past: shell.past
   readonly property var cast: {
@@ -79,7 +83,9 @@ Item {
     function onLanded(panel) { comic.land(panel); }
   }
 
-  opacity: shell.linked ? 1 : 0.5
+  // Wider than the finds that cover it, it goes out of sight under them and keeps its place.
+  opacity: covered ? 0 : shell.linked ? 1 : 0.5
+  enabled: !covered
   Loader {
     id: scroll
     anchors.fill: parent
@@ -89,6 +95,9 @@ Item {
       today: comic.shell.today
       auto: comic.shell.voice.automatic && comic.past === null
       speaker: teller
+      past: comic.past !== null
+      gutter: comic.gutter
+      onLeavePast: comic.shell.backToToday()
       covered: comic.covered
       poses: comic.cast
       marksArt: comic.marksArt
@@ -113,11 +122,15 @@ Item {
 
   // ---- The comic's own names for moving about ----
   readonly property Item talk: scroll.item
-  function landOnNewest() { scroll.item?.toNow(); }
+  function landOnNewest() { const s = scroll.item; if (s) { if (s.past) s.toLast(); else s.toNow(); } }
+  /** From June live to what was said, on its newest exchange. */
+  function readBack() { scroll.item?.leave(); }
+  /** Escape: fold June away, let a replay go, or clear a filter. False when there is nothing to put away. */
+  function out() { return scroll.item?.out() ?? false; }
   function page(direction) { scroll.item?.scrollBy(direction * height * 0.8); }
   function stepPanel(delta) { scroll.item?.scrollBy(delta * 90); }
   function stepExchange(delta) { scroll.item?.stepExchange(delta); }
-  function toggleBottomTop() { const s = scroll.item; if (s) { if (s.atFoot) s.scrollBy(-1e6); else s.toNow(); } }
+  function toggleBottomTop() { const s = scroll.item; if (s) { if (s.atEnd) s.toTop(); else landOnNewest(); } }
   function toggleFocusedTools() { return false; }
   function focusedPanel() { return null; }
   // Its own controls are found with the window's others (hints.mjs clickables).
@@ -128,6 +141,6 @@ Item {
     // A panel is named by its first line, or by a place within it.
     const id = String(panel), exact = beats.findIndex(b => b.id === id);
     const at = id === "" ? -1 : exact >= 0 ? exact : beats.findIndex(b => b.id === id.split("#")[0] || (b.files ?? []).some(f => f.from === id));
-    if (at < 0) s.toNow(); else s.landOn(at);
+    if (at < 0) landOnNewest(); else s.landOn(at);
   }
 }

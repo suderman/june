@@ -15,6 +15,8 @@ Rectangle {
   // The field's words and whether it has the keys.
   property string query: ""
   property bool focused: false
+  // The month fills the column while the field is empty. Over a list being read it would hide it, so there it stays away.
+  property bool calendar: true
   property string filter: ""
   property int selectedHit: 0
   signal chooseDay(string date)
@@ -50,7 +52,7 @@ Rectangle {
     selectedHit = at;
     Qt.callLater(() => results.positionViewAtIndex(rows.findIndex(r => r.hit === at), ListView.Center));
   }
-  readonly property bool browsing: searching || focused
+  readonly property bool browsing: searching || (focused && calendar)
   readonly property var hits: (browser.hits ?? []).filter(h => filter === "" || h.date === filter)
   readonly property var counts: {
     const out = {};
@@ -66,7 +68,8 @@ Rectangle {
     selectedHit = 0;
     filter = "";
     wantHit = "";
-    if (searching) settle.restart();
+    // From the words themselves: `searching` follows them only after this, so words pasted in one go would not be looked for.
+    if (query.trim() !== "") settle.restart();
     else { settle.stop(); browser.search(""); }
   }
   onFilterChanged: { selectedHit = 0; results.positionViewAtBeginning(); }
@@ -135,7 +138,7 @@ Rectangle {
   // The month, while nothing is typed.
   Column {
     id: monthView
-    visible: !find.searching
+    visible: !find.searching && find.calendar
     anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 4 }
     spacing: 12
     Row {

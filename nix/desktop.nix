@@ -30,7 +30,7 @@
     root = ../.;
     # The helper scripts too: attach.sh reads attachments and draft.sh keeps the unsent draft.
     fileset = lib.fileset.unions [
-      (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh" || file.hasExt "qsb") ../desktop)
+      (lib.fileset.fileFilter (file: file.hasExt "qml" || file.hasExt "mjs" || file.hasExt "sh" || file.hasExt "qsb" || file.hasExt "wav") ../desktop)
       # Quickshell loads imports inside desktop/ through this relative symlink.
       ../src/listen.ts
       ../src/pocket.ts

@@ -71,13 +71,18 @@ internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modi
 }
 
 private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Style.Palette, glow: Float = 0f) {
+    val tone = p.keyTone(state)
+    keyFace(side, sunk, false, p, tone, glow) { glyph(state, if (glow > 0f) lerp(tone, p.surface, glow) else tone) }
+}
+
+/** A key's face with SYMBOL on it, drawn on a 24-unit square: raised, SUNK under a finger, or lying FLAT. */
+internal fun DrawScope.keyFace(side: Float, sunk: Boolean, flat: Boolean, p: Style.Palette, tone: Color, glow: Float = 0f, symbol: DrawScope.() -> Unit) {
     val small = side < 28.dp.toPx()
     val paper = !p.console && !p.dark
     val lift = if (p.console) 0f else (if (small) 1.dp else 2.dp).toPx()
-    val tone = p.keyTone(state)
     val radius = CornerRadius(maxOf(3.dp.toPx(), side * 0.14f))
     // The shadow under a raised key: ink on paper, a dark ledge in neon.
-    if (lift > 0f && !sunk) drawRoundRect(if (paper) p.pageInk else Color(0xFF0A0910), Offset(if (paper) lift else 0f, lift), Size(side, side), radius)
+    if (lift > 0f && !sunk && !flat) drawRoundRect(if (paper) p.pageInk else Color(0xFF0A0910), Offset(if (paper) lift else 0f, lift), Size(side, side), radius)
     val at = if (sunk && paper) Offset(lift, lift) else Offset.Zero
     val faceSize = Size(side, side)
     when {
@@ -93,10 +98,9 @@ private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Styl
     }
     val border = if (paper) (if (small) 1.5.dp else 2.dp).toPx() else 1.dp.toPx()
     drawRoundRect(edge, at + Offset(border / 2, border / 2), Size(side - border, side - border), radius, style = Stroke(border))
-    // The symbol, drawn on a 24-unit square.
     val span = side * (if (small) 0.72f else 0.5f)
     translate(at.x + (side - span) / 2, at.y + (side - span) / 2) {
-        scale(span / 24f, span / 24f, Offset.Zero) { glyph(state, if (glow > 0f) lerp(tone, p.surface, glow) else tone) }
+        scale(span / 24f, span / 24f, Offset.Zero) { symbol() }
     }
 }
 

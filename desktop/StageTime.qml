@@ -10,27 +10,24 @@ Item {
   property bool paused: false
   property bool solid: false
   property bool fresh: false
-  // Only the time, with nothing to play.
-  property bool plain: false
   signal clicked()
   readonly property color ink: solid ? (on || fresh ? "#ffffff" : Theme.surfaceInk) : on || fresh ? Theme.accent : Theme.muted
   // Easy to hit with a thumb, whatever its drawn size.
   implicitWidth: line.width + (solid ? 26 : 16)
   implicitHeight: solid ? 34 : 36
   width: implicitWidth; height: implicitHeight
-  Accessible.role: plain ? Accessible.StaticText : Accessible.Button
-  Accessible.name: (plain ? "" : on && !paused ? "Pause " : "Replay ") + Talk.clock(time)
+  Accessible.role: Accessible.Button
+  Accessible.name: (on && !paused ? "Pause " : "Replay ") + Talk.clock(time)
   Accessible.onPressAction: clicked()
   Rectangle { visible: button.solid; anchors.fill: parent; radius: height / 2; color: button.on || button.fresh ? Theme.accent : Theme.surface; border.color: Theme.neon ? Theme.edge : Theme.ink; border.width: 2 }
   Row {
     id: line
     anchors.centerIn: parent
     spacing: 5
-    Loader {
-      active: !button.plain
-      visible: active
+    Item {
+      width: 9; height: 11
       anchors.verticalCenter: parent.verticalCenter
-      sourceComponent: Canvas {
+      Canvas {
         id: glyph
         readonly property bool bars: button.on && !button.paused
         readonly property color ink: button.ink
@@ -46,6 +43,6 @@ Item {
     }
     Text { text: Talk.clock(button.time); font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 14; color: button.ink }
   }
-  HoverHandler { enabled: !button.plain; cursorShape: Qt.PointingHandCursor }
-  TapHandler { enabled: !button.plain; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: button.clicked() }
+  HoverHandler { cursorShape: Qt.PointingHandCursor }
+  TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: button.clicked() }
 }

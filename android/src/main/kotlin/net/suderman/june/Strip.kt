@@ -679,15 +679,8 @@ private fun FileCards(item: JSONObject, el: JSONObject, files: org.json.JSONArra
                 .alpha(if (expired) 0.5f else 1f)
                 .clickable(enabled = !expired && path != null && pictures?.attachments?.linked == true) { pictures?.open(brought(item, el), el.optInt("pictures") + i) },
         ) {
-            Box(Modifier.fillMaxSize().background(palette.fileCardFill, RoundedCornerShape(3.dp)).border(1.5.dp, palette.fileCardLine, RoundedCornerShape(3.dp)))
-            Canvas(Modifier.offset(8.dp, 4.dp).size(14.dp, 18.dp)) {
-                scale(density, density, pivot = Offset.Zero) {
-                    val page = path("M 0 0 L 9 0 L 14 5 L 14 18 L 0 18 Z")
-                    drawPath(page, palette.fileCardPage)
-                    drawPath(page, palette.fileCardLine, style = Stroke(1.5f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                    drawPath(path("M 9 0 L 9 5 L 14 5"), palette.fileCardLine, style = Stroke(1.5f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-                }
-            }
+            Box(Modifier.fillMaxSize().background(palette.fileCardLine.copy(alpha = 0.13f), RoundedCornerShape(6.dp)))
+            PageMark(palette.fileCardLine, Modifier.offset(8.dp, 4.dp))
             Row(Modifier.fillMaxSize().padding(start = 28.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Text(name, style = noteBody.copy(fontSize = 14.sp, color = palette.noteInk), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
@@ -734,9 +727,10 @@ private fun Shown(el: JSONObject, w: Float, palette: Style.Palette) {
             Modifier.offset(14.dp, (top + row * 32).dp).size((w - 28).dp, 26.dp).rotate(if (file.optInt("n") % 2 == 0) -1f else 1f)
                 .clickable(enabled = pictures?.attachments?.linked == true) { pictures?.open(set, at) },
         ) {
-            Box(Modifier.fillMaxSize().background(palette.fileCardFill, RoundedCornerShape(3.dp)).border(1.5.dp, palette.fileCardLine, RoundedCornerShape(3.dp)))
-            Row(Modifier.fillMaxSize().padding(start = 10.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("▤ " + file.optString("name"), style = noteBody.copy(fontSize = 14.sp, color = palette.noteInk), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f))
+            Box(Modifier.fillMaxSize().background(palette.fileCardLine.copy(alpha = 0.13f), RoundedCornerShape(6.dp)))
+            PageMark(palette.fileCardLine, Modifier.offset(8.dp, 4.dp))
+            Row(Modifier.fillMaxSize().padding(start = 28.dp, end = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(file.optString("name"), style = noteBody.copy(fontSize = 14.sp, color = palette.noteInk), maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Text(file.optString("size"), style = noteBody.copy(fontSize = 12.sp, color = palette.noteLine), maxLines = 1)
             }
@@ -1883,5 +1877,14 @@ private fun SpeechButtons(panel: JSONObject, link: Link, palette: Style.Palette)
                     }.padding(horizontal = 12.dp, vertical = 14.dp))
             }
         }
+    }
+}
+
+/** A file's own sign: a solid page with its corner folded, and no box around it (desktop/FileCard.qml). */
+@Composable
+internal fun PageMark(tone: Color, modifier: Modifier = Modifier) = Canvas(modifier.size(14.dp, 18.dp)) {
+    scale(density, density, pivot = Offset.Zero) {
+        drawPath(path("M 1.5 0 L 7.5 0 L 7.5 6.5 L 14 6.5 L 14 16.5 L 12.5 18 L 1.5 18 L 0 16.5 L 0 1.5 Z"), tone)
+        drawPath(path("M 9 0 L 14 5 L 9 5 Z"), tone)
     }
 }

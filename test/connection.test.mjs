@@ -1117,7 +1117,7 @@ Item {
       compare(findChild(week, "week-2026-11-17").opacity, 1, "the week marks the day with hits");
       verify(findChild(week, "week-2026-11-10") === null || findChild(week, "week-2026-11-10").opacity < 1);
       keyClick(Qt.Key_Return);
-      compare(fake.calls[fake.calls.length - 1], "at 38039");
+      compare(fake.calls.filter(c => c.indexOf("at ") === 0), ["at 38039"]);
       tryCompare(field, "text", "", 1000, "the moment's day landing puts the search away");
     }
     function test_several_hits_take_the_keys() {

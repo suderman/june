@@ -86,7 +86,7 @@ test("with a voice, news is said in the present, waits for a reader elsewhere, a
 	const said = [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0))];
 	const first = comic.read(me, said, how);
 	assert.deepEqual([first.stage.play, first.stage.turn, first.stage.ring], [false, 0, false]);
-	assert.deepEqual([first.rows["1"].plays, first.rows["2"].plays], [true, false], "the time that opens an exchange replays it");
+	assert.deepEqual([first.rows["1"].opens, first.rows["2"].opens, first.rows["2"].plays], [true, false, true], "the time that opens an exchange replays it, and any line can be started from");
 	// Being written it says nothing. Whole, under its lasting name, it is said at once.
 	assert.equal(comic.read(me, [...said, june("live", "Oh, the ket", at(9, 5), { streaming: true })], how).stage.play, false);
 	said.push(june("3", "Oh, the kettle.", at(9, 5)));
@@ -113,18 +113,27 @@ test("with a voice, news is said in the present, waits for a reader elsewhere, a
 	assert.deepEqual([comic.read(me, said, { ...how, auto: false }).stage].map((s) => [s.play, s.aloud]), [[true, false]]);
 });
 
-test("a replay goes through its exchange, pauses, moves to the next and closes", () => {
+test("a replay goes on through the talk, pauses, moves by exchange and closes", () => {
 	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: false };
 	comic.read(me, [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0)), user("3", "Tea?", at(9, 30)), june("4", "Yes please.", at(9, 30))], how);
 	const one = comic.act(me, "replay:1", true);
-	assert.deepEqual([one.line, one.band, one.aloud, one.rest, one.ends, one.news], ["1", true, true, ["1", "2"], { first: true, last: false }, false]);
+	assert.deepEqual([one.line, one.band, one.aloud, one.rest, one.first, one.news], ["1", true, true, ["1", "2"], true, false]);
 	assert.deepEqual([comic.act(me, "replay:1", true)].map((s) => [s.on, s.turn]), [["paused", one.turn]]);
 	assert.deepEqual([comic.act(me, "pause", true)].map((s) => [s.on, s.turn]), [["playing", one.turn]]);
 	assert.deepEqual([comic.act(me, "ended", true)].map((s) => [s.line, s.turn, s.rest]), [["2", one.turn + 1, ["2"]]]);
-	assert.equal(comic.act(me, "ended", true).on, "done");
-	assert.deepEqual([comic.act(me, "pause", true)].map((s) => [s.line, s.on, s.turn]), [["1", "playing", one.turn + 2]], "over again");
-	assert.deepEqual([comic.act(me, "after", true)].map((s) => [s.line, s.ends.last]), [["3", true]]);
-	assert.equal(comic.act(me, "after", true).line, "3");
+	assert.deepEqual([comic.act(me, "ended", true)].map((s) => [s.line, s.on, s.first]), [["3", "playing", false]], "on into the next exchange");
+	comic.act(me, "ended", true);
+	assert.equal(comic.act(me, "ended", true).on, "done", "the newest line is the end of it");
+	// Held, a step back stands on the opening line of the exchange before without starting it.
+	comic.act(me, "replay:4", true); comic.act(me, "pause", true);
+	assert.deepEqual([comic.act(me, "before", true)].map((s) => [s.line, s.on]), [["1", "paused"]]);
+	assert.deepEqual([comic.act(me, "after", true)].map((s) => [s.line, s.on]), [["3", "paused"]]);
+	assert.equal(comic.act(me, "day", true).line, "1");
+	comic.act(me, "after", true);
+	assert.deepEqual([comic.act(me, "after", true)].map((s) => [s.play, s.band]), [[false, false]], "past the newest is live");
+	assert.deepEqual([comic.act(me, "before", false)].map((s) => [s.line, s.band, s.on]), [["1", true, "playing"]], "and live, a step back replays");
+	assert.deepEqual([comic.act(me, "hold:4", true)].map((s) => [s.line, s.on]), [["4", "paused"]]);
+	assert.deepEqual([["4", -1], ["2", 1], ["3", 1], ["4", "day"], ["2", 0]].map(([id, by]) => comic.beside(me, id, by)), ["1", "3", "", "1", "1"]);
 	assert.equal(comic.act(me, "close", true).play, false);
 	assert.deepEqual([comic.act(me, "scene", false)].map((s) => [s.line, s.band]), [["3", false]]);
 	const heard = comic.words(me, [{ text: "None until four.", from: 0, mouth: "0344", starts: [0] }], "0344");

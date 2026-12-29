@@ -258,6 +258,33 @@ Item {
       compare(talk.t.auto, !data.automatic);
       compare(talk.rowOf(84).beat.id, "m84");
     }
+    function wheel(by) { mouseWheel(root, 350, 300, 0, by); }
+    // Two resting places, June live and the list, with the media keys in one place throughout.
+    function test_live_and_history() {
+      root.automatic = false;
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report();
+      tryCompare(talk, "first", 0);
+      tryVerify(() => at().end > 0 && at().y === at().end);
+      const keys = JSON.stringify(talk.keyBoxes());
+      compare(at().stageH, at().pageH, "live, June has the whole page");
+      wheel(120);
+      tryVerify(() => !at().atFoot && Math.abs(at().y - at().last) < 1.5, 3000, "one notch is the list, at its newest line");
+      compare(JSON.stringify(talk.keyBoxes()), keys);
+      wait(900);
+      wheel(360);
+      tryVerify(() => at().y < at().last - 60, 3000, "and then it scrolls");
+      talk.replayAt(80);
+      tryVerify(() => at().band && at().up > 200, 3000, "a replay raises her");
+      compare(at().play.id, "m80");
+      compare(JSON.stringify(talk.keyBoxes()), keys);
+      talk.fold();
+      tryVerify(() => at().up < 80, 3000);
+      verify(at().band, "folded, it plays on");
+      for (let i = 0; i < 10 && !at().atFoot; i++) talk.seekBy(1);
+      tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "winding past the newest line is live");
+      compare(JSON.stringify(talk.keyBoxes()), keys);
+    }
     function cleanup() { loader.active = false; }
   }
 }

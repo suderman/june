@@ -40,15 +40,17 @@ export function living(art) {
 		const drawn = clankers.clankerArt(art().companions, b.harness, clankers.clankerState(b.signal));
 		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, eye: clankers.clankerColours(b.harness).eye, eyeAt: drawn && drawn.eye ? drawn.eye : null, look: clankers.clankerLook(b.harness, about.dark === true) };
 	}
+	function filesOf(b, files) {
+		let n = 0;
+		return files.map((f) => ({ name: f.name, size: f.size ?? "", preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
+	}
 	function row(b, how, about) {
-		const out = { id: b.id, plays: about.voiced === true && how.plays !== null && b.who !== "note", missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, time: talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
+		const out = { id: b.id, plays: b.who !== "note", opens: how.opens, missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, time: talk.clock(b.time), at: (b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3) + " ") + talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
 		if (b.artifact) out.artifact = Object.assign({}, b.artifact, { excerpt: excerpt(b.artifact) });
 		if (b.who === "clanker") out.crew = crew(b, about);
 		if (b.still) out.still = poses()[stage.poseOf(b)] ?? null;
 		// A picture of the user's is named by its place in the message, every other file by the message and its number.
-		const files = b.files ?? [];
-		let n = 0;
-		if (files.length > 0) out.files = files.map((f) => ({ name: f.name, preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
+		if ((b.files ?? []).length > 0) out.files = filesOf(b, b.files);
 		return out;
 	}
 	/** Take up the talk as NEXT has it. AT finds a line of the last one in it, where the lines themselves are others. */
@@ -74,19 +76,22 @@ export function living(art) {
 			crew: other ? crew(other, about) : null, crewSpeaks: b.who === "clanker",
 			play: p !== null, writing: b.writing === true,
 			// How it is said: heard or only read, on the stage or in a replay beside the scroll, playing, paused or done; the lines
-			// still to come with it, the line that opens its exchange, and whether that is the first or the last. `ring` is for the
+			// still to come with it, the line that opens its exchange, and whether no other is before it. `ring` is for the
 			// chime, and more lines are in the scroll once `met` moves.
 			turn, met: t.met, ring: t.ring, aloud: p !== null && p.aloud, band: p !== null && p.where === "band", on: p === null ? "" : p.on, news: p !== null && p.news === true,
-			rest: p === null ? [] : p.list.slice(p.k).map((i) => t.beats[i].id), letters: b.text.length, opener: p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, ends: about.voiced === true && p !== null && p.where === "band" ? ends(t) : null,
+			rest: p === null ? [] : p.list.slice(p.k).map((i) => t.beats[i].id), letters: b.text.length, clock: talk.minutes(b.time), date: b.day,
+			// What she shows with it, and when she is done with it and idles.
+			files: b.who === "june" ? filesOf(b, talk.brought(t, now.at)) : [], until: talk.until(b), opener: p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, first: talk.after(t, now.at, -1) < 0, day: b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3),
 			// One still being written keeps its last piece back until that is whole.
 			cues: (b.writing ? cues.slice(0, -1) : cues).map((c) => ({ words: c.words, at: c.at, until: c.until, murmur: mouths(stage.murmur(c.words)) })),
 		};
 	}
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
-	/** The exchanges that have been met, and which of them is being replayed. */
-	const met = (t) => talk.exchanges(t.beats).filter((e) => e[0] < t.met);
-	const played = (t) => met(t).findIndex((e) => e.includes(t.play.list[0]));
-	const ends = (t) => ({ first: played(t) <= 0, last: played(t) >= met(t).length - 1 });
+	/** How a replay is left at line AT: from there on, or held or let go where that line is the one being said. */
+	function replay(t, at) {
+		const p = t.play, band = p !== null && p.where === "band" && p.on !== "done", now = band ? p.list[p.k] : -1;
+		return band && (now === at || (talk.exchangeOf(t.beats, at)[0] === at && talk.linesFrom(t, at).includes(now))) ? talk.pause(t) : talk.from(t, at);
+	}
 	/** What the reader or the voice does to the talk. AWAY: the reader is not in the present. */
 	function act(t, what, away) {
 		const id = what.slice(what.indexOf(":") + 1), p = t.play;
@@ -98,9 +103,15 @@ export function living(art) {
 		if (what === "close") return talk.close(t);
 		if (what === "more") return talk.more(t);
 		if (what === "scene") return talk.replay(t, p !== null && p.where === "live" ? p.list : talk.exchangeOf(t.beats, t.scene[t.scene.length - 1]), "live");
-		if (what === "before" || what === "after") { const to = p === null ? undefined : met(t)[played(t) + (what === "after" ? 1 : -1)]; return to ? talk.replay(t, to) : t; }
+		// An exchange on or back, or the first of the day, from the replay or, live, from what is on the stage. Past the newest is now.
+		if (what === "before" || what === "after" || what === "day") {
+			if (p !== null && p.where === "band") return talk.seek(t, what === "day" ? "day" : what === "after" ? 1 : -1) ?? talk.now(t);
+			const from = t.scene[t.scene.length - 1], to = what === "day" ? talk.dayStart(t, from) : talk.after(t, from, what === "after" ? 1 : -1);
+			return to < 0 ? t : talk.from(t, to);
+		}
 		const at = t.beats.findIndex((b) => b.id === id);
-		return what.startsWith("replay:") && at >= 0 ? talk.replay(t, talk.exchangeOf(t.beats, at)) : t;
+		if (at < 0) return t;
+		return what.startsWith("replay:") ? replay(t, at) : what.startsWith("hold:") ? talk.from(t, at, "paused") : t;
 	}
 
 	return {
@@ -151,7 +162,8 @@ export function living(art) {
 		},
 		/**
 		 * What the reader or the voice did, and what the stage shows of it: "ended" (the line has gone by), "now", "reach", "pause",
-		 * "close", "more" (on to the next that waits), "scene" (say what is on the stage), "before", "after", or "replay:ID".
+		 * "close", "more" (on to the next that waits), "scene" (say what is on the stage), "before", "after" or "day" (its first
+		 * exchange), "replay:ID" (from that line on, or hold it), or "hold:ID" (stand there, paused).
 		 */
 		act(id, what, away) {
 			const my = screens[id];
@@ -162,11 +174,18 @@ export function living(art) {
 		},
 		/** A voice's words so far, PARTS as talk.spoken() takes them, as subtitles for screen ID, and her mouth in each twelfth of a second. */
 		words(id, parts, mouth) { return { cues: talk.spoken(parts, screens[id].most), lips: mouths(mouth) }; },
+		/** The line that opens the exchange BY away from line FROM's, or its day's first with "day"; "" past either end. */
+		beside(id, from, by) {
+			const { t } = screens[id];
+			if (t === null) return "";
+			const i = t.beats.findIndex((b) => b.id === from), to = i < 0 ? -1 : by === "day" ? talk.dayStart(t, i) : talk.after(t, i, by);
+			return to < 0 ? "" : t.beats[to].id;
+		},
 		/** The hours something was said in, newest last, each with the line it opens on. */
 		hours(id) { const { t, about } = screens[id]; return t === null ? [] : talk.hours(t).map((h) => ({ id: t.beats[h.at].id, day: talk.dayName(h.day, about.today), hour: talk.hourName(h.hour), count: h.count, text: h.text.slice(0, 80) })); },
-		/** Where everything stands on a WIDTH by HEIGHT stage, and the room behind her, for the strip's own SceneView. */
-		stand(id, width, height, now, hour, sky, dark) {
-			const place = stage.layout(width, height), rooms = art().rooms;
+		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her, for the strip's own SceneView. */
+		stand(id, width, height, now, hour, sky, dark, foot = 0) {
+			const place = stage.layout(width, height, foot), rooms = art().rooms;
 			const L = light.look(hour >= 0 ? hour : light.hourOf(now), light.sunFor(now, sky));
 			screens[id].most = place.most;
 			const room = scenery.chooseRoom(rooms.rooms, "desk", 0, dark === true);

@@ -27,6 +27,17 @@ Item {
   property var subtitle: null
   // What June is at work on, in place of her words; "" for nothing.
   property string working: ""
+  // The media keys stand on this much of its foot.
+  property real foot: 0
+  // Her last words are recent, or being replayed. After that she idles, alone, with nothing in hand.
+  property bool fresh: true
+  onFreshChanged: if (motion === "still" && beat !== null) settle("")
+  // The files she shows with this line, and where the pilot's pictures are.
+  property var files: []
+  property string pictures: ""
+  signal open(var item)
+  signal rest()
+  readonly property bool showing: files.length > 0 && fresh && beat !== null && beat.who === "june"
 
   // ---- What is on the stage ----
   // The line said now or last, and whoever it answers (the user or a clanker), or null.
@@ -70,7 +81,7 @@ Item {
     beat = b; lead = to; acting = act; murmur = "";
     asked = Stage.poseOf(b); relaxed = false; quietFrom = time;
     // One she is only found in, not seen to say, has already passed: she idles.
-    const wants = act || motion === "still" ? asked : Stage.idles(poses, asked);
+    const wants = act ? asked : resting(asked);
     figure.hold(wants);
     const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
@@ -91,6 +102,8 @@ Item {
     if (!act || motion === "still") return 60;
     return b.who === "clanker" ? 620 : how === "cut" ? 160 : how === "jolt" ? 260 : wants !== Stage.LISTENING && !poses[wants].mouth ? 900 : 380;
   }
+  /** What she stands in after a line that asked for `wants`. */
+  function resting(wants) { return !fresh ? Stage.LISTENING : motion === "still" ? wants : Stage.idles(poses, wants); }
   /** The same line with more of its words, or the face June has since put to it. */
   function reread(b, to) {
     const wants = Stage.poseOf(b);
@@ -120,12 +133,12 @@ Item {
   function settle(to) {
     lids = []; pending = ""; figure.eyes = ""; figure.mouth = 0; robot.glow = 0;
     const wants = beat ? Stage.poseOf(beat) : Stage.LISTENING;
-    pose = to || (motion === "still" ? wants : Stage.idles(poses, wants)); relaxed = pose !== wants;
+    pose = to || resting(wants); relaxed = pose !== wants;
     spoken = !relaxed && beat && beat.who === "june" ? beat : null; marksShown = true; burstFrom = -10;
     for (const p of [hop, tall, push, hair, nod, flight]) { p.x = 0; p.v = 0; }
-    rest();
+    still();
   }
-  function rest() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.stretch = 1; camera.push = 0; landed = true; robot.offX = 0; robot.offY = 0; }
+  function still() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.stretch = 1; camera.push = 0; landed = true; robot.offX = 0; robot.offY = 0; }
   function swap() {
     pose = pending; pending = ""; spoken = !relaxed && beat && beat.who === "june" ? beat : null;
     hop.x = 0.05; hop.v = -0.3; hair.v = pose === Stage.LISTENING ? 2.5 : 4; tall.x = -0.018;
@@ -165,7 +178,7 @@ Item {
     const june = beat !== null && beat.who === "june";
     // With nothing more to say, a face that cannot blink gives way to one that can.
     if (heard || subtitle !== null || murmur !== "") quietFrom = time;
-    else if (time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && Stage.idles(poses, pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
+    else if (time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
     figure.mouth = june && pending === "" ? level : 0;
     robot.glow += ((heard && crewSpeaks ? 0.25 + level * 0.19 : 0) - robot.glow) * Math.min(1, dt * 14);
     // Weight.
@@ -198,7 +211,7 @@ Item {
   }
 
   // ---- The picture ----
-  readonly property var place: Stage.layout(width, height)
+  readonly property var place: Stage.layout(width, height, foot)
   readonly property var spec: poses[pose]
   readonly property var light: Light.look(hour, null)
   readonly property var room: Scenery.chooseRoom(scenery.rooms, "desk", 0, Theme.neon)
@@ -281,12 +294,20 @@ Item {
   // Whichever clanker she is answering, or that is speaking, hovers at her side.
   StageCrew {
     id: robot
-    visible: stage.crew !== null
+    visible: stage.crew !== null && stage.fresh && !stage.showing
     x: stage.place.crewX - width / 2; y: Math.max(4, stage.place.crewY - height / 2)
     clankers: stage.clankers
     beat: stage.crew
     size: stage.place.crew
     noisy: stage.crewSpeaks
+  }
+
+  // What she shows, on the side she leaves free, clear of her face, the subtitles and what stands along the top.
+  Loader {
+    active: stage.showing
+    x: 16; y: 60
+    width: Math.max(96, Math.min(300, stage.place.faceX - stage.place.face * 0.62 - x)); height: stage.place.slot.y - y - 14
+    sourceComponent: StageShown { files: stage.files; pictures: stage.pictures; moves: stage.moving; onOpen: item => stage.open(item); onRest: stage.rest() }
   }
 
   // ---- The subtitles ----
@@ -316,7 +337,7 @@ Item {
     // Two lines come out about even, with no word left alone on the second.
     width: implicitWidth <= stage.place.slot.w ? stage.place.slot.w : Math.min(stage.place.slot.w, Math.ceil(implicitWidth * 0.6))
     x: stage.place.slot.x + (stage.place.slot.w - width) / 2
-    anchors { bottom: parent.bottom; bottomMargin: 12 }
+    anchors { bottom: parent.bottom; bottomMargin: stage.foot + 12 }
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.Wrap
     textFormat: Text.StyledText
@@ -335,7 +356,7 @@ Item {
   Row {
     id: thought
     visible: stage.working !== "" && !subs.visible
-    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
+    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: stage.foot + 12 }
     spacing: 10
     Text {
       text: stage.working
@@ -362,6 +383,6 @@ Item {
 
   // For the pilot's checks.
   function report() {
-    return { beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+    return { fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
   }
 }

@@ -1,4 +1,5 @@
-// A file the user's message brought, clipped to their note: a page with its corner folded, the file's name and size.
+// A file that came with a message: a solid page with its corner folded, the file's name and size, on a tint and without an
+// edge of its own, since it always lies in something that has one (Jon, 2026-12-28: too many boxes). `bare` leaves the tint off.
 // A click asks to open it (Panel opens it with the desktop's app for its type) while June's inbox keeps it; once it has
 // expired the card is greyed and closed.
 import QtQuick
@@ -11,17 +12,18 @@ Item {
   // Where the daemon serves it, or "" before the hello says where files are.
   property string url: ""
   readonly property bool openable: !file.expired && url !== ""
+  property bool bare: false
   signal chosen(string url)
   height: 26
   rotation: file.n % 2 === 0 ? -1 : 1
   opacity: file.expired ? 0.5 : 1
-  Rectangle { anchors.fill: parent; color: Theme.fileCardFill; border.color: Theme.fileCardLine; border.width: 1.5; radius: 3 }
+  Rectangle { anchors.fill: parent; visible: !card.bare; color: Qt.alpha(Theme.fileCardLine, 0.13); radius: 6 }
   Shape {
     x: 8; y: 4; width: 14; height: 18
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
-      strokeColor: Theme.fileCardLine; strokeWidth: 1.5; fillColor: Theme.fileCardPage; joinStyle: ShapePath.RoundJoin
-      PathSvg { path: "M 0 0 L 9 0 L 14 5 L 14 18 L 0 18 Z M 9 0 L 9 5 L 14 5" }
+      strokeColor: "transparent"; fillColor: Theme.fileCardLine
+      PathSvg { path: "M 1.5 0 H 7.5 V 6.5 H 14 V 16.5 Q 14 18 12.5 18 H 1.5 Q 0 18 0 16.5 V 1.5 Q 0 0 1.5 0 Z M 9 0 L 14 5 H 9 Z" }
     }
   }
   Text {

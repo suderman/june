@@ -92,12 +92,13 @@ internal class Telling(
     /** It is no longer in sight. Whatever had begun is said to its end, as it is anywhere else. */
     fun detach() {
         if (!near) return
-        val was = aloud && scene?.optBoolean("play") == true
+        // One that is held stays held: "pause" would let it go.
+        val was = aloud && scene?.optBoolean("play") == true && on == "playing"
         near = false
         run?.cancel()
         beat = ""; coming = emptyList(); telling = false; late = false
         speech.stage(null, false)
-        if (was) act("close")
+        if (was) act(if (scene?.optBoolean("band") == true) "pause" else "close")
     }
 
     /** Take up the stage as the rules have it now. */
@@ -133,10 +134,12 @@ internal class Telling(
         val news = scene.optBoolean("news")
         beat = ""
         Log.i(TAG, "telling: begin line=$id aloud=${scene.optBoolean("aloud")} near=$near rest=${rest.size} news=$news")
-        if (scene.optBoolean("aloud") && near) { cues = emptyList(); if (id !in coming) ask(rest, news) } else { quiet(); cues = silent(scene) }
+        // Held before it began, a line shows how it starts, and Play asks for its voice.
+        if (on == "paused") { quiet(); cues = silent(scene).map { Cue(it.words, it.at, it.until, null, emptyList()) }; up = if (cues.isEmpty()) -1 else 0 }
+        else if (scene.optBoolean("aloud") && near) { cues = emptyList(); if (id !in coming) ask(rest, news) } else { quiet(); cues = silent(scene) }
         run = scope.launch {
             delay(lead)
-            while (on == "paused") delay(40)
+            if (on == "paused") { while (on == "paused") delay(40); up = -1; cues = if (aloud) emptyList() else silent(scene) }
             telling = true
             // Cut off while it waited for its turn: once more, and if it fails now the line is read instead.
             if (aloud && id !in coming) ask(rest, news)

@@ -1,7 +1,11 @@
-// The living comic's conversation: everything said, in one scroll, with June's stage at its foot. stage-talk.mjs keeps the
-// rules (what waits, what is said next, when the chime sounds); this file carries them out with one voice and one June.
-// LivingComic.qml gives it June's own conversation, which it only reads (reread); StagePilot.qml an invented day it plays. She stands at the foot of the scroll in the present; a time pressed brings her into a band below it, to act
-// out that exchange while the words above keep their place. A wide window has a side for her instead, always in sight.
+// The living comic's conversation. stage-talk.mjs keeps the rules (what waits, what is said next, when the chime sounds);
+// this file carries them out with one voice and one June. LivingComic.qml gives it June's own conversation, StagePilot.qml
+// an invented day it plays.
+//
+// It is one page with two places to rest. At its foot June stands live over the whole of it. Pulled down, it snaps to
+// what was said, the newest exchange first, which scrolls as any list; scrolled down past its end, it snaps back to her.
+// The media controls (StageKeys.qml) keep one place along its foot throughout: over her picture live, and over a sheet in
+// the list. A replay raises that sheet behind them, with June on it, and the lines above still scroll.
 import QtQuick
 import QtQuick.Effects
 import "stage.mjs" as Stage
@@ -11,8 +15,6 @@ FocusScope {
   id: talk
   // { today, history }: everything said so far (stage-history.mjs beatsOf, or the pilot's invented lines).
   required property var day
-  // Whether a time replays its exchange. Without clips there is no sound, and nothing to replay.
-  property bool replays: clips !== "" || spoken
   // June's own voice on this computer (StageSpeech.qml), or null for clips or none; and whether it can be heard now.
   property var speaker: null
   readonly property bool spoken: speaker !== null && speaker.on
@@ -39,19 +41,31 @@ FocusScope {
   signal copyText(string text)
   // The find field was put away: the keys go back to whoever had them.
   signal letGo()
+  // A day of the past is only its list: there is no June live at its end, and going on from it is `leavePast`.
+  property bool past: false
+  signal leavePast()
+  // The room the list keeps on either side; June has none.
+  property real gutter: 0
   function hourOf(beat) { const [h, m] = beat.time.split(":"); return Number(h) + Number(m) / 60; }
 
   // ---- What is said ----
   property var t: Talk.open(day.history, auto)
   readonly property int waiting: t.waiting.length
   readonly property bool band: t.play !== null && t.play.where === "band"
-  readonly property bool wide: width >= 860
   // Talk.open reads the initial setting. Taking it again before first is set fills the feed from row zero.
   property bool opened: false
   onAutoChanged: if (opened) take(Talk.setAuto(t, auto))
 
-  // Where the reader is. `atFoot` follows their hand, never the talk growing or a picture loading under them.
-  property bool atFoot: true
+  // Where the reader is: `atFoot` is with June, live, and else they are in the list. Only their hand or a key changes it,
+  // never the talk growing or a picture loading under them.
+  property bool atFoot: !past
+  // A past day opens on its end, and stays there while its lines are laid out.
+  property bool opening: past
+  // The line the reader was last brought to, by id: where Play begins until they scroll on.
+  property string cursor: ""
+  // The replay's sheet is up. And whether the list follows the line being said, until the reader scrolls it.
+  property bool raised: false
+  property bool following: false
   property string filter: ""
   readonly property bool sorting: filter !== ""
   property var held: null
@@ -60,6 +74,9 @@ FocusScope {
   property bool covered: false
   readonly property bool away: covered || !atFoot || sorting || band || selecting || hoursOpen
   property bool hoursOpen: false
+  // The time of day, as often as June being done with what she last said needs it.
+  property real moment: Date.now()
+  Timer { interval: 15000; repeat: true; running: talk.visible; triggeredOnStart: true; onTriggered: talk.moment = Date.now() }
   property bool going: false
   // Back in the present by hand: the first thing missed is there to read, unspoken.
   onAwayChanged: arriveByHand()
@@ -90,10 +107,10 @@ FocusScope {
   }
   /** Make rows for the lines before the first, down to line `to` or for `ms`. What is in sight stays where it is. */
   function layOlder(to, ms) {
-    const end = Date.now() + ms, was = column.height;
+    const end = Date.now() + ms, was = foot.y;
     while (first > to && Date.now() <= end) { feed.insert(0, { at: first - 1, coming: -1 }); first--; }
     column.forceLayout();
-    if (!atFoot || (band && !wide)) view.shift(column.height - was);
+    if (!atFoot && !opening) view.shift(foot.y - was);
   }
   // They wait while a hand is on the page, whose glide any placing of the page would end, unless it is near their edge.
   Timer { interval: 16; repeat: true; running: talk.first > 0 && talk.visible && (!view.handled || view.contentY < view.height); onTriggered: talk.layOlder(0, 8) }
@@ -103,6 +120,7 @@ FocusScope {
    * there before (`fresh` false). Without it nothing sounds, and a new line of hers is acted out.
    */
   function reread(beats, fresh) {
+    moment = Date.now();
     const was = t, top = was.beats[first]?.id, to = Talk.moved(was, beats), stood = was.beats.indexOf(june.beat);
     t = spoken ? Talk.follow(was, beats, away, fresh) : Talk.reread(was, beats);
     if (t.ring) voice.chime();
@@ -125,9 +143,9 @@ FocusScope {
 
   /** Take up a state and carry out what changed: rows, chime, voice, June. */
   function take(next) {
+    moment = Date.now();
     const p = next.play, q = t.play, was = t;
     const same = p !== null && q !== null && p.list === q.list && p.k === q.k && p.where === q.where && p.aloud === q.aloud && q.on !== "done";
-    const moved = (p !== null && p.where === "band") !== band;
     t = next;
     layRows();
     if (next.ring) voice.chime();
@@ -138,10 +156,19 @@ FocusScope {
       if (june.beat !== b) june.perform(b, now.lead >= 0 ? next.beats[now.lead] : null, was.scene !== next.scene);
       else june.hush();
     } else if (p.on === "done") june.hush();
+    else if (p.on === "paused" && !same) standAt();
     else if (p.on === "paused") { voice.pause(); leadIn.stop(); june.hush(); }
-    else if (same && q.on === "paused") { if (voice.beat !== "") voice.resume(); else if (!telling) leadIn.restart(); else if (aloud) startLine(0); }
-    else if (!same) startLine(q !== null && p.where === "live" && p.k === 0 && q.where === "live" ? 380 : 0);
-    if (moved) Qt.callLater(() => talk.settle());
+    else if (same && q.on === "paused") { if (cold) startLine(0); else if (voice.beat !== "") voice.resume(); else if (!telling) leadIn.restart(); else if (aloud) startLine(0); }
+    else if (!same) startLine(q !== null && p.where === "live" && p.k === 0 && q.where === "live" ? 380 : tape.running ? tape.lasts : 0);
+  }
+  // Paused on a line that has not begun: it is there to see, and Play asks for its voice.
+  property bool cold: false
+  function standAt() {
+    hushLine();
+    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; cold = true;
+    const now = Talk.shown(t);
+    june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
+    Qt.callLater(reveal);
   }
   function hushLine() { leadIn.stop(); telling = false; voice.stop(); }
   readonly property var line: t.play ? t.beats[t.play.list[t.play.k]] : null
@@ -149,6 +176,8 @@ FocusScope {
   // piece back until that is whole. A line may be `said` in other words than it is written in: what stands for code, say.
   readonly property bool aloud: t.play !== null && t.play.aloud && line !== null && voice.has(line.id)
   readonly property var subtitles: line ? aloud && spoken ? Talk.spoken(mouths[line.id]?.parts ?? [], june.place.most) : Talk.subtitles(aloud ? line.said ?? line.text : line.text, aloud ? mouths[line.id] : null, june.place.most) : []
+  // A line held before it began shows how it starts.
+  readonly property var opener: cold && line ? Talk.subtitles(line.text, null, june.place.most)[0] ?? null : null
   readonly property var ready: line && line.writing ? subtitles.slice(0, -1) : subtitles
   property var up: ({ at: -1, lit: -1 })
   onReadyChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
@@ -164,7 +193,7 @@ FocusScope {
   function startLine(rest) {
     // The voice may have this line in the making behind the last one.
     if (t.play.aloud && spoken) { leadIn.stop(); telling = false; } else hushLine();
-    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 };
+    heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; cold = false;
     const now = Talk.shown(t);
     const wait = june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
     if (t.play.aloud && (spoken || voice.has(line.id))) voice.open(line.id, t.play.list.slice(t.play.k).map(i => t.beats[i].id), t.play.news === true);
@@ -185,7 +214,12 @@ FocusScope {
   // The voice was cut off: a replay waits to go on, and in the present it is over.
   function cutOff() { if (t.play && t.play.aloud && t.play.on === "playing") take(band ? Talk.pause(t) : Talk.close(t)); }
   Connections { target: talk.speaker; function onEnded() { talk.lineEnded(); } function onDropped() { talk.cutOff(); } }
-  function lineEnded() { heard = 1; take(Talk.ended(t, away)); }
+  function lineEnded() {
+    heard = 1;
+    const next = Talk.ended(t, away);
+    // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.
+    if (band && next.play !== null && next.play.on === "done" && raised && !past) toNow(); else take(next);
+  }
   // The one voice, or with no clips one that says nothing.
   readonly property var voice: spoken ? speaker : sound.item ?? silence
   Loader { id: sound; active: talk.clips !== ""; sourceComponent: StageVoice { mouths: talk.clipMouths; clips: talk.clips; heardAfter: talk.heardAfter; onEnded: talk.lineEnded() } }
@@ -223,31 +257,80 @@ FocusScope {
   }
 
   // ---- What the reader does ----
-  function replay(list) { take(Talk.replay(t, list)); }
+  /** Replay from line `i` on, over the list; pressed again on what is being said, it holds or goes on. */
+  function replayAt(i) {
+    const p = t.play;
+    if (band && p.on !== "done" && (p.list[p.k] === i || Talk.exchangeOf(t.beats, i)[0] === i && Talk.linesFrom(t, i).includes(p.list[p.k]))) { raised = true; pause(); }
+    else begin(i, "playing");
+  }
+  function begin(i, on) {
+    going = true;
+    if (held) { held.deselect(); held = null; }
+    hoursOpen = false; following = true; raised = true;
+    if (atFoot) { atFoot = false; view.snap(view.last); }
+    hushLine();
+    take(Talk.from(t, i, on));
+    going = false;
+  }
   function replayScene() { take(Talk.replay(t, t.play && t.play.where === "live" ? t.play.list : Talk.exchangeOf(t.beats, t.scene[t.scene.length - 1]), "live")); }
-  function pause() { take(Talk.pause(t)); }
-  function closeBand() { take(Talk.close(t)); }
-  readonly property int playedExchange: band ? Talk.exchanges(t.beats).findIndex(e => e.includes(t.play.list[0])) : -1
-  readonly property int lastExchange: { let n = -1; Talk.exchanges(t.beats).forEach((e, i) => { if (e[0] < t.met) n = i; }); return n; }
-  function turnBy(by) { const to = playedExchange + by; if (band && to >= 0 && to <= lastExchange) replay(Talk.exchanges(t.beats)[to]); }
-  /** The present, by the button: what was missed is said there. */
-  function toNow() {
-    going = true;
-    if (held) { held.deselect(); held = null; }
-    keep = null; filter = ""; hoursOpen = false; atFoot = true;
-    take(Talk.now(t));
-    toEnd();
-    going = false;
+  function pause() { following = true; take(Talk.pause(t)); if (band) Qt.callLater(reveal); }
+  function closeBand() { raised = false; take(Talk.close(t)); }
+  // The line the tape stands at: the one being said, the one the reader was brought to, or the topmost in sight.
+  readonly property int spot: {
+    if (band) return t.play.list[t.play.k];
+    if (atFoot) return t.scene[t.scene.length - 1] ?? 0;
+    const at = cursor === "" ? view.topmost : cursor;
+    return Math.max(0, t.beats.findIndex(b => b.id === at));
   }
+  /** Play from where the tape stands, or hold it. */
+  function press() { if (band) pause(); else begin(spot, "playing"); }
+  /** An exchange back (-1) or on (1), or to the beginning of the day ("day"). Past the newest is live. */
+  function seekBy(by) {
+    if (atFoot) { const to = by === 1 ? -1 : by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, -1); if (to >= 0) { wind(-1); begin(to, "playing"); } return; }
+    if (!band) { step(by); return; }
+    const next = Talk.seek(t, by);
+    if (next === null) { toNow(); return; }
+    following = true;
+    wind(by === 1 ? 1 : -1);
+    // What was being said stops at once, not when the next is ready.
+    hushLine();
+    take(next);
+  }
+  // The line the tape last left, for the clock to run from.
+  property var wound: null
+  function wind(way) { wound = t.beats[spot] ?? null; tape.run(way); clicks.item?.wind(way); }
+  // Loaded with the page, so the first press is on time. A computer without Qt's sound has none.
+  Loader { id: clicks; source: "StageClicks.qml" }
+  function step(by) { const to = by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, by); if (to >= 0) landOn(to); else if (by === 1) toNow(); }
+  /** Bring June up on her sheet, or fold it down to its keys; what is playing plays on. */
+  function fold() {
+    if (raised) { raised = false; return; }
+    if (!band) begin(spot, "paused"); else { raised = true; following = true; Qt.callLater(reveal); }
+  }
+  /** From June to the list, on the newest exchange; and back to her, by hand, or by the button, when what was missed is said. */
+  function leave() {
+    if (!atFoot) return;
+    cursor = t.beats[Talk.after(t, t.met - 1, 0)]?.id ?? "";
+    atFoot = false; raised = false;
+    view.snap(view.last);
+  }
+  function arriveLive(change) {
+    if (past) { leavePast(); return; }
+    move(() => {
+      if (held) { held.deselect(); held = null; }
+      keep = null; filter = ""; hoursOpen = false; raised = false; cursor = ""; opening = false;
+      if (!atFoot) { column.forceLayout(); if (view.contentY < view.last) view.go(view.last); atFoot = true; }
+      take(change(t));
+      view.snap(view.end);
+    });
+  }
+  function reachLive() { arriveLive(s => band ? Talk.close(s) : s); }
+  function toNow() { arriveLive(s => Talk.now(s)); }
+  readonly property bool atEnd: atFoot || past && view.contentY > view.last - 90
+  /** The end of the list, for a day that has no June live after it. */
+  function toLast() { move(() => { cursor = ""; atFoot = false; opening = past; column.forceLayout(); view.go(view.last); }); }
   function more() { take(Talk.more(t)); }
-  function send(beat) {
-    going = true;
-    if (held) { held.deselect(); held = null; }
-    keep = null; filter = ""; hoursOpen = false; atFoot = true;
-    take(Talk.send(t, beat));
-    toEnd();
-    going = false;
-  }
+  function send(beat) { arriveLive(s => Talk.send(s, beat)); }
   function arrive(unit) { working = ""; take(Talk.arrive(t, unit, away)); }
   // The one selection there is: taking up another lets go of the last.
   function choose(edit) {
@@ -260,65 +343,62 @@ FocusScope {
   property var keep: null
   function sort(change) { move(() => resort(change)); }
   function resort(change) {
-    if (!sorting && keep === null) keep = { y: view.contentY, foot: atFoot };
+    if (!sorting && keep === null) keep = view.contentY;
     change();
-    if (sorting) layOlder(0, 1e6);
-    if (sorting) { atFoot = true; toEnd(); return; }
+    if (sorting) { layOlder(0, 1e6); column.forceLayout(); view.go(view.last); return; }
     if (keep === null) return;
-    const k = keep;
+    const y = keep;
     keep = null;
     column.forceLayout();
-    if (k.foot) { atFoot = true; toEnd(); } else { atFoot = false; view.go(k.y); }
+    view.go(Math.min(view.last, y));
   }
-  function setFilter(kind) { sort(() => { filter = filter === kind ? "" : kind; }); }
+  function setFilter(kind) { if (atFoot) toLast(); sort(() => { filter = filter === kind ? "" : kind; }); }
   function landOn(i) { move(() => land(i)); }
   function land(i) {
-    keep = null; filter = ""; hoursOpen = false;
+    keep = null; filter = ""; hoursOpen = false; opening = false;
+    atFoot = false;
     column.forceLayout();
     layOlder(i, 1e6);
     const r = rowOf(i);
     if (!r) return;
-    view.go(r.y - view.height * 0.24);
-    atFoot = view.nearEnd();
+    view.go(Math.min(view.last, column.y + r.y - view.height * 0.24));
+    cursor = t.beats[i].id;
     lit = i; dim.restart();
   }
   property int lit: -1
   Timer { id: dim; interval: 2600; onTriggered: talk.lit = -1 }
-  function toEnd() { column.forceLayout(); view.go(view.end); }
-  // The words being said stay in sight above the band. Nothing moves when they already are.
+  // The words being said stay in sight over the sheet. Nothing moves when they already are, or once the reader has scrolled.
   function reveal() {
-    if (!band || !line) return;
+    if (!band || !line || !following) return;
     column.forceLayout();
-    const r = rowOf(t.play.list[t.play.k]);
+    const i = t.play.list[t.play.k];
+    layOlder(i, 1e6);
+    const r = rowOf(i);
     if (!r || !r.visible) return;
-    const top = r.y - view.contentY, foot = top + r.height;
-    const by = top < 8 ? top - 34 : foot > view.height - 4 ? Math.min(foot - view.height + 12, top - 34) : 0;
-    if (by !== 0) view.glide(view.contentY + by);
+    const top = column.y + r.y - view.contentY, foot = top + r.height, over = bar.height + 6;
+    const by = top < over ? top - over - 20 : foot > view.rest - 4 ? Math.min(foot - view.rest + 12, top - over) : 0;
+    if (by !== 0) view.glide(Math.min(view.last, view.contentY + by));
   }
-  // After the band opens or closes: where that left the reader.
-  function settle() { move(settleNow); }
-  function settleNow() { column.forceLayout(); if (!band && !sorting) { if (view.contentY > view.end) view.go(view.end); atFoot = view.nearEnd(); } }
-  /** To the exchange before (-1) or after (1) the one at the top of the page. */
-  function stepExchange(by) {
-    if (sorting) return;
-    const starts = Talk.exchanges(t.beats).map(e => e[0]);
-    let at = atFoot ? starts.length - 1 : 0;
-    // The one a step landed on stands a little under the top.
-    if (!atFoot) for (let n = 0; n < starts.length; n++) { const r = rowOf(starts[n]); if (r && r.visible && r.y <= view.contentY + view.height * 0.24 + 4) at = n; }
-    const to = at + by;
-    if (to >= starts.length) toNow(); else if (to >= 0) landOn(starts[to]);
+  /** To the exchange before (-1) or after (1) the one the reader is on. */
+  function stepExchange(by) { if (band) seekBy(by); else { if (atFoot) { if (by > 0) return; leave(); } step(by); } }
+  function scrollBy(by) {
+    if (atFoot) { if (by < 0) leave(); return; }
+    if (by > 0 && view.contentY >= view.last - 1) { reachLive(); return; }
+    cursor = ""; following = false; opening = false;
+    view.stop(); view.contentY = Math.max(0, Math.min(view.last, view.contentY + by));
   }
-  function scrollBy(by) { view.stop(); view.contentY = Math.max(0, Math.min(view.end, view.contentY + by)); }
+  function toTop() { move(() => { atFoot = false; raised = false; opening = false; cursor = ""; layOlder(0, 1e6); view.go(0); }); }
 
-  // June's picture is near square where there is height for it, as beside a wide scroll, and one size at the foot of the
-  // scroll and in a replay, whose keys stand on it. The last words peek over it, and the rest are a short swipe away.
-  readonly property int picture: Math.round(Math.max(190, Math.min(view.width * 0.95, body.height * 0.78)))
-  readonly property int bandHeight: picture
-
-  // ---- Above the scroll: where you are, and what to show ----
-  Item {
+  // ---- Above the list: where the reader is in the day, and what to show ----
+  Rectangle {
     id: bar
-    width: body.scrollWidth; height: 44
+    z: 4
+    visible: opacity > 0
+    opacity: talk.atFoot ? 0 : 1
+    Behavior on opacity { enabled: talk.motion !== "still"; NumberAnimation { duration: 160 } }
+    x: talk.gutter
+    width: body.width - talk.gutter * 2; height: 44
+    color: Theme.paper
     Item {
       id: whenButton
       width: whenText.width + 26; height: parent.height
@@ -349,59 +429,95 @@ FocusScope {
 
   Item {
     id: body
-    y: bar.height
-    width: parent.width; height: parent.height - bar.height
-    readonly property real scrollWidth: talk.wide ? Math.min(500, Math.round(width * 0.44)) : width
+    anchors.fill: parent
+    clip: true
 
     ListModel { id: feed }
     Flickable {
       id: view
-      width: body.scrollWidth
-      height: body.height - (talk.band && !talk.wide ? talk.bandHeight : 0)
-      contentHeight: Math.ceil(column.height)
+      width: body.width
+      // Down to the sheet's round corners, which it shows through.
+      height: body.height - Math.max(0, sheet.up - sheet.radius)
+      contentHeight: Math.ceil(foot.y + foot.height)
       boundsBehavior: Flickable.StopAtBounds
       clip: true
-      readonly property real end: Math.max(0, contentHeight - height)
-      // Asked of the sizes themselves: while the page is being resized, `end` is still the old one.
-      function nearEnd() { return contentY > Math.max(0, contentHeight - height) - 90; }
+      interactive: !snapping
+      // How much of the list shows once the sheet is where it is going. Its last line rests on the sheet at `last`, and at
+      // `end` June has the whole page. Nothing rests between the two.
+      readonly property real rest: body.height - sheet.goal
+      readonly property real last: Math.max(0, foot.y - rest)
+      readonly property real end: foot.y
+      // How far a hand pulls before the page goes over to the other.
+      readonly property real give: 24
       property bool ours: false
       function stop() { slide.stop(); cancelFlick(); }
-      function go(y) { stop(); ours = true; contentY = Math.max(0, Math.min(end, y)); placed = contentY; ours = false; }
+      function go(y) { stop(); ours = true; contentY = Math.max(0, y); placed = contentY; ours = false; }
       // Rows made above what is in sight push it down; this follows them, and leaves a hand on the page alone.
       function shift(by) { ours = true; contentY += by; placed = contentY; ours = false; }
-      function glide(y) { const to = Math.max(0, Math.min(end, y)); if (talk.motion === "still") { go(to); return; } stop(); slide.to = to; slide.start(); }
-      // Growth under a reader at the end carries them along; anyone else stays exactly where they are.
+      function glide(y) { const to = Math.max(0, y); if (talk.motion === "still") { go(to); return; } stop(); slide.to = to; slide.start(); }
+      // Over to June or the list. What is left of the gesture that did it goes no further: the next one scrolls.
+      property bool snapping: false
+      property real snapped: 0
+      property real wheeled: 0
+      function snap(y) {
+        momentum.coast.stop();
+        snapped = Date.now(); snapping = true;
+        if (Math.abs(contentY - y) < 1 || !talk.opened) go(y); else glide(y);
+        ease.restart();
+      }
+      Timer {
+        id: ease
+        interval: 40; repeat: true
+        onTriggered: {
+          const now = Date.now();
+          if (slide.running || (now - view.wheeled < 110 && now - view.snapped < 700)) return;
+          stop();
+          view.snapping = false;
+          view.follow();
+        }
+      }
+      WheelHandler { target: null; blocking: false; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: { view.wheeled = Date.now(); hand.restart(); } }
+      // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
       onEndChanged: follow()
-      function follow() { if (talk.atFoot && !handled && !(talk.band && !talk.wide)) go(end); }
+      onLastChanged: follow()
+      function follow() {
+        if (handled || slide.running) return;
+        if (talk.atFoot) { if (contentY !== end) go(end); }
+        else if (talk.opening || contentY > last) go(last);
+      }
       // A hand is on the page, or its glide has not run out: then the page places nothing itself.
-      readonly property bool handled: moving || momentum.coast.running || hand.running
-      onHandledChanged: if (!handled) follow()
+      readonly property bool handled: !snapping && (moving || momentum.coast.running || hand.running)
+      property real began: 0
+      onHandledChanged: if (handled) began = contentY; else follow()
       Timer { id: hand; interval: 200 }
       // The view settles onto a whole pixel by itself when the talk grows, which is not a hand on it.
       property real placed: 0
       onContentYChanged: {
         Qt.callLater(look);
-        if (ours || slide.running || Math.abs(contentY - placed) <= 1) return;
+        if (ours || slide.running || !handled || Math.abs(contentY - placed) <= 1) return;
         placed = -1e9;
-        hand.restart();
-        if (!(talk.band && !talk.wide)) talk.atFoot = nearEnd();
+        talk.opening = false;
+        if (talk.atFoot) { if (contentY < end - give) talk.leave(); return; }
+        talk.cursor = ""; talk.following = false;
+        if (contentY <= last + give) return;
+        // A replay is not left by a throw from further up: that stops on the newest line.
+        if (talk.band && began < last - give) { momentum.coast.stop(); go(last); } else talk.reachLive();
       }
       onMovementStarted: slide.stop()
       NumberAnimation { id: slide; target: view; property: "contentY"; duration: 260; easing.type: Easing.OutCubic }
-      Glide { id: momentum; view: view }
-      // The topmost line in sight, looked for once per move: bound to the rows, it would run again for each one that shifts.
-      property var topmost: null
+      Glide { id: momentum; view: view; enabled: !view.snapping }
+      // The topmost line in sight, by id, looked for once per move: bound to the rows, it would run again for each one that shifts.
+      property string topmost: ""
       function look() {
-        const y = contentY + 12;
-        for (let i = 0; i < rows.count; i++) { const r = rows.itemAt(i); if (r && r.visible && r.y + r.height > y) { topmost = talk.t.beats[talk.first + i] ?? null; return; } }
-        topmost = null;
+        const y = contentY + bar.height + 8 - column.y;
+        for (let i = 0; i < rows.count; i++) { const r = rows.itemAt(i); if (r && r.visible && r.y + r.height > y) { topmost = talk.t.beats[talk.first + i]?.id ?? ""; return; } }
+        topmost = "";
       }
       onContentHeightChanged: Qt.callLater(look)
       // Its hour.
       readonly property string whenText: {
-        if (!talk.away || talk.wide && talk.atFoot && !talk.sorting) return "Now";
-        const b = topmost;
-        if (!b) return "Now";
+        const b = talk.t.beats.find(b => b.id === topmost);
+        if (!b) return "Hours";
         const h = Talk.hourName(Number(b.time.split(":")[0]));
         const day = Talk.dayName(b.day, talk.today).slice(0, 3) + " " + Number(b.day.slice(8));
         return b.day === talk.today ? h : width < 380 ? day : day + ", " + h;
@@ -409,7 +525,10 @@ FocusScope {
 
       Column {
         id: column
-        width: view.width - (talk.wide ? 12 : 0)
+        x: talk.gutter
+        // A talk too short to fill the page stands at its foot.
+        y: Math.max(bar.height, body.height - sheet.folded - height)
+        width: view.width - talk.gutter * 2
         topPadding: 10
         Repeater {
           id: rows
@@ -420,8 +539,8 @@ FocusScope {
             line: talk.lines[at] ?? '{"id":"","who":"note","text":"","time":"0:00"}'
             planned: talk.plans[at] ?? '{"show":false,"day":"","plays":null,"missed":false}'
             saying: talk.t.play !== null && talk.t.play.on !== "done" && talk.t.play.aloud && talk.t.play.list[talk.t.play.k] === at
-            heard: plan.plays !== null && talk.t.play !== null && talk.t.play.aloud && talk.t.play.on !== "done" && plan.plays.includes(talk.t.play.list[0])
-            paused: heard && talk.t.play.on === "paused"
+            heard: plan.opens && talk.t.play !== null && talk.t.play.aloud && talk.t.play.on !== "done" && plan.plays !== null && plan.plays.includes(talk.t.play.list[0])
+            paused: (heard || saying) && talk.t.play.on === "paused"
             lit: talk.lit === at
           }
         }
@@ -432,83 +551,81 @@ FocusScope {
           text: "Nothing here yet."
           font.family: Theme.caption; font.pixelSize: 16; color: Theme.muted
         }
-        // June's place at the foot of the scroll. It keeps its height while she is away in a band, so nothing above moves.
-        Item { id: foot; visible: !talk.wide && !talk.sorting; width: parent.width; height: talk.picture }
       }
+      // June's place, live: the whole page, at the foot of the scroll.
+      Item { id: foot; y: column.y + column.height; width: view.width; height: body.height }
     }
-    Rectangle { visible: talk.wide; x: view.width + 7; width: 2; height: parent.height; color: Theme.rule }
 
-    // ---- The band a replay stands in, or June's own side of a wide window ----
+    // ---- The sheet: the media controls, and June over the list while she replays something ----
     Rectangle {
-      id: replayPane
-      visible: talk.wide || talk.band
-      x: talk.wide ? view.width + 20 : 0
-      // Beside the scroll it starts level with the scroll's own bar.
-      y: talk.wide ? -bar.height : view.height
-      width: body.width - x; height: body.height - y
+      id: sheet
+      readonly property real folded: keys.implicitHeight
+      // Most of the page, leaving the line being said in sight over it.
+      readonly property real full: Math.max(folded + 120, Math.min(body.height - bar.height - 84, Math.round(body.height * 0.76)))
+      readonly property real goal: talk.atFoot ? 0 : talk.raised && talk.band ? full : folded
+      // How far it is up, and how far a hand has it down from where it was.
+      property real pulled: 0
+      property real up: talk.atFoot ? 0 : Math.max(folded, Math.min(full, goal - pulled))
+      Behavior on up { enabled: !pull.active && talk.opened && talk.motion !== "still"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+      visible: up > 0
+      y: body.height - up
+      width: body.width; height: full + radius
+      // Folded, the keys stand on the page itself, with nothing drawn round them. The corners are the raised picture's.
+      radius: 14 * Math.max(0, Math.min(1, (up - folded) / 60))
       color: Theme.paper
-      Rectangle { visible: !talk.wide; width: parent.width; height: 2; color: Theme.edge }
-      Rectangle { visible: talk.band && !talk.wide; z: 3; x: keys.x - 2; y: keys.y; width: keys.width + 12; height: 42; radius: 21; color: Theme.paper; opacity: 0.92 }
-      Row {
-        id: keys
-        z: 3
-        x: 2; y: 4; height: 42
-        spacing: 2
-        opacity: talk.band ? 1 : 0
-        enabled: talk.band
-        component Key: Item {
-          id: key
-          property string label
-          property string glyph
-          property bool strong: false
-          signal clicked()
-          width: 42; height: 42
-          opacity: enabled ? 1 : 0.3
-          Accessible.role: Accessible.Button; Accessible.name: label
-          Accessible.onPressAction: clicked()
-          Rectangle { anchors.fill: parent; anchors.margins: 2; radius: width / 2; color: key.strong ? Theme.neon ? Theme.accent : Theme.edge : hover.hovered && key.enabled ? Qt.alpha(Theme.pageInk, 0.08) : "transparent" }
-          Canvas {
-            id: face
-            anchors.centerIn: parent; width: 16; height: 16
-            readonly property string glyph: key.glyph
-            readonly property color ink: key.strong ? Theme.surface : Theme.pageInk
-            onGlyphChanged: requestPaint(); onInkChanged: requestPaint()
-            onPaint: {
-              const c = getContext("2d"); c.reset(); c.fillStyle = ink; c.strokeStyle = ink; c.lineWidth = 2.4; c.lineCap = "round"; c.lineJoin = "round"; c.beginPath();
-              if (glyph === "pause") { c.fillRect(3, 2, 3.6, 12); c.fillRect(9.4, 2, 3.6, 12); return; }
-              if (glyph === "play") { c.moveTo(4, 2); c.lineTo(14, 8); c.lineTo(4, 14); c.closePath(); c.fill(); return; }
-              if (glyph === "back") { c.moveTo(10, 3); c.lineTo(5, 8); c.lineTo(10, 13); }
-              else if (glyph === "on") { c.moveTo(6, 3); c.lineTo(11, 8); c.lineTo(6, 13); }
-              else { c.moveTo(3, 3); c.lineTo(13, 13); c.moveTo(13, 3); c.lineTo(3, 13); }
-              c.stroke();
-            }
-          }
-          HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-          TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: key.clicked() }
+      clip: true
+      // What is done on the sheet stays on it, not on the lines behind.
+      MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
+      DragHandler {
+        id: pull
+        target: null
+        xAxis.enabled: false
+        onTranslationChanged: if (active) sheet.pulled = translation.y
+        onActiveChanged: {
+          if (active) { if (!talk.band) { talk.begin(talk.spot, "paused"); talk.raised = false; } return; }
+          const by = sheet.pulled;
+          if (talk.raised ? by > 60 : by < -40) talk.fold();
+          sheet.pulled = 0;
         }
-        Key { strong: true; glyph: talk.t.play?.on === "playing" ? "pause" : "play"; label: talk.t.play?.on === "playing" ? "Pause" : talk.t.play?.on === "done" ? "Replay again" : "Go on"; onClicked: talk.pause() }
-        Key { glyph: "back"; label: "The exchange before"; enabled: talk.playedExchange > 0; onClicked: talk.turnBy(-1) }
-        Key { glyph: "on"; label: "The exchange after"; enabled: talk.playedExchange >= 0 && talk.playedExchange < talk.lastExchange; onClicked: talk.turnBy(1) }
-        // The lit line in the scroll tells its time too, so on the narrowest page the buttons keep the room.
-        Text { visible: talk.wide || keys.x + x + width + 4 <= nowButton.x; height: parent.height; leftPadding: 6; verticalAlignment: Text.AlignVCenter; text: { const b = talk.band ? talk.t.beats[talk.t.play.list[0]] : null; return b ? (b.day === talk.today ? "" : Talk.dayName(b.day, talk.today).slice(0, 3) + " ") + Talk.clock(b.time) : ""; } font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 16; color: Theme.pageInk }
       }
-      Rectangle { visible: talk.band && !talk.wide; z: 3; anchors.fill: closer; radius: 21; color: Theme.paper; opacity: 0.92 }
-      Key { id: closer; z: 3; anchors { right: parent.right; rightMargin: 2 } y: 4; visible: talk.band; glyph: "x"; label: "Close the replay"; onClicked: talk.closeBand() }
-      Text { visible: talk.wide && !talk.band; x: 4; y: 4; height: 42; verticalAlignment: Text.AlignVCenter; text: "Now"; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 16; color: Theme.pageInk }
-      Item {
-        id: bandPlace
-        y: talk.wide ? 48 : 0
-        width: parent.width; height: parent.height - y
-      }
-      Rectangle { visible: talk.band; anchors.bottom: parent.bottom; width: parent.width * talk.heard; height: 5; color: Theme.accent; z: 2 }
+      Item { id: sheetPlace; x: 0; y: 0; width: parent.width; height: sheet.full; opacity: Math.min(1, (sheet.up - sheet.folded) / 60) }
+      Grabber { z: 2; visible: sheet.up > sheet.folded + 60; anchors.horizontalCenter: parent.horizontalCenter; y: -8; onClicked: talk.fold() }
+    }
+    StageKeys {
+      id: keys
+      z: 3
+      width: body.width; height: implicitHeight
+      anchors.bottom: parent.bottom
+      tape: talk.atFoot ? "live" : tape.running ? tape.way < 0 ? "back" : "on" : talk.band && talk.t.play.on === "playing" ? "play" : "pause"
+      blinks: june.visible && talk.motion !== "still"
+      playing: talk.band && talk.t.play.on === "playing"
+      open: talk.raised
+      time: { const b = talk.t.beats[talk.spot]; return b ? (b.day === talk.today ? "" : Talk.dayName(b.day, talk.today).slice(0, 3) + " ") + Talk.clock(tape.running ? Talk.between(talk.wound, b, tape.roll) : b.time) : ""; }
+      before: Talk.after(talk.t, talk.spot, -1) >= 0
+      waiting: talk.waiting
+      heard: talk.band ? talk.heard : 0
+      onDown: clicks.item?.key()
+      onPress: talk.press()
+      onSeek: by => talk.seekBy(by)
+      onNewest: if (talk.atFoot) talk.more(); else talk.toNow()
+      onFold: talk.fold()
     }
   }
 
   // ---- June, wherever she is ----
   Stage {
     id: june
-    parent: talk.wide || talk.band ? bandPlace : foot
+    parent: talk.band ? sheetPlace : foot
     anchors.fill: parent
+    // Out of sight she stands still, whatever is said.
+    visible: talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2
+    foot: keys.height
+    fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
+    files: beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
+    pictures: talk.pictures
+    onOpen: item => talk.preview(item)
+    // Only some of them fit: the rest are with her words in the list.
+    onRest: if (talk.atFoot) talk.leave(); else talk.raised = false
     voice: talk.voice
     mouths: talk.mouths
     poses: talk.poses
@@ -519,38 +636,33 @@ FocusScope {
     weather: talk.weather
     working: talk.working
     motion: talk.motion
-    subtitle: talk.late ? { who: talk.line.who, harness: talk.line.harness ?? "", words: "…", lit: 0 } : talk.telling && talk.t.play !== null && talk.t.play.on !== "done" && talk.up.at >= 0 ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.ready[talk.up.at].words, lit: talk.up.lit } : null
+    subtitle: talk.late ? { who: talk.line.who, harness: talk.line.harness ?? "", words: "…", lit: 0 } : talk.band && talk.cold && talk.opener ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.opener.words, lit: 0 } : talk.telling && talk.t.play !== null && talk.t.play.on !== "done" && talk.up.at >= 0 ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.ready[talk.up.at].words, lit: talk.up.lit } : null
     Component.onCompleted: { const now = Talk.shown(talk.t); perform(talk.t.beats[now.at], now.lead >= 0 ? talk.t.beats[now.lead] : null, false); }
-    // The present's own time, and what she has still to say.
+    // What she said can be said again by its time.
     StageTime {
       id: present
       visible: !talk.band && june.working === ""
       anchors { right: parent.right; rightMargin: 12; top: parent.top; topMargin: 12 }
       solid: true
-      plain: !talk.replays
       time: june.beat ? june.beat.time : "0:00"
       on: talk.t.play !== null && talk.t.play.where === "live" && talk.t.play.aloud; paused: on && talk.t.play.on === "paused"
       onClicked: talk.replayScene()
     }
-    PressTab {
-      visible: !talk.band && talk.waiting > 0 && !talk.away
-      anchors { left: parent.left; leftMargin: 12; top: parent.top; topMargin: 12 }
-      text: talk.waiting + " more ›"
-      kind: "primary"
-      onClicked: talk.more()
-      Accessible.role: Accessible.Button; Accessible.name: "Go on to the next of " + talk.waiting
-    }
+    // The tape runs: the picture squiggles past.
+    layer.enabled: tape.running && talk.motion !== "still"
+    layer.effect: ShaderEffect { property real roll: tape.roll; property real way: tape.way; property size size: Qt.size(width, height); fragmentShader: "stage-tape.frag.qsb" }
   }
+  StageTape { id: tape; parent: june.parent; anchors.fill: parent; z: 1 }
 
   // ---- Back to now ----
   Item {
     id: nowButton
-    readonly property bool inBand: talk.band && !talk.wide
     readonly property bool news: talk.waiting > 0
-    visible: !talk.hoursOpen && (!talk.atFoot || talk.sorting || inBand || (talk.wide && talk.band) || (talk.selecting && news))
+    // With the sheet up, its last key does this.
+    visible: !talk.hoursOpen && !talk.atFoot && !talk.raised
     width: 112; height: 40
-    x: inBand ? body.width - width - 48 : body.scrollWidth - width - (talk.wide ? 20 : 8)
-    y: body.y + (inBand ? view.height + 5 : body.height - height - 10)
+    x: body.width - width - talk.gutter - 8
+    y: body.height - sheet.up - height - 10
     z: 5
     Accessible.role: Accessible.Button
     Accessible.name: news ? talk.waiting + " new from June. Go to the first" : "Back to now"
@@ -599,7 +711,7 @@ FocusScope {
   // ---- The hours of each day ----
   Rectangle {
     visible: talk.hoursOpen
-    y: body.y; width: body.scrollWidth; height: body.height
+    x: talk.gutter; y: bar.height; width: body.width - x * 2; height: body.height - y
     z: 6
     color: Theme.paper
     MouseArea { anchors.fill: parent; onWheel: wheel => {} }
@@ -640,7 +752,7 @@ FocusScope {
       if (!talk.held) return;
       const e = talk.held, r = e.positionToRectangle(e.selectionEnd), p = e.mapToItem(talk, r.x, r.y + r.height);
       x = Math.max(4, Math.min(talk.width - width - 4, p.x - width / 2));
-      y = Math.max(body.y + 4, Math.min(talk.height - height - 4, p.y + 8));
+      y = Math.max(bar.height + 4, Math.min(talk.height - height - 4, p.y + 8));
     }
     Connections { target: view; function onContentYChanged() { copyBar.follow(); } }
     PressTab { small: true; kind: "primary"; text: copyBar.done ? "Copied" : "Copy"; onClicked: { talk.held.copy(); copyBar.done = true; } Accessible.role: Accessible.Button; Accessible.name: text }
@@ -651,6 +763,7 @@ FocusScope {
   function out() {
     if (held) held.deselect();
     else if (hoursOpen) hoursOpen = false;
+    else if (raised) fold();
     else if (band) closeBand();
     else if (filter !== "") setFilter(filter);
     else return false;
@@ -664,9 +777,11 @@ FocusScope {
       play: p ? { list: p.list.map(i => t.beats[i].id), k: p.k, id: t.beats[p.list[p.k]].id, where: p.where, on: p.on, aloud: p.aloud } : null,
       voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, chimes: voice.chimes, heard: heard, late: late, news: t.play ? t.play.news === true : false,
       y: view.contentY, end: view.end, viewH: view.height, when: view.whenText, filter: filter, shows: plan.filter(p => p.show).length,
-      selected: held ? held.selectedText : "", lit: lit, working: working, wide: wide, band: band, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, hours: hoursOpen, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
+      selected: held ? held.selectedText : "", lit: lit, working: working, band: band, raised: raised, up: sheet.up, last: view.last, spot: t.beats[spot]?.id ?? "", tape: tape.running ? tape.way : 0, cold: cold, stageH: june.height, pageH: body.height, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, hours: hoursOpen, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
     });
   }
+  /** The media keys' places in the window. */
+  function keyBoxes() { const out = {}; for (const [name, i] of Object.entries(keys.parts)) { const p = i.mapToItem(null, 0, 0); out[name] = [p.x, p.y, i.width, i.height].map(Math.round); } return out; }
   /** Where a row, or part of the page, stands in the page: for a real pointer to press. */
   function where(name) {
     const box = (i, x, y, w, h) => { const p = i.mapToItem(null, x, y); return [p.x, p.y, w, h].map(Math.round); };

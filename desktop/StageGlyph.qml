@@ -1,0 +1,37 @@
+// The living comic's transport symbols, in the hand of the Org state keys (StateKey.qml): the same play and pause on the
+// same 24-unit square, so WORK and HOLD look alike everywhere. "back" and "on" are two plays, "first" and "newest" the same
+// against a bar at the far end, and "live" is the record light.
+import QtQuick
+import QtQuick.Shapes
+
+Item {
+  id: glyph
+  property string kind: "play"
+  property color ink: Theme.pageInk
+  property real span: 18
+  readonly property bool lined: kind === "up" || kind === "down"
+  readonly property var paths: ({
+    live: "M 5.5 12 A 6.5 6.5 0 1 1 18.5 12 A 6.5 6.5 0 1 1 5.5 12 Z",
+    play: "M 7 4.5 L 20 12 L 7 19.5 Z",
+    pause: "M 6 5 H 10 V 19 H 6 Z M 14 5 H 18 V 19 H 14 Z",
+    back: "M 12 5 L 1.5 12 L 12 19 Z M 22.5 5 L 12 12 L 22.5 19 Z",
+    on: "M 1.5 5 L 12 12 L 1.5 19 Z M 12 5 L 22.5 12 L 12 19 Z",
+    first: "M 1.5 5 H 4.5 V 19 H 1.5 Z M 13.5 5 L 5 12 L 13.5 19 Z M 22.5 5 L 13.5 12 L 22.5 19 Z",
+    newest: "M 19.5 5 H 22.5 V 19 H 19.5 Z M 10.5 5 L 19 12 L 10.5 19 Z M 1.5 5 L 10.5 12 L 1.5 19 Z",
+    up: "M 5 15.5 L 12 8.5 L 19 15.5", down: "M 5 8.5 L 12 15.5 L 19 8.5"
+  })
+  implicitWidth: span; implicitHeight: span
+  width: span; height: span
+  Shape {
+    width: 24; height: 24
+    transformOrigin: Item.TopLeft
+    scale: glyph.span / 24
+    preferredRendererType: Shape.CurveRenderer
+    ShapePath {
+      strokeColor: glyph.lined ? glyph.ink : "transparent"; strokeWidth: 3
+      fillColor: glyph.lined ? "transparent" : glyph.ink
+      capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+      PathSvg { path: glyph.paths[glyph.kind] ?? "" }
+    }
+  }
+}

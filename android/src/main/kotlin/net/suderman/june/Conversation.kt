@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Row
@@ -342,6 +343,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // so back from a hit returns to the hits (Nav.kt).
     var juneLens by places.part("june")
     val onDays = juneLens == "days" || link.past != null
+    // The living comic's list is searched where it stands, so away from June live the bottom bar is her search too.
+    val living = remember { LivingHold() }
+    val reading = StyleChoice.living && !StyleChoice.console && living.reading
     var juneQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneMarked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
@@ -349,7 +353,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // until the moment lands, so the two change in one step. The daemon answers with the first item shown at or after
     // the hit, which need not be the hit itself, so it is the landing that counts.
     var juneOpening by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
-    fun juneOpen(h: SearchHit) { juneMarked = h.id; juneOpening = link.landing; link.openMoment(h.id) }
+    fun juneOpen(h: SearchHit) {
+        if (reading && link.past == null && living.land(h.id.toString())) { juneMarked = h.id; juneQuery = ""; juneFilter = ""; return }
+        juneMarked = h.id; juneOpening = link.landing; link.openMoment(h.id)
+    }
     var juneFocused by remember { mutableStateOf(false) }
     // Asks the search field for the keys (the June tab's search lens).
     var juneAsk by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -373,7 +380,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         else if (link.searchDone && link.hits.isNotEmpty()) juneScroll = false
     }
     LaunchedEffect(onDays) { if (onDays) link.listDays() }
-    fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday() }
+    fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday(); living.live() }
+    // Her days begin among what was said, and scrolling back down to June, live, leaves them and the search.
+    LaunchedEffect(juneLens) { if (juneLens == "days" && link.past == null) living.leave() }
+    LaunchedEffect(living.reading) { if (!living.reading && StyleChoice.living && link.past == null) { juneLens = ""; juneQuery = ""; juneFilter = "" } }
     // The full screen's pages, side by side, the desktop's five: the terminal, the floor, the strip (June), the desk and
     // the editor (Boards.kt). A swipe moves the strip
     // aside to show one; the assistant sheet keeps the strip alone. The Terminal page
@@ -591,7 +601,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
             when (page) {
                 chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
-                chatPage -> if (pageOpen) juneSheet = "" else if (onDays) juneToChat() else link.backToToday()
+                chatPage -> if (pageOpen) juneSheet = "" else if (onDays || reading) juneToChat() else link.backToToday()
                 chatPage + 1 -> projectsReset++
             }
         } else pages.launch { pager.animateScrollToPage(first + page) }
@@ -765,7 +775,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         if (!fromSheet) MicrophoneKeys {
             juneSheet = ""
-            if (onDays) juneToChat()
+            if (onDays || reading) juneToChat()
             if (boards && board != chatPage) link.requested = "chat" to ""
         }
         // Plans or Settings, as a sheet over the chat (the desktop's JuneSheet): what she does behind the scenes, or the
@@ -802,22 +812,34 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 }) {
                     juneHead()
                     androidx.compose.runtime.key(link.presentation) {
-                        if (onDays && (juneSearching || juneFocused)) androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+                        val finds: @Composable (Modifier) -> Unit = { mod -> androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                             val fm = androidx.compose.ui.platform.LocalFocusManager.current
                             JuneFind(
                                 link, palette, juneQuery, juneFilter, juneMarked, juneList,
                                 onDay = { date -> fm.clearFocus(); if (date == link.today) link.backToToday() else link.openDay(date) },
                                 onHit = { h -> fm.clearFocus(); juneOpen(h) },
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = mod,
                             )
-                        } else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
+                        } }
+                        val comic = StyleChoice.living && !StyleChoice.console && ready != null && avatar != null
+                        if (!comic && onDays && (juneSearching || juneFocused)) finds(Modifier.weight(1f).fillMaxWidth())
+                        else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text("Not connected to June yet; nothing saved on this device.", color = palette.muted)
                             }
                         } else if (ready != null && StyleChoice.console) {
                             ConsoleStrip(link, ready, palette, Modifier.weight(1f).fillMaxWidth())
                         } else if (ready != null && avatar != null) {
-                            if (StyleChoice.living) LivingComic(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
+                            if (StyleChoice.living) Box(Modifier.weight(1f).fillMaxWidth()) {
+                                // The finds lie over the scroll, which keeps its place under them.
+                                val covered = juneSearching && (onDays || reading) || onDays && juneFocused
+                                LivingComic(link, ready, avatar, palette, living, hMargin, covered, Modifier.fillMaxSize())
+                                if (covered) {
+                                    // As wide as the scroll itself, which reaches past this place on both sides.
+                                    Box(Modifier.fillMaxSize().drawBehind { drawRect(palette.page, Offset(-hMargin.toPx(), 0f), size.copy(width = size.width + 2 * hMargin.toPx())) }) { finds(Modifier.fillMaxSize()) }
+                                    androidx.activity.compose.BackHandler(juneSearching && !onDays) { juneQuery = "" }
+                                }
+                            }
                             else Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
                         } else {
                             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -934,7 +956,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             if (summoned != answered) {
                 answered = summoned
                 // From the days lens, back to the chat first: the field to type in is its compose bar.
-                if (onDays) { juneToChat(); kotlinx.coroutines.delay(100) }
+                if (onDays || reading) { juneToChat(); kotlinx.coroutines.delay(100) }
                 runCatching { words.requestFocus() }
                 keyboard?.show()
             }
@@ -1021,7 +1043,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val juneField = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(juneAsk) { if (juneAsk > 0) { kotlinx.coroutines.delay(300); runCatching { juneField.requestFocus() }; keyboard?.show() } }
         val juneBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
-            if (!onDays) chatComposeBar(mod, framed)
+            if (!onDays && !(reading && dictation.stage == Dictating.Stage.Idle)) chatComposeBar(mod, framed)
             else {
                 val frame = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(23.dp)
                 DeskField(
@@ -1232,7 +1254,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                                 translationX = (chatPos - pos) * (size.width + 16.dp.toPx())
                                                 alpha = kotlin.math.sqrt(chatWeight)
                                             }
-                                            .lensSwipe(juneSwipe, if (onDays) juneQuery.isEmpty() else field.text.isEmpty(), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
+                                            .lensSwipe(juneSwipe, if (onDays || reading) juneQuery.isEmpty() else field.text.isEmpty(), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
                                         false,
                                     )
                                 }

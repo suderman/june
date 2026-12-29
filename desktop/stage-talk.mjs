@@ -7,6 +7,8 @@
 //   - Going to now lands on the first one missed, and on Automatic goes through the rest in order.
 //   - A clanker's report and June's answer to it are one thing: they arrive, wait, count and play together.
 //   - On Manual nothing sounds by itself.
+//   - A replay goes on through the conversation from the line it began on, and stops when it has caught up. Rewind and
+//     fast-forward move it an exchange at a time and leave it playing or paused as it was (2026-12-28).
 //
 // A state is a plain object, never changed in place. `beats` holds everything said, waiting or not. `scene` is what
 // stands on the live stage, `waiting` the units not met yet, `play` what is being said now, on the live stage or in a
@@ -55,7 +57,8 @@ export function reread(s, beats) {
 	// A message in several parts is said in order: a part that comes while she is on an earlier one follows it.
 	const list = s.play ? s.play.list.map(to) : [];
 	const on = list.length > 0 && list.every((i) => i >= 0 && of(beats[i]) === of(now));
-	const play = on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
+	const band = s.play !== null && s.play.where === "band" && list.every((i) => i >= 0);
+	const play = band ? Object.assign({}, s.play, { list }) : on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
 	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
 }
 const of = (b) => b.id.split("#")[0];
@@ -148,7 +151,7 @@ export function ended(s, away) {
 	const p = s.play;
 	if (!p || p.on !== "playing") return s;
 	if (p.k + 1 < p.list.length) return set(s, { play: Object.assign({}, p, { k: p.k + 1 }) });
-	if (p.where === "band") return set(s, { play: Object.assign({}, p, { on: "done" }) });
+	if (p.where === "band") { const on = after(s, last(p.list), 1); return on < 0 ? set(s, { play: Object.assign({}, p, { on: "done" }) }) : from(s, on); }
 	const quiet = set(s, { play: null });
 	return (p.aloud || !s.auto) && !away && s.waiting.length > 0 ? step(quiet, s.auto) : quiet;
 }
@@ -160,6 +163,37 @@ export function replay(s, list, where = "band") {
 	const missed = Object.assign({}, s.missed);
 	for (const i of list) delete missed[i];
 	return set(s, { missed, play: { list, k: 0, where, on: "playing", aloud: true } });
+}
+/** The lines a replay beginning on line `i` says before it goes on to the next exchange. Nobody says a note. */
+export function linesFrom(s, i) {
+	const spoken = exchangeOf(s.beats, i).filter((n) => n >= i && n < s.met && s.beats[n].who !== "note");
+	return spoken.length > 0 ? spoken : [i];
+}
+/** The line that opens the exchange `by` away from the one line `i` is in, or -1 when there is none that has been met. */
+export function after(s, i, by) {
+	const met = exchanges(s.beats).filter((e) => e[0] < s.met && s.beats[e[0]].who !== "note");
+	let at = met.findIndex((e) => e.includes(i));
+	if (at < 0) at = met.filter((e) => e[0] <= i).length - (by > 0 ? 1 : 0);
+	return met[at + by] ? met[at + by][0] : -1;
+}
+/** The first line of the day line `i` was said on. */
+export function dayStart(s, i) { const n = s.beats.findIndex((b) => b.day === s.beats[i].day && b.who !== "note"); return n < 0 ? i : n; }
+/** The replay stands at line `i` and goes on through the conversation, or holds there with `on` "paused". */
+export function from(s, i, on = "playing") {
+	const list = linesFrom(s, i), missed = Object.assign({}, s.missed);
+	for (const n of list) delete missed[n];
+	return set(s, { missed, play: { list, k: 0, where: "band", on, aloud: true } });
+}
+/**
+ * The replay moved to the exchange `by` away (-1 back, 1 on), or with "day" to the first of its day. It stays paused if it
+ * was. Null once there is nothing newer: the reader has caught up, and belongs in the present.
+ */
+export function seek(s, by) {
+	const p = s.play;
+	if (!p || p.where !== "band") return s;
+	const i = p.list[p.k], to = by === "day" ? dayStart(s, i) : after(s, i, by);
+	if (to < 0) return by === 1 ? null : from(s, exchangeOf(s.beats, i)[0], p.on === "paused" ? "paused" : "playing");
+	return from(s, to, p.on === "paused" ? "paused" : "playing");
 }
 export function pause(s) {
 	const p = s.play;
@@ -379,4 +413,25 @@ export function subtitleAt(list, seconds, was = { at: -1, lit: -1 }) {
 	const s = at < 0 ? null : list[at].starts;
 	const lit = s ? s.filter((t) => t <= seconds + 0.05).length : -1;
 	return was.at < list.length && (was.at > at || (was.at === at && was.lit >= lit)) ? was : { at, lit };
+}
+
+/** How long June stays in the present with what she said and showed before she idles, in minutes (Jon, 2026-12-28). */
+export const PRESENTS = 5;
+/** When she is done with line B, as the clock counts. */
+export function until(b) {
+	const [h, m] = b.time.split(":").map(Number), [y, mo, d] = b.day.split("-").map(Number);
+	return new Date(y, mo - 1, d, h, m + PRESENTS + 1).getTime();
+}
+export const fresh = (b, now) => Boolean(b) && now < until(b);
+/** The files June has shown in the exchange line AT belongs to, up to that line. */
+export function brought(s, at) {
+	const files = [];
+	for (let i = exchangeOf(s.beats, at)[0]; i <= at; i++) if (s.beats[i].who === "june") files.push(...(s.beats[i].files ?? []));
+	return files;
+}
+/** The clock while the tape runs from line A to line B, SHARE of the way there; B's own time when they are of other days. */
+export function between(a, b, share) {
+	if (!a || a.day !== b.day) return b.time;
+	const at = Math.round(minutes(a.time) + (minutes(b.time) - minutes(a.time)) * share);
+	return `${Math.floor(at / 60)}:${String(at % 60).padStart(2, "0")}`;
 }

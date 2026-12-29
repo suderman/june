@@ -93,10 +93,10 @@ ShellRoot {
         if (!talk) return false;
         if (key === Qt.Key_Escape) return talk.out();
         if (key === Qt.Key_Space) { if (talk.t.play) talk.pause(); else talk.replayScene(); }
-        else if (key === Qt.Key_Left || key === Qt.Key_Right) talk.turnBy(key === Qt.Key_Right ? 1 : -1);
+        else if (key === Qt.Key_Left || key === Qt.Key_Right) talk.seekBy(key === Qt.Key_Right ? 1 : -1);
         else if (key === Qt.Key_Down || key === Qt.Key_Up) talk.scrollBy(key === Qt.Key_Down ? 70 : -70);
         else if (key === Qt.Key_PageDown || key === Qt.Key_PageUp) talk.scrollBy((key === Qt.Key_PageDown ? 0.8 : -0.8) * talk.height);
-        else if (key === Qt.Key_Home) talk.scrollBy(-1e6);
+        else if (key === Qt.Key_Home) talk.toTop();
         else if (key === Qt.Key_End || text === "n" || text === ".") talk.toNow();
         else if (key === Qt.Key_Return || key === Qt.Key_Enter) page.send();
         else if (text === "a") page.arrive();
@@ -184,7 +184,7 @@ ShellRoot {
     function size(w: int, h: int): void { window.implicitWidth = w; window.implicitHeight = h; }
     function press(name: string): string { return String(page.act({ right: Qt.Key_Right, left: Qt.Key_Left, home: Qt.Key_Home, end: Qt.Key_End, enter: Qt.Key_Return, space: Qt.Key_Space, down: Qt.Key_Down, up: Qt.Key_Up, pageup: Qt.Key_PageUp, pagedown: Qt.Key_PageDown, esc: Qt.Key_Escape }[name] ?? 0, name.length === 1 ? name : "")); }
     function where(id: string): string { return JSON.stringify(loader.item.where(id)); }
-    function replay(id: string): void { const i = loader.item.t.beats.findIndex(b => b.id === id); loader.item.replay(Talk.exchangeOf(loader.item.t.beats, i)); }
+    function replay(id: string): void { loader.item.replayAt(loader.item.t.beats.findIndex(b => b.id === id)); }
     function land(id: string): void { loader.item.landOn(loader.item.t.beats.findIndex(b => b.id === id)); }
     function filter(kind: string): void { loader.item.setFilter(kind); }
     function scroll(by: int): void { loader.item.scrollBy(by); }
