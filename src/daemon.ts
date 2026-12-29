@@ -1127,6 +1127,7 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				// Taken before anything else, so the written time is measured against when the message arrived.
 				const received = Date.now();
 				if (typeof request.requestId !== "string" || request.requestId === "" || request.requestId.length > 200) throw new Error("submit needs a requestId");
+				scope.radio.asked();
 				const source = sourceName(String(request.source));
 				if (!isClientSource(source)) throw new Error(`Unknown source ${String(request.source)}`);
 				const requestId = `${source}:${request.requestId}`;

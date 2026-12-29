@@ -179,11 +179,17 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				}
 				return true;
 			}
-			function enqueue(item: string, filter: boolean) {
+			/** What is said of ITEM and in whose voices, or none when nothing of it may be, or nobody can. */
+			function heard(item: string, filter: boolean) {
 				const { text = "", from } = items.get(item) ?? {};
-				const as = from && voices(from);
-				let words = say(spoken(text, filter));
-				if (!words || (from && !(cast && as?.length))) return false;
+				const as = from && voices(from), words = say(spoken(text, filter));
+				return !words || (from && !(cast && as?.length)) ? undefined : { words, as };
+			}
+			function enqueue(item: string, filter: boolean) {
+				const found = heard(item, filter);
+				if (!found) return false;
+				const { as } = found;
+				let { words } = found;
 				const until = Date.now() + EXPIRY;
 				// Reserve a place for fresh replies even behind a truncated long answer.
 				if (queue.length === 12) queue.pop();
@@ -211,7 +217,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (items.size > 3000) items.delete(items.keys().next().value!);
 				if (fresh && listener.auto && !own && (patter || item.kind !== "patter") && item.kind !== "user") {
 					last = n;
-					if (radio.has(saying) && (ticket || queue.length > 0)) {
+					if (radio.has(saying) && (ticket || queue.length > 0) && heard(item.id, filtered)) {
 						flush();
 						send({ type: "speech", generation, state: "idle" });
 					}
@@ -264,8 +270,16 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 							void next();
 						}
 					} else if (ticket && !radio.has(saying) && req.items?.length && req.items.every((id) => radio.has(id))) {
-						// June is saying something of her own, begun as this was asked: the radio waits for it.
+						// June is saying something of her own, begun as this was asked: the radio waits for it. The listener let go
+						// of her voice as it asked, so what she was saying is said to it again, from its beginning.
+						const item = saying;
+						flush();
+						generation = requestId;
+						local = req.local === true;
+						cast = local && req.cast === true;
+						lines = false;
 						send({ type: "speech", requestId, generation, state: "ack", said: [] });
+						if (!enqueue(item.replace(/#\d+$/, ""), filtered)) send({ type: "speech", generation, state: "idle" });
 						return;
 					} else {
 						flush();

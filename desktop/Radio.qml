@@ -38,7 +38,7 @@ Item {
       else if (t.read !== undefined) { reading.interval = t.read; reading.restart(); }
     }
     const wake = next.todo.find(t => t.wake !== undefined);
-    if (wake) { waking.interval = Math.max(1, wake.wake); waking.restart(); } else waking.stop();
+    if (wake) { waking.interval = Math.max(1, wake.wake); waking.restart(); }
     if (s.phase !== "saying") reading.stop();
     // Nothing asked for waits longer than the speech helper lets it, which would give up Automatic with it.
     if (s.phase !== "saying" && s.phase !== "paused" && (s.paused || Rules.holding(s))) teller.stop();
@@ -61,6 +61,8 @@ Item {
     if (watch) watching = true;
     if (!able) { shell.say("June has no radio yet; her daemon is older than this window"); watching = false; return; }
     if (mine) { if (s.paused) press(); return; }
+    // What the sound last went to may be from long ago.
+    output = "";
     carry(Rules.tune(s));
     silentHere.restart();
   }
@@ -74,7 +76,7 @@ Item {
   function replay(id) { carry(Rules.replay(s, id, Date.now())); }
   function off() { watching = false; carry(Rules.off(s, Date.now())); }
   /** The user speaks or writes to June: it waits for them to ask for it again, and her chat is up. */
-  function give() { if (mine) carry(Rules.pause(s, true, Date.now(), "talk")); chat(); }
+  function give() { if (wanted) carry(Rules.give(s, Date.now())); chat(); }
   Timer {
     id: silentHere
     interval: 8000
@@ -109,6 +111,12 @@ Item {
     }
   }
   Connections { target: radio.shell; function onSubmitted() { radio.give(); } }
+  // Words begun to June are the user turning to her, before they are sent.
+  readonly property bool writes: shell.draft.trim() !== ""
+  onWritesChanged: if (writes) give()
+  // A voice being tried in the settings has the helper to itself.
+  readonly property bool tries: shell.juneVoice.busy === "trying" || shell.juneVoice.playing
+  onTriesChanged: hold("sample", tries)
   readonly property string hears: shell.ear.stage
   onHearsChanged: if (hears === "opening" || hears === "recording") give()
 

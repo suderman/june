@@ -12,9 +12,11 @@ import { user } from "./user.ts";
 /** One line of a story: June's, or the clanker's own report. */
 export type Said = { who: "june" | "clanker"; text: string };
 
-/** TEXT as it may be said, or "" when it looks like it holds a secret: June's own rules, with hashes and markup out. */
+/** The household's own affairs, which turn up in any project's titles and reports. */
+const HOUSEHOLD = /\b(blood pressure|heart rate|sleep score|body weight|calories?|medications?|prescriptions?|diagnos(is|ed)|therap(y|ist)|pregnan\w+|divorce|salary|payslips?|paycheques?|paychecks?|mortgage|overdrawn|overdraft|chequing|savings account|credit card|net worth|tax (returns?|slips?|owing)|bank (balance|account|statement)s?)\b|\b(my|your|their|his|her) weight\b|\bweigh(s|ed)? (in|about|\d)|\d ?(kg|kilos?|lbs?|pounds|dollars|bucks)\b|[$€£] ?\d/i;
+/** TEXT as it may be said, or "" when it looks like it holds a secret or is the household's own business: June's own rules, with hashes and markup out. */
 export function sayable(text: string): string {
-	return spoken(text.replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
+	return HOUSEHOLD.test(text) ? "" : spoken(text.replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
 }
 /** TEXT up to the last whole clause that fits. */
 export function short(text: string, most = 230): string {
@@ -85,7 +87,10 @@ export function numbers(text: string): Set<number> {
 	return out;
 }
 // Words that claim something happened. They may be said only when the card says them too.
-const CLAIMS = "pass fail fix broke crash finish complete ship deploy install approv reject merg publish push delet releas cancel".split(" ");
+const CLAIMS = "pass fail fix broke crash finish complete ship deploy install approv reject merg publish push delet releas cancel solv resolv repair sort succe".split(" ");
+/** Ways to say it is over, or why it was so, that need those very words on the card. */
+const OVER = /\b(it|that|everything|all) works\b|\bworks (now|again|fine|perfectly|well)\b|\b(is|are|goes|gone|went|now|it's|they're) live\b|\b(it's|that's|all|is) done\b|\bturns out\b|\bcauses? (was|is)\b/;
+const DENIED = /\b(no|not|nothing|never|none|nobody|without|cannot)\b|n't\b/;
 /** Why June may not say TEXT about CARD, or "" if she may. NAMES are every clanker's. */
 export function unsupported(text: string, card: Card, names: readonly string[], most = 340): string {
 	if (text.length <= 5 || text.length > most) return "length";
@@ -99,8 +104,20 @@ export function unsupported(text: string, card: Card, names: readonly string[], 
 	// Some clankers are named after ordinary words, so only a capital makes one a name.
 	const word = (name: string, flags = "") => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[^\p{L}\p{N} ]/gu, "\\$&")}(?![\\p{L}\\p{N}])`, `u${flags}`);
 	for (const name of names) if (word(name).test(text) && !word(name, "i").test(known)) return `name ${name}`;
-	const said = text.toLowerCase().match(/[a-z]+/g) ?? [];
-	for (const stem of CLAIMS) if (said.some((w) => w.startsWith(stem)) && !lower.includes(stem)) return `claim ${stem}`;
+	// A title says what is to be done, which is not that it was.
+	const title = card.title.toLowerCase(), told = [...card.facts, card.report ?? "", settled].join(". ").toLowerCase();
+	const said = text.toLowerCase().match(/[a-z]+/g) ?? [], sentences = told.split(/[.!?;]\s*/);
+	for (const stem of CLAIMS) {
+		const words = said.filter((w) => w.startsWith(stem));
+		if (words.length === 0) continue;
+		const where = sentences.filter((s) => new RegExp(`\\b${stem}`).test(s));
+		if (where.length === 0 && !(title.includes(stem) && words.every((w) => !w.endsWith("ed") && w !== "broke" && w !== "broken"))) return `claim ${stem}`;
+		if (where.length > 0 && where.every((s) => DENIED.test(s)) && !DENIED.test(text.toLowerCase())) return `claim ${stem}`;
+	}
+	const over = OVER.exec(text.toLowerCase())?.[0];
+	if (over && !told.includes(over) && !(settled && over.endsWith("done"))) return "claim over";
+	// A capital within a sentence is a name, of someone or something the card does not know of.
+	for (const [, name] of text.matchAll(/(?<=[\p{L}\p{N},'’] )(\p{Lu}[\p{L}\p{N}]*)/gu)) if (!/^(I|OK|TV|June)$/.test(name!) && !lower.includes(name!.toLowerCase())) return "name unknown";
 	return /https?:|[\\/{}<>[\]*_=`#|~]/.test(text) ? "markup" : "";
 }
 
@@ -156,7 +173,7 @@ export class Writer {
 	async write(raw: Card, signal?: AbortSignal): Promise<{ card: Card; lines: Said[] }> {
 		const report = raw.report === undefined ? undefined : sayable(raw.report);
 		const { report: _, ...rest } = raw;
-		const card: Card = { ...rest, title: sayable(raw.title), facts: raw.facts.map(sayable).filter((f) => f !== ""), ...(report ? { report } : {}) };
+		const card: Card = { ...rest, title: short(sayable(raw.title), 140), facts: raw.facts.map((f) => short(sayable(f), 200)).filter((f) => f !== ""), ...(report ? { report } : {}) };
 		// A question still counts when its words may not be said.
 		if ((raw.title !== "" && card.title === "") || (raw.report && !report && raw.kind !== "question")) { this.#log?.info("radio_kept_back", { kind: raw.kind }); return { card, lines: [] }; }
 		if (card.facts.length === 0 && !card.report) return { card, lines: [] };

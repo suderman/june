@@ -5,7 +5,7 @@ import * as rules from "../../desktop/radio.mjs";
 const steps = {
 	tick: rules.tick, tune: (s) => rules.tune(s), off: rules.off, linked: (s) => rules.linked(s), ended: rules.ended, pass: rules.pass,
 	unsaid: (s, now, ms) => rules.unsaid(s, ms), dropped: (s, now, why) => rules.dropped(s, why, now), hold: (s, now, why, on) => rules.hold(s, why, on, now),
-	pause: (s, now, why) => rules.pause(s, true, now, why), press: rules.press, skip: rules.skip, back: rules.back, replay: (s, now, id) => rules.replay(s, id, now),
+	pause: (s, now, why) => rules.pause(s, true, now, why), give: rules.give, press: rules.press, skip: rules.skip, back: rules.back, replay: (s, now, id) => rules.replay(s, id, now),
 	/** Today's first story again; DATE is today's, and MIDNIGHT when it began. */
 	first: (s, now, midnight) => { const i = s.heard.find((l) => (l.at ?? 0) >= midnight); return i ? rules.replay(s, i.id, now) : Object.assign({}, s, { todo: [] }); },
 };

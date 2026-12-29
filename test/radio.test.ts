@@ -38,7 +38,8 @@ test("only work of the projects is on the air", () => {
 	assert.equal(onAir(task("a", { file: "finance/finance.org" })), false);
 	assert.equal(onAir(task("a", { file: "projects/finance/finance.org" })), false, "nor when they are kept as a project");
 	assert.equal(onAir(task("a", { file: "projects/health/notes.org" })), false);
-	assert.equal(onAir(task("a", { file: "projects/finance-page/finance-page.org" })), true);
+	assert.equal(onAir(task("a", { file: "projects/family-christmas-gifts/family-christmas-gifts.org" })), false);
+	assert.equal(onAir(task("a", { file: "projects/taxi-app/taxi-app.org" })), true);
 	assert.equal(onAir(task("a", { tags: ["Private"] })), false);
 	assert.equal(onAir(task("a", { protected: true })), false);
 	const { agent: _, ...nobodys } = task("a");
@@ -64,9 +65,13 @@ test("a move on the board is news, once and of the right kind", () => {
 	assert.equal(asks(NOW - 60 * MINUTE).report, undefined, "but not with what it last said of something else");
 	assert.equal(changed(undefined, job("DONE"), NOW), undefined);
 	assert.equal(changed(job("WORK"), job("WORK"), NOW), undefined);
-	const steps = (n: number): Job => ({ ...job("WORK"), boxes: [0, 1, 2].map((i) => ({ done: i < n, words: `step ${i}` })) });
+	const steps = (n: number): Job => { const { unread: _, ...read } = job("WORK"); return { ...read, boxes: [0, 1, 2].map((i) => ({ done: i < n, words: `step ${i}` })) }; };
 	assert.deepEqual(changed(steps(1), steps(2), NOW)?.facts, ["Just ticked off: step 1", "That makes two of three steps done."]);
 	assert.equal(changed(steps(2), steps(1), NOW), undefined, "a step taken back is no news");
+	assert.equal(changed(job("WORK"), steps(2), NOW), undefined, "nor are those done before its list could be read");
+	const again = [job("LOOK", { asked: "[1]" }), job("WORK", { asked: "[1]" }), job("LOOK", { asked: "[1]" }), job("LOOK", { asked: "[2]" })];
+	assert.equal(changed(again[1], again[2]!, NOW + 1)!.key, changed(undefined, again[0]!, NOW)!.key, "a question put back after a turn is the same one");
+	assert.notEqual(changed(again[1], again[3]!, NOW)!.key, changed(undefined, again[0]!, NOW)!.key);
 	assert.equal(jobOf(task("gate", { agent: "claude" }), CREW).who, undefined, "a harness is nobody's name");
 	assert.equal(jobOf(task("gate", { sessions: ["herdr:kit/codex:abc@t1"] }), CREW).harness, "codex");
 });
@@ -89,6 +94,16 @@ test("what a model says must be on the card", () => {
 	assert.equal(why("It crashed on the way in, poor thing."), "claim crash");
 	assert.equal(why("All finished, that one."), "", "its state says so");
 	assert.equal(why("All finished, that one.", cardOf({ state: "WORK", report: "It turns.", facts: [] })), "claim finish");
+	const busy = cardOf({ kind: "visit", state: "WORK", title: "Fix the gate and deploy it", facts: ["Two of five steps are done."], report: undefined as never });
+	assert.equal(why("Moss is fixing the gate, and it looks like a long one.", busy), "");
+	assert.equal(why("Moss has fixed the gate, lovely.", busy), "claim fix", "a title says what is to be done, not that it was");
+	assert.equal(why("It works perfectly now, that gate.", busy), "claim over");
+	assert.equal(why("The gate is live for everyone.", busy), "claim over");
+	assert.equal(why("Turns out it was the cold all along.", busy), "claim over");
+	assert.equal(why("It's solved, two of five steps in.", busy), "claim solv");
+	assert.equal(why("So it's deployed, then. Nice.", cardOf({ report: "Nothing was deployed." })), "claim deploy");
+	assert.equal(why("Not deployed yet, then. Fair enough.", cardOf({ report: "Nothing was deployed." })), "");
+	assert.equal(why("And doesn't that please Robin no end."), "name unknown");
 	assert.equal(why("Nearly half of it is rust."), "number half");
 	assert.equal(why("See https://example.com now"), "markup");
 	assert.equal(why("Hm."), "length");
@@ -102,6 +117,16 @@ test("a report that looks like it holds a secret is never told, with models or w
 	assert.deepEqual(asked, []);
 	assert.equal(sayable("Fixed in 0a1b2c3d4e, see [[https://x.example/y][the page]]"), "Fixed in that commit, see the page");
 	assert.equal(sayable("One\u202e two\u0007 three"), "One two three");
+});
+
+test("the household's own business is never told, whatever project it is in", async () => {
+	for (const text of ["Your weight is down to 91 kg.", "The blood pressure chart is up.", "The chequing account is short.", "It comes to $412.", "Paid 40 dollars for it."]) assert.equal(sayable(text), "", text);
+	for (const text of ["The font weight is lighter.", "It took 40 minutes.", "The account page is done."]) assert.equal(sayable(text), text);
+	const writer = new Writer({ names: () => ["Moss"] });
+	assert.deepEqual((await writer.write(cardOf({ report: "The mortgage page is ready." }))).lines, []);
+	const long = await writer.write(cardOf({ kind: "visit", report: undefined as never, title: "Mend the gate ".repeat(40), facts: ["Compare every hinge against the list ".repeat(30)] }));
+	assert.ok(long.lines.length > 0 && long.lines.every((l) => l.text.length < 460), "nor is a whole paragraph of a checklist");
+	assert.ok(long.card.title.length <= 141 && long.card.facts.every((f) => f.length <= 201));
 });
 
 test("the lead-in is written without the report, and what fails the check falls back to set phrases", async () => {
@@ -175,7 +200,7 @@ function station(dir: string, tasks: Task[], options: { ask?: Ask; pages?: Recor
 		const at = () => replies.at(-1)!;
 		return {
 			replies, at, close: () => session.close(),
-			do: (action: "get" | "on" | "at" | "skip" | "pause" | "resume" | "off", more: { item?: string; cut?: boolean } = {}) => session.handle({ op: "radio", requestId: `q${++n}`, action, ...more }),
+			do: (action: "get" | "on" | "at" | "skip" | "pause" | "resume" | "off", more: { item?: string; cut?: boolean; back?: boolean } = {}) => session.handle({ op: "radio", requestId: `q${++n}`, action, ...more }),
 			ready: (many = 1) => until(() => (at()?.next?.length ?? 0) >= many),
 			/** Say the next line. */
 			say(cut = false) { const line = at().next![0]!; session.handle({ op: "radio", requestId: `q${++n}`, action: "at", item: line.id, cut }); return line; },
@@ -302,14 +327,71 @@ test("another device takes the programme over where it is, and a lost one finds 
 	const now = phone.say(), next = phone.at().next!.map((i) => i.id);
 	phone.close();
 	const back = s.join("phone");
-	back.do("on", { item: now.id });
+	back.do("on", { item: now.id, back: true });
 	assert.deepEqual(back.at().next!.slice(0, next.length).map((i) => i.id), next, "nothing begins again");
 	assert.equal(back.at().items.at(-1)!.id, now.id);
 	// A line that began while the network was away.
 	back.close();
 	const later = s.join("phone");
-	later.do("on", { item: next[0]! });
+	later.do("on", { item: next[0]!, back: true });
 	assert.equal(later.at().at, next[0]);
+});
+
+test("a device that comes back goes on only with what is still its own", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [told("gate"), task("door")]);
+	const desk = s.join("desk"), phone = s.join("phone");
+	phone.do("on"); desk.do("get");
+	await phone.ready(3);
+	phone.say(); phone.close();
+	desk.do("on");
+	const later = s.join("phone");
+	later.do("on", { back: true });
+	assert.deepEqual([later.at().mine, later.at().on, desk.at().mine], [false, true, true], "it was moved meanwhile");
+	desk.do("off");
+	later.do("on", { back: true });
+	assert.deepEqual([later.at().on, later.at().mine], [false, false], "or turned off");
+	later.do("on");
+	assert.equal(later.at().mine, true, "asked for afresh it comes on");
+	await later.ready(1);
+	later.say(); later.do("pause");
+	s.radio.stop();
+	// The daemon was restarted.
+	const next = station(tmp.dir, [told("shed"), task("door")]), other = next.join("desk"), mine = next.join("phone");
+	other.do("on", { back: true });
+	assert.equal(other.at().on, false);
+	mine.do("on", { back: true });
+	assert.deepEqual([mine.at().mine, mine.at().paused], [true, true], "as it was left");
+	mine.do("resume");
+	await mine.ready(1);
+	assert.ok(mine.at().next!.every((i) => i.radio.kind !== "opening"), "without another opening");
+	next.radio.stop();
+	const last = station(tmp.dir, [told("shed")]), much = last.join("phone");
+	last.pass(20 * MINUTE);
+	much.do("on", { back: true });
+	assert.equal(much.at().on, false, "but not long after");
+});
+
+test("after a long pause nothing stale is told, and an open question still is", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [task("door"), told("gate"), told("shed")]), me = s.join("desk");
+	me.do("on");
+	await until(() => new Set(me.at()?.next?.map((i) => i.radio.story)).size >= 2);
+	const line = me.say(), rest = me.at().next!.filter((i) => i.radio.story === line.radio.story).map((i) => i.id);
+	await s.move(task("door", { state: "LOOK", asked: "[1]" }), told("gate"), told("shed"));
+	await until(() => me.at().next!.some((i) => i.radio.kind === "question"));
+	me.do("pause");
+	const old = me.at().next!.map((i) => i.id);
+	s.pass(2 * MINUTE); me.do("resume");
+	assert.deepEqual(me.at().next!.slice(0, old.length).map((i) => i.id), old, "a short one changes nothing");
+	me.do("pause");
+	s.pass(5 * 60 * MINUTE); me.do("resume");
+	await until(() => me.at().next!.some((i) => i.radio.kind === "question"));
+	const now = me.at().next!;
+	assert.deepEqual(now.filter((i) => old.includes(i.id)).map((i) => i.id), rest);
+	assert.equal(now.filter((i) => i.radio.kind === "bridge").length, 1);
+	assert.equal(now.filter((i) => i.radio.kind === "question" && i.radio.cut).length, 1);
+	s.radio.off();
 });
 
 test("whatever is pressed and whatever moves, each line is said once and no story is torn", async (t) => {
@@ -369,14 +451,40 @@ test("a radio line is said when asked for, and gives way to a reply on Automatic
 	assert.equal(out.at(-1)!.text, "Reply 5");
 	const ticket = out.at(-1)!.ticket;
 	say("r2");
-	assert.deepEqual([out.at(-1)!.state, out.at(-1)!.said], ["ack", []], "nor does it cut her off");
+	// The listener let go of her voice as it asked, so she is heard from the beginning, under the new request.
+	assert.deepEqual(out.slice(3).map((o) => [o.state, o.generation]), [["ack", "s"], ["loading", "s"], ["text", "s"]]);
+	assert.deepEqual([out.at(-3)!.said, out.at(-1)!.text, out.at(-1)!.ticket === ticket], [[], "Reply 5", false], "nor does it cut her off");
+	const now = out.at(-1)!.ticket;
 	out.length = 0;
-	me.control({ op: "speech", requestId: "e", mode: "ended", ticket: ticket! });
+	me.control({ op: "speech", requestId: "e", mode: "ended", ticket: now! });
 	assert.deepEqual(out.map((o) => o.state), ["idle", "ack"]);
+	// What nobody here can say, or may be said by nobody, takes nothing from the radio.
+	say("r2");
+	out.length = 0;
+	me.observe(put({ kind: "assistant", id: "6", text: "The password is swordfish.", answers: "app", streaming: false }));
+	assert.equal(out.length, 0);
 	// A fresh view forgets the chat's lines, not the programme's.
 	me.observe({ type: "view", reset: true, items: [], earlier: false, state: { running: false, queued: 0, background: 0, compacting: false, expression: "", model: "" } });
 	say("r2");
 	assert.equal(out.at(-1)!.text, "Two.");
+});
+
+test("June's own note of it stands still until the user writes to her", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [told("gate"), task("door")]), me = s.join("desk");
+	const [note] = s.radio.extension(() => true, () => "alex").sections!, says = () => note!.render({ conversationId: "root" } as never, BG as never) as Promise<string | undefined>;
+	assert.equal(await says(), undefined);
+	me.do("on"); await me.ready(3);
+	const first = me.say();
+	assert.equal(await says(), undefined, "a run under way is told nothing new");
+	s.radio.asked();
+	const was = await says();
+	assert.ok(was!.includes(first.text));
+	const second = me.say();
+	assert.equal(await says(), was);
+	s.radio.asked();
+	assert.ok((await says())!.includes(second.text));
+	s.radio.off();
 });
 
 test("the daemon carries the programme apart from the chat, and June's chat knows what was heard", async (t) => {

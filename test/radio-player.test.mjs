@@ -149,12 +149,34 @@ test("a lost connection holds it, and the same line goes on after", () => {
 	let s = Radio.hold(onAir(item(1, 1), item(2, 1)), "link", true, 10);
 	assert.deepEqual([did(s), Radio.reason(s)], [["stop"], "Waiting for June's connection"]);
 	s = Radio.linked(s);
-	assert.deepEqual(did(s), ["on r1"]);
+	assert.deepEqual([did(s), s.todo[0].send.back], [["on r1", "resume"], true], "it asks whether it is still its own");
 	assert.deepEqual(did(Radio.linked(Radio.start())), ["get"]);
 	assert.deepEqual(did(Radio.linked(Radio.pause(onAir(item(1, 1), item(2, 1)), true))), ["on r1", "pause"]);
+	const asked = Radio.linked(Radio.tune(Radio.start()));
+	assert.deepEqual([did(asked), asked.todo[0].send.back], [["on"], undefined], "one not got yet is asked for by the user still");
+	const lost = Radio.take(s, { type: "radio", requestId: "q", on: true, mine: false, paused: false, device: "desk", items: [], next: [] }, 5000);
+	assert.deepEqual([lost.wanted, did(lost), Radio.reason(lost)], [false, [], "On desk"], "another device has it by now");
 	s = Radio.take(s, { ...next(item(2, 1)), reset: true, items: [item(1, 1)] }, 5000);
 	assert.deepEqual([did(s), s.line.id], [["say r1"], "r1"]);
 	assert.deepEqual(did(Radio.off(s, 6000)), ["off", "stop"]);
+});
+
+test("turning to June pauses it, and gives up one that has not come on", () => {
+	const s = Radio.give(onAir(item(1, 1), item(2, 1)), 10);
+	assert.deepEqual([did(s), Radio.reason(s)], [["pause", "pause"], "Paused while you talk"]);
+	const asked = Radio.tune(Radio.start());
+	assert.equal(Radio.reason(asked), "Tuning in");
+	assert.deepEqual([did(Radio.give(asked, 10)), Radio.give(asked, 10).wanted], [["off"], false]);
+	assert.deepEqual(did(Radio.give(Radio.start(), 10)), []);
+});
+
+test("June's own words are named before another app's sound, and a voice being tried holds it", () => {
+	let s = Radio.hold(Radio.hold(onAir(item(1, 1)), "focus", true, 10), "june", true, 10);
+	assert.equal(Radio.reason(s), "June has the floor");
+	s = Radio.hold(s, "june", false, 20);
+	assert.equal(Radio.reason(s), "Another app has the sound");
+	s = Radio.hold(Radio.hold(s, "sample", true, 25), "focus", false, 30);
+	assert.deepEqual([Radio.reason(s), did(Radio.tick(s, 9000))], ["A voice is being tried", []]);
 });
 
 test("what is on is told in words, with the work it is about", () => {

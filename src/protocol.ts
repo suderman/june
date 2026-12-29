@@ -64,7 +64,7 @@ export type Request =
 	 * and ITEM is the line under way here when the connection was lost. The listener says when each line begins with `at`,
 	 * CUT when that broke into the one before, and may `skip` the story, `pause`, `resume` and turn it `off`.
 	 */
-	| { op: "radio"; requestId: string; action: "get" | "on" | "at" | "skip" | "pause" | "resume" | "off"; item?: string; cut?: boolean }
+	| { op: "radio"; requestId: string; action: "get" | "on" | "at" | "skip" | "pause" | "resume" | "off"; item?: string; cut?: boolean; back?: boolean }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
 	| { op: "attach"; requestId: string; detail?: boolean; client?: string }

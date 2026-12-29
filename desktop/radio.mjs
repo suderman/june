@@ -7,7 +7,7 @@
 //   { stop }         be silent
 //   { pause } { resume }   hold the sound where it is, and go on
 //   { send }         a request for the daemon
-//   { wake }         call `tick` this many ms from now
+//   { wake }         call `tick` this many ms from now, and in place of an earlier one; without it that one stands
 //
 // `phase` is what the line in hand does: "" with none, "saying", "held" to be said from its beginning once nothing holds it,
 // "paused" within its sound, or "over".
@@ -79,10 +79,12 @@ export const tick = (s, now) => run(step(s), now);
 /** Hear it here, from where it is. */
 export const tune = (s) => step(s, { wanted: true, paused: false, why: "", holds: Object.assign({}, s.holds, { link: false }), todo: [{ send: { action: "on" } }] });
 export const off = (s, now) => run(step(s, { on: false, mine: false, wanted: false, paused: false, why: "", next: [], todo: [{ send: { action: "off" } }] }), now);
-/** The connection is back: one that was heard here goes on, and otherwise it asks how the programme stands. */
-export const linked = (s) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, todo: !s.wanted ? [{ send: { action: "get" } }]
-	// June has it on by that, so one that was paused is paused again.
-	: [{ send: Object.assign({ action: "on" }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }].concat(s.paused ? [{ send: { action: "pause" } }] : []) });
+/**
+ * The connection is back. One that was heard here goes on if it is still this device's (`back`): meanwhile it may have been
+ * moved to another or turned off, which only the daemon knows. One asked for and not yet got is asked for again.
+ */
+export const linked = (s) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, todo: !s.wanted ? [{ send: { action: "get" } }] : !s.mine ? [{ send: { action: "on" } }]
+	: [{ send: Object.assign({ action: "on", back: true }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }, { send: { action: s.paused ? "pause" : "resume" } }] });
 
 /** The line in hand was heard to its end. */
 export function ended(s, now) {
@@ -108,7 +110,7 @@ export function dropped(s, why, now) {
 	const held = step(s, { phase: "held", until: now + SETTLE });
 	return why && !s.paused ? Object.assign(held, { paused: true, why, todo: [{ send: { action: "pause" } }] }) : run(held, now);
 }
-/** WHY keeps the programme from being heard for now ("june" speaks, no "link"), or no longer does. */
+/** WHY keeps the programme from being heard for now ("june" speaks, no "link", a voice being tried is a "sample"), or no longer does. */
 export function hold(s, why, on, now) {
 	if (Boolean(s.holds[why]) === on) return step(s);
 	const next = step(s, { holds: Object.assign({}, s.holds, { [why]: on }) });
@@ -120,6 +122,8 @@ export function pause(s, on, now, why) {
 	if (!s.on || !s.mine || s.paused === on) return step(s);
 	return run(step(s, { paused: on, why: on ? why || "" : "", until: on ? s.until : 0, todo: [{ send: { action: on ? "pause" : "resume" } }] }), now);
 }
+/** The user turns to June: it waits until they ask for it again, and one that has not come on yet is given up. */
+export const give = (s, now) => (s.wanted && !s.mine ? off(s, now) : pause(s, true, now, "talk"));
 export const press = (s, now) => pause(s, !s.paused, now);
 const silent = (s) => (sounding(s) ? add(s, { stop: true }) : s);
 /** On to the next story; from one said again, back to the programme. */
@@ -204,10 +208,13 @@ export function stands(s) {
 }
 /** Why it is not heard, in words for the user; "" when it is, or they paused it themselves. */
 export function reason(s) {
+	if (s.wanted && !s.mine) return "Tuning in";
 	if (s.on && !s.mine) return `On ${s.device || "another device"}`;
 	if (s.on && s.mine && s.paused) return { voice: "The voice here stopped working", output: "The sound went somewhere else", talk: "Paused while you talk", focus: "Another app has the sound" }[s.why] || "";
 	if (s.on && s.mine && s.holds.link) return "Waiting for June's connection";
 	if (s.on && s.mine && s.holds.voice) return "Waiting for the voice here";
-	if (s.on && s.mine && s.holds.focus) return "Another app has the sound";
-	return s.on && s.mine && s.holds.june ? "June has the floor" : "";
+	// June's own words take the sound from it as another app's would.
+	if (s.on && s.mine && s.holds.june) return "June has the floor";
+	if (s.on && s.mine && s.holds.sample) return "A voice is being tried";
+	return s.on && s.mine && s.holds.focus ? "Another app has the sound" : "";
 }

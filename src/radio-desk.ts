@@ -29,7 +29,7 @@ export type Card = {
 /** One line of a task's checklist. */
 export type Box = { done: boolean; words: string };
 /** A task as the radio sees it. */
-export type Job = { key: string; state: string; title: string; clanker?: string; who?: string; /** What it runs in, for its art and voice. */ harness?: string; report?: { text: string; at: number }; boxes: Box[] };
+export type Job = { key: string; state: string; title: string; clanker?: string; who?: string; /** What it runs in, for its art and voice. */ harness?: string; report?: { text: string; at: number }; boxes: Box[]; /** Its checklist could not be read yet. */ unread?: true; /** When its question was asked. */ asked?: string };
 
 const URGENCY: Partial<Record<CardKind, number>> = { question: 3, finish: 2, start: 1, tick: 1, opening: 1 };
 export const urgency = (card: Card) => URGENCY[card.kind] ?? 0;
@@ -62,7 +62,7 @@ export function oclock(now: number): string {
 }
 
 /** Projects about the household's own affairs, wherever they are kept. */
-const PERSONAL = /(^|\/)(finances?|money|tax(es)?|health|medical|legal|family|journal|diary)(\/|\.org$)/i;
+const PERSONAL = /(^|[/_-])(finances?|money|tax(es)?|bank(ing)?|budget|mortgage|insurance|health|medical|doctors?|legal|estate|family|kids|school|gifts?|birthdays?|christmas|journal|diary)(?=[/_.-])/i;
 /** Work that may be named aloud: a project's, never the household's or anything marked private. */
 const open = (task: Task) => areaOf(task.file) === "projects" && !PERSONAL.test(task.file) && task.protected !== true && !task.tags.some((t) => t.toLowerCase() === "private");
 /** The work a worker is on, or has reported. */
@@ -72,7 +72,7 @@ export function boxesOf(text: string): Box[] {
 	const list = /^\*+ Checklist[ \t]*\n([\s\S]*?)(?=^\*+ |$(?![\s\S]))/m.exec(text)?.[1] ?? "";
 	return [...list.matchAll(/^- \[([ Xx-])\] (.+)$/gm)].map(([, mark, words]) => ({ done: /x/i.test(mark!), words: words! }));
 }
-export function jobOf(task: Task, names: ReadonlyMap<string, string>, boxes: Box[] = []): Job {
+export function jobOf(task: Task, names: ReadonlyMap<string, string>, boxes?: Box[]): Job {
 	const clanker = task.agent !== undefined && names.has(task.agent) ? task.agent : undefined;
 	const harness = /^(?:herdr:)?[\w-]+\/(\w+):/.exec(task.sessions.at(-1) ?? "")?.[1];
 	return {
@@ -83,7 +83,9 @@ export function jobOf(task: Task, names: ReadonlyMap<string, string>, boxes: Box
 		...(clanker ? { clanker, who: names.get(clanker)! } : {}),
 		...(task.headline?.at !== undefined ? { report: { text: task.headline.text, at: task.headline.at } } : {}),
 		...(harness ? { harness } : {}),
-		boxes,
+		...(task.asked !== undefined ? { asked: task.asked } : {}),
+		boxes: boxes ?? [],
+		...(boxes === undefined ? { unread: true as const } : {}),
 	};
 }
 
@@ -104,11 +106,11 @@ export function changed(old: Job | undefined, job: Job, now: number): Card | und
 		if (job.state === "ASK") {
 			// What it says of itself is the question only if it came with it.
 			const asks = job.report && now - job.report.at < 10 * 60_000 ? { report: job.report.text } : {};
-			return { ...card(job, "question", `ask:${job.key}:${now}`, now, ["It has a question for you."]), ...asks };
+			return { ...card(job, "question", `ask:${job.key}:${job.asked ?? now}`, now, ["It has a question for you."]), ...asks };
 		}
 		if (job.state === "LOOK" || (job.state === "DONE" && old)) return finish(job, "finish", now);
 		if (job.state === "WORK") return card(job, "start", `start:${job.key}:${now}`, now, [old && !["AUTO", "TODO"].includes(old.state) ? "Work on this is under way again." : "Work on this has just started."]);
-	} else if (job.state === "WORK" && ticked(job) > ticked(old)) {
+	} else if (job.state === "WORK" && !old.unread && ticked(job) > ticked(old)) {
 		const before = new Set(old.boxes.filter((b) => b.done).map((b) => b.words));
 		const fresh = job.boxes.filter((b) => b.done && !before.has(b.words)).at(-1);
 		return card(job, "tick", `tick:${job.key}:${ticked(job)}`, now, [
@@ -181,7 +183,9 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[] }> = {
 		look({ agenda }) {
 			const today = agenda.days.find((d) => d.date === agenda.today)?.entries ?? [];
 			const left = [...new Set(today.filter((e) => e.type === "scheduled" || e.type === "deadline").map((e) => e.task))].map((k) => agenda.tasks[k]).filter((t): t is Task => t !== undefined && t.state === "TODO" && open(t));
-			return left.length === 0 ? [] : [`${cap(count(left.length, "thing is", "things are"))} on the plan for today.`, `One of them: ${left[0]!.title}.`];
+			// What nobody but the user has had is counted, and not named.
+			const named = left.find(onAir);
+			return left.length === 0 ? [] : [`${cap(count(left.length, "thing is", "things are"))} on the plan for today.`, ...(named ? [`One of them: ${named.title}.`] : [])];
 		},
 	},
 	tally: {
@@ -199,13 +203,15 @@ export class Desk {
 	readonly news = new Map<string, Card>();
 	readonly told: Map<string, number>;
 	#quiet = 0;
-	constructor(told: Iterable<[string, number]> = []) { this.told = new Map(told); }
+	/** Whether the programme has had its opening, as one that goes on after a break. */
+	#opened: boolean;
+	constructor(told: Iterable<[string, number]> = [], opened = false) { this.told = new Map(told); this.#opened = opened; }
 
 	scan(jobs: readonly Job[], now: number): void {
 		const next = new Map(jobs.map((j) => [j.key, j]));
 		if (this.jobs === undefined) {
 			const busy = jobs.filter((j) => j.state === "WORK");
-			this.news.set("opening", {
+			if (!this.#opened) this.news.set("opening", {
 				key: "opening", kind: "opening", title: "", at: now,
 				facts: [`It is ${oclock(now)}.`, cap(`${count(busy.length, "job")} on the go.`), ...busy.slice(0, 2).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}.`)],
 			});
@@ -253,6 +259,8 @@ export class Desk {
 		for (const [key, at] of this.told) if (now - at > 4 * DAY) this.told.delete(key);
 	}
 	untell(key: string): void { this.told.delete(key); }
+	/** CARD was let go before it was heard. A question is news again until it is answered; the rest comes round by itself. */
+	again(card: Card): void { if (card.kind === "question" && card.task !== undefined && this.jobs?.get(card.task)?.state === "ASK") this.news.set(card.task, card); }
 	/** How long to rest after a story, in ms: brisk after news, longer as a lull goes on. */
 	gap(): number { return [1500, 2500, 4000, 6000, 8000, 10_000][Math.min(this.#quiet, 5)]!; }
 }
