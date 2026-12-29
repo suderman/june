@@ -19,6 +19,8 @@ Item {
   // its words, not as a page of code.
   readonly property bool note: open && what.note === true
   readonly property bool open: what !== null
+  // A picture not sent yet is here whole, with no address a browser could open.
+  readonly property bool unsent: open && String(what.url ?? "").startsWith("data:")
   readonly property string kind: open ? (what.kind ?? "picture") : ""
   // A PDF's pages: how many (-1 while asking), and the one shown, from 1.
   property int pages: -1
@@ -108,7 +110,7 @@ Item {
     case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
     case "previewFit": fit(); return true;
     case "previewCopy": if (kind === "artifact" && what.text) copyText(what.text); return true;
-    case "previewExternal": if (kind !== "artifact" && what?.url) { const url = what.url; close(); external(url); } return true;
+    case "previewExternal": if (kind !== "artifact" && !unsent && what?.url) { const url = what.url; close(); external(url); } return true;
     }
     return false;
   }
@@ -344,7 +346,7 @@ Item {
     Button { objectName: "previous"; label: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
     Button { objectName: "next"; label: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
-    Button { objectName: "external"; label: "open in browser"; visible: preview.kind !== "artifact" && preview.kind !== "evidence"; onClicked: preview.external(preview.what.url) }
+    Button { objectName: "external"; label: "open in browser"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "✕"; onClicked: preview.close() }
   }
 

@@ -2,7 +2,8 @@
 // `send(text, followUp)` returns whether the words went (or were dropped as empty); the balloon clears only then.
 // Pictures and files ride along (attach.mjs): Ctrl+V or Shift+Insert attaches a screenshot or copied files, else pastes
 // words; + (or Ctrl+O in the words; Shift+Tab there reaches the +, which Return or Space opens) picks
-// files; what is attached shows above the words, each removed with a click. As a task's reply (`memo`), Ctrl+C copies.
+// files; what is attached shows above the words: a picture opens in PREVIEW, and its ✕, or a file, is removed with a
+// click. As a task's reply (`memo`), Ctrl+C copies.
 import QtQuick
 import QtQuick.Controls
 import QtQml.Models
@@ -32,6 +33,13 @@ Rectangle {
   // `fallback` to paste words when it holds no picture or file), and pick files.
   property var attachments: []
   property var unattach: (index) => {}
+  // The window's Preview.qml, or anything with its open, show, close, next and previous: a picture about to be sent opens in it (Jon, 2026-12-28).
+  property var preview: null
+  function lookAt(index) {
+    const pictures = attachments.filter(a => a.kind === "picture"), at = pictures.indexOf(attachments[index]);
+    const set = pictures.map(a => ({ kind: "picture", name: a.name, url: "data:" + a.mimeType + ";base64," + a.data }));
+    if (preview && at >= 0) preview.show(Object.assign({ set: set, at: at }, set[at]));
+  }
   property var paste: (fallback) => fallback()
   property var pick: () => {}
   // Tab and Esc in the text box: both drop from Insert to Normal mode.
@@ -195,7 +203,24 @@ Rectangle {
         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
         text: "✕"; font.pixelSize: 13; color: Theme.noteLine
       }
-      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: composer.unattach(index) }
+      // The picture itself opens; the rest of the chip, and all of a file's, takes it off.
+      MouseArea {
+        objectName: "composerLook" + index
+        visible: composer.preview !== null && modelData.kind === "picture"
+        width: 40; height: parent.height
+        cursorShape: Qt.PointingHandCursor
+        Accessible.role: Accessible.Button; Accessible.name: "Preview " + modelData.name
+        Accessible.onPressAction: composer.lookAt(index)
+        onClicked: composer.lookAt(index)
+      }
+      MouseArea {
+        objectName: "composerDrop" + index
+        anchors { fill: parent; leftMargin: composer.preview !== null && modelData.kind === "picture" ? 40 : 0 }
+        cursorShape: Qt.PointingHandCursor
+        Accessible.role: Accessible.Button; Accessible.name: "Remove " + modelData.name
+        Accessible.onPressAction: composer.unattach(index)
+        onClicked: composer.unattach(index)
+      }
     }
   }
 
@@ -344,6 +369,14 @@ Rectangle {
       onTextChanged: if (composer.setDraft && text !== composer.draft) composer.setDraft(text)
       onActiveFocusChanged: if (activeFocus && composer.normalMode) composer.enteredInsert()
       Keys.onPressed: event => {
+        // A picture is open over the words: the keys are its own, and nothing is typed or sent under it.
+        if (composer.preview?.open) {
+          if (event.key === Qt.Key_Escape) composer.preview.close();
+          else if (event.key === Qt.Key_Right || event.key === Qt.Key_PageDown) composer.preview.next();
+          else if (event.key === Qt.Key_Left || event.key === Qt.Key_PageUp) composer.preview.previous();
+          event.accepted = true;
+          return;
+        }
         if (event.key === Qt.Key_Tab && composer.tabAction) { composer.tabAction(); event.accepted = true; return; }
         // Shift+Tab: Backtab, or Tab with Shift as some seats send it.
         if ((event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) && plus.visible) { plus.forceActiveFocus(); event.accepted = true; return; }

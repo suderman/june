@@ -2935,6 +2935,7 @@ Item {
         placeholder: (page.toSession ? (page.listener.working ? "queue a reply to " : "reply to ") + page.listener.who : page.resumes ? (page.asked !== null ? "answer " : "reply to ") + page.answer.who : "write a note") + (Theme.consoleStyle ? "" : "…")
         attachments: page.replyFiles
         unattach: index => { if (page.attach && page.detail) page.attach.remove(page.detail.key ?? "", index); }
+        preview: mediaPreview
         paste: fallback => { if (page.attach && page.detail) page.attach.paste(page.detail.key ?? "", fallback); else fallback(); }
         pick: () => replyPicker.open()
         imageDirs: page.threads?.screenshotDirs ?? []

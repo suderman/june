@@ -807,6 +807,7 @@ FloatingWindow {
       setDraft: text => win.shell.draft = text
       attachments: win.shell.outbox
       unattach: index => win.shell.unattach(index)
+      preview: preview
       paste: fallback => win.shell.pasteInto(fallback)
       pick: () => windowPicker.open()
       tabAction: () => {}

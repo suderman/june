@@ -31,6 +31,8 @@ PanelWindow {
   property var history: []
   property var stop: () => {}
   property var attachments: []
+  // Her bar is too small to show a picture in: the full strip opens with it.
+  property var preview: null
   property var unattach: (index) => {}
   property var paste: (fallback) => fallback()
   property var pick: () => {}
@@ -315,6 +317,7 @@ PanelWindow {
         setDraft: win.setDraft
         attachments: win.attachments
         unattach: win.unattach
+        preview: win.preview
         paste: win.paste
         pick: win.pick
         tabAction: () => win.openStrip()

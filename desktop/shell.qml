@@ -1294,6 +1294,10 @@ ShellRoot {
     setDraft: text => root.draft = text
     attachments: root.outbox
     unattach: index => root.unattach(index)
+    preview: QtObject {
+      readonly property bool open: false
+      function show(item) { root.show(false); preview.show(item); }
+    }
     paste: fallback => root.pasteInto(fallback)
     onOpenStrip: root.show(false)
     onOpenStripNormal: root.show(true)
@@ -2884,6 +2888,7 @@ ShellRoot {
         setDraft: text => root.draft = text
         attachments: root.outbox
         unattach: index => root.unattach(index)
+        preview: preview
         paste: fallback => root.pasteInto(fallback)
         pick: () => filePicker.open()
         tabAction: () => root.toMini()
