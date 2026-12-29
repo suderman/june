@@ -1346,7 +1346,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             Deck(
                 if (reader.atFoot && past == null) "live" else if (tape.way != 0) (if (tape.way < 0) "back" else "on") else if (band && scene?.optString("on") == "playing") "play" else "pause",
                 (if (holding) tape.clock(scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) else null) ?: at?.optString("at").orEmpty().ifEmpty { scene?.optString("time").orEmpty() },
-                airs = airs, mine = Workshop.now.mine, again = Workshop.now.again, held = Workshop.now.paused, turns = Workshop.able && past == null,
+                airs = airs, mine = Workshop.now.mine, again = airs && Workshop.now.again, held = airs && Workshop.now.paused, turns = Workshop.able && past == null,
                 before = (if (airs) Workshop.now.any else if (reader.atFoot) scene != null else if (holding) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
                 waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (holding || airs) stage.share else 0f }, p = palette, modifier = mod,
                 talking = if (airs) (if (Workshop.now.mine) (if (Workshop.now.paused) "paused" else "playing") else "") else if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, if (past == null) channels(context) { moments = null } else emptyList(), { moments = null }) { m -> pick(m) } } }, act = { press(it) },

@@ -782,7 +782,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     }
 
     /** Lower it for another app's moment, or no longer. */
-    internal fun lower(on: Boolean) { track?.setVolume(if (on) 0.3f else 1f) }
+    internal fun lower(on: Boolean) { low = on; track?.setVolume(if (on) 0.3f else 1f) }
+    private var low = false
 
     /** Its voice as the living comic asks for it (Telling.kt). */
     internal val teller = object : Teller {
@@ -840,6 +841,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setTransferMode(AudioTrack.MODE_STREAM).build()
         track = player
+        if (programme && low) player.setVolume(0.3f)
         check(player.setPreferredDevice(device))
         player.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener {
             if (track === player && state != "paused" && player.routedDevice?.id != id) cancel()

@@ -43,7 +43,7 @@ internal fun channels(context: Context, done: () -> Unit): List<Tuned> {
         one("June, live", "Your chat with her", !airs, !airs) { Workshop.chat() },
         one("Workshop Radio", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On $away, to follow along" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
         if (now.on && !now.mine) one("Listen here", "It moves from $away") { Workshop.start(context, watch = true) } else null,
-        if (now.mine) one("Turn the radio off", "What was said stays in its list") { Workshop.off() } else null,
+        if (now.wanted) one("Turn the radio off", "What was said stays in its list") { Workshop.off() } else null,
     )
 }
 
@@ -66,7 +66,7 @@ internal fun ChannelRow(one: Tuned, palette: Style.Palette) = Row(
 @Composable
 internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modifier = Modifier) {
     val now = Workshop.now
-    if (!now.on || shows && Workshop.watching) return
+    if (!now.on && !now.wanted || shows && Workshop.watching && now.on) return
     val context = androidx.compose.ui.platform.LocalContext.current
     val line = now.reason.ifEmpty { when (now.state) { "paused" -> "Paused"; "wait" -> "The next story is on its way"; else -> now.who.ifEmpty { "June" } } }
     val shape = RoundedCornerShape(6.dp)
@@ -76,7 +76,8 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
             Text(now.title.ifEmpty { "Workshop Radio" }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(line, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (now.mine) {
+        if (now.wanted && !now.mine) DeckKey("stop", "Turn the radio off", 44.dp, palette) { Workshop.off() }
+        else if (now.mine) {
             DeckKey(if (now.paused) "play" else "pause", if (now.paused) "Go on with the radio" else "Pause the radio", 44.dp, palette, tone = palette.keyTone(if (now.paused) "WORK" else "HOLD")) { Workshop.press() }
             DeckKey("on", "The next story", 44.dp, palette) { Workshop.skip() }
             DeckKey("stop", "Turn the radio off", 44.dp, palette) { Workshop.off() }

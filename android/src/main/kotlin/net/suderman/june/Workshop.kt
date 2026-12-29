@@ -1,11 +1,13 @@
 package net.suderman.june
 
+import android.app.AlarmManager
 import android.content.Context
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -83,9 +85,15 @@ internal object Workshop : Lines {
     private var link: Link? = null
     private var focus: AudioFocusRequest? = null
     private var awake: PowerManager.WakeLock? = null
+    /** Where it was last heard, which a lost connection does not forget. */
+    private var route: Route? = null
     private val waking = Runnable { step("tick") }
     private val reading = Runnable { step("ended") }
-    private val forgotten = Runnable { off() }
+    /** By the system's clock, which goes on while the phone sleeps. */
+    private val forgotten = AlarmManager.OnAlarmListener { waits = false; off() }
+    private var waits = false
+    /** The lock lets go by itself if this ever stops renewing it. */
+    private val stay = object : Runnable { override fun run() { awake?.acquire(10 * 60_000L); main.postDelayed(this, 5 * 60_000L) } }
     private val again = Runnable { wire?.open() }
 
     // ---- What the user does ----
@@ -118,18 +126,19 @@ internal object Workshop : Lines {
     /** The user speaks or writes to June: it waits until it is asked for again, and her chat is up. */
     fun give() {
         watching = false
-        if (now.mine && !now.paused) step("pause", "talk")
+        if (now.wanted || starting) step("give")
     }
 
     // ---- What happens around it ----
 
-    /** A screen of June's came to her daemon, which has the radio or does not. Without a connection of its own the phone hears by that how things stand. */
+    /** A screen of June's came to her daemon, which has the radio or does not. */
     fun linked(context: Context, link: Link, able: Boolean) {
         this.able = able
         this.link = link
         this.context = context.applicationContext
-        if (able && wire == null) link.radio("get")
     }
+    /** LINK may be asked now. Without a connection of its own the phone hears by it how things stand. */
+    fun ready(link: Link) { if (able && wire == null && link === this.link) link.radio("get") }
     fun unlinked(link: Link) { if (this.link === link) this.link = null }
     /** What LINK heard of it: how it goes on another device. */
     fun told(link: Link, reply: JSONObject) {
@@ -162,9 +171,11 @@ internal object Workshop : Lines {
     private fun open() {
         val context = context!!
         speech = Speech(context, send = { request, id -> wire?.send(request, id) == true }, programme = true).also {
-            it.onRoute = { was, next ->
-                // Headphones came off: never on into the room.
+            it.onRoute = { _, next ->
+                // Headphones came off, now or while June could not be reached: never on into the room.
+                val was = route
                 if (was != null && !was.speaker && (next == null || next.speaker)) step("pause", "output")
+                route = next
             }
         }
         wire = Wire(context, ::hear, ::lost, { say(context, "June does not answer this phone"); off(); shut() }).also { it.open() }
@@ -207,7 +218,9 @@ internal object Workshop : Lines {
     /** Nobody hears it here any more. */
     private fun shut() {
         starting = false
-        main.removeCallbacks(again); main.removeCallbacks(waking); main.removeCallbacks(reading); main.removeCallbacks(forgotten)
+        main.removeCallbacks(again); main.removeCallbacks(waking); main.removeCallbacks(reading)
+        forget(false)
+        route = null
         quiet()
         speech?.apply { onRoute = null; stage(null, false); reset() }
         speech = null
@@ -224,7 +237,6 @@ internal object Workshop : Lines {
     private fun carry(view: JSONObject) {
         now = OnAir(view)
         view.optJSONArray("heard")?.let { heard = it }
-        main.removeCallbacks(waking)
         if (now.phase != "saying") main.removeCallbacks(reading)
         claim(now.mine && !now.paused)
         val todo = view.getJSONArray("todo")
@@ -234,19 +246,28 @@ internal object Workshop : Lines {
                 t.has("stop") -> quiet()
                 t.has("pause") -> if (speech?.state == "audio") speech?.hold() else speech?.go("")
                 t.has("resume") -> if (beat.isEmpty()) tell(now.line, listOf(now.line)) else if (speech?.state == "paused") speech?.hold() else speech?.go(beat)
-                t.has("send") -> wire?.send(t.getJSONObject("send").put("op", "radio"), "radio-${UUID.randomUUID()}")
+                // Before June has greeted this phone nothing may be sent; `linked` asks for what is wanted then.
+                t.has("send") -> if (linked) wire?.send(t.getJSONObject("send").put("op", "radio"), "radio-${UUID.randomUUID()}")
                 t.has("say") -> tell(t.getString("say"), t.getJSONArray("lines").let { l -> List(l.length()) { l.getString(it) } })
                 t.has("read") -> main.postDelayed(reading, t.getLong("read"))
-                t.has("wake") -> main.postDelayed(waking, maxOf(1L, t.getLong("wake")))
+                t.has("wake") -> { main.removeCallbacks(waking); main.postDelayed(waking, maxOf(1L, t.getLong("wake"))) }
             }
         }
         // Nothing asked for waits longer than June lets it.
         if (now.phase != "saying" && now.phase != "paused" && (now.paused || now.held)) quiet()
         if (speech == null) return
         if (!now.wanted) { if (!starting) shut(); return }
-        main.removeCallbacks(forgotten)
-        if (now.paused) main.postDelayed(forgotten, FORGOTTEN)
+        forget(now.paused || !now.mine)
         Airing.show()
+    }
+
+    /** Paused, or never got, it is given up after a while from when that began. */
+    private fun forget(on: Boolean) {
+        if (on == waits) return
+        val alarms = (context ?: return).getSystemService(AlarmManager::class.java)
+        waits = on
+        if (on) alarms.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + FORGOTTEN, "june:radio", forgotten, main)
+        else alarms.cancel(forgotten)
     }
 
     /** The sound is the programme's as a whole, between two lines as well, and so is the phone awake. */
@@ -256,24 +277,31 @@ internal object Workshop : Lines {
         if (awake == null) awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:radio").apply { setReferenceCounted(false) }
         if (!wanted) {
             focus?.let { focus = null; manager.abandonAudioFocusRequest(it) }
+            main.removeCallbacks(stay)
             if (awake?.isHeld == true) awake?.release()
             return
         }
-        awake?.acquire(10 * 60_000L)
-        if (focus != null) return
+        if (awake?.isHeld != true) { main.removeCallbacks(stay); stay.run() }
+        // While June speaks here the sound is hers: asking for it would cut her off. `floor` tells when she is done.
+        if (focus != null || Speech.taken) return
         lateinit var mine: AudioFocusRequest
         mine = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener({ change ->
                 if (focus === mine) when (change) {
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> speech?.lower(true)
                     AudioManager.AUDIOFOCUS_GAIN -> { speech?.lower(false); step("hold", JSONArray(listOf("focus", false))) }
-                    // A call or a direction to turn: it is back after. June's own words are no other app's (`floor`).
-                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (!Speech.taken) step("hold", JSONArray(listOf("focus", true)))
-                    else -> { focus = null; step("hold", JSONArray(listOf("focus", false))); step("pause", "focus") }
+                    // A call, a direction to turn, or June's own words: it is back after. Android says so once, whoever takes the
+                    // sound after that, so a call that comes while June speaks is known by this alone.
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> step("hold", JSONArray(listOf("focus", true)))
+                    // Another app plays now. Paused first, or it would be asked for again and that app stopped in its turn.
+                    else -> { step("pause", "focus"); step("hold", JSONArray(listOf("focus", false))) }
                 }
             }, main).build()
-        if (manager.requestAudioFocus(mine) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = mine
-        else step("pause", "focus")
+        if (manager.requestAudioFocus(mine) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            focus = mine
+            // Being given it is not told as getting it back, which it may have waited for when it was let go.
+            step("hold", JSONArray(listOf("focus", false)))
+        } else step("pause", "focus")
     }
 
     // ---- Its voice ----

@@ -1248,6 +1248,7 @@ class Link(private val context: Context) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
                                 links++
+                                Workshop.ready(this@Link)
                                 voice.linked()
                                 terminalOnLink?.let { (target, asked) -> terminalOnLink = null; openTerminal(target, asked) }
                                 if (editorOnLink) {

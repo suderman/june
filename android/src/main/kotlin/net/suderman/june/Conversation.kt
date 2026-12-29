@@ -1041,7 +1041,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             ComposeBar(
                 // Cleared with the draft, not a frame after it: the page may turn from the bar in between.
                 value = if (field.text == Outbox.draft) field else androidx.compose.ui.text.input.TextFieldValue(Outbox.draft, androidx.compose.ui.text.TextRange(Outbox.draft.length)),
-                onValueChange = { if (!Outbox.echo(it.text)) { field = it; Outbox.draft = it.text } },
+                onValueChange = { if (!Outbox.echo(it.text)) {
+                    // Words begun to her are the user turning to her: the radio waits (Workshop.kt).
+                    if (Outbox.draft.isBlank() && it.text.isNotBlank()) Workshop.give()
+                    field = it; Outbox.draft = it.text
+                } },
                 placeholder = if (showing != null) "about this screen..." else if (Flags.list.size > 1) "answer all ${Flags.list.size}..." else if (Flags.list.isNotEmpty()) "answer ${Flags.list[0].name.replace("Me", "it")}..." else "to june...",
                 palette = palette,
                 canSend = canSend,
@@ -1239,7 +1243,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             },
                     ) {
                         // Workshop Radio while it is only heard (Workshop.kt), over the words to send.
-                        if (chatWeight > 0.001f && Workshop.now.on) Box(
+                        if (chatWeight > 0.001f && (Workshop.now.on || Workshop.now.wanted)) Box(
                             Modifier.fillMaxWidth().clipToBounds()
                                 .layout { measurable, constraints ->
                                     val placeable = measurable.measure(constraints)
