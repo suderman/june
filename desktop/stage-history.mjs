@@ -6,10 +6,16 @@ import { harnessName } from "./clankers.mjs";
 import { parse } from "./flags.mjs";
 
 // The faces worth a panel of their own among the words: she reacted, rather than answered.
-const REACTIONS = ["confused", "delighted", "exasperated", "laughing", "skeptical", "surprised"];
+const REACTIONS = ["bashful", "cheering", "confused", "delighted", "exasperated", "indignant", "laughing", "pout", "skeptical", "smug", "surprised"];
 const REACTION_LETTERS = 160;
-// Between two such panels there are at least this many lines, so they stay something to steer by.
+// Between two panels there are at least this many lines, so they stay something to steer by.
 const REACTION_GAP = 6;
+// Her big faces are rare, so a short dry line gets one too, though never as soon after another: most of what she says stays words.
+const QUIP_LETTERS = 120;
+const QUIP_GAP = 12;
+/** Whether TEXT, said with the face EXPRESSION, gets a panel when the last one was SINCE lines ago. */
+const panelled = (expression, text, since) => !text.includes("\n") && (REACTIONS.includes(expression) ? text.length <= REACTION_LETTERS && since >= REACTION_GAP
+	: expression === "wry" && text.length <= QUIP_LETTERS && since >= QUIP_GAP);
 
 /** The items of DAY, whole, with the live view's over its end: the daemon's view holds only its newest entries. */
 export function joined(dayItems, viewItems) {
@@ -29,7 +35,7 @@ export function joined(dayItems, viewItems) {
  */
 export function beatsOf(days, { attached = "", today = "", now = Date.now(), pose = () => "" } = {}) {
 	const out = [];
-	let still = -REACTION_GAP;
+	let still = -QUIP_GAP;
 	for (const { date, items } of days) {
 		const first = items.find((item) => typeof item.at === "number");
 		let at = first ? first.at : now;
@@ -70,7 +76,7 @@ export function beatsOf(days, { attached = "", today = "", now = Date.now(), pos
 					if (n === 0 && shown.length > 0) { beat.files = shown; shown = []; }
 					// Which of her pictures her words bring up, and when (slides.mjs).
 					if (parts.length === 1 && item.slides) beat.slides = item.slides;
-					if (parts.length === 1 && !beat.files && !item.streaming && REACTIONS.includes(item.expression) && part.text.length <= REACTION_LETTERS && !part.text.includes("\n") && out.length - still >= REACTION_GAP) { beat.still = true; still = out.length; }
+					if (parts.length === 1 && !beat.files && !item.streaming && panelled(item.expression, part.text, out.length - still)) { beat.still = true; still = out.length; }
 					add(beat);
 				});
 			}
