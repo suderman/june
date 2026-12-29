@@ -106,7 +106,7 @@ export function createTeamExtension(options: TeamOptions): Extension {
 
 	const statusTool = defineTool({
 		name: "clankers_status",
-		description: `Inspect live status of your team of clankers and hosts: who is idle or busy (with current task and terminal link, and how many of the tasks it may work at once it is working), host reachability and CPU/memory load, provider quota and expiring resets, XP/level, current-model vs all-time stats, recent runs (with run IDs for clanker_rate_run), and each clanker's MEMORY.org. Call this before choosing a clanker or answering ${user()} about team status.`,
+		description: `Inspect live status of your team of clankers and hosts: who is idle or busy (with current task and terminal link, and how many of the tasks it may work at once it is working), host reachability and CPU/memory load, provider quota and expiring resets, XP/level, current-model vs all-time stats, recent runs (with run IDs for clanker_rate_run), and each clanker's MEMORY.org. The team overview also lists others: agent sessions that are no clanker's, usually ones ${user()} started. Call this before choosing a clanker or answering ${user()} about team status.`,
 		parameters: obj({
 			clanker: opt(str({ description: "Optional clanker slug or name for full directives, full MEMORY.org lessons, and up to 10 recent runs" })),
 			includeMemory: opt(bool({ description: "Include every clanker's full MEMORY.org lessons in the team overview (default false; always true when clanker is specified)" })),
@@ -232,13 +232,19 @@ export function createTeamExtension(options: TeamOptions): Extension {
 				battery: "account" in battery ? { ...battery, expiring: isBatteryExpiring(battery) } : battery,
 			}));
 
+			// Sessions of nobody on the team, such as one the user started: "is Claude busy?" may well mean these.
+			const others = hostResults.flatMap((r) => r.workers ?? []).filter((w) => !w.rosterAgent || !clankerSlugs.includes(w.rosterAgent)).map((w) => ({
+				host: w.host, terminal: w.terminal, agent: w.agent, status: w.status, cwd: w.cwd,
+				...(w.title ? { title: w.title } : {}), ...(w.task ? { taskId: w.task } : {}),
+			}));
+
 			return {
 				output: [{
 					type: "text",
 					text: JSON.stringify({
 						hosts: hostResults.map((r) => r.info),
 						clankers,
-						...(single ? {} : { harnesses }),
+						...(single ? {} : { others, harnesses }),
 					}, null, 1),
 				}],
 			};

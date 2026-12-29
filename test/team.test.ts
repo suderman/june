@@ -255,7 +255,8 @@ test("team tools inspect live standing, start clankers, coach memory, and rate r
 	recordRunStart(tmp.paths.database, { run: "run-now", taskId: "id:live", taskTitle: "Active job", agent: "cid", harness: "claude", host: "cog", model: "claude-opus-5-5", startedAt: now - 60_000 });
 
 	const live: Record<string, any[]> = {
-		kit: [],
+		// One the user started, on nobody's behalf.
+		kit: [{ address: "t13", state: "live", agent: "claude", cwd: "/home/jon/org/projects/june", status: { state: "working" }, labels: {} }],
 		cog: [{
 			address: "cog/t2",
 			state: "live",
@@ -335,6 +336,8 @@ test("team tools inspect live standing, start clankers, coach memory, and rate r
 	const cidRow = overview.clankers.find((c: any) => c.slug === "cid");
 	assert.equal(cidRow.status, "busy (working)");
 	assert.equal(cidRow.workingOn.taskTitle, "Active job");
+	assert.deepEqual(overview.others.map((o: any) => [o.host, o.terminal, o.agent, o.status]), [["kit", "t13", "claude", "working"]], "a session that is no clanker's is told of too");
+	assert.equal(paxDetail.others, undefined);
 	const paxRow = overview.clankers.find((c: any) => c.slug === "pax");
 	assert.equal(paxRow.status, "idle");
 	assert.equal(paxRow.battery.expiring, true, "35% resetting in 3h is marked expiring");
