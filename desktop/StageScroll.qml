@@ -395,7 +395,8 @@ FocusScope {
     effected = name;
     clicks.item?.effect(name, speaking ? 0.5 : 1);
   }
-  onSlideChanged: if (slide >= 0) effect("slide", true)
+  // `slide` alone is an animation's id in this file.
+  onSlideChanged: if (talk.slide >= 0) effect("slide", true)
   function step(by) { const to = by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, by); if (to >= 0) landOn(to); else if (by === 1) newest(); }
   /** Bring June up on her sheet, or fold it down to its keys; what is playing plays on. */
   function fold() {
