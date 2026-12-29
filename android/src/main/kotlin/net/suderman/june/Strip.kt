@@ -191,6 +191,14 @@ class Avatar internal constructor(private val context: Context, private val tick
         runCatching { fetch(url.removePrefix(DAEMON))?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()?.asImageBitmap()
     }
 
+    /** A sheet of June moving between two poses. Each is named for what is in it, so the copy kept is good at once. */
+    internal suspend fun sheet(url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        val file = url.removePrefix(DAEMON)
+        val at = disk?.let { java.io.File(it, file) }?.takeIf { it.exists() && ticket != null && ReadCache.valid(ticket) }
+        // In the graphics card's own memory, so the first drawing of it is not late.
+        runCatching { (at?.readBytes() ?: fetch(file))?.let { BitmapFactory.decodeByteArray(it, 0, it.size, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }) } }.getOrNull()?.asImageBitmap()
+    }
+
     /** As WHOLE, but the copy kept is good at once, without asking the daemon: for the clankers a page draws as it opens. */
     internal suspend fun kept(file: String): ImageBitmap? = withContext(Dispatchers.IO) {
         val at = disk?.let { java.io.File(it, file) }?.takeIf { it.exists() && ticket != null && ReadCache.valid(ticket) } ?: return@withContext null

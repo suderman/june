@@ -166,6 +166,7 @@ Item {
       resting: !comic.showing
       lingers: comic.tells
       poses: comic.cast
+      moves: comic.shell.cels.moves ?? ({}); sheets: comic.shell.celsBase + "moves/"
       marksArt: comic.marksArt
       scenery: comic.shell.scenery
       clankers: comic.shell.scenery.clankers ?? null

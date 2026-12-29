@@ -565,12 +565,13 @@ ShellRoot {
     terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
   }
   // The living comic in the comic's place (LivingComic.qml): off until this device turns it on in its settings; kept
-  // across restarts. The cels made for some of June's poses are read from a folder beside the setting, where there are any.
+  // across restarts. June's moving drawings (cels/cels.json: her eyes and mouths, and the way between her poses) and the
+  // chime are in the avatar set her pictures come from.
   property bool livingComic: false
   readonly property bool livingShown: livingComic && !Theme.consoleStyle
   readonly property string livingFolder: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/living-comic/"
-  readonly property string livingBell: "file://" + livingFolder + "chime.wav"
-  readonly property string celsBase: "file://" + livingFolder
+  readonly property string livingBell: celsBase !== "" ? celsBase + "chime.wav" : ""
+  property string celsBase: ""
   property var cels: ({})
   FileView {
     id: livingPrefs
@@ -580,9 +581,12 @@ ShellRoot {
   }
   FileView {
     __printErrors: false
-    path: root.livingFolder + "cels.json"
-    onLoaded: { try { root.cels = JSON.parse(text()) ?? ({}); } catch (e) {} }
+    path: root.artDirs.length > 0 ? root.artDirs[0] + "/cels/cels.json" : ""
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.addCels("file://" + root.artDirs[0] + "/cels/", text())
   }
+  function addCels(base, text) { try { const read = JSON.parse(text); celsBase = base; cels = read ?? ({}); } catch (e) { console.warn("june desktop: no usable moving drawings at", base); } }
   function setLivingComic(on) {
     livingComic = on;
     keepLiving();
@@ -975,6 +979,10 @@ ShellRoot {
     };
     request.open("GET", base + "manifest.json");
     request.send();
+    const moving = new XMLHttpRequest();
+    moving.onreadystatechange = () => { if (moving.readyState === XMLHttpRequest.DONE && moving.status === 200) addCels(base + "cels/", moving.responseText); };
+    moving.open("GET", base + "cels/cels.json");
+    moving.send();
   }
 
   function addArt(order, base, text) {

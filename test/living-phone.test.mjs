@@ -81,6 +81,19 @@ test("her drawings come with their cels, and files with where the daemon serves 
 	assert.deepEqual(comic.read(comic.open(), said, HOW).rows["1"].files.map((f) => f.path), ["1/0", "1/1"]);
 });
 
+test("the drawings between two of her poses are asked for by name, for the shot she is in or the one she is cut to", () => {
+	const comic = living(() => art);
+	const [from, to] = art.poses.map((p) => p.id), size = (id) => { const p = art.poses.find((pose) => pose.id === id); return [p.width, p.height]; };
+	const ask = { from: to, to: from, jump: false, height: 500, now: { faceY: 200, face: 100 }, next: { faceY: 200, face: 100 } };
+	comic.setCels(CELS);
+	assert.equal(comic.way(ask), null);
+	comic.setCels({ ...CELS, moves: { [from]: { [to]: { file: "one.webp", size: [10, 12], columns: 4, frames: 10, face: [5, 3, 2], down: 2, of: [...size(from), ...size(to)] } } } });
+	assert.equal(comic.way(ask), null, "drawn only as far as two faces below hers");
+	const way = comic.way({ ...ask, next: { faceY: 200, face: 160 } });
+	assert.deepEqual([way.there, way.legs.length, way.legs[0].url, way.legs[0].back], [true, 1, "daemon:cels/moves/one.webp", true]);
+	assert.equal(comic.way({ ...ask, now: { faceY: 200, face: 160 } }).there, false);
+});
+
 test("with a voice, news is said in the present, waits for a reader elsewhere, and is not news when it was there before", () => {
 	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: true };
 	const said = [user("1", "Rain?", at(9, 0)), june("2", "None until four.", at(9, 0))];

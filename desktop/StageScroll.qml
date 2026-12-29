@@ -27,6 +27,9 @@ FocusScope {
   property string pictures: ""
   property real heardAfter: 0
   required property var poses
+  // The drawings between them (moves.mjs), and where their sheets are.
+  property var moves: ({})
+  property string sheets: ""
   property var marksArt: ({})
   property var scenery: ({ rooms: [], plates: [], props: [] })
   property var clankers: null
@@ -790,6 +793,7 @@ FocusScope {
     voice: talk.voice
     mouths: talk.mouths
     poses: talk.poses
+    moves: talk.moves; sheets: talk.sheets
     marksArt: talk.marksArt
     scenery: talk.scenery
     clankers: talk.clankers

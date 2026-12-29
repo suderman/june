@@ -1,0 +1,21 @@
+* Lessons for the drawings between two poses
+** Status
+Works. The =inbetween= pipeline (Wan 2.2 14B image to video, first and last frame, four steps) draws June moving from one finished pose to another in about 30 s on kit, and keeps her likeness, clothes and line art. The first 47 movements from =idle-attentive= on 2026-12-29 needed one second try.
+
+** Put both poses in one frame first
+Give both stills the same canvas and the same face height, with her face centre in the same place, on flat grey (150,160,168). The stage keeps her face still, so the movement must too. Cut the canvas at the shorter pose's foot: asked to invent legs, the model draws a different figure. About 176 px of face height is enough for a drawing that is up for 40 ms.
+
+** Say what she does, not what she looks like
+One short sentence of action ("She lifts the mug to her lips") gives better hands and props than a description of the last pose. Props slide in from below the frame, which reads well.
+
+** Fit the colours from the two ends
+The model lightens and greys her. Its first and last frames are the same drawings as the two stills, so fit a small colour change from each pair and blend the two along the movement. Give each colour an equal say, or skin loses to a blanket.
+
+** Clean the rim
+ToonOut leaves the grey mixed into hair edges. Take the grey out by its alpha, then hold the outer six pixels to no brighter than what is just inside them.
+
+** Cut to the still
+Half dissolving the last drawing into the finished still doubles her eyes and mouth. A clean cut looks like animation.
+
+** What fails
+Hands raised past the top of the frame come back detached (=idle-party-hat-front=, seed 1). Try another seed. Speckle is worse on a light ground than a dark one, so look at both.

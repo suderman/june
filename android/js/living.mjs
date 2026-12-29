@@ -10,6 +10,7 @@ import * as floor from "../../desktop/floor.mjs";
 import * as history from "../../desktop/stage-history.mjs";
 import * as light from "../../desktop/light.mjs";
 import * as marks from "../../desktop/marks.mjs";
+import * as moves from "../../desktop/moves.mjs";
 import * as scenery from "../../desktop/scenery.mjs";
 import * as stage from "../../desktop/stage.mjs";
 import * as direct from "../../desktop/direct.mjs";
@@ -250,6 +251,17 @@ export function living(art) {
 			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet, what.where); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
 			return { name, steps: steps.map((step, i) => Object.assign({}, step, { cues: sounds.ofStep(name, i, step.mark), answer: Boolean(direct.POKES[name]), asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot, quiet) })) };
+		},
+		/**
+		 * Her drawings from pose FROM to pose TO (moves.mjs), or null for a blink instead. On a stage HEIGHT tall she is shown as in NOW
+		 * and will be as in NEXT: `there` when NEXT is cut to as she sets off, else it is once she is there.
+		 */
+		way({ from, to, jump, height, now, next }) {
+			const legs = moves.route(cels.moves, poses(), from, to, jump === true);
+			if (legs === null) return null;
+			const there = moves.reaches(legs, next, height);
+			if (!there && !moves.reaches(legs, now, height)) return null;
+			return { there, legs: legs.map((l) => ({ url: `${CELS}moves/${l.spec.file}`, size: l.spec.size, columns: l.spec.columns, frames: l.spec.frames, face: l.spec.face, back: l.back, each: l.each })) };
 		},
 		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
 		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },

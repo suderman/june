@@ -12,6 +12,7 @@ import "clankers.mjs" as Clankers
 import "light.mjs" as Light
 import "scenery.mjs" as Scenery
 import "sounds.mjs" as Sounds
+import "moves.mjs" as Moves
 
 Item {
   id: stage
@@ -19,6 +20,9 @@ Item {
   required property var voice
   required property var mouths
   required property var poses
+  // The drawings between her poses, by the two they join, and where their sheets are (moves.mjs).
+  property var moves: ({})
+  property string sheets: ""
   property var marksArt: ({})
   property var scenery: ({ rooms: [], plates: [], props: [] })
   property var clankers: null
@@ -89,6 +93,9 @@ Item {
   property real burstFrom: -10
   property string pending: ""
   property bool acting: false
+  // Her way to the pending pose by its own drawings: { legs, jump, by, at, there }. `at` is when she set off, -1 until they
+  // are loaded, and `by` when she stops waiting for them. `there` when the pose and its shot are already the new one's.
+  property var going: null
 
   // ---- The camera ----
   // The shot she is in (direct.mjs frame), the one to cut to with her next drawing, and when the last cut was.
@@ -112,7 +119,7 @@ Item {
     const name = Direct.reactionOf(poses, minded, Math.random());
     if (name === "") return;
     minded = minded.concat([name]).slice(-3);
-    if (thrown) { stopGag(); pending = ""; lids = []; }
+    if (thrown) { stopGag(); drop(); }
     routine(name); stepAt = time + 0.25;
   }
   // Her wordless reaction: a routine's own, dots while she thinks, or what she feels as she begins to speak.
@@ -182,6 +189,7 @@ Item {
     if (next === "" || Direct.stepsOf(next).length === 0) { gagAt = time + 60; return; }
     if (Direct.GAGS[next] || Direct.FIDGETS[next]) done = done.concat([next]).slice(-Direct.REMEMBERED);
     for (const s of Direct.stepsOf(next)) figure.hold(s.pose);
+    ready(pose, Direct.stepsOf(next)[0]);
     gag = next; step = -1; stepAt = time;
   }
   // A poke at her while she idles: she wakes, or minds it more each time.
@@ -198,7 +206,7 @@ Item {
     pokedAt = time;
     if (!asleep) pokes++;
     if (name === "") { hop.v = -4; return; }
-    stopGag(); pending = ""; lids = [];
+    stopGag(); drop();
     routine(name); direct();
   }
   function pokeClanker(which, atX, atY) {
@@ -236,9 +244,10 @@ Item {
     const off = { left: [-1, 0], right: [1, 0], below: [0, 1] };
     if (now.from) { slideX.x = off[now.from][0]; slideY.x = off[now.from][1]; slideX.v = 0; slideY.v = 0; }
     slideX.to = now.to ? off[now.to][0] : 0; slideY.to = now.to ? off[now.to][1] : 0;
-    if (now.cut === "blink" && pose !== now.pose) turn(now.pose);
+    ready(now.pose, steps[step + 1]);
+    if (pose !== now.pose && !now.from && !now.hidden && (now.cut === "blink" || way(now.pose, now.cut === "snap") !== null)) turn(now.pose, now.cut === "snap");
     else {
-      if (pose !== now.pose) { pose = now.pose; lids = []; }
+      if (pose !== now.pose) { drop(); pose = now.pose; }
       cutTo(now.shot);
       if (now.cut === "snap" && !now.from) { tall.x = 0.05; hop.v = -4; hair.v = 7; }
     }
@@ -260,7 +269,11 @@ Item {
     felt = act && b.who === "june" && !b.mark ? Marks.signOf(poses[wants]?.expression ?? "") : ""; feltFrom = time;
     if (full && felt !== "" && Sounds.ofMark(felt) !== "") sounded(Sounds.ofMark(felt), true);
     if (how === "cut") settle(wants);
-    else if (how === "jolt") {
+    else if (how === "jolt" && way(wants, true) !== null) {
+      spoken = null; marksShown = false;
+      turn(wants, true);
+      push.x = 0.05; hair.v = 6; burstFrom = time;
+    } else if (how === "jolt") {
       settle(wants);
       marksShown = false;
       tall.x = 0.055; hop.v = -5; push.x = 0.05; hair.v = 9;
@@ -268,12 +281,13 @@ Item {
       markBeat.restart();
     } else {
       // Eyes close on the old drawing and open on the new one, so the change of drawing falls behind the blink.
-      pending = wants; spoken = null; marksShown = false;
-      lids = [["half", time + 0.05], ["shut", time + 0.13], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]];
+      spoken = null; marksShown = false;
+      turn(wants);
     }
     if (act && full && crew !== null && crew !== wasCrew) { flight.x = 1; flight.v = 0; landed = false; }
     if (act && b.who === "user" && full) nod.v = 0.5;
     if (!act || motion === "still") return 60;
+    if (going !== null) return Math.max(b.who === "clanker" ? 620 : 380, Moves.lasts(going.legs) * 1000 - 60);
     return b.who === "clanker" ? 620 : how === "cut" ? 160 : how === "jolt" ? 260 : wants !== Stage.LISTENING && !poses[wants].mouth ? 900 : 380;
   }
   /** What she stands in after a line that asked for `wants`. */
@@ -301,11 +315,49 @@ Item {
   // Unheard, her mouth goes with each subtitle.
   readonly property string words: subtitle ? subtitle.words : ""
   onWordsChanged: if (words !== "" && subtitle.lit < 0 && beat !== null && beat.who === "june" && full) { murmur = Stage.murmur(words); murmurFrom = time + 0.1; }
-  function turn(to) { pending = to; lids = [["half", time + 0.05], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]]; }
+  function turn(to, jump) {
+    // Already on her way there.
+    if (going !== null && (pending || pose) === to) return;
+    drop();
+    pending = to;
+    const legs = way(to, jump === true);
+    if (legs === null) blink(); else { figure.carry(legs); going = { legs: legs, jump: jump === true, by: time + 0.7, at: -1, there: false }; }
+  }
+  /** Eyes close on the old drawing and open on the new one, so the change of drawing falls behind the blink. */
+  function blink() { lids = [["half", time + 0.05], ["swap", time + 0.13], ["shut", time + 0.2], ["half", time + 0.27]]; }
+  /** Let go of whatever change she was in. */
+  function drop() { pending = ""; lids = []; going = null; figure.passing = null; }
+  /** Her drawings from here to pose TO, or null: not drawn, or not as far down as either shot would show. */
+  function way(to, jump) {
+    if (!full || absent) return null;
+    const legs = Moves.route(moves, poses, pose, to, jump);
+    return legs !== null && (Moves.reaches(legs, view, height) || Moves.reaches(legs, viewOf(to), height)) ? legs : null;
+  }
+  /** The shot she would be in with pose TO. */
+  function viewOf(to) { return Direct.frame(Direct.mayCut(shot, nextShot, time - cutAt) ? nextShot : shot, poses[to], place, width, height, foot, idling); }
+  /** Have the drawings from pose FROM to a routine's NEXT step (or to rest, after its last) loaded before they are due. */
+  function ready(from, next) { const legs = full ? Moves.route(moves, poses, from, next ? next.pose : Stage.LISTENING, false) : null; if (legs !== null) figure.carry(legs); }
+  /** One drawing on, on her way to another pose. */
+  function pass() {
+    if (going.at < 0) {
+      figure.hold(pending);
+      if (figure.carry(going.legs) && figure.has(pending)) {
+        going.at = time;
+        // A new shot is cut to as she sets off, unless it shows more of her than was drawn: then once she is there.
+        if (Moves.reaches(going.legs, viewOf(pending), height)) { going.there = true; swap(); }
+      } else { if (time > going.by) { going = null; blink(); } return; }
+    }
+    const now = Moves.drawingAt(going.legs, time - going.at);
+    figure.passing = now;
+    if (now !== null) return;
+    if (!going.there) swap(); else markBeat.restart();
+    going = null;
+    blinkAt = Math.max(blinkAt, time + 0.8);
+  }
   function hush() { murmur = ""; }
   // Everything at rest on the current line, with nothing left over from the last.
   function settle(to) {
-    lids = []; pending = ""; figure.eyes = ""; figure.mouth = 0; robot.glow = 0;
+    drop(); figure.eyes = ""; figure.mouth = 0; robot.glow = 0;
     const wants = beat ? Stage.poseOf(beat) : Stage.LISTENING;
     pose = to || resting(wants); relaxed = pose !== wants;
     spoken = !relaxed && beat && beat.who === "june" ? beat : null; marksShown = true; burstFrom = -10;
@@ -316,8 +368,9 @@ Item {
   function still() { figure.breath = 0; figure.sway = 0; figure.drift = 0; figure.headAngle = 0; figure.headX = 0; figure.headY = 0; actor.hopY = 0; actor.offX = 0; actor.offY = 0; actor.tilt = 0; actor.stretch = 1; camera.push = 0; camera.creep = 0; landed = true; robot.offX = 0; robot.offY = 0; }
   function swap() {
     pose = pending; pending = ""; cutTo(nextShot); spoken = !relaxed && beat && beat.who === "june" ? beat : null;
-    hop.x = 0.05; hop.v = -0.3; hair.v = pose === Stage.LISTENING ? 2.5 : 4; tall.x = -0.018;
-    markBeat.restart();
+    // Her own drawings carry her weight; without any, the change does.
+    if (going === null) { hop.x = 0.05; hop.v = -0.3; hair.v = pose === Stage.LISTENING ? 2.5 : 4; tall.x = -0.018; }
+    if (going === null || !going.there) markBeat.restart();
   }
   Timer { id: markBeat; interval: 190; onTriggered: stage.marksShown = true }
 
@@ -338,14 +391,15 @@ Item {
     cue();
     floor.play(dt);
     if (felt !== "" && time > feltFrom + Marks.SIGN_S) felt = "";
+    if (going !== null) pass();
     // Eyes: a cue's own, or a blink every few seconds, now and then a double.
-    if (lids.length === 0 && time > blinkAt) {
+    if (lids.length === 0 && going === null && time > blinkAt) {
       lids = [["half", time + 0.05], ["shut", time + 0.14], ["half", time + 0.2]];
       blinkAt = time + (Math.random() < 0.15 ? 0.45 : 2.4 + Math.random() * 3.6);
     }
     let eyes = "";
     const left = lids.slice();
-    while (left.length > 0 && time >= left[0][1]) { if (left[0][0] === "swap") { if (!figure.has(pending)) break; swap(); } left.shift(); }
+    while (left.length > 0 && time >= left[0][1]) { if (left[0][0] === "swap") { if (!figure.has(pending)) { figure.hold(pending); break; } swap(); } left.shift(); }
     if (left.length > 0) eyes = left[0][0] === "swap" ? "shut" : left[0][0];
     if (left.length !== lids.length) lids = left;
     // A routine may keep them half or wholly shut.
@@ -496,6 +550,7 @@ Item {
         id: figure
         poses: stage.poses
         pose: stage.pose
+        sheets: stage.sheets
         light: stage.light
         // Every face lands on the same spot at the same size, whichever drawing it is in.
         unit: stage.spec ? stage.view.face / (stage.spec.face[3] * stage.spec.size[1]) : 0.3
@@ -666,6 +721,6 @@ Item {
   // For the pilot's checks.
   function errand(name) { floor.send(name); }
   function report() {
-    return { sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, where: room?.id ?? "", toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
+    return { passing: figure.passing ? [figure.passing.spec.file, figure.passing.frame] : null, going: going !== null, pending: pending, sign: sign, errand: floor.errand ? floor.errand.name : "", crew: floorCrew.length, shot: shot, gag: gag, step: step, where: room?.id ?? "", toiling: toiling, idling: idling, fresh: fresh, showing: showing ? files.length : 0, beat: beat?.id ?? "", lead: lead?.id ?? "", act: acting, pose: pose, eyes: figure.eyes, mouth: figure.mouth, thinking: thought.visible, glow: robot.glow, clock: clock.running, time: time, ready: figure.ready, size: [width, height], most: place.most, subtitle: subs.visible ? { who: subtitle.who, words: words, lit: subtitle.lit, box: [subs.x, subs.y, subs.width, subs.height] } : null, crew: robot.visible ? [robot.x, robot.y, robot.width, robot.height] : null, face: [place.faceX, place.faceY, place.face, camera.push], bend: [figure.breath, figure.sway, figure.headAngle] };
   }
 }

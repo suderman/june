@@ -1,0 +1,26 @@
+{
+ "status": "experimental",
+ "summary": "The drawings between two of her poses: every frame of the movement from FIRST to LAST, both put in the stage's common frame first (Wan 2.2 14B image to video, first and last frame, four steps).",
+ "graph": "graph.json",
+ "main": "17",
+ "parameters": {
+  "seed": {
+   "type": "number"
+  },
+  "first": {},
+  "last": {},
+  "width": {
+   "default": 720
+  },
+  "height": {
+   "default": 672
+  },
+  "length": {
+   "default": 17
+  },
+  "positive": {},
+  "negative": {
+   "default": "blurry, morphing, extra arms, extra hands, extra fingers, second person, camera movement, zoom, scene change, text"
+  }
+ }
+}

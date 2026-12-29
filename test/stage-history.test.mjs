@@ -107,7 +107,7 @@ test("she is at work until her words come, and a private look is not shown as wo
 test("a pose has its cels only while they fit its drawing", () => {
 	const pose = { id: "calm", url: "u", width: 10, height: 20, expression: "gentle", framings: ["waist", "full"], figure: { x: 0, y: 0.1, w: 1, h: 0.9 }, face: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 } };
 	const cel = { size: [10, 20], eyes: { box: [0, 0, 1, 1], frames: {} } };
-	assert.deepEqual(History.stagePoses([pose], { calm: cel }, "b/").calm, { url: "u", size: [10, 20], face: [0.1, 0.2, 0.3, 0.4], cels: "b/calm/", eyes: cel.eyes, mouth: null, expression: "gentle", figure: [0, 0.1, 1, 0.9], tall: true });
+	assert.deepEqual(History.stagePoses([pose], { calm: cel }, "b/").calm, { id: "calm", url: "u", size: [10, 20], face: [0.1, 0.2, 0.3, 0.4], cels: "b/calm/", eyes: cel.eyes, mouth: null, expression: "gentle", figure: [0, 0.1, 1, 0.9], tall: true });
 	assert.equal(History.stagePoses([pose], { calm: { ...cel, size: [9, 20] } }, "b/").calm.cels, "");
 	assert.equal(History.stagePoses([pose], {}, "b/").calm.eyes, null);
 });
