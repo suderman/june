@@ -41,8 +41,10 @@ test("June shows a picture and a snippet beside her reply: the view draws them o
 	const view = await attachView(tmp.paths.socket);
 	t.after(() => view.close());
 	assert.equal((await ask(tmp.paths.socket, "show me", "s1", "gui")).text, "Here is the panel, and the line to add.");
-	await until(() => view.items().filter((i) => i.kind === "shown").length === 2);
-	const reply = view.items().findLast((i) => i.kind === "assistant" && i.text !== "");
+	// The view has a connection of its own, so the settled reply may be here before it.
+	const last = () => view.items().findLast((i) => i.kind === "assistant" && i.text !== "");
+	await until(() => { const i = last(); return view.items().filter((i) => i.kind === "shown").length === 2 && i?.kind === "assistant" && i.text.includes("to add."); });
+	const reply = last();
 	assert.ok(reply?.kind === "assistant");
 	assert.equal(reply.text.trim(), "Here is the panel, and the line to add.", "nobody reads her cues");
 	assert.deepEqual(reply.slides, [{ at: 8, name: "panel.png", how: "mark", box: [10, 10, 20, 20] }, { at: reply.text.length }]);
