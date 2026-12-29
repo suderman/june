@@ -1,6 +1,7 @@
 // Capacity only sees fixed descriptions and timestamps. Never copy a command error, URL or response into the board.
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { fleet, type Fleet, tailnet } from "./fleet.ts";
+import { homedir, uptime } from "node:os";
 import { join } from "node:path";
 import type { HostStatus } from "./host.ts";
 import { runProcess, type Run } from "./tools/herdr.ts";
@@ -12,18 +13,19 @@ const row = (name: string, status: Status, detail: string, at = Date.now(), ttl 
 	({ name, status, detail, at, until: at + ttl });
 
 export type RunnerHealth = {
+	uptime?: number;
 	pass?: { at: number; ok: boolean };
 	comfy?: string;
 	speech?: boolean;
 };
 
-/** Only the completed pass and the state of the on-demand unit. Never start a job to check it. */
+/** System uptime, the completed pass and the state of the on-demand unit. Never start a job to check it. */
 export async function runnerHealth(host: string, status: HostStatus, run = runProcess): Promise<RunnerHealth> {
 	const last = status.last;
 	const pass = last?.endedAt && status.dispatch ? { at: Date.parse(last.endedAt), ok: last.exit === 0 && !last.timedOut } : undefined;
-	if (host !== "kit") return { pass };
+	if (host !== "kit") return { pass, uptime: uptime() };
 	const comfy = await run(["systemctl", "show", "docker-comfyui.service", "-p", "LoadState", "-p", "ActiveState"], 2000).catch(() => "");
-	return { pass, comfy: comfy.includes("LoadState=loaded") ? /^ActiveState=(\w+)$/m.exec(comfy)?.[1] : undefined };
+	return { pass, uptime: uptime(), comfy: comfy.includes("LoadState=loaded") ? /^ActiveState=(\w+)$/m.exec(comfy)?.[1] : undefined };
 }
 
 type Host = { host: string; ok: boolean };
@@ -123,6 +125,7 @@ type Checks = {
 	host: string;
 	hosts: readonly string[];
 	mail?: string[];
+	inventory?: () => Promise<string[]>;
 	runner(host: string): Promise<RunnerHealth | undefined>;
 	browser(): Promise<boolean>;
 	sync?: () => Promise<Service>;
@@ -134,6 +137,7 @@ export class Services {
 	#last = 0;
 	#pending = false;
 	#sample: Service[] = [];
+	fleet?: Fleet;
 	#passive = new Map<string, Service>();
 
 	immich = (up: boolean, scan = false) => {
@@ -162,7 +166,7 @@ export class Services {
 		this.#pending = true;
 		this.#last = now;
 		try {
-			const [replies, browser, { units, org }, accounts] = await Promise.all([
+			const [replies, browser, { units, org }, accounts, names, peers] = await Promise.all([
 				Promise.all(checks.hosts.map(host => checks.runner(host).catch(() => undefined))),
 				checks.browser().catch(() => false),
 				localSync(checks.run ?? runProcess, checks.sync ?? orgSync),
@@ -172,7 +176,14 @@ export class Services {
 					const flag = await readFile(join(homedir(), ".local/share/mail", name, ".sync-if-1"), "utf8").catch(() => undefined);
 					return { name, enabled: flag === undefined ? undefined : flag.trim() === "1" };
 				})),
+				checks.inventory?.().catch(() => undefined),
+				checks.inventory ? tailnet(checks.run) : [],
 			]);
+			if (checks.inventory) {
+				const known = names ?? this.fleet?.hosts.map(h => h.host) ?? [];
+				const uptimes = new Map(checks.hosts.map((host, i) => [host, replies[i]?.uptime]));
+				this.fleet = fleet([...new Set([...known, ...checks.hosts])].sort(), peers, uptimes, now);
+			}
 			this.#sample = [
 				group("Herdr", hosts, "Session lists available", "Sessions unavailable", now),
 				...runnerRows([...checks.hosts], replies, now),

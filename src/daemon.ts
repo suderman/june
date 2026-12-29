@@ -83,6 +83,7 @@ import { type DocumentRead, documentFile, fromHome } from "./document.ts";
 import { EDITOR_COMMANDS, buffers, edit, editors, fileLink, idLink } from "./editor.ts";
 import { TaskCommands } from "./task-commands.ts";
 import { OrgWorker } from "./org-worker.ts";
+import { inventory } from "./fleet.ts";
 import { Services, runnerHealth, type RunnerHealth } from "./services.ts";
 import { hostRequest, hostSocket, PreferredEngine } from "./host.ts";
 import { Pushes } from "./push.ts";
@@ -473,6 +474,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// Suggestions come from the model that did each session's turn: Claude's through headless Claude Code here.
 		const suggest = createSuggest({ models: options.models, claude: claudeCode(join(paths.state, "suggest")) });
 		const checks = {
+			inventory,
 			host: config.herdr.host, hosts: config.dispatch.hosts, mail: Object.keys(config.mail.accounts),
 			browser: () => browser.reachable(),
 			async runner(host: string) {
@@ -482,7 +484,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			},
 		};
 		boards = options.boards ?? new Boards({ config, herdr, suggest,
-			services: { rows: () => services.rows(), refresh: (hosts, changed) => services.refresh(checks, hosts, changed) },
+			services: { rows: () => services.rows(), fleet: () => services.fleet, refresh: (hosts, changed) => services.refresh(checks, hosts, changed) },
 			env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands, runners);
 		const edits = options.edits ?? taskEdits;

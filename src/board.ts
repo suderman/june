@@ -143,6 +143,7 @@ export type Need = { level: 1 | 2; kind: "blocked" | "asks" | "review"; task?: s
 
 export type Agents = {
 	services?: import("./services.ts").Service[];
+	fleet?: import("./fleet.ts").Fleet;
 	generatedAt: number;
 	/** How the user signs what they say about a task, so clients quote the others. */
 	user: string;
@@ -691,6 +692,7 @@ class SnoozeDates {
 export type BoardsOptions = {
 	services?: {
 		rows(): import("./services.ts").Service[];
+		fleet?(): import("./fleet.ts").Fleet | undefined;
 		refresh(hosts: Host[], changed: () => void): Promise<void>;
 	};
 	config: Config;
@@ -1465,7 +1467,7 @@ export class Boards {
 				const task = w.taskKey ? agenda.tasks[w.taskKey] : undefined;
 				return held?.text && held.key === suggestionKey(w) && wantsSuggestion(w, task) ? { ...w, suggestion: held.text } : w;
 			});
-			const value = { ...shaped, dispatch, ...(this.#o.services ? { services: this.#o.services.rows() } : {}), ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
+			const value = { ...shaped, dispatch, ...(this.#o.services ? { services: this.#o.services.rows(), fleet: this.#o.services.fleet?.() } : {}), ...(roster !== undefined ? { roster } : {}), ...(harnesses.length ? { harnesses } : {}), ...(accounts.length ? { accounts } : {}), ...(places.length ? { places } : {}) };
 			this.#agents = hold(value, this.#agents);
 		}
 		const after = this.revisions();

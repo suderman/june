@@ -152,6 +152,34 @@ Column {
     }
   }
 
+  readonly property var fleet: lens === "capacity" ? view.fleet : null
+  SectionRule { visible: !!crew.fleet; text: crew.fleet?.title ?? "" }
+  Card {
+    visible: !!crew.fleet
+    width: crew.width
+    Row {
+      width: parent.width
+      Words { width: parent.width * 0.23; role: "meta"; color: Theme.surfaceMuted; text: "Host" }
+      Words { width: parent.width * 0.77 - uptimeHeader.width; role: "meta"; color: Theme.surfaceMuted; text: "Tailnet" }
+      Words { id: uptimeHeader; role: "meta"; color: Theme.surfaceMuted; text: "Uptime" }
+    }
+    Repeater {
+      model: crew.fleet?.rows ?? []
+      delegate: Row {
+        id: machine
+        required property var modelData
+        width: parent.width
+        Words { objectName: "fleetHost"; width: parent.width * 0.23 - 4; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: machine.modelData.host }
+        Item { width: 4; height: 1 }
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: machine.modelData.online ? Theme.keyTone("WORK") : Theme.surfaceMuted }
+        Item { width: 6; height: 1 }
+        Words { objectName: "presence"; width: parent.width * 0.77 - 20 - duration.width; role: "number"; wrapMode: Text.Wrap; text: machine.modelData.presence }
+        Item { width: 6; height: 1 }
+        Words { id: duration; role: "number"; text: machine.modelData.uptime }
+      }
+    }
+  }
+
   SectionRule { visible: crew.lens === "capacity" && (crew.view.hosts ?? []).length > 0; text: crew.view.title }
   Repeater {
     model: crew.lens === "capacity" ? (crew.view.hosts ?? []) : []

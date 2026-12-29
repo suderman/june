@@ -267,7 +267,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(v.down, ["cog"]);
 	assert.deepEqual(v.crew.hosts.map((h) => [h.host, h.state, h.sessions, h.memText, h.memLevel]), [
 		["kit", "online", "1 working · 1 waiting · 3 live", "10.7/31.1 GB", 34],
-		["cog", "asleep · 2 h", "no answer", "", -1],
+		["cog", "last reply · 2 h", "no answer", "", -1],
 	], "the crew sheet's hosts: a blocked session counts as waiting, and a host out of reach says since when");
 	assert.equal(v.crew.title, "HOSTS · 1 UP · 1 OUT OF REACH");
 	assert.deepEqual(v.crew.accounts.map((r) => [r.harness, r.note, r.spare, r.accounts.map((a) => [a.account, a.level, a.tone, a.next])]), [
@@ -1332,4 +1332,26 @@ test("Capacity ages service checks even on a frozen board and omits them for old
 	assert.equal(rows(false, now + 180000)[0].age, "3 min ago");
 	agents.services = [null, { ...check, at: undefined }, { ...check, until: undefined }, { ...check, at: now + 120000 }];
 	assert.ok(rows(true, now).every(r => r.status === "unknown"));
+});
+
+test("Capacity ages Tailnet and measured uptime separately from runner availability", () => {
+	const now = 1800000000000;
+	const sample = { at: now, hosts: [
+		{ host: "kit", online: true, uptime: 91100 },
+		{ host: "dot", online: true },
+		{ host: "wit", online: false, seenAt: now - 7200000 },
+		{ host: "eve", online: false },
+		{ host: "cog", uptime: 30 },
+	] };
+	const agents = { generatedAt: now, workers: [], hosts: [{ host: "kit", ok: true }], fleet: sample, needs: [], queued: [], reviewing: [], recent: [], tasks: {} };
+	const view = agentsView(agents, now, "", "");
+	assert.equal(view.crew.title, "RUNNERS · 1 UP");
+	assert.deepEqual(view.crew.hosts.map(h => h.host), ["kit"]);
+	assert.equal(Board.fleetView(undefined, now, true), null);
+	assert.deepEqual(Board.fleetView(sample, now, true).rows.map(r => [r.presence, r.uptime]), [
+		["online", "1 d 1 h"], ["online", "—"], ["last seen 2 h ago", "—"], ["offline", "—"], ["unknown", "<1 min"],
+	]);
+	for (const [clock, linked] of [[now + 180000, true], [now, false], [now - 120000, true]]) {
+		assert.ok(Board.fleetView(sample, clock, linked).rows.every(r => !r.online && r.presence === "unknown" && r.uptime === "—"));
+	}
 });

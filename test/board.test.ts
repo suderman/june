@@ -1105,6 +1105,7 @@ test("a slow service check never holds up the floor and publishes its own revisi
 		config: { ...config, org: { ...config.org, root: "/o" } }, herdr,
 		seenFile: join(tmp.dir, "seen.json"), log: createLogger({ sink: () => {} }), run: exportRun(() => ({})),
 		services: {
+			fleet: () => ready ? { at: 123, hosts: [{ host: "dot", online: true }] } : undefined,
 			rows: () => ready ? [{ name: "Mail", status: "unknown", detail: "No job status", at: 0, until: 0 }] : [],
 			async refresh(hosts, changed) {
 				await gate;
@@ -1122,4 +1123,6 @@ test("a slow service check never holds up the floor and publishes its own revisi
 	const after = await boards.agents();
 	assert.notEqual(after.revision, before.revision);
 	assert.equal(after.value.services?.[0].name, "Mail");
+	assert.equal(after.value.fleet?.hosts[0]?.host, "dot");
+	assert.ok(!after.value.hosts.some(h => h.host === "dot"));
 });

@@ -1752,6 +1752,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 	for (const list of [needs, working, idle, snoozed, queued, reviewing, recent]) uniqueKeys(list);
 	const crew = crewView(agents, rv.cards, hostRows, needs, now);
 	crew.services = serviceRows(agents.services, clock, linked);
+	crew.fleet = fleetView(agents.fleet, clock, linked);
 	// Each clanker's card shows its harness's accounts, as the floor's hosts view does, not only the one it would spend.
 	// So do a host's harnesses. Each is named as its bar is: the account's label where it has one.
 	const pooled = (row, harness) => {
@@ -1857,7 +1858,7 @@ export function soonestBack(accounts) {
 }
 
 /**
- * The floor's hosts and clankers views (CrewView.qml): each host with its state ("online", "asleep · 3 h" since it last answered), its sessions in words and
+ * The floor's hosts and clankers views (CrewView.qml): each host with its state ("online", "last reply · 3 h" since it last answered), its sessions in words and
  * the clankers that live there; each harness's signed-in accounts with their weekly level, the next one a session
  * would spend ringed, and a note on the next one's reset, or why none can be spent and how soon one can; and every
  * clanker with its mood.
@@ -1909,6 +1910,27 @@ export function floorFind(view, query) {
 }
 
 // Age observations independently of the board revision. Offline, the rest of the floor can keep its frozen clock.
+export function fleetView(sample, now, linked) {
+	if (!Array.isArray(sample?.hosts) || !sample.hosts.length) return null;
+	const at = sample.at;
+	const valid = Number.isFinite(at) && at > 0 && at <= now + 60000;
+	const fresh = linked && valid && now - at < 180000;
+	const age = !valid ? "unknown" : now - at < 60000 ? "now" : since(at, now) + " ago";
+	const rows = sample.hosts.map(h => {
+		const online = fresh && h.online === true;
+		const seen = Number.isFinite(h.seenAt) && h.seenAt > 0 && h.seenAt <= at;
+		const presence = !fresh || typeof h.online !== "boolean" ? "unknown" : online ? "online"
+			: seen ? "last seen " + since(h.seenAt, now) + " ago" : "offline";
+		const s = h.uptime;
+		const uptime = !fresh || !Number.isFinite(s) || s < 0 ? "—" : s < 60 ? "<1 min"
+			: s < 3600 ? Math.floor(s / 60) + " min" : s < 86400 ? Math.floor(s / 3600) + " h " + Math.floor(s / 60) % 60 + " m"
+			: Math.floor(s / 86400) + " d " + Math.floor(s / 3600) % 24 + " h";
+		return { host: h.host, online, presence, uptime };
+	});
+	const note = !linked ? "disconnected" : !fresh ? "stale" : "checked " + age;
+	return { title: "HOSTS · " + rows.length + " · " + note, rows };
+}
+
 export function serviceRows(rows, now, linked) {
 	if (!Array.isArray(rows)) return [];
 	const order = ["down", "degraded", "unknown", "healthy", "idle"];
@@ -1932,7 +1954,7 @@ function crewView(agents, cards, hostRows, needs, now) {
 		const vramLevel = h.vram >= 0 && h.vramTotal > 0 ? Math.max(0, Math.min(100, Math.round((100 * h.vram) / h.vramTotal))) : -1;
 		return {
 			key: h.host, host: h.host, ok: h.ok,
-			state: h.ok ? "online" : typeof raw.seenAt === "number" ? `asleep · ${since(raw.seenAt, now)}` : "out of reach",
+			state: h.ok ? "online" : typeof raw.seenAt === "number" ? `last reply · ${since(raw.seenAt, now)}` : "out of reach",
 			sessions: words,
 			cpu: h.cpu, cpuTone: loadTone(h.cpu),
 			mem: h.mem, memTotal: h.memTotal,
@@ -1985,8 +2007,9 @@ function crewView(agents, cards, hostRows, needs, now) {
 		problem: c.problems.length > 0,
 	}));
 	const up = hosts.filter((h) => h.ok).length;
-	const asleep = hosts.length - up;
-	return { title: `HOSTS · ${up} UP${asleep ? ` · ${asleep} OUT OF REACH` : ""}`, hosts, accounts, clankers };
+	const missing = hosts.length - up;
+	const title = agents.fleet?.hosts?.length ? "RUNNERS" : "HOSTS";
+	return { title: `${title} · ${up} UP${missing ? ` · ${missing} OUT OF REACH` : ""}`, hosts, accounts, clankers };
 }
 
 /** Who wrote a Dialog entry, for how it is drawn: the user, June, the dispatcher, or an agent. */

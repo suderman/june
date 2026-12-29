@@ -1108,6 +1108,10 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                         item { SectionRule("SERVICES") }
                         item(key = "services") { ServicesCard(services) }
                     }
+                    crew?.optJSONObject("fleet")?.let { fleet ->
+                        item { SectionRule(fleet.optString("title")) }
+                        item(key = "fleet") { FleetCard(fleet.optJSONArray("rows").objects()) }
+                    }
                     val hosts = crew?.optJSONArray("hosts").objects()
                     item { SectionRule(crew?.optString("title")?.ifEmpty { null } ?: "HOSTS · ${hosts.size}") }
                     if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inventory } from "../src/fleet.ts";
 import { Services, orgSync, runnerHealth, runnerRows, syncRows } from "../src/services.ts";
 import { Browser } from "../src/tools/browser.ts";
 import { tempDir } from "./helpers.ts";
@@ -115,4 +116,54 @@ test("readers share a bounded sample, failures recover and passive observations 
 	s.ntfy(true);
 	for (const name of ["Chromium", "Herdr", "Immich", "Home Assistant"]) assert.equal(state(name).status, "healthy");
 	assert.doesNotMatch(JSON.stringify(s.rows()), /private/);
+});
+
+test("fleet refresh admits only inventory, drops old status and never contacts a non-runner", async t => {
+	t.mock.timers.enable({ apis: ["Date"], now });
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	for (const name of ["kit", "dot", "wit", "iso", "sim", ".git"]) await mkdir(join(tmp.dir, name));
+	await writeFile(join(tmp.dir, "README.md"), "");
+	const services = new Services();
+	const peers = {
+		a: { HostName: "dot", Online: true, LastSeen: new Date(now - minute).toISOString(), DNSName: "private" },
+		b: { HostName: "wit", Online: false, LastSeen: new Date(now - minute).toISOString() },
+		c: { HostName: "phone", Online: true },
+	};
+	const status = { BackendState: "Running", Self: { HostName: "kit", Online: true }, Peer: peers };
+	let output = JSON.stringify(status);
+	let calls = 0;
+	const runners: string[] = [];
+	const sample = () => services.refresh({
+		host: "kit", hosts: ["kit"], inventory: () => inventory(tmp.dir),
+		browser: async () => true,
+		runner: async host => { runners.push(host); return { uptime: 777 }; },
+		run: async (args, timeout) => {
+			if (args[0] !== "tailscale") return "";
+			assert.deepEqual(args, ["tailscale", "status", "--json"]);
+			assert.equal(timeout, 3000);
+			calls++;
+			return output;
+		},
+	}, [], () => {});
+	await Promise.all([sample(), sample()]);
+	assert.equal(calls, 1);
+	assert.deepEqual(JSON.parse(JSON.stringify(services.fleet?.hosts)), [
+		{ host: "dot", online: true }, { host: "kit", online: true, uptime: 777 },
+		{ host: "wit", online: false, seenAt: now - minute },
+	]);
+	for (output of ["private error", JSON.stringify({ ...status, BackendState: "Stopped" })]) {
+		t.mock.timers.tick(minute);
+		await sample();
+		assert.ok(services.fleet?.hosts.every(h => h.online === undefined && !h.seenAt));
+		assert.equal(services.fleet?.hosts[1]?.uptime, 777);
+	}
+	await mkdir(join(tmp.dir, "new"));
+	t.mock.timers.tick(minute);
+	output = JSON.stringify({ ...status, Peer: { ...peers, d: peers.a, e: { HostName: "new", Online: false, LastSeen: "0001-01-01T00:00:00Z" } } });
+	await sample();
+	assert.deepEqual(services.fleet?.hosts.map(h => [h.host, h.online, h.seenAt]), [
+		["dot", undefined, undefined], ["kit", true, undefined], ["new", false, undefined], ["wit", false, now - minute],
+	]);
+	assert.deepEqual(runners, ["kit", "kit", "kit", "kit"]);
 });

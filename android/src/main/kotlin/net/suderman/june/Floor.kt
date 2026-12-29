@@ -312,6 +312,28 @@ internal fun ServicesCard(rows: List<JSONObject>) {
     }
 }
 
+@Composable
+internal fun FleetCard(rows: List<JSONObject>) {
+    val p = LocalPalette.current
+    val label = p.type.meta.copy(color = p.surfaceMuted)
+    val value = p.type.number.copy(color = p.surfaceInk)
+    Column(Modifier.fillMaxWidth().inked(lift = 2.dp, width = 1.5.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text("Host", Modifier.fillMaxWidth(0.23f), style = label)
+            Text("Tailnet", Modifier.weight(1f), style = label)
+            Text("Uptime", style = label)
+        }
+        rows.forEach { r ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                Text(r.optString("host"), Modifier.fillMaxWidth(0.23f).padding(end = 4.dp), style = p.type.row.copy(color = p.surfaceInk))
+                Box(Modifier.size(8.dp).background(if (r.optBoolean("online")) p.keyTone("WORK") else p.surfaceMuted, CircleShape))
+                Text(r.optString("presence"), Modifier.weight(1f).padding(horizontal = 6.dp), style = value)
+                Text(r.optString("uptime"), style = value)
+            }
+        }
+    }
+}
+
 /** A host's card (crewView hosts): whether it answers, its sessions, its load, and the clankers that live there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

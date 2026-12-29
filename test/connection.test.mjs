@@ -1227,6 +1227,10 @@ test("Qt's actual agents board at 368px shows each host's and clanker's quota, a
 	};
 	const hosts = Object.keys(batteries);
 	const agents = {
+		fleet: { at: now, hosts: ["bot", "cog", "dot", "eve", "hub", "kit", "lux", "pow", "wit"].map(host => ({
+			host, online: host === "eve" ? undefined : host !== "wit", seenAt: host === "wit" ? now - 18 * 86400000 : undefined,
+			uptime: ({ bot: 1680000, cog: 6300, kit: 217000 })[host],
+		})) },
 		services: [
 			["Immich", "healthy", "Ping answered · access unverified"],
 			["Home Assistant", "healthy", "Authenticated state read"],
@@ -1308,6 +1312,14 @@ Item {
         board.scrollBy(names[0].mapToItem(board, 0, 0).y - 185);
         wait(100);
         tc.save(tag + "-services");
+        const fleet = root.shown(board, "fleetHost", []);
+        compare(fleet.length, 9);
+        const states = root.shown(board, "presence", []);
+        compare(states[8].text, "last seen 18 d ago");
+        for (const line of fleet.concat(states)) verify(!line.truncated && line.paintedWidth <= line.width + 1, line.text);
+        board.scrollBy(fleet[0].mapToItem(board, 0, 0).y - 220);
+        wait(100);
+        tc.save(tag + "-fleet");
         board.scrollBy(-9999);
         board.mode = "crew";
         wait(100);
