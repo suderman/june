@@ -10,7 +10,6 @@ Item {
   signal watch()
   readonly property var about: radio.about
   readonly property string line: radio.reason !== "" ? radio.reason
-    : about.state === "elsewhere" ? "On " + (about.device || "another device")
     : about.state === "paused" ? "Paused" : about.state === "wait" ? "The next story is on its way" : about.who !== "" ? about.who : "June"
   implicitHeight: 46
   Accessible.role: Accessible.Grouping

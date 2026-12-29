@@ -17,6 +17,7 @@ import * as page from "../../desktop/june-page.mjs";
 import * as terminal from "../../desktop/terminal.mjs";
 import * as strip from "../../desktop/strip.mjs";
 import { living as livingComic } from "./living.mjs";
+import { radio as workshopRadio } from "./radio.mjs";
 
 export { board, clankers, compose, evidence, heading, light, live, looks, page, scenery, strip, terminal };
 
@@ -29,6 +30,8 @@ let companions = null;
 
 /** The living comic (living.mjs), from the same art. */
 export const living = livingComic(() => ({ poses, rooms, companions }));
+/** Workshop Radio (radio.mjs), in the engine that plays it. */
+export const radio = workshopRadio();
 
 /**
  * Read the avatar sets: the app's base set, and the daemon's (Jon's art) when it has one, which wins where both name a

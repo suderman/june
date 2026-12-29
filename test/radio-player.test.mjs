@@ -149,7 +149,9 @@ test("a lost connection holds it, and the same line goes on after", () => {
 	let s = Radio.hold(onAir(item(1, 1), item(2, 1)), "link", true, 10);
 	assert.deepEqual([did(s), Radio.reason(s)], [["stop"], "Waiting for June's connection"]);
 	s = Radio.linked(s);
-	assert.deepEqual(did(s), ["get", "on r1"]);
+	assert.deepEqual(did(s), ["on r1"]);
+	assert.deepEqual(did(Radio.linked(Radio.start())), ["get"]);
+	assert.deepEqual(did(Radio.linked(Radio.pause(onAir(item(1, 1), item(2, 1)), true))), ["on r1", "pause"]);
 	s = Radio.take(s, { ...next(item(2, 1)), reset: true, items: [item(1, 1)] }, 5000);
 	assert.deepEqual([did(s), s.line.id], [["say r1"], "r1"]);
 	assert.deepEqual(did(Radio.off(s, 6000)), ["off", "stop"]);

@@ -915,7 +915,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // A kept recording says why in its own bar.
         val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""
         val sentBefore = remember(dictation) { dictation.sent }
-        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) { link.speech.reclaim(); link.backToToday(); if (reading) living.live() } }
+        LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) { Workshop.give(); link.speech.reclaim(); link.backToToday(); if (reading) living.live() } }
         LaunchedEffect(Outbox.draft) { sendNotice = ""; if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
         // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
         LaunchedEffect(Unit) { Delivery.refresh(context) }
@@ -948,6 +948,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             deliver(Outbox.draft) { error ->
                 keeping = false
                 if (error == null) {
+                    // Speaking to her is regular chat again: the radio waits (Workshop.kt).
+                    Workshop.give()
                     link.speech.reclaim()
                     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
                     link.backToToday()
@@ -1031,6 +1033,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 if (Outbox.notice.isNotEmpty()) Text("not attached: ${Outbox.notice}", color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
+        val radioBar: @Composable () -> Unit = {
+            val shows = StyleChoice.living && !StyleChoice.console && ready != null && avatar != null && link.past == null
+            androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) { WorkshopBar(palette, shows, Modifier.padding(top = 8.dp)) }
+        }
         val chatComposeBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
                 // Cleared with the draft, not a frame after it: the page may turn from the bar in between.
@@ -1054,7 +1060,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     keeping = true
                     Outbox.chat(context, null, voice = false) {}(text) { error ->
                         keeping = false
-                        if (error == null) { link.speech.reclaim(); link.backToToday() } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
+                        if (error == null) { Workshop.give(); link.speech.reclaim(); link.backToToday() } else sendNotice = "not saved, so not sent: ${error.message ?: error}"
                     }
                 },
                 onRecentImage = addRecent,
@@ -1232,6 +1238,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 drawRect(palette.page, androidx.compose.ui.geometry.Offset(-margin, 0f), androidx.compose.ui.geometry.Size(size.width + 2 * margin, size.height))
                             },
                     ) {
+                        // Workshop Radio while it is only heard (Workshop.kt), over the words to send.
+                        if (chatWeight > 0.001f && Workshop.now.on) Box(
+                            Modifier.fillMaxWidth().clipToBounds()
+                                .layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    layout(placeable.width, (placeable.height * chatWeight).roundToInt()) { placeable.place(0, 0) }
+                                }
+                                .graphicsLayer { alpha = kotlin.math.sqrt(chatWeight); translationX = (chatPos - pos) * (size.width + 16.dp.toPx()) },
+                        ) { radioBar() }
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
                         if (chatWeight > 0.001f && (offered != null || chips.currentState || chips.targetState || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
                             Box(
@@ -1332,6 +1347,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         } else Box(Modifier.weight(1f).fillMaxWidth()) { stripPage(Modifier.fillMaxSize()); juneSheet() }
         if (link.notice.isNotEmpty()) Text(link.notice, color = Color(0xFFFFD36B), fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
         if (!boards) {
+            radioBar()
             chatAttachments()
             juneBar(Modifier.fillMaxWidth().padding(vertical = 10.dp), true)
         }

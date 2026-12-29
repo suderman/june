@@ -486,3 +486,19 @@ test("the living comic asks for lines in order, hears the next ahead, and is rea
 	assert.equal(out.at(-1)!.text, "Morning");
 	s.close();
 });
+
+test("Workshop Radio is heard on one device without taking June's voice from another", () => {
+	const hub = speechHub(async () => "AAAA"), out: Speech[] = [], app: Speech[] = [];
+	const phone = hub.session(collect(app), "phone"), player = hub.session(collect(out), "phone");
+	const line = (id: string) => ({ kind: "assistant" as const, id, text: `Story ${id}.`, radio: { story: 1, kind: "recap" as const, title: "", facts: [] } });
+	phone.observe(put(june("1", "The kettle is on.")));
+	phone.control({ op: "speech", mode: "auto", requestId: "a", local: true });
+	player.observe({ type: "radio", on: true, mine: true, paused: false, items: [], next: [line("r1"), line("r2")] } as unknown as Reply);
+	player.observe(put(june("1", "The kettle is on.")));
+	player.control({ op: "speech", mode: "manual", requestId: "b", local: true, items: ["r1", "r2"] });
+	assert.deepEqual([out.at(-1)!.text, phone.listening(), hub.listening("phone")], ["Story r1.", true, true]);
+	phone.observe(put(june("1", "The kettle is on."), june("2", "Tea is ready.")));
+	assert.equal(app.at(-1)!.text, "Tea is ready.", "and her next reply is said where it was to be");
+	player.control({ op: "speech", mode: "manual", requestId: "c", local: true, items: ["2"] });
+	assert.equal(phone.listening(), false, "a line of the chat takes it, as ever");
+});

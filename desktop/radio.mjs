@@ -79,8 +79,10 @@ export const tick = (s, now) => run(step(s), now);
 /** Hear it here, from where it is. */
 export const tune = (s) => step(s, { wanted: true, paused: false, why: "", holds: Object.assign({}, s.holds, { link: false }), todo: [{ send: { action: "on" } }] });
 export const off = (s, now) => run(step(s, { on: false, mine: false, wanted: false, paused: false, why: "", next: [], todo: [{ send: { action: "off" } }] }), now);
-/** The connection is back: it asks for the programme, and one that was heard here goes on. */
-export const linked = (s) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, todo: [{ send: { action: "get" } }].concat(s.wanted ? [{ send: Object.assign({ action: "on" }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }] : []) });
+/** The connection is back: one that was heard here goes on, and otherwise it asks how the programme stands. */
+export const linked = (s) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, todo: !s.wanted ? [{ send: { action: "get" } }]
+	// June has it on by that, so one that was paused is paused again.
+	: [{ send: Object.assign({ action: "on" }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }].concat(s.paused ? [{ send: { action: "pause" } }] : []) });
 
 /** The line in hand was heard to its end. */
 export function ended(s, now) {
@@ -202,8 +204,10 @@ export function stands(s) {
 }
 /** Why it is not heard, in words for the user; "" when it is, or they paused it themselves. */
 export function reason(s) {
+	if (s.on && !s.mine) return `On ${s.device || "another device"}`;
 	if (s.on && s.mine && s.paused) return { voice: "The voice here stopped working", output: "The sound went somewhere else", talk: "Paused while you talk", focus: "Another app has the sound" }[s.why] || "";
 	if (s.on && s.mine && s.holds.link) return "Waiting for June's connection";
 	if (s.on && s.mine && s.holds.voice) return "Waiting for the voice here";
+	if (s.on && s.mine && s.holds.focus) return "Another app has the sound";
 	return s.on && s.mine && s.holds.june ? "June has the floor" : "";
 }

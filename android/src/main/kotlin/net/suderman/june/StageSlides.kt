@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -67,6 +68,7 @@ internal fun slideAt(starts: List<Int>, cues: List<String>, up: Int, lit: Int): 
 }
 
 private val Glide = tween<Float>(780, easing = FastOutSlowInEasing)
+private val TicketGround = Color(0xE61B1626)
 private val Pop = CubicBezierEasing(0.34f, 1.5f, 0.64f, 1f)
 private val RingInk = Color(0xFFFFD363)
 
@@ -79,13 +81,17 @@ private val RingInk = Color(0xFFFFD363)
 internal fun StageSlides(
     slides: List<Slide>, at: Int, files: JSONArray, moving: Boolean, her: GraphicsLayer, face: Offset, tall: Float,
     frame: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, modifier: Modifier,
+    /** How large the words under it are, and what draws a job card of Workshop Radio's so many dp wide. */
+    lettering: Float = 0f, ticket: @Composable (JSONObject, Float) -> Unit = { _, _ -> },
 ) {
     val pictures = LocalPictures.current
     val set = remember(files.toString()) { List(files.length()) { files.getJSONObject(it) }.map { Previewing(it.optString("preview", "file"), it.getString("path"), it.optString("name").ifEmpty { "picture" }) } }
+    val tickets = remember(files.toString()) { List(files.length()) { files.getJSONObject(it).optJSONObject("ticket") } }
     val images = remember(set) { mutableStateMapOf<Int, Pair<ImageBitmap, ImageBitmap>>() }
     // All of them before their words come round.
     LaunchedEffect(set, slides.map { it.file }) {
         for (file in slides.map { it.file }.filter { it in set.indices }.distinct()) if (file !in images) {
+            if (tickets[file] != null) continue
             val image = pictures?.attachments?.image(set[file].path) ?: continue
             images[file] = image to withContext(Dispatchers.Default) { image.asAndroidBitmap().let { Bitmap.createScaledBitmap(it, 14, maxOf(1, 14 * it.height / it.width), true) }.asImageBitmap() }
         }
@@ -104,10 +110,14 @@ internal fun StageSlides(
         stack.forEachIndexed { i, one ->
             key(one.file) {
                 val name = set[one.file].name
+                val card = tickets[one.file]
+                if (card != null) HeldUp(name, w.value, h.value, lettering, { if (i == stack.lastIndex) place = it }) { wide -> ticket(card, wide) }
+                else {
                 val enter = remember { Animatable(if (moving && i > 0) 1f else 0f) }
                 LaunchedEffect(Unit) { enter.animateTo(0f, tween(420, easing = LinearOutSlowInEasing)); if (stack.lastOrNull()?.file == one.file) stack = stack.takeLast(1) }
                 Card(one, images[one.file], moving, { pw, ph -> frame(one.raw, pw, ph, w.value.toDouble(), h.value.toDouble()).also { if (i == stack.lastIndex) place = it } },
                     Modifier.fillMaxSize().graphicsLayer { translationX = enter.value * size.width }.semantics { contentDescription = name }.clickable(onClickLabel = "Open") { pictures?.open?.invoke(set, one.file) })
+                }
             }
         }
         // June, looking on.
@@ -122,6 +132,16 @@ internal fun StageSlides(
                 }
             }
         }
+    }
+}
+
+/** A job card of Workshop Radio's on a stage W by H dp, held up under the corner June looks on from (PLACED), clear of words LETTERING high. */
+@Composable
+private fun HeldUp(name: String, w: Float, h: Float, lettering: Float, placed: (JSONObject) -> Unit, card: @Composable (Float) -> Unit) {
+    val her = minOf(150f, minOf(w, h) * 0.25f).coerceAtLeast(76f)
+    LaunchedEffect(w, h) { placed(JSONObject().put("corner", JSONObject().put("x", w - her - 14.0).put("y", 14).put("w", her.toDouble()).put("h", her * 1.08))) }
+    Box(Modifier.fillMaxSize().background(TicketGround).padding(top = (14 + her * 0.72f).dp, bottom = DeckHeight + (lettering * 3.1f + 10).dp).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+        card(minOf(w * 0.88f, 460f))
     }
 }
 

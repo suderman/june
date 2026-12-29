@@ -282,7 +282,9 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						patter = req.patter !== false;
 						lines = local && req.items !== undefined;
 						let replaced: string | undefined;
-						if (listener.auto || (mode === "manual" && (req.item || lines) && !req.arrived)) {
+						// The radio has one listener of its own (src/radio.ts), so its lines take June's voice from no other screen.
+						const programme = lines && req.items!.length > 0 && req.items!.every((id) => radio.has(id));
+						if (listener.auto || (mode === "manual" && (req.item || lines) && !req.arrived && !programme)) {
 							if (owner && owner !== listener) replaced = owner.device ?? "local";
 							owner?.release();
 							owner = listener;

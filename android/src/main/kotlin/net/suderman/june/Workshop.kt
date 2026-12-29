@@ -1,0 +1,353 @@
+package net.suderman.june
+
+import android.content.Context
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** Workshop Radio as the shared rules last had it (android/js/radio.mjs). */
+internal class OnAir(raw: JSONObject) {
+    val on = raw.optBoolean("on")
+    val mine = raw.optBoolean("mine")
+    val wanted = raw.optBoolean("wanted")
+    val paused = raw.optBoolean("paused")
+    val held = raw.optBoolean("held")
+    val phase: String = raw.optString("phase")
+    val line: String = raw.optString("line")
+    val letters = raw.optInt("letters")
+    val stands: String = raw.optString("stands")
+    /** Why it is not heard, "" when it is or the user paused it. */
+    val reason: String = raw.optString("reason")
+    /** An older story is being said again. */
+    val again = raw.optBoolean("again")
+    val any = raw.optBoolean("any")
+    /** Nobody here can say the line: it is read. */
+    val mute = raw.optBoolean("mute")
+    private val about = raw.optJSONObject("about") ?: JSONObject()
+    val state: String = about.optString("state")
+    val title: String = about.optString("title")
+    val who: String = about.optString("who")
+    val device: String = about.optString("device")
+}
+
+/**
+ * Workshop Radio on this phone, as desktop/Radio.qml on the desktop: one programme, whoever draws it. The shared rules say what
+ * comes when, src/radio.ts makes it, and this carries it out with a connection and a voice of its own, so it goes on in a
+ * pocket with every screen of June's closed (Airing.kt keeps it alive there). The living comic only follows it ([seen]).
+ * It never opens the microphone, and gives way to June's own words, to the user speaking or writing to her, to another app's
+ * sound, and to headphones coming off. All of it is on the main thread.
+ */
+internal object Workshop : Lines {
+    /** The daemon makes the programme. */
+    var able by mutableStateOf(false)
+        private set
+    var now by mutableStateOf(OnAir(JSONObject()))
+        private set
+    /** What was heard of it, oldest first: a list of its own, apart from the chat. */
+    var heard by mutableStateOf(JSONArray())
+        private set
+    /** The living comic shows it, in place of June's own chat. */
+    var watching by mutableStateOf(false)
+        private set
+    /** Counts the times a line begins: the same one may be said twice. */
+    var turn by mutableIntStateOf(0)
+        private set
+
+    /** Paused so long it is given up: nobody is coming back to it, and the notification goes. */
+    private const val FORGOTTEN = 15 * 60_000L
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = MainScope()
+    private val steps = Channel<Pair<String, Any?>>(Channel.UNLIMITED)
+    private var context: Context? = null
+    private var going = false
+    /** Started, and the rules have not taken that up yet. */
+    private var starting = false
+    private var speech: Speech? = null
+    private var wire: Wire? = null
+    private var linked = false
+    private var tries = 0
+    private var link: Link? = null
+    private var focus: AudioFocusRequest? = null
+    private var awake: PowerManager.WakeLock? = null
+    private val waking = Runnable { step("tick") }
+    private val reading = Runnable { step("ended") }
+    private val forgotten = Runnable { off() }
+    private val again = Runnable { wire?.open() }
+
+    // ---- What the user does ----
+
+    /** Hear it here, and WATCH it with June up. A screen of hers asks, which Android wants for what then plays without one. */
+    fun start(context: Context, watch: Boolean) {
+        if (watch) watching = true
+        if (now.mine) { if (now.paused) press(); return }
+        if (!Pocket(context).installed) { say(context, "This phone has no voice of its own for the radio"); watching = watching && now.on; return }
+        begin(context)
+        if (speech == null) open()
+        if (!Airing.start(this.context!!)) { say(context, "Android would not let the radio start"); return shut() }
+        starting = true
+        step("tune")
+    }
+    /** Another device goes on with it, and this one shows what is said. */
+    fun watch(context: Context) { if (now.on) watching = true else start(context, true) }
+    fun chat() { watching = false }
+    fun press() { if (now.mine) step("press") }
+    fun play() { if (now.mine && now.paused) step("press") }
+    fun pause() { if (now.mine && !now.paused) step("press") }
+    fun skip() = step("skip")
+    fun back() = step("back")
+    /** The words were read: on to the next. */
+    fun pass() { if (now.mine) step("pass") }
+    fun replay(id: String) = step("replay", id)
+    /** The first story of today again. */
+    fun first() = step("first", java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
+    fun off() { watching = false; step("off") }
+    /** The user speaks or writes to June: it waits until it is asked for again, and her chat is up. */
+    fun give() {
+        watching = false
+        if (now.mine && !now.paused) step("pause", "talk")
+    }
+
+    // ---- What happens around it ----
+
+    /** A screen of June's came to her daemon, which has the radio or does not. Without a connection of its own the phone hears by that how things stand. */
+    fun linked(context: Context, link: Link, able: Boolean) {
+        this.able = able
+        this.link = link
+        this.context = context.applicationContext
+        if (able && wire == null) link.radio("get")
+    }
+    fun unlinked(link: Link) { if (this.link === link) this.link = null }
+    /** What LINK heard of it: how it goes on another device. */
+    fun told(link: Link, reply: JSONObject) {
+        if (wire != null || link !== this.link) return
+        if (!reply.optBoolean("on") && !going) return
+        begin(context ?: return)
+        step("take", reply)
+        if (!reply.optBoolean("on")) watching = false
+    }
+    /** June may have begun to speak elsewhere in the app, or be done. */
+    fun floor() { if (speech != null) main.post { if (speech != null) step("hold", JSONArray(listOf("june", Speech.taken))) } }
+
+    private fun say(context: Context, words: String) = Toast.makeText(context, words, Toast.LENGTH_LONG).show()
+    private fun step(what: String, more: Any? = null) { steps.trySend(what to more) }
+
+    private fun begin(context: Context) {
+        if (going) return
+        going = true
+        this.context = context.applicationContext
+        scope.launch {
+            val rules = runCatching { Decisions.load(this@Workshop.context!!) }.onFailure { Log.w(TAG, "radio: no rules: $it") }.getOrNull() ?: run { going = false; return@launch }
+            for ((what, more) in steps) {
+                val text = rules.callOrNull("radio.step", what, System.currentTimeMillis(), more)
+                if (what == "tune") starting = false
+                if (text != null) carry(JSONObject(text))
+            }
+        }
+    }
+
+    private fun open() {
+        val context = context!!
+        speech = Speech(context, send = { request, id -> wire?.send(request, id) == true }, programme = true).also {
+            it.onRoute = { was, next ->
+                // Headphones came off: never on into the room.
+                if (was != null && !was.speaker && (next == null || next.speaker)) step("pause", "output")
+            }
+        }
+        wire = Wire(context, ::hear, ::lost, { say(context, "June does not answer this phone"); off(); shut() }).also { it.open() }
+    }
+
+    private fun hear(reply: JSONObject) {
+        val speech = speech ?: return
+        when (reply.optString("type")) {
+            "hello" -> {
+                val all = reply.optJSONArray("features") ?: JSONArray()
+                val features = (0 until all.length()).map(all::optString)
+                speech.supported = "speech" in features
+                speech.castSupported = "cast" in features
+                speech.linesSupported = "lines" in features
+                if ("radio" !in features) { say(context!!, "June has no radio yet"); off(); shut() }
+            }
+            "view" -> if (!linked) {
+                linked = true
+                tries = 0
+                speech.listen(true)
+                speech.stage(this, false)
+                step("hold", JSONArray(listOf("june", Speech.taken)))
+                step("linked")
+            }
+            "radio" -> step("take", reply)
+            "speech" -> speech.receive(reply)
+        }
+    }
+
+    /** The network went, as it does on the way: what is made is said, and it goes on once June is back. */
+    private fun lost() {
+        if (wire == null) return
+        if (linked) step("hold", JSONArray(listOf("link", true)))
+        linked = false
+        speech?.listen(false)
+        main.removeCallbacks(again)
+        main.postDelayed(again, minOf(30_000L, 1000L shl minOf(tries++, 5)))
+    }
+
+    /** Nobody hears it here any more. */
+    private fun shut() {
+        starting = false
+        main.removeCallbacks(again); main.removeCallbacks(waking); main.removeCallbacks(reading); main.removeCallbacks(forgotten)
+        quiet()
+        speech?.apply { onRoute = null; stage(null, false); reset() }
+        speech = null
+        wire?.close()
+        wire = null
+        linked = false
+        claim(false)
+        Airing.stop()
+        link?.takeIf { able }?.radio("get")
+    }
+
+    // ---- What the rules ask ----
+
+    private fun carry(view: JSONObject) {
+        now = OnAir(view)
+        view.optJSONArray("heard")?.let { heard = it }
+        main.removeCallbacks(waking)
+        if (now.phase != "saying") main.removeCallbacks(reading)
+        claim(now.mine && !now.paused)
+        val todo = view.getJSONArray("todo")
+        for (i in 0 until todo.length()) {
+            val t = todo.getJSONObject(i)
+            when {
+                t.has("stop") -> quiet()
+                t.has("pause") -> if (speech?.state == "audio") speech?.hold() else speech?.go("")
+                t.has("resume") -> if (beat.isEmpty()) tell(now.line, listOf(now.line)) else if (speech?.state == "paused") speech?.hold() else speech?.go(beat)
+                t.has("send") -> wire?.send(t.getJSONObject("send").put("op", "radio"), "radio-${UUID.randomUUID()}")
+                t.has("say") -> tell(t.getString("say"), t.getJSONArray("lines").let { l -> List(l.length()) { l.getString(it) } })
+                t.has("read") -> main.postDelayed(reading, t.getLong("read"))
+                t.has("wake") -> main.postDelayed(waking, maxOf(1L, t.getLong("wake")))
+            }
+        }
+        // Nothing asked for waits longer than June lets it.
+        if (now.phase != "saying" && now.phase != "paused" && (now.paused || now.held)) quiet()
+        if (speech == null) return
+        if (!now.wanted) { if (!starting) shut(); return }
+        main.removeCallbacks(forgotten)
+        if (now.paused) main.postDelayed(forgotten, FORGOTTEN)
+        Airing.show()
+    }
+
+    /** The sound is the programme's as a whole, between two lines as well, and so is the phone awake. */
+    private fun claim(wanted: Boolean) {
+        val context = context ?: return
+        val manager = context.getSystemService(AudioManager::class.java)
+        if (awake == null) awake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:radio").apply { setReferenceCounted(false) }
+        if (!wanted) {
+            focus?.let { focus = null; manager.abandonAudioFocusRequest(it) }
+            if (awake?.isHeld == true) awake?.release()
+            return
+        }
+        awake?.acquire(10 * 60_000L)
+        if (focus != null) return
+        lateinit var mine: AudioFocusRequest
+        mine = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener({ change ->
+                if (focus === mine) when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> speech?.lower(true)
+                    AudioManager.AUDIOFOCUS_GAIN -> { speech?.lower(false); step("hold", JSONArray(listOf("focus", false))) }
+                    // A call or a direction to turn: it is back after. June's own words are no other app's (`floor`).
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (!Speech.taken) step("hold", JSONArray(listOf("focus", true)))
+                    else -> { focus = null; step("hold", JSONArray(listOf("focus", false))); step("pause", "focus") }
+                }
+            }, main).build()
+        if (manager.requestAudioFocus(mine) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = mine
+        else step("pause", "focus")
+    }
+
+    // ---- Its voice ----
+
+    /** The line being said, the lines asked for and not yet over, and what the voice told of each, for whoever comes to watch. */
+    private var beat = ""
+    private var coming = listOf<String>()
+    private val made = LinkedHashMap<String, MutableList<(Lines) -> Unit>>()
+    private var viewer: Lines? = null
+    private var follows = false
+
+    private fun tell(id: String, lines: List<String>) {
+        turn++
+        beat = ""
+        if (coming.firstOrNull() != id) {
+            coming = emptyList()
+            for (line in lines) made.remove(line)
+            if (speech?.say(lines, arrived = false) == true) coming = lines
+        }
+        if (id !in coming) return unsaid()
+        beat = id
+        speech?.go(id)
+    }
+    private fun unsaid() = step("unsaid", 1200 + now.letters * 62)
+    private fun quiet() {
+        val was = coming.isNotEmpty() || beat.isNotEmpty()
+        beat = ""; coming = emptyList()
+        if (was) speech?.hush()
+    }
+    private fun note(item: String, what: (Lines) -> Unit) {
+        made.getOrPut(item) { ArrayList() } += what
+        while (made.size > 40) made.remove(made.keys.first())
+        if (follows) viewer?.let(what)
+    }
+
+    override fun said(items: List<String>) {
+        val none = coming - items.toSet()
+        coming = coming - none.toSet()
+        if (beat in none) { beat = ""; unsaid() }
+    }
+    override fun words(item: String, text: String) {
+        note(item) { it.words(item, text) }
+        if (item == beat) speech?.go(item)
+    }
+    override fun made(item: String, mouth: String, starts: List<Float>, seconds: Float?, last: Boolean) = note(item) { it.made(item, mouth, starts, seconds, last) }
+    override fun over(item: String, unsaid: Boolean) {
+        coming = coming - item
+        if (item != beat) return
+        beat = ""
+        if (follows) viewer?.over(item, unsaid)
+        if (unsaid) unsaid() else step("ended")
+    }
+    override fun dropped(failed: Boolean) {
+        val was = beat
+        beat = ""; coming = emptyList()
+        if (was.isNotEmpty()) if (failed) unsaid() else step("dropped", "")
+    }
+
+    /** The voice for the living comic's stage, to be followed and not told what to say: it comes and goes, and no line begins again for it. */
+    val seen = object : Teller {
+        override val state get() = if (beat.isEmpty()) "idle" else speech?.state ?: "idle"
+        override fun stage(lines: Lines?, news: Boolean) { viewer = lines; follows = false }
+        override fun say(items: List<String>, arrived: Boolean): Boolean {
+            val to = viewer
+            follows = false
+            // Once it has taken down what it asked for: all that was told of these lines before it came.
+            main.post { if (viewer === to && to != null) { for (item in items) made[item]?.toList()?.forEach { it(to) }; follows = true } }
+            return true
+        }
+        override fun go(item: String) {}
+        override fun skip(item: String, at: Float?) { if (item == beat) speech?.skip(item, at) }
+        override fun hold() {}
+        override fun hush() {}
+        override fun along() = if (beat.isEmpty()) null else speech?.along()
+        override fun ring(wav: ByteArray) {}
+    }
+}

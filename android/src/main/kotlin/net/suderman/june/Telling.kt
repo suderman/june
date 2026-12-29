@@ -30,7 +30,7 @@ internal class Cue(val words: String, val at: Float, val until: Float, val start
  */
 internal class Telling(
     private val scope: CoroutineScope,
-    private val speech: Speech,
+    private val speech: Teller,
     /** From a line's start until whoever says it has turned to it, ms. */
     private val lead: Long,
     private val act: (String) -> Unit,

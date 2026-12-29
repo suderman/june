@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { living } from "../android/js/living.mjs";
+import { radio } from "../android/js/radio.mjs";
 
 const still = (id, expression) => ({ id, url: `daemon:poses/${id}.webp`, width: 100, height: 200, expression, face: { x: 0.4, y: 0.2, w: 0.2, h: 0.1 } });
 const art = { poses: [still("idle-attentive", "idle"), still("grin", "wry")], rooms: { rooms: [], plates: [], props: [] }, companions: null };
@@ -242,4 +243,49 @@ test("the phone's stage has the pictures June's words bring up, and where each s
 	assert.ok(place.loop.length > 40 && place.corner.w > 70 && place.w > 387, JSON.stringify(place));
 	assert.equal(comic.slide({ how: "", box: null }, 1600, 1000, 411, 490, 52, 22).loop, null);
 	assert.deepEqual(comic.act(me, "ended", false).slides, [], "and none once it is said");
+});
+
+const told = (n, story, more) => ({ id: `r${n}`, kind: "assistant", text: `Line ${n}. And the rest of it.`, at: at(9, n), radio: { story, kind: "report", title: "Mend the gate", who: "Moss", harness: "claude", state: "WORK", task: "id:gate", steps: 4, done: 2, facts: [], ...more } });
+const AIR = { line: "r2", turn: 1, stands: "say", mine: true, mute: false, reason: "", state: "on" };
+
+test("the phone's stage follows Workshop Radio in the chat's place, and the chat is as it was after", () => {
+	const comic = living(() => art), me = comic.open();
+	const chat = [user("1", "Hello?", at(9, 0)), june("2", "Morning.", at(9, 0))], heard = [told(1, 1), told(2, 2)];
+	const before = comic.read(me, chat, HOW);
+	const seen = comic.read(me, heard, { ...HOW, air: AIR });
+	assert.deepEqual(seen.ids, ["r1", "r2"], "nothing of the chat is in the programme's own list");
+	assert.deepEqual([seen.stage.airs, seen.stage.aloud, seen.stage.play, seen.stage.opener], [true, true, true, ""]);
+	assert.deepEqual([seen.stage.third.title, seen.stage.third.who, seen.stage.third.steps], ["Mend the gate", "Moss", { done: 2, all: 4 }]);
+	const turn = seen.stage.turn;
+	assert.equal(comic.read(me, heard, { ...HOW, air: AIR }).stage.turn, turn, "the same line is not begun again by another look at it");
+	assert.ok(comic.read(me, heard, { ...HOW, air: { ...AIR, turn: 2 } }).stage.turn > turn, "but is when it is said again");
+	assert.equal(comic.read(me, heard, { ...HOW, air: { ...AIR, mine: false } }).stage.aloud, false, "another device says it");
+	assert.equal(comic.read(me, heard, { ...HOW, air: { ...AIR, reason: "June is speaking" } }).working, "June is speaking");
+	const back = comic.read(me, chat, HOW);
+	assert.deepEqual([back.ids, back.stage.airs, back.stage.play], [before.ids, false, false], "and nothing old is acted out again");
+});
+
+test("June is on the phone's stage before the programme's first line", () => {
+	const comic = living(() => art), me = comic.open();
+	const seen = comic.read(me, [], { ...HOW, air: { ...AIR, line: "", state: "wait" } });
+	assert.equal(seen.working, "getting the next story");
+	assert.equal(seen.stage.airs, true);
+	assert.equal(seen.stage.third, null);
+});
+
+test("the phone's player is the shared rules, and tells of what was heard only when it changed", () => {
+	const player = radio(), line = (n, story) => told(n, story);
+	assert.deepEqual(player.step("tune", 0).todo.map((t) => t.send?.action), ["on"]);
+	const on = player.step("take", 10, { type: "radio", on: true, mine: true, reset: true, items: [], next: [line(1, 1), line(2, 2)] });
+	assert.deepEqual([on.line, on.phase, on.todo.some((t) => t.say === "r1")], ["r1", "saying", true]);
+	assert.equal(player.step("tick", 20).heard, undefined);
+	const heard = player.step("take", 30, { type: "radio", on: true, mine: true, items: [line(1, 1)], next: [line(2, 2)] });
+	assert.deepEqual(heard.heard.map((i) => i.id), ["r1"]);
+	const talk = player.step("pause", 40, "talk");
+	assert.deepEqual([talk.paused, talk.wanted, talk.line], [true, true, "r1"]);
+	const again = player.step("press", 50);
+	assert.deepEqual([again.paused, again.line], [false, "r1"], "it goes on where it was");
+	const held = player.step("hold", 60, ["june", true]);
+	assert.deepEqual([held.held, held.paused, held.reason], [true, false, "June has the floor"]);
+	assert.equal(player.step("off", 70).wanted, false);
 });
