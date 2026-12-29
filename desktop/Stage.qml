@@ -490,10 +490,9 @@ Item {
   readonly property var spec: poses[pose]
   readonly property var light: Light.look(hour, sun)
   readonly property var room: Scenery.roomNamed(scenery.rooms, idling ? where : Direct.DESK, Theme.neon)
-  readonly property var roomPlace: room && width > 0 && height > 0 ? placeRoom(width, height) : null
   readonly property var plate: room ? Scenery.choosePlate(scenery.plates, Scenery.season(moment > 0 ? new Date(moment) : new Date()), 0) : null
   readonly property var sky: Light.skyLook(light, weather)
-  function placeRoom(w, h) { return Scenery.placeRoom(room, w, h, "right"); }
+  function placeRoom(w, h, of) { return Scenery.placeRoom(of || room, w, h, "right"); }
   clip: true
 
   Item {
@@ -509,25 +508,43 @@ Item {
       anchors.fill: parent
       // The room is farther off than she is, so it takes less of the camera's push.
       transform: Scale { origin.x: stage.view.faceX; origin.y: stage.view.faceY; xScale: Math.max(1.001, stage.view.zoom) / (1 + (camera.near - 1) * 0.6); yScale: xScale }
-      Scenery {
-        anchors.fill: parent
-        visible: stage.roomPlace !== null
-        room: stage.room
-        place: stage.roomPlace
-        plate: stage.plate
-        sky: stage.sky
-        light: stage.light
-        blur: stage.view.blur
+      // Two rooms at most, each keeping its pictures: the one she is in, and over it the one she left, until it has faded.
+      Repeater {
+        id: rooms
+        model: 2
+        property int front: 0
+        property var held: [null, null]
+        readonly property var at: stage.room
+        onAtChanged: take()
+        function take() {
+          const was = held[front], away = was !== null && at !== null && was.id !== at.id;
+          if (away) front = 1 - front;
+          held = held.map((r, i) => i === front ? at : away && stage.full && stage.visible ? r : null);
+          if (held[1 - front] !== null) leaving.restart(); else leaving.stop();
+        }
+        Component.onCompleted: take()
+        delegate: Scenery {
+          required property int index
+          readonly property bool now: index === rooms.front
+          anchors.fill: parent
+          z: now ? 0 : 1
+          opacity: now ? 1 : leaving.left
+          visible: place !== null && opacity > 0
+          room: rooms.held[index]
+          place: room && stage.width > 0 && stage.height > 0 ? stage.placeRoom(stage.width, stage.height, room) : null
+          plate: stage.plate
+          sky: stage.sky
+          light: stage.light
+          blur: stage.view.blur
+        }
       }
-      // One room gives way to the next through the light of the page.
-      Rectangle {
-        id: dip
-        anchors.fill: parent
-        color: Light.graded(Theme.tints[1], stage.light)
-        opacity: 0; visible: opacity > 0
-        readonly property string shown: stage.room?.id ?? ""
-        onShownChanged: if (stage.full && stage.visible) dipping.restart()
-        SequentialAnimation { id: dipping; PropertyAction { target: dip; property: "opacity"; value: 1 } PauseAnimation { duration: 140 } NumberAnimation { target: dip; property: "opacity"; to: 0; duration: 420; easing.type: Easing.OutCubic } }
+      SequentialAnimation {
+        id: leaving
+        property real left: 0
+        PropertyAction { target: leaving; property: "left"; value: 1 }
+        PauseAnimation { duration: 120 }
+        NumberAnimation { target: leaving; property: "left"; to: 0; duration: 480; easing.type: Easing.InOutQuad }
+        onFinished: rooms.held = rooms.held.map((r, i) => i === rooms.front ? r : null)
       }
     }
     // The jolt's lines, ruled again by hand every other drawing while they land, then left on the page.
