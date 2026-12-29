@@ -233,6 +233,22 @@ export function taskKeyOfLink(url, tasks) {
 	return "";
 }
 
+/**
+ * The task a clanker's report came from, as an id: link, or "" when the boards have none like it: the one its session worked
+ * on, and among those, or with no session left on it, the one by its title.
+ */
+export function taskOfReport(report, tasks) {
+	const { session, title } = report ?? {};
+	let best = "", most = 0;
+	for (const key in tasks ?? {}) {
+		const t = tasks[key];
+		if (!t || !key.startsWith("id:")) continue;
+		const fits = (session && (t.sessions ?? []).some((link) => link.includes(`:${session}`)) ? 2 : 0) + (title && t.title === title ? 1 : 0);
+		if (fits > most) { best = key; most = fits; }
+	}
+	return best;
+}
+
 /** The entry id a june:at/ENTRY link names, or undefined for any other link. */
 export function momentOf(url) {
 	const match = /^june:at\/([1-9]\d{0,15})$/.exec(url);

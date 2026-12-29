@@ -17,7 +17,15 @@ const clip = (text, max) => {
 const pad = (n) => (n < 10 ? "0" : "") + n;
 const clockOf = (d) => pad(d.getHours()) + ":" + pad(d.getMinutes());
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const SAYERS = ["user", "assistant", "worker"];
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** When the user, June or a clanker last said something, in ITEMS of the live view; undefined for never. */
+export function lastSaid(items) {
+	for (let i = items.length - 1; i >= 0; i--) if (SAYERS.indexOf(items[i].kind) >= 0 && typeof items[i].at === "number" && items[i].private !== true) return items[i].at;
+	return undefined;
+}
 
 /** A time to come or just gone, as a person says it: "14:30", "tomorrow 05:00", "Dec 9 08:00". */
 export function when(ms, now) {
@@ -88,8 +96,9 @@ const RAIL_HEADS = 6;
  * user, the tasks she watches, each with its Org `state` for a transport key (Jon, 2026-12-10: she watches tasks, not
  * clankers) and the mood and mark of a clanker on it (as the floor has them, when it does: `floor` is agentsView's rail),
  * and when she next checks in of her own accord (the heartbeat or her pass over her promises, whichever comes first).
+ * `said` is when anyone last said something, for the living comic, whose June live shows no time (Jon, 2026-12-28).
  */
-export function rail(page, floor, now) {
+export function rail(page, floor, now, said) {
 	const p = page || { promised: [], following: [], schedule: [] };
 	const heads = floor ? [].concat(floor.move || [], floor.walk || [], floor.rest || []) : [];
 	const watching = (p.following || []).map((f) => {
@@ -112,6 +121,7 @@ export function rail(page, floor, now) {
 		following: watching.length,
 		more: Math.max(0, watching.length - RAIL_HEADS),
 		nextCheck: next === undefined ? "" : when(next, now),
+		lastSaid: !said ? "" : (sameDay(new Date(said), new Date(now)) ? "" : WEEKDAYS[new Date(said).getDay()] + " ") + clockOf(new Date(said)),
 	};
 }
 

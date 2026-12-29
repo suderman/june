@@ -1,5 +1,5 @@
 // A time that plays: a small triangle and the clock, two bars while its exchange is being said. `solid` stands on a
-// picture. `fresh` marks something of June's that was missed.
+// picture. `fresh` marks something of June's that was missed, and `strong` the one Play begins from.
 import QtQuick
 import "stage-talk.mjs" as Talk
 
@@ -10,8 +10,9 @@ Item {
   property bool paused: false
   property bool solid: false
   property bool fresh: false
+  property bool strong: false
   signal clicked()
-  readonly property color ink: solid ? (on || fresh ? "#ffffff" : Theme.surfaceInk) : on || fresh ? Theme.accent : Theme.muted
+  readonly property color ink: solid ? (on || fresh ? "#ffffff" : Theme.surfaceInk) : on || fresh ? Theme.accent : strong ? Theme.pageInk : Theme.muted
   // Easy to hit with a thumb, whatever its drawn size.
   implicitWidth: line.width + (solid ? 26 : 16)
   implicitHeight: solid ? 34 : 36

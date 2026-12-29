@@ -108,3 +108,19 @@ test("a notmuch: or notmuch-search: link becomes an emacsclient call with quoted
 	assert.equal(emacsCall("notmuch:id:abc@mail.gmail.com").at(-1), '(june-open-notmuch "id:abc@mail.gmail.com" nil)');
 	assert.equal(emacsCall('notmuch-search:subject:"Viking Sale"').at(-1), '(june-open-notmuch "subject:\\"Viking Sale\\"" t)');
 });
+
+test("a clanker's report finds the task its session worked on, by its title where that says which", async () => {
+	const { taskOfReport } = await import("../desktop/strip.mjs");
+	const tasks = {
+		"id:a": { title: "Oil the gate", sessions: ["herdr:kit/claude:11111111-2222-3333-4444-555555555555@t2"] },
+		"id:b": { title: "Mend the fence", sessions: ["herdr:kit/claude:11111111-2222-3333-4444-555555555555@t2"] },
+		"id:c": { title: "Water the tulips" },
+		"areas/x.org::Mend the roof": { title: "Mend the roof" },
+	};
+	const session = "11111111-2222-3333-4444-555555555555";
+	assert.equal(taskOfReport({ session, title: "Mend the fence" }, tasks), "id:b");
+	assert.equal(taskOfReport({ session, title: "An older title" }, tasks), "id:a");
+	assert.equal(taskOfReport({ session: "gone", title: "Water the tulips" }, tasks), "id:c", "a repeating task keeps no session of its own");
+	assert.equal(taskOfReport({ session: "gone", title: "Mend the roof" }, tasks), "", "one without an ID has no link");
+	assert.equal(taskOfReport(undefined, tasks), "");
+});

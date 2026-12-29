@@ -1,7 +1,7 @@
 // One of June's five navigation icons drawn on a 24-unit grid, matching the phone's Boards.kt tabIcon and the widget's
 // ic_tab drawables: terminal (command prompt), agents (the floor: a round one-eyed clanker, as Clanker.qml draws them),
 // chat (June's moon and pearl), projects (the desk: the asterisk key of a task without a state, StateKey.qml), editor
-// (pen on paper); and back and forward through where the user has been (History.qml), a chevron each. The page on show
+// (pen on paper); a page of text for files; and back and forward through where the user has been (History.qml), a chevron each. The page on show
 // is drawn solid, its marks cut out of it in the paper's colour (Jon, 2026-12-11).
 import QtQuick
 
@@ -141,6 +141,10 @@ Canvas {
       ctx.strokeStyle = icon.ink;
       ctx.stroke();
       poly(mark, [17.94, 5.24, 20.06, 7.36]);
+    } else if (icon.kind === "files") {
+      poly(icon.ink, [13.5, 3, 6, 3, 6, 21, 18, 21, 18, 7.5, 13.5, 3, 13.5, 7.5, 18, 7.5]);
+      poly(icon.ink, [9.5, 12.5, 14.5, 12.5]);
+      poly(icon.ink, [9.5, 16.5, 14.5, 16.5]);
     } else if (icon.kind === "back") {
       poly(icon.ink, [14.5, 6, 8.5, 12, 14.5, 18]);
     } else if (icon.kind === "forward") {

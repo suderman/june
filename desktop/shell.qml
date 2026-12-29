@@ -912,7 +912,7 @@ ShellRoot {
   readonly property var presence: JunePage.presence(view.items, view.state, junePage)
   readonly property var pageTabs: JunePage.tabs(view.items, view.state, junePage, pageNow)
   // The chat header's rail: her promises, the clankers on what she watches (as the floor draws them), her next look.
-  readonly property var juneRail: JunePage.rail(junePage, agentsView.rail, pageNow)
+  readonly property var juneRail: JunePage.rail(junePage, agentsView.rail, pageNow, JunePage.lastSaid(view.items))
   function fetchPage() {
     pageNow = Date.now();
     if (linked && (features ?? []).indexOf("june-page") >= 0) send({ op: "june", requestId: rid() });
@@ -2098,7 +2098,10 @@ ShellRoot {
       else composer.focusInput();
     }
     // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
-    function openJuneFind() { Qt.callLater(() => overlayField.focusField()); }
+    function openJuneFind() { carried = false; Qt.callLater(() => overlayField.focusField()); }
+    // The keys came to the field along with the list: the month does not come up over it until the field is pressed.
+    property bool carried: false
+    function carryToFind() { carried = true; overlayField.focusField(); }
     function putAwayFind() { hitOpening = false; overlayField.text = ""; overlayFind.filter = ""; overlayField.letGo(); }
     // A hit chosen, its moment on the way (JuneFind onChooseHit).
     property bool hitOpening: false
@@ -2111,14 +2114,15 @@ ShellRoot {
       function onReadingChanged() {
         if (!root.shown || !root.livingShown) return;
         const typing = !root.overlayNormal && !overlayTasks.hasKeys && window.activeColumn === "chat";
-        if (livingTalk.reading) { window.typedLive = typing; if (typing && !masthead.onDays) Qt.callLater(() => { if (window.searchBar) overlayField.focusField(); }); return; }
-        if (masthead.onDays) masthead.toChat(); else window.putAwayFind();
+        if (livingTalk.reading) { window.typedLive = typing; if (typing && !masthead.chosen) Qt.callLater(() => { if (window.searchBar) window.carryToFind(); }); return; }
+        masthead.daysLens = false; window.putAwayFind();
         if (typing || window.typedLive) Qt.callLater(() => { if (!window.searchBar) composer.focusInput(); });
       }
     }
     Connections {
       target: masthead
-      function onOnDaysChanged() { if (root.livingShown && root.past === null) { if (masthead.onDays) livingTalk.readBack(); else livingTalk.landOnNewest(); } }
+      function onOnDaysChanged() { if (root.livingShown && root.past === null && masthead.onDays) livingTalk.readBack(); }
+      function onLiveWanted() { if (livingTalk.reading) livingTalk.landOnNewest(); }
     }
     function enterNormal() {
       root.overlayNormal = true;
@@ -2195,7 +2199,7 @@ ShellRoot {
       focus: boardsPaper.fits ? root.overlayColumn : "",
       day: root.past?.date ?? "",
       juneSheet: root.pageOpen ? (root.pageTab === "settings" ? "settings" : "open") : "",
-      june: masthead.onDays ? "days" : "",
+      june: masthead.chosen ? "days" : "",
       moment: root.past && root.past.at !== "" ? String(root.past.at) : "",
       juneSearch: overlayFind.searching ? "1" : "",
       juneQuery: overlayFind.searching ? overlayFind.query.trim() : "",
@@ -2403,7 +2407,7 @@ ShellRoot {
       if (res.action === "hint") { window.showHints(); return; }
       if (res.action === "historyMenu") { window.historyMenu(res.delta); return; }
       if (res.action === "helpScroll") { keyOverlay.scrollHelp(res.delta); return; }
-      if (res.action === "search" && root.livingShown && !masthead.onDays) { livingTalk.readBack(); window.openJuneFind(); return; }
+      if (res.action === "search" && root.livingShown && !masthead.chosen) { livingTalk.readBack(); Qt.callLater(window.carryToFind); return; }
       if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
       if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
       if (res.action === "today") { root.backToToday(); return; }
@@ -2578,6 +2582,8 @@ ShellRoot {
             onTogglePage: root.pageOpen = !root.pageOpen
             quiet: root.quiet
             browser: root
+            reading: root.livingShown && livingTalk.reading
+            at: livingTalk.at
             showDays: boardsPaper.fits || root.overlayTab === "chat"
             finding: overlayFind.browsing && window.searchBar
             onFindWanted: window.openJuneFind()
@@ -2595,6 +2601,7 @@ ShellRoot {
             anchors.rightMargin: 16
             anchors.topMargin: 6
             view: root.juneRail
+            says: root.livingShown
             onOpened: root.pageOpen = !root.pageOpen
           }
 
@@ -2611,7 +2618,8 @@ ShellRoot {
             browser: root
             hits: overlayFind.searching ? root.hits : null
             filter: overlayFind.filter
-            onPicked: date => { if (overlayFind.searching) overlayFind.filter = overlayFind.filter === date ? "" : date; else root.openDay(date); }
+            at: livingTalk.at
+            onPicked: date => { if (overlayFind.searching) overlayFind.filter = overlayFind.filter === date ? "" : date; else if (!root.livingShown || !livingTalk.toDay(date)) root.openDay(date); }
           }
 
           // June's pages, Plans and Settings, risen as a sheet over the chat from under her name and its line (JuneSheet.qml);
@@ -2760,7 +2768,7 @@ ShellRoot {
             id: overlayFind
             z: 2
             visible: window.searchBar && window.talk.visible && browsing
-            calendar: masthead.onDays
+            calendar: masthead.onDays && !window.carried
             anchors.fill: list
             browser: root
             query: overlayField.text
@@ -2847,7 +2855,10 @@ ShellRoot {
         placeholder: "search what you and June said…"
         takesUp: true
         onAccepted: overlayFind.accept()
-        onEscaped: { if (text === "" && window.searchBar && !masthead.onDays && livingTalk.out()) return; window.typedLive = false; window.putAwayFind(); if (window.searchBar) window.enterNormal(); }
+        onEscaped: { if (text === "" && !overlayFind.visible && livingTalk.out()) return; window.typedLive = false; window.putAwayFind(); if (window.searchBar) window.enterNormal(); }
+        onPressed: window.carried = false
+        onFocusedChanged: if (!focused) window.carried = false
+        tools: [SiftKey { comic: livingTalk; kind: "files" }, SiftKey { comic: livingTalk; kind: "crew" }]
         onDown: overlayFind.stepHit(1)
         onUp: overlayFind.stepHit(-1)
       }

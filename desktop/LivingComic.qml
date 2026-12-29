@@ -6,6 +6,7 @@
 import QtQuick
 import "stage-history.mjs" as History
 import "compose.mjs" as Compose
+import "strip.mjs" as Strip
 
 Item {
   id: comic
@@ -22,6 +23,16 @@ Item {
   // The reader is in what was said rather than with June, live.
   readonly property bool reading: past !== null || (scroll.item !== null && !scroll.item.atFoot)
   property real gutter: 0
+  // Above the search bar (FindField tools): which lines alone show, "files", "crew" or "" for all; and the day the reader is on.
+  readonly property string filter: scroll.item?.filter ?? ""
+  function sift(kind) { scroll.item?.setFilter(kind); }
+  readonly property string at: past !== null || !reading ? "" : scroll.item?.t.beats[scroll.item.spot]?.day ?? ""
+  /** To the beginning of a day the list holds; false for one it does not. */
+  function toDay(date) {
+    const i = past === null ? beats.findIndex(b => b.day === date) : -1;
+    if (i >= 0) scroll.item?.landOn(i);
+    return i >= 0;
+  }
 
   readonly property var past: shell.past
   readonly property var cast: {
@@ -108,6 +119,10 @@ Item {
       working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
+      onTask: report => {
+        const key = Strip.taskOfReport(report, comic.shell.allTasks);
+        if (key !== "") comic.link(key); else comic.shell.say("that report's task is not on the boards");
+      }
       onPreview: item => comic.preview(item)
       onCopyText: text => comic.copyText(text)
       onLetGo: comic.letGo()

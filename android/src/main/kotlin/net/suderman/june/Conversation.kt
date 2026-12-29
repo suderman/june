@@ -74,6 +74,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -342,10 +344,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The lens is a part of the place; the search's words, the day it keeps and the hit last opened ride along with it,
     // so back from a hit returns to the hits (Nav.kt).
     var juneLens by places.part("june")
-    val onDays = juneLens == "days" || link.past != null
-    // The living comic's list is searched where it stands, so away from June live the bottom bar is her search too.
+    // The living comic's list is searched where it stands, so away from June live the bottom bar is her search too, and
+    // the days lens shows (Jon, 2026-12-28). That is not a place of its own: only the lens chosen by hand is.
     val living = remember { LivingHold() }
     val reading = StyleChoice.living && !StyleChoice.console && living.reading
+    val onDays = juneLens == "days" || link.past != null || reading
+    val dayAt = if (reading) living.at else ""
     var juneQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var juneMarked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
@@ -381,6 +385,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     LaunchedEffect(onDays) { if (onDays) link.listDays() }
     fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday(); living.live() }
+    // Days, chosen again: the search put away and back to today, or already there in the living comic, the month.
+    fun juneToDays() {
+        val month = reading && link.past == null && !juneFocused
+        if (onDays) { juneQuery = ""; juneFilter = ""; link.backToToday() }
+        juneLens = "days"
+        if (month) juneAsk++
+    }
+    fun juneDay(date: String) { if (!reading || !living.toDay(date)) { if (date == link.today) link.backToToday() else link.openDay(date) } }
     // Her days begin among what was said, and scrolling back down to June, live, leaves them and the search.
     LaunchedEffect(juneLens) { if (juneLens == "days" && link.past == null) living.leave() }
     LaunchedEffect(living.reading) { if (!living.reading && StyleChoice.living && link.past == null) { juneLens = ""; juneQuery = ""; juneFilter = "" } }
@@ -654,10 +666,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // under it one live line of who is waiting on whom (june-page.mjs presence), both opening Plans; the day on
         // show on the right; and her rail under it (JuneRail), which opens Plans too. It is the chat page's alone, as
         // on the desktop, where the floor and the desk have their own; what needs the user is the floor tab's badge.
-        val rail by produceState<org.json.JSONObject?>(null, ready, link.junePage, linked) {
+        val lastSaid = if (StyleChoice.living && !StyleChoice.console) link.items.lastOrNull { it.kind in setOf("user", "assistant", "worker") && it.raw.optLong("at") > 0 }?.raw?.optLong("at") else null
+        val rail by produceState<org.json.JSONObject?>(null, ready, link.junePage, linked, lastSaid) {
             val d = ready
             while (d != null && linked) {
-                value = runCatching { org.json.JSONObject(d.call("page.rail", link.junePage ?: org.json.JSONObject.NULL, org.json.JSONObject.NULL, System.currentTimeMillis().toDouble())) }.getOrNull()
+                value = runCatching { org.json.JSONObject(d.call("page.rail", link.junePage ?: org.json.JSONObject.NULL, org.json.JSONObject.NULL, System.currentTimeMillis().toDouble(), lastSaid?.toDouble() ?: org.json.JSONObject.NULL)) }.getOrNull()
                 kotlinx.coroutines.delay(30_000)
             }
         }
@@ -672,10 +685,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         ) {
                             Text((if (palette.console) "$ " else "") + "june", style = palette.type.title.copy(color = palette.pageInk), maxLines = 1)
                             val you = presence?.optBoolean("you") == true
-                            val shownDay = link.past?.date ?: link.today
+                            val shownDay = link.past?.date ?: dayAt.ifEmpty { link.today }
                             val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
                             if (onDays) Text(
-                                (if (link.past != null) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
+                                (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
                                 style = palette.type.meta.copy(color = palette.accent), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             ) else Text(
                                 presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
@@ -696,18 +709,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                             LensSwitch(JuneLenses, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
-                                when {
-                                    i == 0 -> juneToChat()
-                                    onDays -> { juneQuery = ""; juneFilter = ""; link.backToToday(); juneLens = "days" }
-                                    else -> juneLens = "days"
-                                }
+                                if (i == 0) juneToChat() else juneToDays()
                             }
                         }
                     }
-                    if (onDays && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
-                        JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter) { date ->
+                    // Scrolling the living comic turns the lens alone here: there is no rail for the week to replace, and June would lose the room.
+                    if ((juneLens == "days" || link.past != null) && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
+                        JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter, dayAt) { date ->
                             if (juneSearching) juneFilter = if (juneFilter == date) "" else date
-                            else if (date == link.today) link.backToToday() else link.openDay(date)
+                            else juneDay(date)
                         }
                     }
                 }
@@ -721,10 +731,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         Text((if (palette.console) "$ " else "") + "june", style = palette.type.masthead.copy(color = palette.pageInk))
                         val you = presence?.optBoolean("you") == true
                         // In days, the day on show and how much was said on it.
-                        val shownDay = link.past?.date ?: link.today
+                        val shownDay = link.past?.date ?: dayAt.ifEmpty { link.today }
                         val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
                         if (onDays) Text(
-                            (if (link.past != null) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
+                            (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
                             style = palette.type.meta.copy(color = palette.accent), maxLines = 1,
                         ) else Text(
                             presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
@@ -746,11 +756,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                         // Days again, as on the desktop: the search put away and back to today (Jon, 2026-12-11).
                         LensSwitch(JuneLenses, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
-                            when {
-                                i == 0 -> juneToChat()
-                                onDays -> { juneQuery = ""; juneFilter = ""; link.backToToday(); juneLens = "days" }
-                                else -> juneLens = "days"
-                            }
+                            if (i == 0) juneToChat() else juneToDays()
                         }
                     }
                 }
@@ -759,12 +765,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         // The month takes the strip's room while it shows, so it fits above the keyboard.
                         if (shown == "days" && (juneSearching || !juneFocused)) Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
                             // A tap opens a day, or while searching keeps only that day's hits.
-                            JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter) { date ->
+                            JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter, dayAt) { date ->
                                 if (juneSearching) juneFilter = if (juneFilter == date) "" else date
-                                else if (date == link.today) link.backToToday() else link.openDay(date)
+                                else juneDay(date)
                             }
                         }
-                        else rail?.takeIf { linked }?.let { r ->
+                        // Over the living comic's month it stays away: days are days there.
+                        else rail?.takeIf { linked && (shown == "chat" || !reading) }?.let { r ->
                             androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                                 Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) { JuneRail(r, palette) { juneSheet = "1" } }
                             }
@@ -837,7 +844,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 if (covered) {
                                     // As wide as the scroll itself, which reaches past this place on both sides.
                                     Box(Modifier.fillMaxSize().drawBehind { drawRect(palette.page, Offset(-hMargin.toPx(), 0f), size.copy(width = size.width + 2 * hMargin.toPx())) }) { finds(Modifier.fillMaxSize()) }
-                                    androidx.activity.compose.BackHandler(juneSearching && !onDays) { juneQuery = "" }
+                                    androidx.activity.compose.BackHandler(juneSearching && juneLens != "days" && link.past == null) { juneQuery = "" }
                                 }
                             }
                             else Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
@@ -1051,6 +1058,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     modifier = if (framed) mod.background(palette.field, frame).border(1.dp, palette.rule, frame) else mod,
                     placeholder = if (linked) "search what you and June said…" else "search needs a connection",
                     fieldModifier = Modifier.focusRequester(juneField).onFocusChanged { juneFocused = it.isFocused },
+                    tools = if (reading) ({ for (kind in listOf("files", "crew")) SiftKey(kind, living, palette) }) else null,
                 ) {
                     val hits = keptHits(link.hits, juneFilter)
                     if (hits.size == 1) { focus.clearFocus(); juneOpen(hits[0]) }
@@ -1321,6 +1329,23 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     }
 }
+
+/** One of the living comic's two filters at the right end of its search bar, as desktop/SiftKey.qml: files, or what the clankers reported. */
+@Composable
+private fun SiftKey(kind: String, living: LivingHold, p: Style.Palette) {
+    val on = living.filter == kind
+    val ink = if (on) p.page else p.muted
+    Box(
+        Modifier.size(38.dp, 36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) p.pageInk else Color.Transparent)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { living.sift(kind) }
+            .semantics { contentDescription = if (kind == "files") "Only files" else "Only the clankers' reports"; selected = on },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (kind == "files") androidx.compose.material3.Icon(PageIcon, null, Modifier.size(22.dp), tint = ink)
+        else ClankerIcon(false, ink, if (on) p.pageInk else p.page, Modifier.size(22.dp))
+    }
+}
+private val PageIcon by lazy { strokeIcon("Files", "M13.5 3H6V21H18V7.5ZM13.5 3V7.5H18M9.5 12.5H14.5M9.5 16.5H14.5") }
 
 /** June's lenses, as her masthead switches them. */
 private val JuneLenses = listOf("chat", "days")

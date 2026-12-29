@@ -49,7 +49,7 @@ test("whole days stand in front of the live view once, and a past day stands alo
 	assert.deepEqual(comic.read(me, live, HOW, days).ids, ["a", "1", "2", "3"]);
 	assert.deepEqual(comic.read(me, [june("p", "Then.", at(9, 0) - 5 * 864e5)], { ...HOW, past: "2026-04-27" }).ids, ["p"]);
 	assert.deepEqual(comic.read(me, live, HOW).ids, ["a", "1", "2", "3"]);
-	assert.deepEqual(comic.read(me, live, { ...HOW, filter: "yours" }).ids, ["1"]);
+	assert.deepEqual(comic.read(me, live, { ...HOW, filter: "crew" }).ids, []);
 });
 
 test("reconnect replaces a screen's history with its read and live updates keep it", () => {
@@ -133,14 +133,15 @@ test("a replay goes on through the talk, pauses, moves by exchange and closes", 
 	assert.equal(comic.act(me, "day", true).line, "1");
 	comic.act(me, "after", true);
 	assert.deepEqual([comic.act(me, "after", true)].map((s) => [s.play, s.band]), [[false, false]], "past the newest is live");
-	assert.deepEqual([comic.act(me, "before", false)].map((s) => [s.line, s.band, s.on]), [["1", true, "playing"]], "and live, a step back replays");
+	assert.deepEqual([comic.act(me, "before", false)].map((s) => [s.line, s.band, s.on]), [["3", true, "playing"]], "and live, a step back replays the newest itself");
+	assert.deepEqual([comic.act(me, "before", false)].map((s) => [s.line, s.band]), [["1", true]], "then the one before it");
 	assert.deepEqual([comic.act(me, "hold:4", true)].map((s) => [s.line, s.on]), [["4", "paused"]]);
 	assert.deepEqual([["4", -1], ["2", 1], ["3", 1], ["4", "day"], ["2", 0]].map(([id, by]) => comic.beside(me, id, by)), ["1", "3", "", "1", "1"]);
 	assert.equal(comic.act(me, "close", true).play, false);
-	assert.deepEqual([comic.act(me, "scene", false)].map((s) => [s.line, s.band]), [["3", false]]);
+	assert.deepEqual([comic.moments(me, "4")].map((m) => [m.day, m.list.map((l) => l.id), m.list.map((l) => l.on)]), [["Today", ["1", "3"], [false, true]]]);
 	const heard = comic.words(me, [{ text: "None until four.", from: 0, mouth: "0344", starts: [0] }], "0344");
 	assert.equal(heard.cues[0].words, "None until four.");
 	assert.equal(heard.cues[0].starts.length, 3);
 	assert.equal(heard.lips.length, 4);
-	assert.equal(comic.act(me, "replay:gone", false).play, true);
+	assert.equal(comic.act(me, "replay:gone", false).play, false);
 });

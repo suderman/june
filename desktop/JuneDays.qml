@@ -13,11 +13,13 @@ Item {
   property var hits: null
   // The day whose hits alone show, "" for all.
   property string filter: ""
+  // The day the living comic's reader has scrolled to, "" for today.
+  property string at: ""
   signal picked(string date)
   implicitHeight: Theme.railHeight
 
   readonly property string today: browser.today ?? ""
-  readonly property string shown: browser.past ? browser.past.date : today
+  readonly property string shown: browser.past ? browser.past.date : at !== "" ? at : today
   // The week's last day: today's week to start, and whichever week holds the day on show after that.
   property string end: ""
   function follow() { if (today !== "") end = end === "" ? Strip.weekEnd(today, shown, today) : Strip.weekEnd(end, shown, today); }

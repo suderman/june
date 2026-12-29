@@ -131,10 +131,11 @@ fun keptHits(hits: List<SearchHit>, filter: String): List<SearchHit> = if (filte
  * in from the side they come from.
  */
 @Composable
-internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Style.Palette, hits: List<SearchHit>?, filter: String, onPick: (String) -> Unit) {
+internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Style.Palette, hits: List<SearchHit>?, filter: String, at: String = "", onPick: (String) -> Unit) {
     val p = palette
     val today = link.today
-    val shown = link.past?.date ?: today
+    // AT is the day the living comic's reader has scrolled to, "" for today.
+    val shown = link.past?.date ?: at.ifEmpty { today }
     val linked = link.status is LinkStatus.Linked
     // The week's last day: today's week to start, and whichever week holds the day on show after that (strip.mjs weekEnd).
     var end by remember { mutableStateOf("") }

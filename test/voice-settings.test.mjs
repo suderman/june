@@ -289,6 +289,46 @@ Item {
       tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "to live");
       compare(JSON.stringify(talk.keyBoxes()), keys);
     }
+    function test_the_tape_follows_the_list() {
+      root.automatic = false;
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report(), top = () => talk.where(at().spot).row[1];
+      tryCompare(talk, "first", 0);
+      wheel(120);
+      tryVerify(() => !at().atFoot && Math.abs(at().y - at().last) < 1.5);
+      wait(900);
+      wheel(480);
+      wait(500);
+      const was = at().spot, line = talk.where(was).row;
+      verify(line[1] + line[3] / 2 > 0 && line[1] < line[3] + 12, "the tape stands at the topmost line");
+      wheel(480);
+      tryVerify(() => at().spot !== was, 2000, "and goes with the list");
+      wait(500);
+      const here = at().spot;
+      press(talk.keyBoxes().press);
+      compare(at().play.id, here, "Play begins there");
+      talk.pause();
+      talk.fold();
+      wait(300);
+      wheel(480);
+      tryVerify(() => at().spot !== here, 2000, "a held replay lets the tape go with the reader");
+      wait(500);
+      const there = at().spot;
+      press(talk.keyBoxes().press);
+      compare(at().play.id, there);
+      talk.closeBand();
+      press(talk.keyBoxes().time);
+      verify(at().choosing && at().moments === 20, "the counter opens the day's messages");
+      talk.pick(40);
+      compare(at().spot, "m40");
+      verify(!at().choosing && Math.abs(top()) < 12, "one chosen is at the top");
+      talk.reachLive();
+      tryVerify(() => at().atFoot && at().y === at().end);
+      const last = at().spot;
+      press(talk.keyBoxes().back);
+      const said = at().play;
+      verify(said.where === "band" && said.list.includes(last), "back from live is the newest exchange, not the one before");
+    }
     function press(at) { mouseClick(root, at[0] + at[2] / 2, at[1] + at[3] / 2); }
     function test_skip() {
       root.automatic = false;

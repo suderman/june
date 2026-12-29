@@ -22,6 +22,8 @@ Item {
   property bool heard: false
   property bool paused: false
   property bool lit: false
+  // The tape stands at it: Play begins here.
+  property bool marked: false
   readonly property bool his: beat.who === "user"
   readonly property bool crew: beat.who === "clanker"
   // Something about the talk that nobody says: a notice, or a reply that failed.
@@ -235,27 +237,29 @@ Item {
     StageTime {
       id: timeButton
       // The one that opens an exchange always shows. Any other line's comes up under the pointer, to replay from there.
-      visible: !row.noted && (row.plan.plays !== null || over.hovered || row.saying)
+      visible: !row.noted && (row.plan.plays !== null || over.hovered || row.saying || row.marked)
       x: row.pictured ? 10 : row.his ? bubble.x - width - 4 : row.crew ? (report.item?.end ?? 0) + 4 : row.coded ? code.width + 4 : Math.min(bubble.width + 4, row.width - width)
       y: row.pictured ? parent.height - height - 6 : parent.height - height + 6
       solid: row.pictured
       time: row.beat.time
-      on: row.heard || row.saying; paused: row.paused; fresh: row.plan.missed
+      on: row.heard || row.saying; paused: row.paused; fresh: row.plan.missed; strong: row.marked
       onClicked: row.host.replayAt(row.at)
     }
   }
   HoverHandler { id: over }
   // On a touch screen a held line replays from there; a pointer's drag and double click still select its words.
   TapHandler { acceptedDevices: PointerDevice.TouchScreen; onLongPressed: if (!row.noted && !row.host.selecting) row.host.replayAt(row.at) }
-  // In a list of finds, the line itself goes to where it was said. Over the words, which would keep the press to
+  // A clanker's report opens the task it came from (Jon, 2026-12-28), and in a list of finds any other line goes to where it was said. Over the words, which would keep the press to
   // themselves; a drag still selects them.
   Item {
-    enabled: row.host.sorting
+    enabled: row.host.sorting || row.crew
+    function press() { if (row.host.selecting) return; if (row.crew) row.host.task(row.beat.report); else row.host.landOn(row.at); }
+    property var hintPress: enabled && row.crew && row.visible ? () => press() : null
     y: block.y
     width: row.crew ? report.item?.end ?? 0 : row.coded ? code.width : row.noted ? row.width : bubble.width
     x: row.his ? bubble.x : 0
     height: row.crew || row.coded || row.noted ? block.height : said.height + 18
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: { if (!row.host.selecting) row.host.landOn(row.at); } }
+    TapHandler { onTapped: parent.press() }
   }
 }

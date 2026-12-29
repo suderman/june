@@ -18,7 +18,6 @@ const last = (list) => list[list.length - 1];
 export const minutes = (time) => { const [h, m] = time.split(":"); return Number(h) * 60 + Number(m); };
 /** 16:24 as June's clock says it: 4:24. */
 export const clock = (time) => { const [h, m] = time.split(":"); return `${(Number(h) + 11) % 12 + 1}:${m}`; };
-export const hourName = (h) => (h === 0 ? "midnight" : h < 12 ? `${h} am` : h === 12 ? "noon" : `${h - 12} pm`);
 
 /**
  * The exchange each beat belongs to, as a list of index lists. The user or a clanker opens one, June's answers join it, and
@@ -162,15 +161,6 @@ export function skip(s, away) {
 	const next = ended(set(s, { play: Object.assign({}, p, { on: "playing" }) }), away);
 	return next.play && next.play.on === "playing" ? set(next, { play: Object.assign({}, next.play, { on: "paused" }) }) : next;
 }
-/** Replay the exchange `list` in the band; a second press on its time pauses it, and starts over what has ended. */
-export function replay(s, list, where = "band") {
-	const p = s.play;
-	const same = p && p.aloud && p.where === where && p.list.join() === list.join();
-	if (same) return pause(s);
-	const missed = Object.assign({}, s.missed);
-	for (const i of list) delete missed[i];
-	return set(s, { missed, play: { list, k: 0, where, on: "playing", aloud: true } });
-}
 /** The lines a replay beginning on line `i` says before it goes on to the next exchange. Nobody says a note. */
 export function linesFrom(s, i) {
 	const spoken = exchangeOf(s.beats, i).filter((n) => n >= i && n < s.met && s.beats[n].who !== "note");
@@ -241,7 +231,7 @@ export function shown(s) {
 }
 
 // ---- What to show ----
-export const KINDS = { files: (b) => Boolean(b.files && b.files.length), yours: (b) => b.who === "user", crew: (b) => b.who === "clanker" };
+export const KINDS = { files: (b) => Boolean(b.files && b.files.length), crew: (b) => b.who === "clanker" };
 /** Words that are not June's as rich text: exactly as they were written, so nothing in them reads as markup. */
 export const lettered = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ {2}/g, " &nbsp;").replace(/\n/g, "<br>");
 /**
@@ -261,15 +251,13 @@ export function plan(s, { filter = "", off = [] } = {}) {
 	}
 	return out;
 }
-/** Each hour of each day that was said something in: its first index, how much, its files, and what the user opened it with. */
-export function hours(s) {
-	const out = [];
-	for (let i = 0; i < s.met; i++) {
-		const b = s.beats[i], h = Number(b.time.split(":")[0]);
-		if (!last(out) || last(out).day !== b.day || last(out).hour !== h) out.push({ day: b.day, hour: h, at: i, count: 0, files: 0, text: "", his: false });
-		const o = last(out);
-		o.count++; o.files += (b.files ?? []).length;
-		if (!o.text || (b.who === "user" && !o.his)) { o.text = plain(b.text); o.his = b.who === "user"; }
+/** The exchanges of the day line `i` was said on, oldest first: the line each opens on, when, by whom and with what words, and whether `i` is in it. */
+export function moments(s, i) {
+	const day = s.beats[i]?.day, out = [];
+	for (const e of exchanges(s.beats)) {
+		const b = s.beats[e[0]];
+		if (b.day !== day || e[0] >= s.met || b.who === "note") continue;
+		out.push({ at: e[0], time: clock(b.time), who: b.who === "user" ? "" : b.who === "june" ? "June" : b.name ?? "", text: plain(b.text).slice(0, 120), files: e.reduce((n, j) => n + (s.beats[j].files ?? []).length, 0), on: e.includes(i) });
 	}
 	return out;
 }

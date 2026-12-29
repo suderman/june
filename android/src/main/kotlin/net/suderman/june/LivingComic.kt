@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -260,7 +261,7 @@ half4 main(float2 at) {
  * replayed: she holds it, with the FILES she shows beside her, and after that she idles alone. MORE shows those that do not fit.
  */
 @Composable
-private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, files: JSONArray, more: () -> Unit, modifier: Modifier, over: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, working: String, stand: JSONObject, acting: Acting, avatar: Avatar, artVersion: Int, palette: Style.Palette, moving: Boolean, fresh: Boolean, files: JSONArray, more: () -> Unit, modifier: Modifier) {
     val scene = telling.scene ?: return
     val density = LocalDensity.current.density
     val place = stand.getJSONObject("place")
@@ -415,18 +416,7 @@ private fun Stage(telling: Telling, art: MutableMap<String, ImageBitmap>, workin
             } else Lettered(working + " " + ".".repeat(dots), TextStyle(fontFamily = Style.lettering, fontSize = (size * 0.86f).sp, fontStyle = FontStyle.Italic, color = Color(0xFFD6CFDC)), at.padding(vertical = 8.dp))
         }
         Box(Modifier.fillMaxSize().border(3.dp, if (palette.neon) palette.balloonLine else Style.ink))
-        over()
     }
-}
-
-/** Live, what she said can be said again by its time. */
-@Composable
-private fun androidx.compose.foundation.layout.BoxScope.Again(telling: Telling, working: Boolean, palette: Style.Palette, act: (String) -> Unit) {
-    val scene = telling.scene ?: return
-    if (working || scene.optBoolean("band")) return
-    val on = scene.optString("on")
-    val live = on.isNotEmpty() && scene.optBoolean("aloud")
-    Press((if (live && on == "playing") "❚❚ " else "▶ ") + scene.optString("time"), if (live && on == "playing") "Pause" else if (live) "Go on" else "Say this again", palette, Modifier.align(Alignment.TopEnd).padding(8.dp)) { act("scene") }
 }
 
 /** What June shows, pinned up beside her like prints, each opening large, as desktop/StageShown.qml. */
@@ -476,18 +466,6 @@ private fun FileLine(file: JSONObject, palette: Style.Palette, modifier: Modifie
         PageMark(palette.fileCardLine)
         Text(file.optString("name"), Modifier.weight(1f, fill = false), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = palette.balloonInk), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(if (file.optBoolean("expired")) "no longer kept" else file.optString("size"), style = TextStyle(fontFamily = Style.caption, fontSize = 12.sp, color = palette.muted), maxLines = 1)
-    }
-}
-
-/** A round button over the picture. */
-@Composable
-private fun Press(label: String, does: String, palette: Style.Palette, modifier: Modifier = Modifier, strong: Boolean = false, news: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(21.dp)
-    Box(
-        modifier.heightIn(min = 42.dp).widthIn(min = 42.dp).clip(shape).background(if (news) palette.accent else if (strong) palette.pageInk else palette.surface.copy(alpha = 0.94f)).border(1.5.dp, palette.line, shape)
-            .clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = does }.padding(horizontal = 12.dp), Alignment.Center,
-    ) {
-        Text(label, Modifier.clearAndSetSemantics { }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = (if (strong) palette.page else if (news) Color.White else palette.surfaceInk).copy(alpha = if (enabled) 1f else 0.35f)), maxLines = 1, softWrap = false)
     }
 }
 
@@ -589,8 +567,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     androidx.compose.runtime.DisposableEffect(clicks) { onDispose { clicks.release() } }
     var lit by remember { mutableStateOf("") }
     val sorting = filter.isNotEmpty()
+    // The day's messages, while the counter has them open.
+    var moments by remember { mutableStateOf<JSONObject?>(null) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    // The whole talk again. Focus lets go first, or the hours give it back to a line, which scrolls itself into view.
+    // The whole talk again. Focus lets go first, or a menu gives it back to a line, which scrolls itself into view.
     fun whole() { focus.clearFocus(); filter = "" }
 
     LaunchedEffect(art) { if (art > 0) avatar.cels()?.let { decisions.callOrNull("living.setCels", it) } }
@@ -627,6 +607,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val scene = stage.scene
     val band = scene?.optBoolean("band") == true
     replaying = band
+    // The tape stands at the replay's own line. One that is held lets go of it once the reader scrolls on: the tape goes with them.
+    val holding = band && (scene?.optString("on") == "playing" || reader.following)
     LaunchedEffect(art, stage) { if (art > 0) stage.chime = avatar.chime() }
     // In sight with a voice, it says its own lines and asks for the news. Closed or swiped away, June goes on without it.
     var seen by remember { mutableStateOf(false) }
@@ -691,11 +673,13 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     }
     // The page's two resting places, and what a hand on it does (Reader).
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) reader.touch() else if (it is androidx.compose.foundation.interaction.DragInteraction.Stop || it is androidx.compose.foundation.interaction.DragInteraction.Cancel) reader.release() } }
-    fun live() { reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
+    fun live() { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
+    // The effect below outlives many replays, and closes the one there is.
+    val goLive by androidx.compose.runtime.rememberUpdatedState({ live() })
     fun leave() {
         if (!reader.atFoot) return
         reader.leave()
-        scope.launch { reader.snap(moving); if (!reader.atFoot && !reader.hand) reader.cursor = decisions.callOrNull("living.beside", screen, ids.lastOrNull().orEmpty(), 0).orEmpty() }
+        scope.launch { reader.snap(moving) }
     }
     val leavePast by androidx.compose.runtime.rememberUpdatedState({ link.backToToday() })
     LaunchedEffect(list, landscape, past == null) {
@@ -704,7 +688,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             if (!list.isScrollInProgress) delay(48)
             when (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying)) {
                 "leave" -> leave()
-                "live" -> live()
+                "live" -> goLive()
                 "last", "stay" -> scope.launch { reader.snap(moving) }
             }
         }
@@ -724,12 +708,13 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.
     LaunchedEffect(band, scene?.optString("on")) { if (band && scene?.optString("on") == "done" && reader.raised && past == null) toNow() }
     val waiting = if (stage.near) scene?.optInt("waiting") ?: 0 else 0
-    // The line the tape stands at: the one being said, the one the reader was brought to, or the topmost in sight.
+    // The line the tape stands at, and Play begins from: the one being said, the one the reader was brought to, or the topmost in sight, with half of it showing or half the page of it.
     val spot by remember(stage) { androidx.compose.runtime.derivedStateOf {
         val s = stage.scene
-        if (s?.optBoolean("band") == true || reader.atFoot) s?.optString("line").orEmpty()
+        val foot = if (reader.rest > 0) reader.rest else list.layoutInfo.viewportEndOffset
+        if (reader.atFoot || s?.optBoolean("band") == true && (s.optString("on") == "playing" || reader.following)) s?.optString("line").orEmpty()
         else if (reader.cursor in ids) reader.cursor
-        else list.layoutInfo.visibleItemsInfo.firstOrNull { it.key in rows && it.offset + it.size > reader.bar + 8 }?.key as? String ?: ids.lastOrNull().orEmpty()
+        else list.layoutInfo.visibleItemsInfo.firstOrNull { rows[it.key]?.optBoolean("plays") == true && minOf(it.offset + it.size, foot) - maxOf(it.offset, reader.bar) >= minOf(it.size, foot - reader.bar) / 2 }?.key as? String ?: ids.lastOrNull().orEmpty()
     } }
     /** Replay WHAT over the list, on the sheet. */
     fun play(what: String) { act(what); reader.begin(); if (!landscape) scope.launch { reader.snap(moving) } }
@@ -749,9 +734,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val at = ids.indexOf(id)
         if (at < 0) return
         reader.land(id); lit = id
-        scope.launch { reader.place { list.scrollToItem(at + 1, -reader.bar - 120) }; delay(2600); if (lit == id) lit = "" }
+        // At the top, where the tape finds it.
+        scope.launch { reader.place { list.scrollToItem(at + 1, -reader.bar) }; delay(2600); if (lit == id) lit = "" }
     }
-    // From a list of finds or the hours: once the whole talk is back.
+    // From a list of finds or the day's messages: once the whole talk is back.
     LaunchedEffect(goingTo, ids, sorting) { if (goingTo.isNotEmpty() && !sorting && goingTo in ids && ids.size > 1) { val to = goingTo; goingTo = ""; land(to) } }
     // Land once on each day the link opens: on its end, or on the moment that was asked for.
     LaunchedEffect(landing, displayed, ids) {
@@ -768,11 +754,12 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     fun press(what: String) {
         when (what) {
             "now" -> { if (past == null && (!reader.atFoot || waiting > 0)) wind(1); if (reader.atFoot && past == null) act("more") else toNow() }
-            "press" -> if (band) { reader.following = true; act("pause") } else play("replay:$spot")
-            "fold" -> if (reader.raised) reader.raised = false else if (band) { reader.raised = true; reader.following = true } else play("hold:$spot")
+            "press" -> if (holding) { reader.following = true; act("pause") } else if (reader.atFoot && past == null) act("pause") else play("replay:$spot")
+            "list" -> scope.launch { moments = decisions.callOrNull("living.moments", screen, spot)?.takeIf { it != "null" }?.let(::JSONObject) }
+            "fold" -> if (reader.raised) reader.raised = false else if (holding) { reader.raised = true; reader.following = true } else play("hold:$spot")
             else -> {
                 val way = if (what == "after") 1 else -1
-                if (band) { reader.following = true; wind(way); act(what) }
+                if (holding) { reader.following = true; wind(way); act(what) }
                 else if (reader.atFoot) { wind(way); play(what) }
                 else scope.launch {
                     val to = decisions.callOrNull("living.beside", screen, spot, if (what == "day") "day" else way).orEmpty()
@@ -781,11 +768,31 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
         }
     }
-    val held = remember(act) { Picked { play("replay:$it") } }
+    /** One of the day's messages: there, or on the tape while it holds a line. */
+    fun pick(to: JSONObject) {
+        moments = null
+        val id = to.getString("id")
+        if (!holding) { whole(); goingTo = id }
+        else if (!to.optBoolean("on")) { reader.following = true; wind(if (ids.indexOf(id) < ids.indexOf(spot)) -1 else 1); act((if (scene?.optString("on") == "paused") "hold:" else "replay:") + id) }
+    }
+    // A clanker's report opens the task it came from (Jon, 2026-12-28).
+    val open = androidx.compose.ui.platform.LocalUriHandler.current
+    val task: (JSONObject) -> Unit = { report -> scope.launch {
+        val tasks = JSONObject()
+        for (board in listOf(link.agenda, link.agents)) board?.optJSONObject("tasks")?.let { t -> t.keys().forEach { k -> tasks.put(k, t.get(k)) } }
+        val key = decisions.callOrNull("strip.taskOfReport", report, tasks)?.let { JSONArray("[$it]").optString(0) }.orEmpty()
+        if (key.isNotEmpty()) open.openUri(key) else android.widget.Toast.makeText(context, "That report's task is not on the boards", android.widget.Toast.LENGTH_SHORT).show()
+    } }
+    val doTask by androidx.compose.runtime.rememberUpdatedState(task)
+    val held = remember(act) { Picked({ play("replay:$it") }, { doTask(it) }) }
     // What the bars around the page know of it, and ask of it.
     androidx.compose.runtime.SideEffect {
         hold.reading = !reader.atFoot
         hold.leave = ::leave; hold.live = { if (past == null) live() }
+        hold.filter = filter
+        hold.sift = { kind -> val next = if (filter == kind) "" else kind; whole(); filter = next; reader.leave(); scope.launch { delay(60); reader.snap(false) } }
+        hold.at = if (past != null || reader.atFoot) "" else rows[spot]?.optString("date").orEmpty()
+        hold.toDay = { date -> val id = if (past != null) null else ids.firstOrNull { rows[it]?.optString("date") == date }; if (id != null) { whole(); goingTo = id }; id != null }
         hold.land = { id -> (past == null && id in ids).also { if (it) { whole(); land(id) } } }
     }
     LaunchedEffect(reader.atFoot) { if (reader.atFoot) held.choose("") }
@@ -807,9 +814,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val deck: @Composable (Modifier) -> Unit = { mod ->
             Deck(
                 if (reader.atFoot && past == null) "live" else if (tape.way != 0) (if (tape.way < 0) "back" else "on") else if (band && scene?.optString("on") == "playing") "play" else "pause",
-                (if (band) tape.clock(scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) else null) ?: at?.optString("at").orEmpty().ifEmpty { scene?.optString("time").orEmpty() },
-                before = (if (band || reader.atFoot) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
-                waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (band) stage.share else 0f }, p = palette, modifier = mod, act = { press(it) },
+                (if (holding) tape.clock(scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) else null) ?: at?.optString("at").orEmpty().ifEmpty { scene?.optString("time").orEmpty() },
+                before = (if (reader.atFoot) scene != null else if (holding) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
+                waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (holding) stage.share else 0f }, p = palette, modifier = mod,
+                talking = if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, { moments = null }) { m -> pick(m) } } }, act = { press(it) },
             )
         }
         val sky = link.state.raw.optJSONObject("sky")
@@ -818,7 +826,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             Box(mod) {
-                if (scene != null && stand != null) Stage(stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving))) { Again(stage, working.isNotEmpty(), palette, act) }
+                if (scene != null && stand != null) Stage(stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }
@@ -826,21 +834,16 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             rows[id]?.let { row ->
                 Entering(coming[id], row.optString("who"), moving, done = { coming.remove(id) }, grown = { if (reader.atFoot) list.requestScrollToItem(ids.size + 1) }) {
                     Box {
-                        Line(row, link, decisions, avatar, palette, lit == id, width, replays, held)
-                        // In a list of finds, a line goes to where it was said.
-                        if (sorting) Box(Modifier.matchParentSize().semantics { contentDescription = row.optString("text") }.clickable(onClickLabel = "Go to where this was said") { goingTo = id; whole() })
+                        Line(row, link, decisions, avatar, palette, lit == id, !reader.atFoot && spot == id, width, replays, held)
+                        // In a list of finds, a line goes to where it was said, but a report to its task.
+                        if (sorting && row.optString("who") != "clanker") Box(Modifier.matchParentSize().semantics { contentDescription = row.optString("text") }.clickable(onClickLabel = "Go to where this was said") { goingTo = id; whole() })
                     }
                 }
             }
         }
-        val bar: @Composable () -> Unit = {
-            Bar(filter, { decisions.callOrNull("living.hours", screen) }, palette, compact = landscape,
-                onFilter = { val next = if (filter == it) "" else it; whole(); filter = next; reader.leave(); scope.launch { delay(60); reader.snap(false) } },
-                onHour = { whole(); goingTo = it })
-        }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
-        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, bar, now, listOf(art, screen, minute / 60_000, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, bar, now, sorting && ids.isEmpty(), { play("hold:$spot"); reader.raised = false }, listOf(art, screen, minute / 60_000, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
+        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, listOf(art, screen, minute / 60_000, palette.neon, past?.date), modifier.onGloballyPositioned { seen = it.boundsInWindow().width > it.size.width / 2f })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }
@@ -851,6 +854,12 @@ internal class LivingHold {
     var reading by mutableStateOf(false)
     var live: () -> Unit = {}
     var leave: () -> Unit = {}
+    /** Which lines alone show, "files", "crew" or "" for all, and the key that changes it. */
+    var filter by mutableStateOf("")
+    var sift: (String) -> Unit = {}
+    /** The day the reader has scrolled to, "" with June live or on a past day; and to the beginning of one, false when the list does not hold it. */
+    var at by mutableStateOf("")
+    var toDay: (String) -> Boolean = { false }
     /** Go to a line by id; false when the list does not hold it. */
     var land: (String) -> Boolean = { false }
 }
@@ -864,7 +873,7 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
         private set
     var raised by mutableStateOf(false)
     /** The list follows the line being said, until the reader scrolls it. */
-    var following = false
+    var following by mutableStateOf(false)
     var cursor by mutableStateOf("")
     var asked by mutableStateOf("")
     var rest by mutableIntStateOf(0)
@@ -931,7 +940,7 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
 private fun Page(
     list: androidx.compose.foundation.lazy.LazyListState, ids: List<String>, reader: Reader, band: Boolean, bleed: androidx.compose.ui.unit.Dp, palette: Style.Palette, moving: Boolean, present: Boolean,
     standing: suspend (Float, Float) -> JSONObject?, june: @Composable (JSONObject?, Modifier) -> Unit, deck: @Composable (Modifier) -> Unit, line: @Composable (String, Float) -> Unit,
-    bar: @Composable () -> Unit, now: @Composable (Modifier) -> Unit, none: Boolean, hold: () -> Unit, keys: List<Any?>, modifier: Modifier,
+    now: @Composable (Modifier) -> Unit, none: Boolean, hold: () -> Unit, keys: List<Any?>, modifier: Modifier,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.layout { measurable, constraints ->
@@ -941,7 +950,9 @@ private fun Page(
     }.clipToBounds()) {
         val width = maxWidth.value
         val tall = maxHeight.value
-        val top = 48f
+        val top = 8f
+        // June live is drawn here whatever a replay or a filter still says: nothing else has this place.
+        val here = reader.atFoot && present
         // Most of the page, leaving the line being said in sight over it.
         val full = minOf(tall * 0.76f, tall - top - 84f).coerceAtLeast(DeckHeight.value + 110f)
         val goal = if (reader.atFoot && present) 0f else if (reader.raised && band) full else DeckHeight.value
@@ -954,13 +965,11 @@ private fun Page(
             item(key = "bar") { Box(Modifier.height(top.dp)) }
             items(ids, key = { it }) { id -> Box(Modifier.padding(horizontal = bleed)) { line(id, width - 2 * bleed.value) } }
             // June's place, live: the whole page.
-            if (present) item(key = "stage") { if (!band && !none) june(live, Modifier.fillMaxWidth().fillParentMaxHeight()) else Box(Modifier.fillMaxWidth().fillParentMaxHeight()) }
+            if (present) item(key = "stage") { if (here || !band && !none) june(live, Modifier.fillMaxWidth().fillParentMaxHeight()) else Box(Modifier.fillMaxWidth().fillParentMaxHeight()) }
             else item(key = "stage") { Box(Modifier.fillMaxWidth().height(DeckHeight)) }
         }
-        val shown by androidx.compose.animation.core.animateFloatAsState(if (reader.atFoot && present) 0f else 1f, tween(if (moving) 160 else 0), label = "bar")
-        if (shown > 0f) Box(Modifier.fillMaxWidth().height(top.dp).graphicsLayer { alpha = shown }.background(palette.page).padding(horizontal = bleed)) { bar() }
-        if (none) Text("Nothing here.", Modifier.align(Alignment.Center), color = palette.muted, style = palette.type.body)
-        if (up > 0f) {
+        if (none && !here) Text("Nothing here.", Modifier.align(Alignment.Center), color = palette.muted, style = palette.type.body)
+        if (up > 0f && !here) {
             // Folded, the keys stand on the page itself, with nothing drawn round them. The corners are the raised picture's.
             val corner = (14f * ((up - DeckHeight.value) / 60f).coerceIn(0f, 1f)).dp
             val round = RoundedCornerShape(topStart = corner, topEnd = corner)
@@ -970,7 +979,7 @@ private fun Page(
                     .pointerInput(Unit) { detectTapGestures { } }
                     .draggable(
                         rememberDraggableState { d -> pulled += d / density.density }, androidx.compose.foundation.gestures.Orientation.Vertical,
-                        onDragStarted = { if (!band) hold() },
+                        onDragStarted = { hold() },
                         onDragStopped = { v -> if (reader.raised) { if (pulled > 60 || v > 900) reader.raised = false } else if (pulled < -40 || v < -900) { reader.raised = true; reader.following = true }; pulled = 0f },
                     ),
             ) {
@@ -989,7 +998,7 @@ private fun Page(
 @Composable
 private fun BesideHer(
     list: androidx.compose.foundation.lazy.LazyListState, ids: List<String>, reader: Reader, standing: suspend (Float, Float) -> JSONObject?, june: @Composable (JSONObject?, Modifier) -> Unit, deck: @Composable (Modifier) -> Unit,
-    line: @Composable (String, Float) -> Unit, bar: @Composable () -> Unit, now: @Composable (Modifier) -> Unit, keys: List<Any?>, modifier: Modifier,
+    line: @Composable (String, Float) -> Unit, now: @Composable (Modifier) -> Unit, keys: List<Any?>, modifier: Modifier,
 ) {
     BoxWithConstraints(modifier) {
         val width = maxWidth.value
@@ -1004,7 +1013,6 @@ private fun BesideHer(
                 deck(Modifier.align(Alignment.BottomCenter))
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                bar()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(Modifier.fillMaxSize().onSizeChanged { if (reader.atFoot) list.requestScrollToItem(ids.size + 1) }, state = list) {
                         item(key = "bar") { Box(Modifier.height(1.dp)) }
@@ -1051,35 +1059,37 @@ private fun Key(label: String, strong: Boolean, palette: Style.Palette, modifier
     )
 }
 
-/** Above the scroll: the hours to go to, and what to show. */
+/** The day's messages, over the counter that opens them: DAY names it, LIST holds talk.moments. One pressed is gone to. */
 @Composable
-private fun Bar(filter: String, hoursOf: suspend () -> String?, palette: Style.Palette, compact: Boolean = false, onFilter: (String) -> Unit, onHour: (String) -> Unit) {
-    var hours by remember { mutableStateOf<JSONArray?>(null) }
-    val scope = rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth().heightIn(min = if (compact) 34.dp else 44.dp).padding(bottom = if (compact) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Box(Modifier.weight(1f)) {
-            Text(
-                "Hours ▾", Modifier.clickable(role = Role.Button) { scope.launch { hours = hoursOf()?.let { JSONArray(it) } } }.padding(vertical = if (compact) 4.dp else 8.dp),
-                style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (compact) 14.sp else 16.sp, color = palette.pageInk),
-            )
-            androidx.compose.material3.DropdownMenu(hours != null, { hours = null }) {
-                val all = hours ?: JSONArray()
-                for (i in all.length() - 1 downTo 0) {
-                    val h = all.getJSONObject(i)
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Column { Text("${h.optString("day")}, ${h.optString("hour")} · ${h.optInt("count")}", fontWeight = FontWeight.Bold); Text(h.optString("text"), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                        onClick = { hours = null; onHour(h.getString("id")) },
-                    )
+private fun Moments(moments: JSONObject, palette: Style.Palette, away: () -> Unit, pick: (JSONObject) -> Unit) {
+    val list = moments.getJSONArray("list")
+    val now = (0 until list.length()).firstOrNull { list.getJSONObject(it).optBoolean("on") } ?: 0
+    val up = with(LocalDensity.current) { (DeckHeight - 8.dp).roundToPx() }
+    val shape = RoundedCornerShape(8.dp)
+    androidx.compose.ui.window.Popup(Alignment.BottomStart, IntOffset(0, -up), onDismissRequest = away, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        Column(Modifier.widthIn(max = 380.dp).fillMaxWidth(0.94f).heightIn(max = 460.dp).background(palette.surface, shape).border(2.dp, palette.line, shape).padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Text(moments.optString("day"), Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.surfaceInk))
+            LazyColumn(state = rememberLazyListState(maxOf(0, now - 3))) {
+                items(list.length()) { i ->
+                    val m = list.getJSONObject(i)
+                    val who = m.optString("who")
+                    val words = m.optString("text").ifEmpty { m.optInt("files").let { if (it > 1) "$it files" else "a file" } }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (i == now) palette.chipFill else Color.Transparent).clickable(role = Role.Button) { pick(m) }.padding(horizontal = 8.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(m.optString("time"), Modifier.width(44.dp), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, fontFeatureSettings = "tnum", color = palette.surfaceInk), maxLines = 1)
+                        Text((if (who.isEmpty()) "" else "$who: ") + words, style = TextStyle(fontFamily = Style.caption, fontSize = 15.sp, color = if (who.isEmpty()) palette.surfaceInk else palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
-        for ((name, kind) in listOf("Files" to "files", "Yours" to "yours", "Crew" to "crew")) Key(name, filter == kind, palette) { onFilter(kind) }
     }
 }
 
 /** One line of the scroll: the user's note, June's words or a clanker's printout, with its files and its time. */
 @Composable
-private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, lit: Boolean, width: Float, replays: Replays?, held: Picked) {
+private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, lit: Boolean, marked: Boolean, width: Float, replays: Replays?, held: Picked) {
     val who = row.optString("who")
     val his = who == "user"
     val text = row.optString("text")
@@ -1103,12 +1113,17 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
             detectTapGestures(onLongPress = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) }, onTap = { held.choose("") })
         }.semantics { onLongClick("What to do with this message") { held.choose(id); true } }
         Row(Modifier.fillMaxWidth().then(hold).then(if (lit) Modifier.border(3.dp, palette.noteLine, RoundedCornerShape(16.dp)) else Modifier), horizontalArrangement = if (his) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
-            if (his) Time(row, link, palette, replays)
+            if (his) Time(row, link, palette, replays, marked)
             val selects = held.selecting == id
             val artifact = row.optJSONObject("artifact")
             when {
                 artifact != null -> Box(Modifier.weight(1f, fill = false).widthIn(max = most.dp).heightIn(max = 300.dp)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth()) }
-                who == "clanker" -> {
+                who == "clanker" -> Row(
+                    Modifier.weight(1f, fill = false).then(if (selects) Modifier else Modifier.combinedClickable(
+                        remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Open its task", onLongClickLabel = "What to do with this message",
+                        onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); held.choose(id) },
+                    ) { held.choose(""); row.optJSONObject("report")?.let(held.task) }), verticalAlignment = Alignment.Bottom,
+                ) {
                     Clanker(row.getJSONObject("crew"), 40f, false, avatar, palette)
                     Printed(text, row.getJSONObject("crew").getJSONObject("look"), decisions, selects, Modifier.padding(start = 2.dp).weight(1f, fill = false))
                 }
@@ -1124,7 +1139,7 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
                     row.optJSONArray("files")?.let { Files(it, palette) }
                 }
             }
-            if (!his) Time(row, link, palette, replays)
+            if (!his) Time(row, link, palette, replays, marked)
         }
         if (held.chosen == id) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, if (his) Alignment.End else Alignment.Start)) {
             Key("▶ Replay", strong = true, palette) { held.choose(""); held.replay(id) }
@@ -1137,8 +1152,8 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
     }
 }
 
-/** The message a long press picked out, with its actions under it, and the one whose words are being selected. REPLAY starts at one. */
-private class Picked(val replay: (String) -> Unit) {
+/** The message a long press picked out, with its actions under it, and the one whose words are being selected. REPLAY starts at one, and TASK opens a report's. */
+private class Picked(val replay: (String) -> Unit, val task: (JSONObject) -> Unit) {
     var chosen by mutableStateOf("")
         private set
     var selecting by mutableStateOf("")
@@ -1175,30 +1190,30 @@ private fun Printed(text: String, look: JSONObject, decisions: Decisions, select
 /** Which exchange is being said, by the line that OPENS it, whether it is PAUSED, and what replays one. */
 private class Replays(val opens: String, val paused: Boolean, val play: (String) -> Unit)
 
-/** The time that opens an exchange, which replays it on the stage. */
+/** The time that opens an exchange, which replays it on the stage; and the time of the line MARKED, where Play begins. */
 @Composable
-private fun Replay(row: JSONObject, replays: Replays, palette: Style.Palette) {
-    if (!row.optBoolean("plays") || !row.optBoolean("opens")) return
+private fun Replay(row: JSONObject, replays: Replays, palette: Style.Palette, marked: Boolean) {
+    if (!row.optBoolean("plays") || !row.optBoolean("opens") && !marked) return
     val id = row.getString("id")
     val on = replays.opens == id
     val does = if (!on) "Replay from here" else if (replays.paused) "Go on" else "Pause"
     Text(
         (if (on && !replays.paused) "❚❚ " else "▶ ") + row.optString("time"),
         Modifier.semantics { contentDescription = does + ", " + row.optString("time") }.clickable(role = Role.Button) { replays.play(id) }.padding(horizontal = 6.dp, vertical = 8.dp),
-        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (on || row.optBoolean("missed")) palette.accent else palette.muted), maxLines = 1, softWrap = false,
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (on || row.optBoolean("missed")) palette.accent else if (marked) palette.pageInk else palette.muted), maxLines = 1, softWrap = false,
     )
 }
 
 /** A line's time; where this phone can say the line, the button that does, and stops it. */
 @Composable
-private fun Time(row: JSONObject, link: Link, palette: Style.Palette, replays: Replays?) {
-    if (replays != null) return Replay(row, replays, palette)
+private fun Time(row: JSONObject, link: Link, palette: Style.Palette, replays: Replays?, marked: Boolean) {
+    if (replays != null) return Replay(row, replays, palette, marked)
     val gesture = if (row.optString("who") == "user") null else speechGesture(link, row.optString("id"))
     val sounding = gesture != null && gesture.active
     Text(
         (if (gesture == null) "" else if (gesture.action == "Pause") "❚❚ " else if (gesture.action == "Stop") "■ " else "▸ ") + row.optString("time"),
         Modifier.then(if (gesture == null) Modifier else Modifier.semantics { contentDescription = "${gesture.action} reply" }.clickable(role = Role.Button) { link.speech.replay(gesture) }).padding(horizontal = 6.dp, vertical = 8.dp),
-        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (sounding) palette.accent else palette.muted), maxLines = 1, softWrap = false,
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (sounding) palette.accent else if (marked) palette.pageInk else palette.muted), maxLines = 1, softWrap = false,
     )
 }
 

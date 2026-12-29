@@ -61,7 +61,10 @@ FloatingWindow {
     else composer.focusInput();
   }
   // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
-  function openJuneFind() { Qt.callLater(() => juneField.focusField()); }
+  function openJuneFind() { carried = false; Qt.callLater(() => juneField.focusField()); }
+  // The keys came to the field along with the list: the month does not come up over it until the field is pressed.
+  property bool carried: false
+  function carryToFind() { carried = true; juneField.focusField(); }
   function putAwayFind() { hitOpening = false; juneField.text = ""; juneFind.filter = ""; juneField.letGo(); }
   // A hit chosen, its moment on the way (JuneFind onChooseHit).
   property bool hitOpening: false
@@ -75,14 +78,15 @@ FloatingWindow {
     function onReadingChanged() {
       if (!win.visible || !win.shell.livingShown) return;
       const typing = !win.normalMode && !windowTasks.hasKeys && win.activeColumn === "chat";
-      if (living.reading) { win.typedLive = typing; if (typing && !masthead.onDays) Qt.callLater(() => { if (win.searchBar) juneField.focusField(); }); return; }
-      if (masthead.onDays) masthead.toChat(); else win.putAwayFind();
+      if (living.reading) { win.typedLive = typing; if (typing && !masthead.chosen) Qt.callLater(() => { if (win.searchBar) win.carryToFind(); }); return; }
+      masthead.daysLens = false; win.putAwayFind();
       if (typing || win.typedLive) Qt.callLater(() => { if (!win.searchBar) composer.focusInput(); });
     }
   }
   Connections {
     target: masthead
-    function onOnDaysChanged() { if (win.shell.livingShown && win.shell.past === null) { if (masthead.onDays) living.readBack(); else living.landOnNewest(); } }
+    function onOnDaysChanged() { if (win.shell.livingShown && win.shell.past === null && masthead.onDays) living.readBack(); }
+    function onLiveWanted() { if (living.reading) living.landOnNewest(); }
   }
   // The floor's find or the desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it
   // lets go (findDone).
@@ -318,7 +322,7 @@ FloatingWindow {
     // On the desk, / goes to its find field too.
     if (res.action === "search" && (win.activeColumn === "projects" || win.activeColumn === "agents")) { win.focusFind(win.activeColumn); return; }
     // What was said, in the living comic, is searched where it stands; the month is in her days.
-    if (res.action === "search" && win.shell.livingShown && !masthead.onDays) { living.readBack(); win.openJuneFind(); return; }
+    if (res.action === "search" && win.shell.livingShown && !masthead.chosen) { living.readBack(); Qt.callLater(win.carryToFind); return; }
     if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
     if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
     if (res.action === "today") { win.shell.backToToday(); return; }
@@ -405,7 +409,7 @@ FloatingWindow {
     focus: win.layout.columns ? win.focusColumn : "",
     day: win.shell.past?.date ?? "",
     juneSheet: win.shell.pageOpen ? (win.shell.pageTab === "settings" ? "settings" : "open") : "",
-    june: masthead.onDays ? "days" : "",
+    june: masthead.chosen ? "days" : "",
     moment: win.shell.past && win.shell.past.at !== "" ? String(win.shell.past.at) : "",
     juneSearch: juneFind.searching ? "1" : "",
     juneQuery: juneFind.searching ? juneFind.query.trim() : "",
@@ -532,6 +536,8 @@ FloatingWindow {
       onTogglePage: win.shell.pageOpen = !win.shell.pageOpen
       quiet: win.shell.quiet
       browser: win.shell
+      reading: win.shell.livingShown && living.reading
+      at: living.at
       showDays: win.layout.columns || win.tab === "chat"
       finding: juneFind.browsing && win.searchBar
       onFindWanted: win.openJuneFind()
@@ -549,6 +555,7 @@ FloatingWindow {
       anchors.rightMargin: 16
       anchors.topMargin: 6 + Math.max(0, win.headBand - masthead.height)
       view: win.shell.juneRail
+      says: win.shell.livingShown
       onOpened: win.shell.pageOpen = !win.shell.pageOpen
     }
 
@@ -565,7 +572,8 @@ FloatingWindow {
       browser: win.shell
       hits: juneFind.searching ? win.shell.hits : null
       filter: juneFind.filter
-      onPicked: date => { if (juneFind.searching) juneFind.filter = juneFind.filter === date ? "" : date; else win.shell.openDay(date); }
+      at: living.at
+      onPicked: date => { if (juneFind.searching) juneFind.filter = juneFind.filter === date ? "" : date; else if (!win.shell.livingShown || !living.toDay(date)) win.shell.openDay(date); }
     }
 
     // Where the strip and boards start, under the masthead and her rail.
@@ -726,7 +734,7 @@ FloatingWindow {
       id: juneFind
       z: 2
       visible: win.searchBar && win.talk.visible && browsing
-      calendar: masthead.onDays
+      calendar: masthead.onDays && !win.carried
       anchors.fill: strip
       browser: win.shell
       query: juneField.text
@@ -772,7 +780,10 @@ FloatingWindow {
       placeholder: "search what you and June said…"
       takesUp: true
       onAccepted: juneFind.accept()
-      onEscaped: { if (text === "" && win.searchBar && !masthead.onDays && living.out()) return; win.typedLive = false; win.putAwayFind(); if (win.searchBar) win.enterNormal(); }
+      onEscaped: { if (text === "" && !juneFind.visible && living.out()) return; win.typedLive = false; win.putAwayFind(); if (win.searchBar) win.enterNormal(); }
+      onPressed: win.carried = false
+      onFocusedChanged: if (!focused) win.carried = false
+      tools: [SiftKey { comic: living; kind: "files" }, SiftKey { comic: living; kind: "crew" }]
       onDown: juneFind.stepHit(1)
       onUp: juneFind.stepHit(-1)
     }

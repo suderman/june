@@ -270,6 +270,13 @@ internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Un
                     }
                 }
             }
+            // The living comic's June shows no time of her own, so it is told here when someone last spoke.
+            rail.optString("lastSaid").takeIf { it.isNotEmpty() }?.let { said ->
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("LAST SAID", style = label, maxLines = 1, softWrap = false)
+                    Text(said, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
+                }
+            }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("NEXT CHECK", style = label, maxLines = 1, softWrap = false)
                 Text(rail.optString("nextCheck").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))

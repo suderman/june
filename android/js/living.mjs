@@ -45,9 +45,9 @@ export function living(art) {
 		return files.map((f) => ({ name: f.name, size: f.size ?? "", preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
 	}
 	function row(b, how, about) {
-		const out = { id: b.id, plays: b.who !== "note", opens: how.opens, missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, time: talk.clock(b.time), at: (b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3) + " ") + talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
+		const out = { id: b.id, plays: b.who !== "note", opens: how.opens, missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, date: b.day, time: talk.clock(b.time), at: (b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3) + " ") + talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
 		if (b.artifact) out.artifact = Object.assign({}, b.artifact, { excerpt: excerpt(b.artifact) });
-		if (b.who === "clanker") out.crew = crew(b, about);
+		if (b.who === "clanker") { out.crew = crew(b, about); out.report = b.report; }
 		if (b.still) out.still = poses()[stage.poseOf(b)] ?? null;
 		// A picture of the user's is named by its place in the message, every other file by the message and its number.
 		if ((b.files ?? []).length > 0) out.files = filesOf(b, b.files);
@@ -102,13 +102,13 @@ export function living(art) {
 		// Back in the present by hand.
 		if (what === "reach") return p === null && (t.waiting.length > 0 || t.met < t.beats.length) ? talk.reach(t) : t;
 		if (what === "pause") return talk.pause(t);
-		if (what === "close") return talk.close(t);
+		// Only a replay is closed: what she is saying live goes on.
+		if (what === "close") return p !== null && p.where === "band" ? talk.close(t) : t;
 		if (what === "more") return talk.more(t);
-		if (what === "scene") return talk.replay(t, p !== null && p.where === "live" ? p.list : talk.exchangeOf(t.beats, t.scene[t.scene.length - 1]), "live");
-		// An exchange on or back, or the first of the day, from the replay or, live, from what is on the stage. Past the newest is now.
+		// An exchange on or back, or the first of the day, from the replay. Live, back is the one on the stage itself. Past the newest is now.
 		if (what === "before" || what === "after" || what === "day") {
 			if (p !== null && p.where === "band") return talk.seek(t, what === "day" ? "day" : what === "after" ? 1 : -1) ?? talk.now(t);
-			const from = t.scene[t.scene.length - 1], to = what === "day" ? talk.dayStart(t, from) : talk.after(t, from, what === "after" ? 1 : -1);
+			const from = t.scene[t.scene.length - 1], to = what === "day" ? talk.dayStart(t, from) : talk.after(t, from, what === "after" ? 1 : 0);
 			return to < 0 ? t : talk.from(t, to);
 		}
 		const at = t.beats.findIndex((b) => b.id === id);
@@ -164,7 +164,7 @@ export function living(art) {
 		},
 		/**
 		 * What the reader or the voice did, and what the stage shows of it: "ended" (the line has gone by), "skip" (on past it, still held if it was), "now", "reach", "pause",
-		 * "close", "more" (on to the next that waits), "scene" (say what is on the stage), "before", "after" or "day" (its first
+		 * "close" (the replay), "more" (on to the next that waits), "before", "after" or "day" (its first
 		 * exchange), "replay:ID" (from that line on, or hold it), or "hold:ID" (stand there, paused).
 		 */
 		act(id, what, away) {
@@ -183,8 +183,11 @@ export function living(art) {
 			const i = t.beats.findIndex((b) => b.id === from), to = i < 0 ? -1 : by === "day" ? talk.dayStart(t, i) : talk.after(t, i, by);
 			return to < 0 ? "" : t.beats[to].id;
 		},
-		/** The hours something was said in, newest last, each with the line it opens on. */
-		hours(id) { const { t, about } = screens[id]; return t === null ? [] : talk.hours(t).map((h) => ({ id: t.beats[h.at].id, day: talk.dayName(h.day, about.today), hour: talk.hourName(h.hour), count: h.count, text: h.text.slice(0, 80) })); },
+		/** The messages of the day line FROM was said on, each by the line it opens on, and that day's name. */
+		moments(id, from) {
+			const { t, about } = screens[id], i = t === null ? -1 : t.beats.findIndex((b) => b.id === from);
+			return i < 0 ? null : { day: talk.dayName(t.beats[i].day, about.today), list: talk.moments(t, i).map((m) => Object.assign(m, { id: t.beats[m.at].id })) };
+		},
 		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her, for the strip's own SceneView. */
 		stand(id, width, height, now, hour, sky, dark, foot = 0) {
 			const place = stage.layout(width, height, foot), rooms = art().rooms;

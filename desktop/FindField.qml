@@ -13,6 +13,10 @@ Rectangle {
   signal down()
   signal up()
   property bool takesUp: false
+  // Keys of the board's own at the far right, while there are no words.
+  property alias tools: toolRow.data
+  // Pressed by hand, rather than given the keys.
+  signal pressed()
   readonly property bool focused: input.activeFocus
   function focusField() { input.forceActiveFocus(); input.selectAll(); }
   function letGo() { input.focus = false; }
@@ -39,7 +43,7 @@ Rectangle {
   }
   TextField {
     id: input
-    anchors { left: glass.right; leftMargin: 6; right: clear.visible ? clear.left : parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+    anchors { left: glass.right; leftMargin: 6; right: clear.visible ? clear.left : toolRow.visible ? toolRow.left : parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
     placeholderText: field.placeholder
     placeholderTextColor: Theme.surfaceMuted
     color: Theme.surfaceInk
@@ -48,6 +52,7 @@ Rectangle {
     font.family: Theme.type.body.family
     font.pixelSize: Theme.type.body.size
     background: null
+    onPressed: field.pressed()
     Accessible.name: field.placeholder
     Keys.onPressed: event => {
       if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) field.accepted((event.modifiers & Qt.ControlModifier) !== 0);
@@ -57,6 +62,12 @@ Rectangle {
       else return;
       event.accepted = true;
     }
+  }
+  Row {
+    id: toolRow
+    visible: input.text === "" && children.length > 0
+    spacing: 4
+    anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
   }
   Words {
     id: clear

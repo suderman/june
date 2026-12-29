@@ -474,6 +474,10 @@ private fun RockerArrow(back: Boolean, progress: Float, armed: Boolean, usable: 
  * One tab's icon on a 24-unit grid, as desktop/TabIcon.qml draws it: outlined, or solid where it is the page showing.
  * The floor is a round one-eyed clanker and the desk the asterisk key of a task without a state (Jon, 2026-12-11).
  */
+/** The floor's clanker, for other places that mean the clankers; ON as [tabIcon] has it. */
+@Composable
+internal fun ClankerIcon(on: Boolean, ink: Color, page: Color, modifier: Modifier) = Canvas(modifier) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(Tab.Agents, on, ink, page) } }
+
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, on: Boolean, ink: Color, page: Color) {
     val line = Stroke(1.8f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     fun box(l: Float, t: Float, r: Float, b: Float, radius: Float, color: Color, fill: Boolean) =
@@ -1916,9 +1920,9 @@ private fun toggleToken(csv: String, key: String): String {
  * turned up nothing; × clears them.
  */
 @Composable
-internal fun DeskField(text: String, onText: (String) -> Unit, palette: Style.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", fieldModifier: Modifier = Modifier, onAdd: (() -> Unit)? = null, onEnter: () -> Unit) {
+internal fun DeskField(text: String, onText: (String) -> Unit, palette: Style.Palette, modifier: Modifier = Modifier, placeholder: String = "find or capture…", fieldModifier: Modifier = Modifier, onAdd: (() -> Unit)? = null, tools: (@Composable () -> Unit)? = null, onEnter: () -> Unit) {
     val p = palette
-    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 14.dp, end = if (onAdd != null) 6.dp else 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier.fillMaxWidth().heightIn(min = 46.dp).padding(start = 14.dp, end = if (onAdd != null || tools != null) 6.dp else 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Canvas(Modifier.size(16.dp)) {
             val w = 2.dp.toPx()
             drawCircle(p.muted, size.width * 0.32f, Offset(size.width * 0.44f, size.height * 0.44f), style = Stroke(w))
@@ -1938,6 +1942,7 @@ internal fun DeskField(text: String, onText: (String) -> Unit, palette: Style.Pa
         if (text.isNotEmpty()) Box(Modifier.size(36.dp).semantics { role = Role.Button; contentDescription = "Clear" }.clickable { onText("") }, contentAlignment = Alignment.Center) {
             Text("×", style = p.type.row.copy(color = p.muted, fontSize = 18.sp))
         }
+        if (text.isEmpty()) tools?.invoke()
         if (onAdd != null) Box(
             Modifier.size(36.dp)
                 .clip(RoundedCornerShape(if (p.console) 0.dp else 18.dp))

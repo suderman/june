@@ -39,6 +39,8 @@ FocusScope {
   // A picture, file or piece of code to show larger: { kind, url, name } or { kind, name, text, lines }.
   signal preview(var item)
   signal copyText(string text)
+  // A clanker's report was pressed: the task it came from is wanted.
+  signal task(var report)
   // The find field was put away: the keys go back to whoever had them.
   signal letGo()
   // A day of the past is only its list: there is no June live at its end, and going on from it is `leavePast`.
@@ -46,12 +48,18 @@ FocusScope {
   signal leavePast()
   // The room the list keeps on either side; June has none.
   property real gutter: 0
+  // What the list keeps clear above it.
+  readonly property real head: 8
   function hourOf(beat) { const [h, m] = beat.time.split(":"); return Number(h) + Number(m) / 60; }
 
   // ---- What is said ----
   property var t: Talk.open(day.history, auto)
   readonly property int waiting: t.waiting.length
   readonly property bool band: t.play !== null && t.play.where === "band"
+  // The tape stands at the replay's own line. One that is held lets go of it once the reader scrolls on: the tape goes with them.
+  readonly property bool holding: band && (t.play.on === "playing" || following)
+  // June is heard live, and can be held.
+  readonly property bool talking: atFoot && t.play !== null && t.play.where === "live" && t.play.aloud && t.play.on !== "done"
   // Talk.open reads the initial setting. Taking it again before first is set fills the feed from row zero.
   property bool opened: false
   onAutoChanged: if (opened) take(Talk.setAuto(t, auto))
@@ -72,8 +80,8 @@ FocusScope {
   readonly property bool selecting: held !== null
   // Something else is read over it, as what a search found.
   property bool covered: false
-  readonly property bool away: covered || !atFoot || sorting || band || selecting || hoursOpen
-  property bool hoursOpen: false
+  readonly property bool away: covered || !atFoot || sorting || band || selecting || choosing
+  property bool choosing: false
   // The time of day, as often as June being done with what she last said needs it.
   property real moment: Date.now()
   Timer { interval: 15000; repeat: true; running: talk.visible; triggeredOnStart: true; onTriggered: talk.moment = Date.now() }
@@ -296,28 +304,37 @@ FocusScope {
   function begin(i, on) {
     going = true;
     if (held) { held.deselect(); held = null; }
-    hoursOpen = false; following = true; raised = true;
+    choosing = false; following = true; raised = true;
     if (atFoot) { atFoot = false; view.snap(view.last); }
     hushLine();
     take(Talk.from(t, i, on));
     going = false;
   }
-  function replayScene() { take(Talk.replay(t, t.play && t.play.where === "live" ? t.play.list : Talk.exchangeOf(t.beats, t.scene[t.scene.length - 1]), "live")); }
   function pause() { following = true; take(Talk.pause(t)); if (band) Qt.callLater(reveal); }
   function closeBand() { raised = false; take(Talk.close(t)); }
-  // The line the tape stands at: the one being said, the one the reader was brought to, or the topmost in sight.
+  // The line the tape stands at, and Play begins from: the one being said, the one the reader was brought to, or the topmost in sight.
   readonly property int spot: {
-    if (band) return t.play.list[t.play.k];
+    if (holding) return t.play.list[t.play.k];
     if (atFoot) return t.scene[t.scene.length - 1] ?? 0;
-    const at = cursor === "" ? view.topmost : cursor;
-    return Math.max(0, t.beats.findIndex(b => b.id === at));
+    const at = cursor === "" ? view.topmost : cursor, i = t.beats.findIndex(b => b.id === at);
+    return i < 0 ? Math.max(0, t.met - 1) : i;
   }
   /** Play from where the tape stands, or hold it. */
-  function press() { if (band) pause(); else begin(spot, "playing"); }
-  /** An exchange back (-1) or on (1), or to the beginning of the day ("day"). Past the newest is live. */
+  function press() { if (holding || talking) pause(); else begin(spot, "playing"); }
+  // The day's messages, to go to one: there, or on the tape while it holds a line.
+  readonly property var moments: choosing ? Talk.moments(t, spot) : []
+  function pick(i) {
+    choosing = false;
+    if (!holding) { landOn(i); return; }
+    following = true;
+    wind(i < spot ? -1 : 1);
+    hushLine();
+    take(Talk.from(t, i, t.play.on === "paused" ? "paused" : "playing"));
+  }
+  /** An exchange back (-1) or on (1), or to the beginning of the day ("day"). Past the newest is live, and back from there is the newest itself. */
   function seekBy(by) {
-    if (atFoot) { const to = by === 1 ? -1 : by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, -1); if (to >= 0) { wind(-1); begin(to, "playing"); } return; }
-    if (!band) { step(by); return; }
+    if (atFoot) { const to = by === 1 ? -1 : by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, 0); if (to >= 0) { wind(-1); begin(to, "playing"); } return; }
+    if (!holding) { step(by); return; }
     const next = Talk.seek(t, by);
     if (next === null) { newest(); return; }
     following = true;
@@ -335,20 +352,19 @@ FocusScope {
   /** Bring June up on her sheet, or fold it down to its keys; what is playing plays on. */
   function fold() {
     if (raised) { raised = false; return; }
-    if (!band) begin(spot, "paused"); else { raised = true; following = true; Qt.callLater(reveal); }
+    if (!holding) begin(spot, "paused"); else { raised = true; following = true; Qt.callLater(reveal); }
   }
-  /** From June to the list, on the newest exchange; and back to her, by hand, or by the button, when what was missed is said. */
+  /** From June to the end of the list; and back to her, by hand, or by the button, when what was missed is said. */
   function leave() {
     if (!atFoot) return;
-    cursor = t.beats[Talk.after(t, t.met - 1, 0)]?.id ?? "";
-    atFoot = false; raised = false;
+    cursor = ""; atFoot = false; raised = false;
     view.snap(view.last);
   }
   function arriveLive(change) {
     if (past) { leavePast(); return; }
     move(() => {
       if (held) { held.deselect(); held = null; }
-      keep = null; filter = ""; hoursOpen = false; raised = false; cursor = ""; opening = false;
+      keep = null; filter = ""; choosing = false; raised = false; cursor = ""; opening = false;
       if (!atFoot) { column.forceLayout(); if (view.contentY < view.last) view.go(view.last); atFoot = true; }
       take(change(t));
       view.snap(view.end);
@@ -384,16 +400,17 @@ FocusScope {
     column.forceLayout();
     view.go(Math.min(view.last, y));
   }
-  function setFilter(kind) { if (atFoot) toLast(); sort(() => { filter = filter === kind ? "" : kind; }); }
+  function setFilter(kind) { if (atFoot) toLast(); cursor = ""; sort(() => { filter = filter === kind ? "" : kind; }); }
   function landOn(i) { move(() => land(i)); }
   function land(i) {
-    keep = null; filter = ""; hoursOpen = false; opening = false;
+    keep = null; filter = ""; choosing = false; opening = false;
     atFoot = false;
     column.forceLayout();
     layOlder(i, 1e6);
     const r = rowOf(i);
     if (!r) return;
-    view.go(Math.min(view.last, column.y + r.y - view.height * 0.24));
+    // At the top, where the tape finds it.
+    view.go(Math.min(view.last, column.y + r.y - head));
     cursor = t.beats[i].id;
     lit = i; dim.restart();
   }
@@ -407,12 +424,12 @@ FocusScope {
     layOlder(i, 1e6);
     const r = rowOf(i);
     if (!r || !r.visible) return;
-    const top = column.y + r.y - view.contentY, foot = top + r.height, over = bar.height + 6;
+    const top = column.y + r.y - view.contentY, foot = top + r.height, over = head + 6;
     const by = top < over ? top - over - 20 : foot > view.rest - 4 ? Math.min(foot - view.rest + 12, top - over) : 0;
     if (by !== 0) view.glide(Math.min(view.last, view.contentY + by));
   }
   /** To the exchange before (-1) or after (1) the one the reader is on. */
-  function stepExchange(by) { if (band) seekBy(by); else { if (atFoot) { if (by > 0) return; leave(); } step(by); } }
+  function stepExchange(by) { if (holding) seekBy(by); else { if (atFoot) { if (by > 0) return; leave(); } step(by); } }
   function scrollBy(by) {
     if (atFoot) { if (by < 0) leave(); return; }
     if (by > 0 && view.contentY >= view.last - 1) { reachLive(); return; }
@@ -420,44 +437,6 @@ FocusScope {
     view.stop(); view.contentY = Math.max(0, Math.min(view.last, view.contentY + by));
   }
   function toTop() { move(() => { atFoot = false; raised = false; opening = false; cursor = ""; layOlder(0, 1e6); view.go(0); }); }
-
-  // ---- Above the list: where the reader is in the day, and what to show ----
-  Rectangle {
-    id: bar
-    z: 4
-    visible: opacity > 0
-    opacity: talk.atFoot ? 0 : 1
-    Behavior on opacity { enabled: talk.motion !== "still"; NumberAnimation { duration: 160 } }
-    x: talk.gutter
-    width: body.width - talk.gutter * 2; height: 44
-    color: Theme.paper
-    Item {
-      id: whenButton
-      width: whenText.width + 26; height: parent.height
-      Accessible.role: Accessible.Button; Accessible.name: "Go to an hour"
-      Accessible.onPressAction: talk.hoursOpen = !talk.hoursOpen
-      Text { id: whenText; anchors.verticalCenter: parent.verticalCenter; text: view.whenText; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 16; color: Theme.pageInk }
-      TabIcon { x: whenText.width + 4; anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; rotation: talk.hoursOpen ? -90 : 90; kind: "forward"; ink: Theme.pageInk }
-      HoverHandler { cursorShape: Qt.PointingHandCursor }
-      TapHandler { onTapped: talk.hoursOpen = !talk.hoursOpen }
-    }
-    Row {
-      anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-      spacing: 6
-      Repeater {
-        model: [["files", "Files"], ["yours", "Yours"], ["crew", "Crew"]]
-        delegate: PressTab {
-          required property var modelData
-          small: true
-          text: modelData[1]
-          kind: talk.filter === modelData[0] ? "primary" : "secondary"
-          onClicked: talk.setFilter(modelData[0])
-          Accessible.role: Accessible.Button; Accessible.name: text + (talk.filter === modelData[0] ? ", on" : "")
-        }
-      }
-    }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.rule }
-  }
 
   Item {
     id: body
@@ -539,30 +518,21 @@ FocusScope {
       onMovementStarted: slide.stop()
       NumberAnimation { id: slide; target: view; property: "contentY"; duration: 320; easing.type: Easing.OutCubic }
       Glide { id: momentum; view: view; enabled: !view.snapping }
-      // The topmost line in sight, by id, looked for once per move: bound to the rows, it would run again for each one that shifts.
+      onRestChanged: Qt.callLater(look)
+      // The topmost line in sight, by id: the first with half of it showing, or half the page of it. Looked for once per move: bound to the rows, it would run again for each one that shifts.
       property string topmost: ""
       function look() {
-        const y = contentY + bar.height + 8 - column.y;
-        for (let i = 0; i < rows.count; i++) { const r = rows.itemAt(i); if (r && r.visible && r.y + r.height > y) { topmost = talk.t.beats[talk.first + i]?.id ?? ""; return; } }
+        const y = contentY + talk.head - column.y, room = rest - talk.head;
+        for (let i = 0; i < rows.count; i++) { const r = rows.itemAt(i); if (r && r.visible && !r.noted && Math.min(r.y + r.height, y + room) - Math.max(r.y, y) >= Math.min(r.height, room) / 2) { topmost = talk.t.beats[talk.first + i]?.id ?? ""; return; } }
         topmost = "";
       }
       onContentHeightChanged: Qt.callLater(look)
-      // Its hour.
-      readonly property string whenText: {
-        const b = talk.t.beats.find(b => b.id === topmost);
-        if (!b) return "Hours";
-        const h = Talk.hourName(Number(b.time.split(":")[0]));
-        const day = Talk.dayName(b.day, talk.today).slice(0, 3) + " " + Number(b.day.slice(8));
-        return b.day === talk.today ? h : width < 380 ? day : day + ", " + h;
-      }
-
       Column {
         id: column
         x: talk.gutter
         // A talk too short to fill the page stands at its foot.
-        y: Math.max(bar.height, body.height - sheet.folded - height)
+        y: Math.max(talk.head, body.height - sheet.folded - height)
         width: view.width - talk.gutter * 2
-        topPadding: 10
         Repeater {
           id: rows
           model: feed
@@ -575,6 +545,7 @@ FocusScope {
             heard: plan.opens && talk.t.play !== null && talk.t.play.aloud && talk.t.play.on !== "done" && plan.plays !== null && plan.plays.includes(talk.t.play.list[0])
             paused: (heard || saying) && talk.t.play.on === "paused"
             lit: talk.lit === at
+            marked: !talk.atFoot && talk.spot === at
           }
         }
         Text {
@@ -594,7 +565,7 @@ FocusScope {
       id: sheet
       readonly property real folded: keys.implicitHeight
       // Most of the page, leaving the line being said in sight over it.
-      readonly property real full: Math.max(folded + 120, Math.min(body.height - bar.height - 84, Math.round(body.height * 0.76)))
+      readonly property real full: Math.max(folded + 120, Math.min(body.height - talk.head - 84, Math.round(body.height * 0.76)))
       readonly property real goal: talk.atFoot ? 0 : talk.raised && talk.band ? full : folded
       // How far it is up, and how far a hand has it down from where it was.
       property real pulled: 0
@@ -615,7 +586,7 @@ FocusScope {
         xAxis.enabled: false
         onTranslationChanged: if (active) sheet.pulled = translation.y
         onActiveChanged: {
-          if (active) { if (!talk.band) { talk.begin(talk.spot, "paused"); talk.raised = false; } return; }
+          if (active) { if (!talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; } return; }
           const by = sheet.pulled;
           if (talk.raised ? by > 60 : by < -40) talk.fold();
           sheet.pulled = 0;
@@ -631,13 +602,16 @@ FocusScope {
       anchors.bottom: parent.bottom
       tape: talk.atFoot ? "live" : tape.running ? tape.way < 0 ? "back" : "on" : talk.band && talk.t.play.on === "playing" ? "play" : "pause"
       blinks: june.visible && talk.motion !== "still"
-      playing: talk.band && talk.t.play.on === "playing"
+      playing: (talk.holding || talk.talking) && talk.t.play.on === "playing"
+      talking: talk.talking
+      choosing: talk.choosing
       open: talk.raised
       time: { const b = talk.t.beats[talk.spot]; return b ? (b.day === talk.today ? "" : Talk.dayName(b.day, talk.today).slice(0, 3) + " ") + Talk.clock(tape.running ? Talk.between(talk.wound, b, tape.roll) : b.time) : ""; }
-      before: Talk.after(talk.t, talk.spot, -1) >= 0
+      before: talk.atFoot || Talk.after(talk.t, talk.spot, -1) >= 0
       waiting: talk.waiting
-      heard: talk.band ? talk.heard : 0
+      heard: talk.holding ? talk.heard : 0
       onDown: clicks.item?.key()
+      onChoose: talk.choosing = !talk.choosing
       onPress: talk.press()
       onSeek: by => talk.seekBy(by)
       onNewest: talk.newest()
@@ -672,16 +646,6 @@ FocusScope {
     motion: talk.motion
     subtitle: talk.late ? { who: talk.line.who, harness: talk.line.harness ?? "", words: "…", lit: 0 } : talk.band && talk.cold && talk.opener ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.opener.words, lit: 0 } : talk.telling && talk.t.play !== null && talk.t.play.on !== "done" && talk.up.at >= 0 ? { who: talk.line.who, harness: talk.line.harness ?? "", words: talk.ready[talk.up.at].words, lit: talk.up.lit } : null
     Component.onCompleted: { const now = Talk.shown(talk.t); perform(talk.t.beats[now.at], now.lead >= 0 ? talk.t.beats[now.lead] : null, false); }
-    // What she said can be said again by its time.
-    StageTime {
-      id: present
-      visible: !talk.band && june.working === ""
-      anchors { right: parent.right; rightMargin: 12; top: parent.top; topMargin: 12 }
-      solid: true
-      time: june.beat ? june.beat.time : "0:00"
-      on: talk.t.play !== null && talk.t.play.where === "live" && talk.t.play.aloud; paused: on && talk.t.play.on === "paused"
-      onClicked: talk.replayScene()
-    }
     // The tape runs: the picture squiggles past.
     layer.enabled: tape.running && talk.motion !== "still"
     layer.effect: ShaderEffect { property real roll: tape.roll; property real way: tape.way; property size size: Qt.size(width, height); fragmentShader: "stage-tape.frag.qsb" }
@@ -693,7 +657,7 @@ FocusScope {
     id: nowButton
     readonly property bool news: talk.waiting > 0
     // With the sheet up, its last key does this.
-    visible: !talk.hoursOpen && !talk.atFoot && !talk.raised
+    visible: !talk.choosing && !talk.atFoot && !talk.raised
     width: 112; height: 40
     x: body.width - width - talk.gutter - 8
     y: body.height - sheet.up - height - 10
@@ -742,34 +706,36 @@ FocusScope {
     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: talk.toNow() }
   }
 
-  // ---- The hours of each day ----
+  // ---- The day's messages, from the counter ----
+  MouseArea { visible: talk.choosing; anchors.fill: parent; z: 6; onClicked: talk.choosing = false; onWheel: wheel => wheel.accepted = true }
   Rectangle {
-    visible: talk.hoursOpen
-    x: talk.gutter; y: bar.height; width: body.width - x * 2; height: body.height - y
+    id: chooser
+    visible: talk.choosing
     z: 6
-    color: Theme.paper
-    MouseArea { anchors.fill: parent; onWheel: wheel => {} }
+    width: Math.min(440, body.width - 16); height: Math.min(chooserDay.height + dayList.contentHeight + 14, Math.round(body.height * 0.72))
+    x: 8; y: body.height - keys.height - height
+    radius: 8
+    color: Theme.surface; border.color: Theme.neon ? Theme.edge : Theme.ink; border.width: 2
+    MouseArea { anchors.fill: parent }
+    Text { id: chooserDay; x: 14; height: 36; verticalAlignment: Text.AlignVCenter; text: talk.t.beats[talk.spot] ? Talk.dayName(talk.t.beats[talk.spot].day, talk.today) : ""; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.surfaceInk }
     ListView {
-      id: hourList
-      anchors.fill: parent
+      id: dayList
+      anchors { fill: parent; topMargin: chooserDay.height; bottomMargin: 8; leftMargin: 6; rightMargin: 6 }
       clip: true
       boundsBehavior: Flickable.StopAtBounds
-      model: talk.hoursOpen ? Talk.hours(talk.t) : []
-      onCountChanged: positionViewAtEnd()
-      delegate: Item {
-        id: hourRow
+      model: talk.choosing ? talk.moments : []
+      onCountChanged: if (count > 0) positionViewAtIndex(Math.max(0, talk.moments.findIndex(m => m.on)), ListView.Center)
+      delegate: Rectangle {
+        id: moment
         required property var modelData
-        required property int index
-        readonly property bool heads: index === 0 || hourList.model[index - 1].day !== modelData.day
-        width: hourList.width; height: (heads ? 36 : 0) + 46
-        Text { visible: hourRow.heads; height: 34; verticalAlignment: Text.AlignBottom; text: Talk.dayName(hourRow.modelData.day, talk.today); font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.pageInk }
-        Rectangle { y: parent.height - 46; width: parent.width; height: 45; radius: 6; color: over.hovered ? Qt.alpha(Theme.pageInk, 0.07) : "transparent" }
-        Text { id: hourName; y: parent.height - 46; width: 64; height: 45; leftPadding: 6; verticalAlignment: Text.AlignVCenter; text: Talk.hourName(hourRow.modelData.hour); font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.pageInk }
-        Text { x: 70; y: parent.height - 46; width: hourCount.x - x - 10; height: 45; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: hourRow.modelData.text; font.family: Theme.caption; font.pixelSize: 15; color: Theme.pageInk }
-        Text { id: hourCount; anchors.right: parent.right; anchors.rightMargin: 8; y: parent.height - 46; height: 45; verticalAlignment: Text.AlignVCenter; text: (hourRow.modelData.files ? hourRow.modelData.files + (hourRow.modelData.files > 1 ? " files · " : " file · ") : "") + hourRow.modelData.count; font.family: Theme.caption; font.pixelSize: 14; color: Theme.muted }
-        Accessible.role: Accessible.Button; Accessible.name: Talk.hourName(hourRow.modelData.hour) + ", " + hourRow.modelData.text
+        width: dayList.width; height: 38; radius: 6
+        color: modelData.on ? Theme.chipFill : over.hovered ? Qt.alpha(Theme.surfaceInk, 0.07) : "transparent"
+        Text { id: momentTime; x: 8; width: 48; height: parent.height; verticalAlignment: Text.AlignVCenter; text: moment.modelData.time; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 14; font.features: ({ tnum: 1 }); color: Theme.surfaceInk }
+        Text { x: 62; width: parent.width - x - 8; height: parent.height; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: (moment.modelData.who ? moment.modelData.who + ": " : "") + (moment.modelData.text || (moment.modelData.files > 1 ? moment.modelData.files + " files" : "a file")); font.family: Theme.caption; font.pixelSize: 15; color: moment.modelData.who ? Theme.surfaceMuted : Theme.surfaceInk }
+        Accessible.role: Accessible.Button; Accessible.name: moment.modelData.time + ", " + moment.modelData.text
         HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: talk.landOn(hourRow.modelData.at) }
+        TapHandler { onTapped: talk.pick(moment.modelData.at) }
+        property var hintPress: () => talk.pick(moment.modelData.at)
       }
     }
   }
@@ -786,7 +752,7 @@ FocusScope {
       if (!talk.held) return;
       const e = talk.held, r = e.positionToRectangle(e.selectionEnd), p = e.mapToItem(talk, r.x, r.y + r.height);
       x = Math.max(4, Math.min(talk.width - width - 4, p.x - width / 2));
-      y = Math.max(bar.height + 4, Math.min(talk.height - height - 4, p.y + 8));
+      y = Math.max(4, Math.min(talk.height - height - 4, p.y + 8));
     }
     Connections { target: view; function onContentYChanged() { copyBar.follow(); } }
     PressTab { small: true; kind: "primary"; text: copyBar.done ? "Copied" : "Copy"; onClicked: { talk.held.copy(); copyBar.done = true; } Accessible.role: Accessible.Button; Accessible.name: text }
@@ -796,7 +762,7 @@ FocusScope {
   /** Escape: the nearest thing open. */
   function out() {
     if (held) held.deselect();
-    else if (hoursOpen) hoursOpen = false;
+    else if (choosing) choosing = false;
     else if (raised) fold();
     else if (band) closeBand();
     else if (filter !== "") setFilter(filter);
@@ -810,8 +776,8 @@ FocusScope {
       count: t.beats.length, met: t.met, waiting: waiting, away: away, atFoot: atFoot, scene: t.scene.map(i => t.beats[i].id),
       play: p ? { list: p.list.map(i => t.beats[i].id), k: p.k, id: t.beats[p.list[p.k]].id, where: p.where, on: p.on, aloud: p.aloud } : null,
       voice: voice.beat, sounding: voice.playing, position: voice.position, lag: voice.lag, clips: voice.started, chimes: voice.chimes, heard: heard, late: late, news: t.play ? t.play.news === true : false,
-      y: view.contentY, end: view.end, viewH: view.height, when: view.whenText, filter: filter, shows: plan.filter(p => p.show).length,
-      selected: held ? held.selectedText : "", lit: lit, working: working, band: band, raised: raised, up: sheet.up, last: view.last, spot: t.beats[spot]?.id ?? "", tape: tape.running ? tape.way : 0, cold: cold, stageH: june.height, pageH: body.height, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, hours: hoursOpen, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
+      y: view.contentY, end: view.end, viewH: view.height, when: keys.time, filter: filter, shows: plan.filter(p => p.show).length,
+      selected: held ? held.selectedText : "", lit: lit, working: working, band: band, raised: raised, up: sheet.up, last: view.last, spot: t.beats[spot]?.id ?? "", tape: tape.running ? tape.way : 0, cold: cold, stageH: june.height, pageH: body.height, now: nowButton.visible ? [nowButton.x, nowButton.y, nowButton.width, nowButton.height] : null, choosing: choosing, moments: moments.length, talking: talking, holding: holding, motion: motion, auto: auto, missed: Object.keys(t.missed).length,
     });
   }
   /** The media keys' places in the window. */

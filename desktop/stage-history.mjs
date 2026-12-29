@@ -52,7 +52,7 @@ export function beatsOf(days, { attached = "", today = "", now = Date.now(), pos
 				for (const file of noteFiles(item, now)) files.push(Object.assign(file, { url: attached && !file.expired ? `${attached}${item.id}/file/${file.n}` : "" }));
 				add(Object.assign({ id: item.id, who: "user", text: noteText(item, false, false) }, files.length > 0 ? { files } : {}));
 			} else if (item.kind === "worker") {
-				add({ id: item.id, who: "clanker", text: item.text, name: item.clanker || harnessName(item.harness), harness: harnessName(item.harness), signal: item.signal });
+				add({ id: item.id, who: "clanker", text: item.text, name: item.clanker || harnessName(item.harness), harness: harnessName(item.harness), signal: item.signal, report: { session: item.session ?? "", title: item.title ?? "" } });
 			} else if (item.kind === "shown") {
 				for (const file of shownFiles(item)) shown.push(Object.assign(file, { from: item.id, url: attached ? `${attached}${file.id}/file/${file.n}` : "" }));
 			} else if (item.kind === "note") {

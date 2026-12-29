@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -190,10 +191,10 @@ private fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, en
 /**
  * The living comic's media keys, as desktop/StageKeys.qml: one row in one place just above the bottom bar, whether June is
  * live, the reader is back among what was said, or something is replayed. Nothing in it moves or changes size (Jon,
- * 2026-12-28). On the left is the tape's counter, a light for live or the time it stands at: no key, and not drawn as one. DOING is what the tape does: live, pause, play, back or on. DO takes "day", "before", "press", "after", "now" and "fold".
+ * 2026-12-28). On the left is the tape's counter, a light for live, or the time it stands at, which opens the day's messages to choose another (LIST draws them). It is not drawn as a key. DOING is what the tape does: live, pause, play, back or on. TALKING is "playing" or "paused" while June says something live, which the play key then holds. ACT takes "day", "before", "press", "after", "now", "fold" and "list".
  */
 @Composable
-internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, act: (String) -> Unit) {
+internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, talking: String = "", list: @Composable () -> Unit = {}, act: (String) -> Unit) {
     val live = doing == "live"
     BoxWithConstraints(modifier.fillMaxWidth().height(DeckHeight)) {
         val tuck = if (folds) 46.dp else 0.dp
@@ -202,8 +203,9 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
         Row(Modifier.fillMaxSize().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             val glow = if (live && blinks) rememberInfiniteTransition(label = "live").animateFloat(1f, 1f, infiniteRepeatable(keyframes { durationMillis = 1400; 1f at 0; 1f at 700; 0.12f at 820; 0.12f at 1280; 1f at 1400 }, RepeatMode.Restart), label = "light") else null
             val shape = RoundedCornerShape(5.dp)
-            Row(
-                Modifier.width(status).height(38.dp).background(Color(0xD91B1820), shape)
+            Box { list(); Row(
+                Modifier.width(status).height(38.dp).clip(shape).background(Color(0xD91B1820))
+                    .clickable(enabled = !live, onClickLabel = "The day's messages", role = if (live) null else Role.Button) { act("list") }
                     .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> "June, live"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
@@ -212,12 +214,13 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
                 if (live) Transport("live", Color(0xFFFF2D2D), 18.dp, Modifier.graphicsLayer { alpha = glow?.value ?: 1f })
                 // Where there is little room, the clock without its day.
                 if (room || !live) Text(if (live) "Live" else if (room) time else time.substringAfterLast(' '), Modifier.clearAndSetSemantics { }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (!room) 11.sp else 15.sp, fontFeatureSettings = "tnum", color = Color(0xFFF7F1E3)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
-            }
+                if (!live && room) Transport("up", Color(0xFFB9B0C4), 11.dp)
+            } }
             Box(Modifier.weight(1f))
-            val playing = doing == "play"
+            val playing = doing == "play" || talking == "playing"
             DeckKey("first", "To the beginning of the day", across, p) { act("day") }
-            DeckKey("back", "The exchange before", across, p, before) { act("before") }
-            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, !live, p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
+            DeckKey("back", if (live) "The last exchange" else "The exchange before", across, p, before) { act("before") }
+            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
             DeckKey("on", "The exchange after", across, p, !live) { act("after") }
             DeckKey("newest", if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0, count = waiting) { act("now") }
             Box(Modifier.weight(1f))

@@ -92,7 +92,7 @@ ShellRoot {
         const talk = loader.item;
         if (!talk) return false;
         if (key === Qt.Key_Escape) return talk.out();
-        if (key === Qt.Key_Space) { if (talk.t.play) talk.pause(); else talk.replayScene(); }
+        if (key === Qt.Key_Space) { if (talk.t.play) talk.pause(); else talk.seekBy(-1); }
         else if (key === Qt.Key_Left || key === Qt.Key_Right) talk.seekBy(key === Qt.Key_Right ? 1 : -1);
         else if (key === Qt.Key_Down || key === Qt.Key_Up) talk.scrollBy(key === Qt.Key_Down ? 70 : -70);
         else if (key === Qt.Key_PageDown || key === Qt.Key_PageUp) talk.scrollBy((key === Qt.Key_PageDown ? 0.8 : -0.8) * talk.height);

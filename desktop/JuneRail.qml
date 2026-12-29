@@ -6,7 +6,9 @@ import QtQuick
 Item {
   id: rail
   // june-page.mjs rail: { promised, you, watching: [{ key, state, mark }], following, more, nextCheck }.
-  property var view: ({ promised: 0, you: 0, watching: [], following: 0, more: 0, nextCheck: "" })
+  property var view: ({ promised: 0, you: 0, watching: [], following: 0, more: 0, nextCheck: "", lastSaid: "" })
+  // The living comic's June shows no time of her own, so it is told here when someone last spoke.
+  property bool says: false
   signal opened()
   implicitHeight: Theme.railHeight
 
@@ -53,7 +55,7 @@ Item {
         const most = room => Math.max(0, Math.floor((room + 3) / 29));
         return rail.view.more === 0 && most(width) >= all ? all : Math.min(all, most(width - 30));
       }
-      width: cells.width - promised.width - next.width - 1 - cells.spacing * 3
+      width: cells.width - promised.width - next.width - 1 - cells.spacing * 3 - (said.visible ? said.width + cells.spacing : 0)
       Label { text: "WATCHING " + rail.view.following }
       Row {
         height: 30
@@ -83,6 +85,13 @@ Item {
         }
         Words { readonly property int more: rail.view.more + rail.view.watching.length - watch.fits; visible: more > 0; anchors.verticalCenter: parent.verticalCenter; leftPadding: 4; role: "number"; text: "+" + more; color: Theme.muted }
       }
+    }
+    Column {
+      id: said
+      visible: rail.says && (rail.view.lastSaid ?? "") !== ""
+      spacing: 2
+      Label { anchors.right: parent.right; text: "LAST SAID" }
+      Words { objectName: "railSaid"; anchors.right: parent.right; role: "number"; font.pixelSize: 13; text: rail.view.lastSaid ?? ""; color: Theme.pageInk }
     }
     Column {
       id: next

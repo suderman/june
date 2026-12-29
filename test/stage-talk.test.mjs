@@ -61,30 +61,29 @@ test("on Manual nothing rings and nothing is said aloud unless a time is pressed
 	assert.equal(Talk.now(Talk.arrive(s, [b("n0", "10:00")], true)).play.aloud, false);
 	s = Talk.arrive(s, [b("n0", "10:00")], false);
 	assert.equal(s.play.aloud, false);
-	assert.equal(Talk.replay(s, [0, 1, 2]).play.aloud, true);
-	assert.equal(Talk.replay(s, s.play.list, "live").play.aloud, true, "her own time says aloud what was shown in silence");
+	assert.equal(Talk.from(s, 0).play.aloud, true);
+	assert.equal(Talk.pause(s).play.aloud, true, "a press says aloud what was shown in silence");
 });
 
 test("a replay says every line in turn, goes on to the newest, and starts over", () => {
-	let s = Talk.replay(Talk.open(history), [0, 1, 2]);
+	let s = Talk.from(Talk.open(history), 0);
 	const order = [];
 	for (let i = 0; i < 3; i++) { order.push(said(s)[0]); s = Talk.ended(s, true); }
 	assert.deepEqual(order, ["j0", "a0", "a1"]);
 	assert.deepEqual(said(s).slice(1, 3), ["band", "playing"], "on into the next exchange");
 	for (let i = 0; i < 40 && s.play.on !== "done"; i++) s = Talk.ended(s, true);
 	assert.deepEqual([s.play.on, s.play.list[s.play.k]], ["done", s.met - 1], "and stops on the newest line");
-	assert.deepEqual(said(Talk.replay(s, [0, 1, 2])), ["j0", "band", "playing", true]);
-	s = Talk.replay(s, [3, 4]);
-	assert.equal(Talk.replay(s, [3, 4]).play.on, "paused");
+	assert.deepEqual(said(Talk.from(s, 0)), ["j0", "band", "playing", true]);
+	s = Talk.from(s, 3);
 	assert.equal(Talk.ended(Talk.pause(s), true).play.k, 0, "a paused line cannot end");
 	assert.equal(Talk.close(s).play, null);
 });
 
 test("news during a replay waits, and now closes the replay and says it", () => {
-	let s = Talk.arrive(Talk.replay(Talk.open(history), [0, 1, 2]), [b("n0", "10:00")], true);
+	let s = Talk.arrive(Talk.from(Talk.open(history), 0), [b("n0", "10:00")], true);
 	assert.deepEqual([said(s)[0], s.ring, s.waiting.length], ["j0", true, 1]);
 	assert.deepEqual(said(Talk.now(s)), ["n0", "live", "playing", true]);
-	const nothing = Talk.now(Talk.replay(Talk.open(history), [0, 1, 2]));
+	const nothing = Talk.now(Talk.from(Talk.open(history), 0));
 	assert.equal(nothing.play, null);
 });
 
@@ -96,19 +95,22 @@ test("a reply to what the user sent stands with it; what they had not met is kep
 	assert.equal(Talk.plan(s).length, s.beats.length);
 	s = Talk.arrive(s, [b("a9", "10:00")], false);
 	assert.deepEqual([ids(s, s.scene), Talk.shown(s)], [["j9", "a9"], { at: 10, lead: 9 }]);
-	assert.deepEqual(Talk.replay(s, [8]).missed, {});
+	assert.deepEqual(Talk.from(s, 8).missed, {});
 });
 
 test("filters show single lines, each with its exchange to replay; waiting ones are left out", () => {
 	const s = Talk.arrive(Talk.open([b("j0", "9:00", { files: [{ name: "gate-post.jpg" }] }), b("a0", "9:00", { text: "The post is oak." }), b("c0", "9:20", { name: "Biggs" })]), [b("n0", "10:00", { text: "post" })], true);
 	const shows = (view) => Talk.plan(s, view).map((p) => p.show);
-	assert.deepEqual([shows({ filter: "files" }), shows({ filter: "yours" }), shows({ filter: "crew" })], [[true, false, false], [true, false, false], [false, false, true]]);
-	assert.deepEqual(Talk.plan(s, { filter: "yours" })[0].plays, [0, 1]);
+	assert.deepEqual([shows({ filter: "files" }), shows({ filter: "crew" })], [[true, false, false], [false, false, true]]);
+	assert.deepEqual(Talk.plan(s, { filter: "files" })[0].plays, [0, 1]);
 });
 
-test("the hours name the user's first words and count files; days are ruled once", () => {
+test("a day's messages are listed by who opened them, with the one the tape stands in; days are ruled once", () => {
 	const s = Talk.open([b("a0", "20:59", { day: "2026-12-26" }), b("a1", "9:01"), b("j1", "9:02", { files: [{ name: "x" }] }), b("a2", "10:00")]);
-	assert.deepEqual(Talk.hours(s).map((h) => [h.day.slice(8), h.hour, h.at, h.count, h.files, h.text]), [["26", 20, 0, 1, 0, "a0"], ["27", 9, 1, 2, 1, "j1"], ["27", 10, 3, 1, 0, "a2"]]);
+	const listed = (i) => Talk.moments(s, i).map((m) => [m.at, m.time, m.who, m.text, m.files, m.on]);
+	assert.deepEqual(listed(0), [[0, "8:59", "June", "a0", 0, true]]);
+	assert.deepEqual(listed(2), [[1, "9:01", "June", "a1", 0, false], [2, "9:02", "", "j1", 1, true], [3, "10:00", "June", "a2", 0, false]]);
+	assert.deepEqual(Talk.moments(Talk.open([b("j0", "9:00"), b("c0", "9:20", { name: "Biggs" })]), 0).map((m) => m.who), ["", "Biggs"]);
 	assert.deepEqual(Talk.plan(s).map((p) => p.day), ["2026-12-26", "2026-12-27", "", ""]);
 	assert.equal(Talk.dayName("2026-12-26", "2026-12-27"), "Saturday, December 26");
 });
@@ -174,7 +176,7 @@ test("random reading never loses, repeats or reorders what June says, nor speaks
 			else if (k === 2) { away = !away; if (!away) s = Talk.reach(s); }
 			else if (k === 3) { away = false; s = Talk.now(s); }
 			else if (k === 4) s = Talk.ended(s, away || s.play?.where === "band");
-			else if (k === 5) s = Talk.replay(s, Talk.exchanges(s.beats.slice(0, s.met))[pick(3)]);
+			else if (k === 5) s = Talk.from(s, Talk.exchanges(s.beats.slice(0, s.met))[pick(3)][0]);
 			else if (k === 6) s = Talk.pause(s);
 			else if (k === 7) s = Talk.close(s);
 			else if (k === 8 && s.waiting.length && !away) s = Talk.more(s);
@@ -230,9 +232,9 @@ test("a reply in several parts is one thing to say, and a replay outlives what a
 	assert.equal(s.play, null);
 	s = Talk.follow(s, [u, part("7", 0), part("7", 1)], false);
 	assert.deepEqual(ids(s, s.play.list), ["7", "7#1"]);
-	s = Talk.replay(s, [0]);
+	s = Talk.from(s, 0);
 	s = Talk.follow(s, [b("a0", "8:00"), ...s.beats, b("a8", "9:05")], true);
-	assert.deepEqual([ids(s, s.play.list), s.play.where, s.waiting, s.met], [["j1"], "band", [[4]], 4]);
+	assert.deepEqual([ids(s, s.play.list), s.play.where, s.waiting, s.met], [["j1", "7", "7#1"], "band", [[4]], 4]);
 	// On Manual it waits as well, without a sound; in the present it is acted as it is written, and goes on once finished.
 	s = Talk.follow(Talk.open([u], false), [u, part("7", 0)], true);
 	assert.deepEqual([s.waiting, s.ring], [[[1]], false]);

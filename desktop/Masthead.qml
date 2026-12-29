@@ -33,7 +33,15 @@ Item {
   // The days lens: chosen, or a past day on show, which only it shows. It opens on today (Jon, 2026-12-11), so a
   // search can start from this morning.
   property bool daysLens: false
-  readonly property bool onDays: daysShown && (daysLens || (browser?.past ?? null) !== null)
+  // The living comic is among what was said, which is the days lens too (Jon, 2026-12-28). Going live leaves it.
+  property bool reading: false
+  // The day the reader has scrolled to there, "" for today.
+  property string at: ""
+  readonly property bool chosen: daysLens || (browser?.past ?? null) !== null
+  readonly property bool onDays: daysShown && (chosen || reading)
+  // From the list back to June live.
+  signal liveWanted()
+  onDaysLensChanged: if (!daysLens && reading) liveWanted()
   onOnDaysChanged: if (onDays) browser.listDays()
   // The column's find is over it (JuneFind browsing): her search, as the calendar popup was.
   property bool finding: false
@@ -46,17 +54,21 @@ Item {
   // Back to the chat lens: today, live, the compose bar.
   function toChat() {
     findDone();
+    const was = daysLens;
     daysLens = false;
     if (browser !== null) browser.backToToday();
+    if (!was && reading) liveWanted();
   }
   // With two tabs, either bracket takes the other one.
   function cycleSection() { if (daysShown) pickLens(onDays ? "chat" : "days"); }
   function pickLens(id) {
     if (id === "chat") toChat();
+    // Again: the search put away and back to today, or already there in the living comic, the month.
+    else if (reading && (browser?.past ?? null) === null && !finding) openBrowse();
     else if (onDays) { findDone(); browser.backToToday(); daysLens = true; }
     else daysLens = true;
   }
-  readonly property string current: browser === null ? "" : browser.past ? browser.past.date : (browser.today ?? "")
+  readonly property string current: browser === null ? "" : browser.past ? browser.past.date : at !== "" ? at : (browser.today ?? "")
   function stepDay(delta) {
     if (!masthead.daysShown || browser === null || current === "") return;
     const to = Strip.stepDay(browser.days ?? [], current, delta < 0 ? -1 : 1, browser.today);
@@ -131,7 +143,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       width: Math.min(implicitWidth, Math.max(0, line.width - (dot.visible ? dot.width + line.spacing : 0)))
       elide: Text.ElideRight
-      text: masthead.onDays ? (masthead.browser.past ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
+      text: masthead.onDays ? (masthead.current !== masthead.browser.today ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
       color: masthead.onDays ? Theme.accent : masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
       MouseArea {
