@@ -84,6 +84,9 @@ internal class Telling(
     val level: Int? get() = if (beat.isEmpty() || !aloud) null else if (speech.state == "audio" && said > 0) lips.getOrElse((said * 12).toInt()) { 0 } else 0
     /** Someone is heard, not only about to be. */
     val speaking get() = level != null && said > 0
+    private var uttered = 0L
+    /** She utters something of SECONDS ahead of her words: they wait for it. */
+    fun utter(seconds: Float) { uttered = SystemClock.elapsedRealtime() + (seconds * 1000).toLong() }
 
     /** The scroll came into sight; what arrives is its own to ask for if it shows the present (NEWS). */
     fun attach(news: Boolean) {
@@ -190,6 +193,7 @@ internal class Telling(
         else if (scene.optBoolean("aloud") && near) { cues = emptyList(); if (over || id !in coming) ask(rest, news) } else { quiet(); cues = silent(scene) }
         run = scope.launch {
             delay(lead)
+            while (SystemClock.elapsedRealtime() < uttered) delay(20)
             if (on == "paused") { while (on == "paused") delay(40); up = -1; cues = if (aloud) emptyList() else silent(scene) }
             telling = true
             if (!aloud && wanted >= 0) { said = cues.getOrNull(wanted)?.at ?: 0f; wanted = -1 }

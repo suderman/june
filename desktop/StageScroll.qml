@@ -307,7 +307,7 @@ FocusScope {
     if (t.play.aloud && (spoken || voice.has(line.id))) voice.open(line.id, t.play.list.slice(t.play.k).map(i => t.beats[i].id), t.play.news === true);
     // The radio does not wait for her to be ready: its words are up as they are heard.
     if (air) telling = true;
-    leadIn.interval = air ? Math.min(wait, 420) : wait + rest;
+    leadIn.interval = air ? Math.min(wait, 420) : Math.max(wait + rest, utteredBy - Date.now());
     leadIn.restart();
     if (band) Qt.callLater(reveal);
   }
@@ -450,7 +450,9 @@ FocusScope {
   property var wound: null
   function wind(way) { wound = t.beats[spot] ?? null; tape.run(way); if (sounds !== "off") clicks.item?.wind(way); }
   // Loaded with the page, so the first press is on time. A computer without Qt's sound has none.
-  Loader { id: clicks; source: "StageClicks.qml"; onLoaded: item.effects = Qt.binding(() => talk.sounds !== "off") }
+  Loader { id: clicks; source: "StageClicks.qml"; onLoaded: { item.voices = Qt.binding(() => talk.voices); item.effects = Qt.binding(() => talk.sounds !== "off"); } }
+  property var voices: ({})
+  Connections { target: talk.voice; function onPlayingChanged() { if (talk.voice.playing) clicks.item?.hush(); } }
   // How much sounds (sounds.mjs LEVELS), whether anyone can see her, and whether to keep quiet: a recording, or do not disturb.
   property string sounds: Sounds.LEVEL
   property bool insight: true
@@ -459,13 +461,16 @@ FocusScope {
   property var under: (item, x, y) => false
   // The last sound asked for that was let through, for a test to read.
   property string effected: ""
+  // When what she utters ahead of a line is over.
+  property real utteredBy: 0
   /** One of the effects. But for a message going, each is of something seen, so none is heard while her face is covered. Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. */
   function effect(name, answer) {
     const speaking = voice.beat !== "" && voice.seconds() > 0;
     if (!Sounds.may(sounds, answer) || !insight || hushed || (speaking && name !== "slide")) return;
     if (name !== "send" && (!june.visible || under(june, june.view.faceX, june.view.faceY))) return;
+    if (!clicks.item?.effect(name, speaking ? 0.5 : 1)) return;
     effected = name;
-    clicks.item?.effect(name, speaking ? 0.5 : 1);
+    if (Sounds.lasts(name) > 0) utteredBy = Date.now() + Sounds.lasts(name) * 1000;
   }
   // `slide` alone is an animation's id in this file.
   onSlideChanged: if (talk.slide >= 0) effect("slide", true)

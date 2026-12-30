@@ -145,19 +145,39 @@ internal class Clicks(private val context: android.content.Context) {
     private val pool = android.media.SoundPool.Builder().setMaxStreams(5).setAudioAttributes(
         android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
     ).build()
-    private val made = context.assets.list("sounds").orEmpty().associate { file -> file.removeSuffix(".wav") to runCatching { context.assets.openFd("sounds/$file").use { pool.load(it, 1) } }.getOrDefault(0) }
-    private fun sound(name: String, volume: Float = 1f) { made[name]?.takeIf { it != 0 }?.let { pool.play(it, volume, volume, 1, 0, 1f) } }
+    // By name, and those with more takes than one (NAME-2.wav) together, to be played by turns.
+    private val made = context.assets.list("sounds").orEmpty().sorted().groupBy({ it.removeSuffix(".wav").replace(Regex("-\\d$"), "") }) { file -> runCatching { context.assets.openFd("sounds/$file").use { pool.load(it, 1) } }.getOrDefault(0) }
+    private val turns = HashMap<String, Int>()
+    // Her own voice without words, from her private set, and the one she is uttering.
+    private var voices = emptyMap<String, List<Int>>()
+    private val loaded = HashMap<String, Int>()
+    private var uttering = 0
+    /** The clips there are of her wordless sounds. */
+    fun voices(files: Map<String, List<java.io.File>>) { voices = files.mapValues { (_, takes) -> takes.map { loaded.getOrPut(it.name) { pool.load(it.path, 1) } } } }
+    private fun sound(name: String, volume: Float = 1f): Boolean {
+        val hers = voices[name]
+        val takes = (hers ?: made[name]).orEmpty().filter { it != 0 }.ifEmpty { return false }
+        val turn = ((turns[name] ?: takes.indices.random()) + 1) % takes.size
+        turns[name] = turn
+        // She has one mouth.
+        if (hers != null) hush()
+        val stream = pool.play(takes[turn], volume, volume, 1, 0, 1f)
+        if (hers != null) uttering = stream
+        return stream != 0
+    }
+    /** Her words begin: whatever else she was uttering ends. */
+    fun hush() { if (uttering != 0) pool.stop(uttering); uttering = 0 }
     fun play(name: String) { if (StyleChoice.sounds != "off") sound("tape-$name") }
     /** Whether something lies over June. */
     var under: () -> Boolean = { false }
-    /** One of the effects, none of them but a message going heard while she is covered; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. */
-    fun effect(name: String, answer: Boolean, volume: Float = 1f) {
-        if (name != "send" && under()) return
-        if (StyleChoice.sounds != "everything" && !(StyleChoice.sounds == "answers" && answer)) return
-        if (manager.mode != android.media.AudioManager.MODE_NORMAL || Dictation.recording) return
-        if (notices.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return
-        if (!answer && manager.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
-        sound(name, volume)
+    /** One of the effects, none of them but a message going heard while she is covered; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. Whether it is heard. */
+    fun effect(name: String, answer: Boolean, volume: Float = 1f): Boolean {
+        if (name != "send" && under()) return false
+        if (StyleChoice.sounds != "everything" && !(StyleChoice.sounds == "answers" && answer)) return false
+        if (manager.mode != android.media.AudioManager.MODE_NORMAL || Dictation.recording) return false
+        if (notices.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return false
+        if (!answer && manager.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return false
+        return sound(name, volume)
     }
     fun release() = pool.release()
 }

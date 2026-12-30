@@ -216,6 +216,8 @@ Item {
       onFlag: beat => comic.shell.flag(beat, "")
       onQuote: (beat, text) => comic.shell.flag(beat, text)
       sounds: comic.shell.livingSounds
+      // Her wordless sounds are with her moving drawings (cels.json `voice`).
+      voices: { const out = {}, all = comic.shell.cels.voice ?? ({}); for (const name in all) out[name] = all[name].map(file => comic.shell.celsBase + "voice/" + file); return out; }
       insight: comic.insight && comic.showing && !comic.shell.nobody
       under: comic.under
       hushed: comic.shell.quiet || comic.shell.ear.stage === "recording"

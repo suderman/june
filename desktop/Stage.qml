@@ -179,11 +179,14 @@ Item {
   function quiet() { return said > 0 ? (Date.now() - said) / 1000 : time - idleFrom; }
   onToilingChanged: {
     shifts = -1; shiftAt = 0;
+    cues = [];
     if (toiling) stopGag(); else if (full && beat !== null) { nextShot = calm; const to = resting(asked); if (pose !== to || pending !== "") { figure.hold(to); turn(to); } else cutTo(calm); }
   }
   // What is heard of her (sounds.mjs): `answer` when it comes of something the user did.
   signal sounded(string name, bool answer)
   property var cues: []
+  // When she last began a line, for what she utters ahead of one.
+  property real performedAt: -100
   function cue() {
     const due = cues.filter(c => c.at <= time);
     if (due.length === 0) return;
@@ -234,6 +237,8 @@ Item {
       const does = Direct.workOf(working, ++shifts, poses);
       shiftAt = time + Direct.WORK_EVERY;
       // Its shot shows what is in her hands, and a shift is seldom enough to be a cut of its own.
+      // At work she is heard: it comes of what the user asked for.
+      if (does) cues = Sounds.ofHands(does.pose, Direct.WORK_EVERY, shifts > 0 ? pose : "").concat(Sounds.ofWait(shifts)).map(c => ({ name: c[0], at: time + c[1], answer: true }));
       if (does) { cutAt = -100; nextShot = does.shot; figure.hold(does.pose); if (does.pose !== pose) turn(does.pose); else cutTo(does.shot); }
       return;
     }
@@ -248,7 +253,7 @@ Item {
     }
     if (!figure.has(now.pose)) { figure.hold(now.pose); stepAt = time + 0.2; return; }
     step++;
-    cues = cues.concat(Sounds.ofStep(gag, step, now.mark).map(c => ({ name: c[0], at: time + c[1], answer: Boolean(Direct.POKES[gag]) })));
+    cues = cues.concat(Sounds.ofStep(gag, step, now.mark, now, steps[step - 1]).map(c => ({ name: c[0], at: time + c[1], answer: Boolean(Direct.POKES[gag]) })));
     stepAt = time + now.s + (now.hidden ?? 0);
     absent = Boolean(now.hidden);
     if (now.room) where = now.room;
@@ -282,6 +287,11 @@ Item {
     if (b.who !== "june") spoken = null;
     felt = act && b.who === "june" && !b.mark ? Marks.signOf(poses[wants]?.expression ?? "") : ""; feltFrom = time;
     if (full && felt !== "" && Sounds.ofMark(felt) !== "") sounded(Sounds.ofMark(felt), true);
+    if (full && act && b.who === "june") {
+      const utters = time - performedAt > Sounds.RESTS ? Sounds.ofReply(poses[wants]?.expression ?? "") : "";
+      performedAt = time;
+      if (utters !== "") sounded(utters, true);
+    }
     if (how === "cut") settle(wants);
     else if (how === "jolt" && way(wants, true) !== null) {
       spoken = null; marksShown = false;

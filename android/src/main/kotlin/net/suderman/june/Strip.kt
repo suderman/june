@@ -183,6 +183,15 @@ class Avatar internal constructor(private val context: Context, private val tick
     /** June's moving drawings in the daemon's set (cels/cels.json), or null without any. */
     suspend fun cels(): JSONObject? = withContext(Dispatchers.IO) { fetch("cels/cels.json")?.let { runCatching { JSONObject(String(it)) }.getOrNull() } }
 
+    /** The clips of her wordless sounds that CELS lists, by the sound. Each is named for what is in it, so the copy kept is good at once. */
+    internal suspend fun voices(cels: JSONObject): Map<String, List<java.io.File>> = withContext(Dispatchers.IO) {
+        val all = cels.optJSONObject("voice") ?: return@withContext emptyMap()
+        all.keys().asSequence().associateWith { name ->
+            val files = all.getJSONArray(name)
+            List(files.length()) { "cels/voice/${files.getString(it)}" }.mapNotNull { file -> disk?.let { java.io.File(it, file) }?.takeIf { it.exists() && ticket != null && ReadCache.valid(ticket) || fetch(file) != null && it.exists() } }
+        }
+    }
+
     /** The living comic's chime for news that waits, beside those, or null without one. */
     internal suspend fun chime(): ByteArray? = withContext(Dispatchers.IO) { fetch("cels/chime.wav") }
 

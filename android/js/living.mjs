@@ -161,6 +161,8 @@ export function living(art) {
 	}
 	function lastFace(t, at) { for (let i = at - 1; i >= 0; i--) if (t.beats[i].who === "june") return poses()[stage.poseOf(t.beats[i])] ?? null; return null; }
 	/** A reaction with all it takes to draw it, or null. */
+	/** What she utters ahead of a line, and for how long, or null. */
+	function utters(expression) { const name = sounds.ofReply(expression); return name ? { name, s: sounds.lasts(name) } : null; }
 	function sign(name) { const m = marks.MARKS[name]; return m ? { name, sound: sounds.ofMark(name), moves: m.moves, grows: m.grows || 1, balloon: marks.BALLOONS[m.balloon], parts: m.parts } : null; }
 	/** Where she is seen in a shot, with where a reaction goes beside her there. */
 	function framed(shot, drawing, place, width, height, foot, quiet) { const f = direct.frame(shot, drawing, place, width, height, foot, quiet); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
@@ -313,7 +315,7 @@ export function living(art) {
 			else if (what.words !== undefined) { const does = direct.workOf(what.words, what.n, all); if (does) steps = [Object.assign({}, does, { mark: /thinking/.test(what.words) ? "dots" : "" })]; }
 			else { name = what.crash !== undefined ? direct.reactionOf(all, what.minded ?? [], what.crash) : what.poke !== undefined ? direct.pokeOf(what.poke, what.asleep === true, all, what.roll ?? 0) : what.gag || direct.nextGag(all, what.done ?? [], what.roll, what.hour, what.quiet, what.where); steps = direct.stepsOf(name); }
 			if (steps.length === 0 || steps.some((step) => !all[step.pose])) return null;
-			return { name, steps: steps.map((step, i) => Object.assign({}, step, { cues: sounds.ofStep(name, i, step.mark), answer: Boolean(direct.POKES[name]), asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot, quiet) })) };
+			return { name, steps: steps.map((step, i) => Object.assign({}, step, { cues: what.words !== undefined ? sounds.ofHands(step.pose, direct.WORK_EVERY, what.before ?? "").concat(sounds.ofWait(what.n)) : sounds.ofStep(name, i, step.mark, step, steps[i - 1]), utters: what.act ? utters(all[step.pose].expression) : null, answer: what.words !== undefined || Boolean(direct.POKES[name]), asleep: direct.asleepAt(name, i), curve: direct.curve(step.move), says: direct.says(step.say), every: direct.MOVES[step.move] ?? 0, sign: sign(step.mark), drawing: all[step.pose], frame: framed(step.shot, all[step.pose], place, width, height, foot, quiet) })) };
 		},
 		/**
 		 * Her drawings from pose FROM to pose TO (moves.mjs), or null for a blink instead. On a stage HEIGHT tall she is shown as in NOW

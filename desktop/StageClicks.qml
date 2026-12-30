@@ -11,12 +11,36 @@ Item {
   function wind(way) { const s = way < 0 ? back : on; s.stop(); s.play(); }
   // The effects wait in memory while they may be wanted, so each is on time.
   property bool effects: false
-  /** One of the effects, at VOLUME of what it was made at. */
-  function effect(name, volume) { const at = Sounds.EFFECTS.indexOf(name), s = made.objectAt(at); if (!s) return; s.volume = volume; s.play(); }
+  // Her own voice without words: the clips there are of each sound, by name.
+  property var voices: ({})
+  // Which take of each was the last.
+  property var turns: ({})
+  readonly property var files: {
+    const out = [];
+    if (effects) {
+      for (const name of Sounds.EFFECTS) for (const file of Sounds.filesOf(name)) out.push({ name: name, source: Qt.resolvedUrl("sounds/" + file + ".wav") });
+      for (const name of Sounds.VOICE) for (const source of voices[name] ?? []) out.push({ name: name, source: source });
+    }
+    return out;
+  }
+  /** One of the effects or of her sounds, at VOLUME of what it was made at; those with several takes by turns. Whether there is one. */
+  function effect(name, volume) {
+    const takes = []; for (let i = 0; i < files.length; i++) if (files[i].name === name) takes.push(i);
+    if (takes.length === 0) return false;
+    const turn = turns[name] === undefined ? Math.floor(Math.random() * takes.length) : (turns[name] + 1) % takes.length, s = made.objectAt(takes[turn]);
+    turns[name] = turn;
+    if (!s) return false;
+    // She has one mouth.
+    if (Sounds.VOICE.includes(name)) hush();
+    s.volume = volume; s.play();
+    return true;
+  }
+  /** Her words begin: whatever else she was uttering ends. */
+  function hush() { for (let i = 0; i < files.length; i++) if (Sounds.VOICE.includes(files[i].name)) made.objectAt(i)?.stop(); }
   Instantiator {
     id: made
-    model: clicks.effects ? Sounds.EFFECTS : []
-    SoundEffect { required property string modelData; source: "sounds/" + modelData + ".wav" }
+    model: clicks.files
+    SoundEffect { required property var modelData; source: modelData.source }
   }
   SoundEffect { id: down; source: "sounds/tape-key.wav" }
   SoundEffect { id: back; source: "sounds/tape-back.wav" }

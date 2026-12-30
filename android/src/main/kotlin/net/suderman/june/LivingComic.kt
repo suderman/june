@@ -195,6 +195,8 @@ private class Step(spec: JSONObject) {
     /** What sounds in it, how many seconds in (desktop/sounds.mjs), and whether it all answers something the user did. */
     val cues = spec.optJSONArray("cues").cues()
     val answer = spec.optBoolean("answer")
+    /** What she utters ahead of a line, and for how many seconds. */
+    val utters = spec.optJSONObject("utters")?.let { it.getString("name") to it.getDouble("s").toFloat() }
     /** The room she is in from here on, "" for the same one. */
     val room: String = spec.optString("room")
     /** One round of her movement, 32 times { across, down, tilt, head }, and how many seconds it takes. */
@@ -218,6 +220,8 @@ private fun JSONObject.steps(): List<Step> = getJSONArray("steps").let { list ->
 private const val CutEvery = 7f
 private const val Forgiven = 60f
 private const val WorkEvery = 14_000L
+/** How long since her last line before she utters something ahead of one, as RESTS in desktop/sounds.mjs. */
+private const val UtterRests = 8f
 /** How long a reaction stays beside what she says, as desktop/marks.mjs. */
 private const val SignSeconds = 2.4f
 
@@ -304,11 +308,13 @@ private class Acting {
     var sign by mutableStateOf<Sign?>(null)
     var signAt = 0f
     var signTill = 0f
+    /** When she last began a line, for what she utters ahead of one. */
+    var performed = -100f
     fun react(to: Sign?, seconds: Float) { if (to == null || to.name != sign?.name) signAt = time; sign = to; signTill = time + seconds }
     /** The room she idles in (direct.mjs whereabouts); "" is her study, where everything is said. */
     var where by mutableStateOf("")
-    /** What is heard of her: its name, and whether it answers something the user did. */
-    var sound: (String, Boolean) -> Unit = { _, _ -> }
+    /** What is heard of her: its name, and whether it answers something the user did. Whether it was. */
+    var sound: (String, Boolean) -> Boolean = { _, _ -> false }
     private var cues = emptyList<Triple<String, Float, Boolean>>()
     private var steps = emptyList<Step>()
     private var stepAt = 0f
@@ -336,6 +342,8 @@ private class Acting {
         }
     }
     fun perform(name: String, does: List<Step>) { stop(); gag = name; steps = does; step = -1; stepAt = time; drop() }
+    /** What her hands sound like from here on; at work nobody else keeps count of it. */
+    fun hands(now: Step?) { cues = now?.cues.orEmpty().map { (name, at) -> Triple(name, time + at, now!!.answer) } }
     fun stop() {
         cues = emptyList(); sign = null; gag = ""; steps = emptyList(); step = -1; absent = false; toX = 0f; toY = 0f; toNod = 0f; offX = 0f; offY = 0f
         for (s in listOf(slideX, slideY, sink)) { s.x = 0f; s.v = 0f }
@@ -517,8 +525,9 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
     // Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. Until she is
     // heard it is still free: that is where her first reaction goes.
     val clicks = LocalClicks.current
-    val sounds: (String, Boolean) -> Unit = { name, answer -> val speaking = telling.speaking; if (!speaking || name == "slide") clicks?.effect(name, answer, if (speaking) 0.5f else 1f) }
+    val sounds: (String, Boolean) -> Boolean = { name, answer -> val speaking = telling.speaking; (!speaking || name == "slide") && clicks?.effect(name, answer, if (speaking) 0.5f else 1f) == true }
     androidx.compose.runtime.SideEffect { acting.sound = sounds }
+    LaunchedEffect(telling.speaking) { if (telling.speaking) clicks?.hush() }
     val place = stand.getJSONObject("place")
     val room = stand.getJSONObject("scene")
     val anchor = place.getDouble("face").toFloat() * density
@@ -594,7 +603,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         val seen = if (fresh && (act || playing) && moving) direct(JSONObject().put("wants", scene.optString("wants")).put("shot", scene.optString("shot")).put("act", act && june))?.steps()?.first() else direct(anchored)?.steps()?.first()
         acting.turn(if (!fresh) listening else if (act || playing || !moving) wanted else idle, act, seen?.frame)
         // What she feels as she begins to say it.
-        if (act && june) { acting.react(seen?.sign, SignSeconds); seen?.sign?.sound?.takeIf { it.isNotEmpty() }?.let { acting.sound(it, true) } }
+        if (act && june) { acting.react(seen?.sign, SignSeconds); seen?.sign?.sound?.takeIf { it.isNotEmpty() }?.let { acting.sound(it, true) }; if (acting.time - acting.performed > UtterRests) seen?.utters?.let { (name, s) -> if (acting.sound(name, true)) telling.utter(s) }; acting.performed = acting.time }
         val crew = scene.optJSONObject("crew")?.optString("name").orEmpty() + scene.optJSONObject("crew")?.optString("harness").orEmpty()
         if (act && crew.isNotEmpty() && crew != crewed) acting.fly()
         crewed = crew
@@ -626,14 +635,15 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         if (!toiling) return@LaunchedEffect
         acting.stop()
         var n = 0
+        var before = ""
         try {
             while (true) {
-                direct(JSONObject().put("words", working).put("n", n++))?.steps()?.first()?.let { props = listOf(it.drawing); acting.turn(it.drawing, true, it.frame, true); acting.react(it.sign, WorkEvery / 1000f + 1) }
+                direct(JSONObject().put("words", working).put("n", n++).put("before", before))?.steps()?.first()?.let { props = listOf(it.drawing); before = it.drawing.id; acting.hands(it); acting.turn(it.drawing, true, it.frame, true); acting.react(it.sign, WorkEvery / 1000f + 1) }
                 delay(WorkEvery)
             }
         } finally { props = emptyList() }
     }
-    LaunchedEffect(toiling) { if (!toiling) acting.sign = null; if (!toiling && acted.isNotEmpty() && moving && !playing) acting.turn(if (fresh) idle else listening, true, direct(anchored)?.steps()?.first()?.frame) }
+    LaunchedEffect(toiling) { if (!toiling) { acting.sign = null; acting.hands(null) }; if (!toiling && acted.isNotEmpty() && moving && !playing) acting.turn(if (fresh) idle else listening, true, direct(anchored)?.steps()?.first()?.frame) }
     val did = remember { mutableListOf<String>() }
     val perform: suspend (JSONObject) -> Boolean = { what ->
         val does = direct(what)
@@ -1075,7 +1085,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // The whole talk again. Focus lets go first, or a menu gives it back to a line, which scrolls itself into view.
     fun whole() { focus.clearFocus(); filter = "" }
 
-    LaunchedEffect(art) { if (art > 0) avatar.cels()?.let { decisions.callOrNull("living.setCels", it) } }
+    LaunchedEffect(art) { if (art > 0) avatar.cels()?.let { decisions.callOrNull("living.setCels", it); clicks.voices(avatar.voices(it)) } }
     androidx.compose.runtime.DisposableEffect(link) { link.scrollWanted = true; onDispose { link.scrollWanted = false } }
     val days = link.scrollDays
     val pictures = remember(avatar, art) { androidx.compose.runtime.mutableStateMapOf<String, ImageBitmap>() }
