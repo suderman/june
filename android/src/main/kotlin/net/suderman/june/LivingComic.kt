@@ -851,6 +851,8 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         Canvas(Modifier.fillMaxSize()) { acting.tick; with(Pow) { pows.removeAll { !pow(Offset(it[0], it[1]), Pow.size(face / density, it[3].toInt()) * density, it[3].toInt(), acting.time - it[2]) } } }
         val slot = place.getJSONObject("slot")
         val airs = scene.optBoolean("airs")
+        // The headlines along the top, where there is the room.
+        val head = if (airs && slot.getDouble("y") >= 160 && Workshop.now.headlines != "[]") CrawlHeight else 0f
         if (files.length() > 0 && fresh && june && !airs) Shown(
             files, palette, moving, more,
             Modifier.offset(16.dp, 56.dp).size((place.getDouble("faceX") - place.getDouble("face") * 0.62 - 16).coerceIn(96.0, 260.0).dp, (slot.getDouble("y") - 56 - 12).coerceAtLeast(60.0).dp),
@@ -876,15 +878,19 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
             }
         }
         val size = place.getDouble("size").toFloat()
-        if (slides.isNotEmpty()) StageSlides(slides, slide, files, moving, her, Offset(faceX, faceY), face, frameSlide, Modifier.fillMaxSize(), size) { ticket, wide ->
-            Ticket(ticket, wide, palette) { crew, across -> Clanker(crew, across, false, avatar, palette, null, false, { acting.tick; if (moving) acting.time else 0f }) }
+        if (slides.isNotEmpty()) StageSlides(slides, slide, files, moving, her, Offset(faceX, faceY), face, frameSlide, Modifier.fillMaxSize(), size, head) { ticket, wide ->
+            if (ticket.optJSONObject("show") != null) Board(ticket, wide, palette, moving) { acting.tick; if (moving) acting.time else 0f }
+            else Ticket(ticket, wide, palette) { crew, across -> Clanker(crew, across, false, avatar, palette, null, false, { acting.tick; if (moving) acting.time else 0f }) }
         }
         val third = scene.optJSONObject("third")
         // On a stage too low for all of it above the words, as with the phone on its side, one line says what it is about.
         val low = slot.getDouble("y") < 160
-        if (airs && !sliding && third != null) StageCaption(third, palette, low, Workshop.now.asked, Modifier.padding(start = if (low) 8.dp else 14.dp, top = if (low) 8.dp else 14.dp).widthIn(max = if (low) 190.dp else 184.dp))
-        val words = if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
-        if (words.isNotEmpty() || working.isNotEmpty()) {
+        if (airs && !sliding && third != null) StageCaption(third, palette, low, Workshop.now.asked, Modifier.padding(start = if (low) 8.dp else 14.dp, top = if (low) 8.dp else (14 + head).dp).widthIn(max = if (low) 190.dp else 184.dp))
+        if (airs) Pop(Workshop.now.pop, Workshop.now.tone, moving, Offset(faceX, faceY), face, head)
+        val words = if (airs && Workshop.now.bumper != null) "" else if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
+        if (airs) Bumper(Workshop.now.bumper, moving, head, Modifier.fillMaxSize())
+        if (head > 0) Crawl(Workshop.now.headlines, Workshop.now.tone, moving, awake && !Workshop.now.paused, Modifier.align(Alignment.TopCenter).fillMaxWidth().height(head.dp))
+        if (words.isNotEmpty() || working.isNotEmpty() && !(airs && Workshop.now.bumper != null)) {
             Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((place.getDouble("size") + slot.getDouble("h") + 12).dp + DeckHeight)
                     .background(Brush.verticalGradient(0f to Dusk.copy(alpha = 0f), 0.4f to Dusk.copy(alpha = if (sliding) 0.66f else 0.35f), 1f to Dusk.copy(alpha = if (sliding) 0.88f else 0.65f))),

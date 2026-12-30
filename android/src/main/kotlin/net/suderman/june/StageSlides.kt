@@ -69,7 +69,6 @@ internal fun slideAt(starts: List<Int>, cues: List<String>, up: Int, lit: Int): 
 }
 
 private val Glide = tween<Float>(780, easing = FastOutSlowInEasing)
-private val TicketGround = Color(0xE61B1626)
 private val Pop = CubicBezierEasing(0.34f, 1.5f, 0.64f, 1f)
 private val RingInk = Color(0xFFFFD363)
 
@@ -83,7 +82,7 @@ internal fun StageSlides(
     slides: List<Slide>, at: Int, files: JSONArray, moving: Boolean, her: GraphicsLayer, face: Offset, tall: Float,
     frame: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, modifier: Modifier,
     /** How large the words under it are, and what draws a job card of Workshop Radio's so many dp wide. */
-    lettering: Float = 0f, ticket: @Composable (JSONObject, Float) -> Unit = { _, _ -> },
+    lettering: Float = 0f, head: Float = 0f, ticket: @Composable (JSONObject, Float) -> Unit = { _, _ -> },
 ) {
     val pictures = LocalPictures.current
     val set = remember(files.toString()) { List(files.length()) { files.getJSONObject(it) }.map { Previewing(it.optString("preview", "file"), it.getString("path"), it.optString("name").ifEmpty { "picture" }) } }
@@ -112,7 +111,7 @@ internal fun StageSlides(
             key(one.file) {
                 val name = set[one.file].name
                 val card = tickets[one.file]
-                if (card != null) HeldUp(name, w.value, h.value, lettering, { if (i == stack.lastIndex) place = it }) { wide -> ticket(card, wide) }
+                if (card != null) HeldUp(name, w.value, h.value, lettering, head, card.optJSONObject("tone"), { if (i == stack.lastIndex) place = it }) { wide -> ticket(card, wide) }
                 else {
                 val enter = remember { Animatable(if (moving && i > 0) 1f else 0f) }
                 LaunchedEffect(Unit) { enter.animateTo(0f, tween(420, easing = LinearOutSlowInEasing)); if (stack.lastOrNull()?.file == one.file) stack = stack.takeLast(1) }
@@ -121,11 +120,12 @@ internal fun StageSlides(
                 }
             }
         }
-        // June, looking on.
+        // June, looking on: on the radio in a frame of the story's own colour.
+        val framed = stack.lastOrNull()?.let { tickets[it.file]?.optJSONObject("tone") }?.let { remember(it.toString()) { Livery(it) } }
         place?.optJSONObject("corner")?.let { spot ->
             val x by animateFloatAsState(spot.getDouble("x").toFloat(), if (moving) tween(420, easing = Pop) else snap(), label = "x")
             val y by animateFloatAsState(spot.getDouble("y").toFloat(), if (moving) tween(420, easing = Pop) else snap(), label = "y")
-            Box(Modifier.offset(x.dp, y.dp).size(spot.getDouble("w").dp, spot.getDouble("h").dp).graphicsLayer { rotationZ = if (x < w.value / 2) -2.5f else 2.5f; val near = 0.6f + 0.4f * shown; scaleX = near; scaleY = near }.background(Style.ink).padding(3.dp)) {
+            Box(Modifier.offset(x.dp, y.dp).size(spot.getDouble("w").dp, spot.getDouble("h").dp).graphicsLayer { rotationZ = if (x < w.value / 2) -2.5f else 2.5f; val near = 0.6f + 0.4f * shown; scaleX = near; scaleY = near }.then(if (framed == null) Modifier else Modifier.background(Style.ink).padding(2.dp).background(framed.pop).padding(3.dp)).background(Style.ink).padding(3.dp)) {
                 Canvas(Modifier.fillMaxSize().clipToBounds()) {
                     // Her crown may be past the top of the stage, where there is nothing to see.
                     val near = size.width / (tall * 1.9f)
@@ -138,10 +138,14 @@ internal fun StageSlides(
 
 /** A job card of Workshop Radio's on a stage W by H dp, held up under the corner June looks on from (PLACED), clear of words LETTERING high. */
 @Composable
-private fun HeldUp(name: String, w: Float, h: Float, lettering: Float, placed: (JSONObject) -> Unit, card: @Composable (Float) -> Unit) {
+private fun HeldUp(name: String, w: Float, h: Float, lettering: Float, head: Float, tone: JSONObject?, placed: (JSONObject) -> Unit, card: @Composable (Float) -> Unit) {
     val her = minOf(150f, minOf(w, h) * 0.25f).coerceAtLeast(76f)
-    LaunchedEffect(w, h) { placed(JSONObject().put("corner", JSONObject().put("x", w - her - 14.0).put("y", 14).put("w", her.toDouble()).put("h", her * 1.08))) }
-    Box(Modifier.fillMaxSize().background(TicketGround).padding(top = (14 + her * 0.72f).dp, bottom = DeckHeight + (lettering * 3.1f + 10).dp).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+    // Where the stage is too low for them both, as with the phone on its side, she leaves it to the card.
+    val low = h - DeckHeight.value - lettering * 3.1f - 24 - head - her * 0.72f < 130
+    LaunchedEffect(w, h, head, low) { placed(if (low) JSONObject() else JSONObject().put("corner", JSONObject().put("x", w - her - 14.0).put("y", 14.0 + head).put("w", her.toDouble()).put("h", her * 1.08))) }
+    val colours = remember(tone?.toString()) { Livery(tone) }
+    Canvas(Modifier.fillMaxSize()) { ground(colours, density) }
+    Box(Modifier.fillMaxSize().padding(top = (if (low) 10 + head else 14 + head + her * 0.72f).dp, bottom = DeckHeight + (lettering * 3.1f + 10).dp).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
         // On a short stage, with the keyboard up or files waiting, the whole card is smaller rather than cut off.
         Box(Modifier.layout { measurable, room ->
             val it = measurable.measure(room.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))

@@ -20,6 +20,8 @@ export function radio() {
 			return {
 				todo: s.todo, on: s.on, mine: s.mine, wanted: s.wanted, paused: s.paused, phase: s.phase, line: line ? line.id : "", letters: line ? line.text.length : 0, story: line ? line.radio.story : 0,
 				about: rules.about(s), reason: rules.reason(s), stands: rules.stands(s), again: rules.replaying(s), any: s.heard.length > 0, mute: s.mute, held: rules.holding(s), heard,
+				// What is drawn over it: the story announced, the headlines, a word as a line ends, and the colours of it all.
+				bumper: s.bumper ? { name: s.bumper.name, ms: s.bumper.ms, at: s.bumper.at, tone: rules.TONES[s.bumper.tone] } : null, headlines: s.headlines, pop: s.pop, tone: line ? rules.toneOf(line.radio) : rules.TONES.sun,
 			};
 		},
 	};

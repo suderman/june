@@ -39,6 +39,11 @@ internal class OnAir(raw: JSONObject) {
     val any = raw.optBoolean("any")
     /** Nobody here can say the line: it is read. */
     val mute = raw.optBoolean("mute")
+    /** What is announced now, and what runs along the top of the picture (StageRadio.kt). */
+    val bumper = raw.optJSONObject("bumper")
+    val headlines: String = raw.optJSONArray("headlines")?.toString() ?: "[]"
+    val pop = raw.optJSONObject("pop")
+    val tone = Livery(raw.optJSONObject("tone"))
     private val about = raw.optJSONObject("about") ?: JSONObject()
     val state: String = about.optString("state")
     val title: String = about.optString("title")
@@ -95,6 +100,7 @@ internal object Workshop : Lines {
     private var link: Link? = null
     private var focus: AudioFocusRequest? = null
     private var awake: PowerManager.WakeLock? = null
+    private var stings: android.media.MediaPlayer? = null
     /** Where it was last heard, which a lost connection does not forget. */
     private var route: Route? = null
     private val waking = Runnable { step("tick") }
@@ -239,6 +245,7 @@ internal object Workshop : Lines {
     /** Nobody hears it here any more. */
     private fun shut() {
         starting = false
+        sting("")
         main.removeCallbacks(again); main.removeCallbacks(waking); main.removeCallbacks(reading)
         forget(false)
         route = null
@@ -269,6 +276,7 @@ internal object Workshop : Lines {
                 t.has("resume") -> if (beat.isEmpty()) tell(now.line, listOf(now.line)) else if (speech?.state == "paused") speech?.hold() else speech?.go(beat)
                 // Before June has greeted this phone nothing may be sent; `linked` asks for what is wanted then.
                 t.has("send") -> if (linked) wire?.send(t.getJSONObject("send").put("op", "radio"), "radio-${UUID.randomUUID()}")
+                t.has("sting") -> sting(t.getString("sting"))
                 t.has("say") -> tell(t.getString("say"), t.getJSONArray("lines").let { l -> List(l.length()) { l.getString(it) } })
                 t.has("read") -> main.postDelayed(reading, t.getLong("read"))
                 t.has("wake") -> { main.removeCallbacks(waking); main.postDelayed(waking, maxOf(1L, t.getLong("wake"))) }
@@ -323,6 +331,22 @@ internal object Workshop : Lines {
             // Being given it is not told as getting it back, which it may have waited for when it was let go.
             step("hold", JSONArray(listOf("focus", false)))
         } else step("pause", "focus")
+    }
+
+    /** One of the programme's stings (desktop/sounds/radio), over any before it; "" for quiet. */
+    private fun sting(name: String) {
+        stings?.let { stings = null; runCatching { it.release() } }
+        if (name.isEmpty() || !now.mine || focus == null || StyleChoice.sounds == "off") return
+        val player = android.media.MediaPlayer()
+        runCatching {
+            context!!.assets.openFd("sounds/radio/$name.ogg").use { player.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            player.setAudioAttributes(Route.SOUND)
+            player.setOnCompletionListener { if (stings === it) stings = null; it.release() }
+            player.setOnErrorListener { it, _, _ -> if (stings === it) stings = null; it.release(); true }
+            player.prepare()
+            player.start()
+            stings = player
+        }.onFailure { Log.w(TAG, "radio: no sting $name: $it"); player.release() }
     }
 
     // ---- Its voice ----

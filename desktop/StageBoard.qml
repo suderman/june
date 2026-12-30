@@ -28,7 +28,8 @@ Rectangle {
   color: Theme.surface
   border.color: Theme.neon ? Theme.edge : Theme.ink; border.width: 4
 
-  component Big: Text { textFormat: Text.PlainText; font.family: Theme.display; color: board.ink }
+  // Made smaller where it would not fit its width.
+  component Big: Text { textFormat: Text.PlainText; font.family: Theme.display; color: board.ink; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 30; verticalAlignment: Text.AlignVCenter }
   component Words: Text { textFormat: Text.PlainText; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 30; color: board.ink; wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 3; lineHeight: 0.96 }
   component Ring: Shape {
     id: ring
@@ -91,7 +92,7 @@ Rectangle {
       Column {
         width: parent.width - 266; spacing: 8
         anchors.verticalCenter: parent.verticalCenter
-        Big { text: Qt.formatTime(hours.at, "h:mm"); font.pixelSize: 88; height: 100 }
+        Big { width: parent.width; text: Qt.formatTime(hours.at, "h:mm"); font.pixelSize: 88; height: 100 }
         Rectangle {
           visible: soon.text !== ""
           width: soon.implicitWidth + 22; height: soon.implicitHeight + 8; color: board.tone.ground; border.color: "#1b1a1f"; border.width: 3
@@ -186,7 +187,7 @@ Rectangle {
       }
       Column {
         x: 366; width: parent.width - x; y: 14; spacing: 4
-        Big { text: Math.round(parent.parent.value * Math.min(1, board.grown * 1.3)) + "%"; font.pixelSize: 76; height: 88 }
+        Big { text: Math.round(parent.parent.value * Math.min(1, board.grown * 1.3)) + "%"; width: parent.width; font.pixelSize: 76; height: 88 }
         Words { width: parent.width; text: board.art.what ?? ""; font.pixelSize: 27; maximumLineCount: 2 }
         Words { width: parent.width; text: board.art.under ?? ""; font.pixelSize: 21; font.weight: Font.Medium; color: Theme.surfaceMuted; maximumLineCount: 2 }
       }
@@ -230,7 +231,7 @@ Rectangle {
       }
       Column {
         x: 326; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x; spacing: 6
-        Big { visible: board.art.degrees !== undefined; text: Math.round((board.art.degrees ?? 0) * Math.min(1, board.grown * 1.4)).toString().replace("-", "\u2212") + "°"; font.pixelSize: 100; height: 116 }
+        Big { visible: board.art.degrees !== undefined; text: Math.round((board.art.degrees ?? 0) * Math.min(1, board.grown * 1.4)).toString().replace("-", "\u2212") + "°"; width: parent.width; font.pixelSize: 100; height: 116 }
         Words { width: parent.width; text: ({ "clear-night": "Clear night", cloudy: "Cloudy", fog: "Fog", hail: "Hail", lightning: "Storm", "lightning-rainy": "Storm", partlycloudy: "Partly cloudy", pouring: "Pouring", rainy: "Rain", snowy: "Snow", "snowy-rainy": "Sleet", sunny: "Sunny", windy: "Windy", "windy-variant": "Windy" })[board.art.sky] ?? "" }
       }
     }
