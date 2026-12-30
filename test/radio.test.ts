@@ -1217,3 +1217,10 @@ test("who had heard it all does not hear the last of it again, and no goodbye co
 	assert.ok(me.at().next!.every((i) => i.text !== last));
 	s.radio.off();
 });
+
+test("what a label in the notes names a secret for is not read, and what else speaks of code is", () => {
+	const rules = rulesOf(""), read = (page: string) => { const { notes, ahead } = notesOf(page, rules, (t) => sayable(t, false, rules)); return [...notes, ...ahead].join(" | "); };
+	for (const label of ["Lockbox combination:", "Wi-Fi:", "Pin:", "- The code:", "Login:"]) assert.match(read(`* WORK Mend the shed\n${label}\nleft nine right four\n\nThe hinge holds.\n`), /^(?!.*nine).*The hinge holds\.$/, label);
+	assert.equal(read("* WORK Mend the shed\nThe wifi is maple river.\nThe hinge holds.\nThe code is ready.\n"), "The hinge holds. | The code is ready.");
+	assert.equal(read("* WORK Mend the shed\n- Code:\n- The spring is new.\n- The bolt is oiled.\nIt all holds.\n"), "Code: | The spring is new. | The bolt is oiled. | It all holds.");
+});

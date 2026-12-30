@@ -19,7 +19,7 @@ export type Rules = {
 	bookings: ReadonlyMap<string, string>;
 };
 /** What a journal has of two people that is for nobody else to hear. */
-export const INTIMATE = /\b(sex\w*|intima\w+|naked|nude|lingerie|arous\w+|horny|(?:make|making|made) (?:love|out)|libido|(?:slept|sleep|sleeping|showered|bathed) together|do not disturb|lock(?:ed|ing)? (?:the )?(?:bedroom )?door|bedroom|in bed|(?:hot |bath)tub|(?:the|in|a) tub|tub life|kiss\w*|cuddl\w*|snuggl\w*|spoon(?:ed|ing)|flirt\w*|romantic\w*|(?:her|my) period|(?:we|she|he)(?: \w+)? (?:argued|fought|quarrell?ed)|quarrel\w*|(?:slept|sleep) on the (?:couch|sofa)|divorc\w*|cried|crying)\b/i;
+export const INTIMATE = /\b(sex\w*|intima\w+|naked|nude|lingerie|arous\w+|horny|(?:make|making|made) (?:love|out)|libido|(?:slept|sleep|sleeping|showered|bathed) together|(?:shower|bath) (?:together|with)|do not disturb|lock(?:ed|ing)? (?:the )?(?:bedroom )?door|bedroom|in bed|(?:hot |bath)tub|(?:the|in|a) tub|tub life|kiss\w*|cuddl\w*|snuggl\w*|spoon(?:ed|ing)|flirt\w*|romantic\w*|(?:her|my) period|(?:and I|we|she|he)(?: \w+)? (?:argued|arguing|fought|fighting)|(?:argued|arguing|fought|fight|argument) with (?!an? |the )|had an? (?:\w+ )?(?:argument|row)|had a (?:(?:big|huge|bad|small|little|silly|long|real) )?fight|quarrel\w*|(?:slept|sleep) on the (?:couch|sofa)|divorc\w*|cried|crying)\b/i;
 /** Words that ask for, or announce, what lets somebody in. The answer to them often says nothing of what it is. */
 export const CREDENTIAL = new RegExp([
 	String.raw`\bpass ?(?:words?|codes?|phrases?|keys?)\b|\b(?:pwd|otp|credentials?)\b|\b(?:recovery|private|api|secret) (?:codes?|keys?)\b`,
@@ -27,6 +27,32 @@ export const CREDENTIAL = new RegExp([
 	String.raw`\b(?:front |back |side )?(?:doors?|gates?|garage|alarm|entry|access|locks?|safe|security|verification|network|buzzer|keypad|building|wi-?fi|cabin|log-?in|sign-?in|one-time|two-factor|2fa|bank|card) (?:codes?|pins?|combos?|combinations?|keys?)\b|\b(?:codes?|pins?|combos?|combinations?) (?:for|to|of) (?:the |your |my |our )?(?:\w+ )?(?:front |back |side )?(?:doors?|gates?|garage|alarm|entry|access|locks?|safe|security|verification|network|buzzer|keypad|building|wi-?fi|cabin|log-?in|sign-?in|one-time|two-factor|2fa|bank|card)\b`,
 	String.raw`\bwhat(?:'s|\u2019s| is| was|s) (?:the|your|my|our) (?:codes?|pin|combo|combination)\b(?! review)|\b(?:the|my|your|our) (?:code|pin|combo|combination) is:? \S*\d`,
 ].join("|"), "i");
+/** What lets somebody in, by a word that has other uses: SURE ones have a value and little else to be said of them. */
+const SURE = String.raw`(?:pass ?(?:words?|codes?|phrases?)|pins?|combos?|combinations?|wi-?fi|lockbox)`, KEY = String.raw`(?:${SURE}|codes?|log-?ins?|sign-?ins?)`;
+/** After such a word: it is part of another, or something is told of how it does. */
+const ELSE = String.raw`(?![\w-]| (?:review\w*|base|freeze|chang\w+|page|screen|button|form|works?|working|is|was|has|had|will|needs?|should|looks?)\b)`;
+/** What is done to code by those who write it. */
+const CRAFT = String.raw`\b(?:review|push|merg|deploy|commit|writ|wrote|fix|refactor|look|read|clean|test|chang|updat|finish|check over)\w*`;
+const REQUEST = new RegExp([
+	String.raw`\bwhat(?:'s|\u2019s|s| is| are| was)?(?: the| your| our| my)? (?:[\w'\u2019]+ ){0,2}?${KEY}${ELSE}`,
+	String.raw`\b(?:send|text|give|share|tell|dm|remind|need|know|(?:you|anyone|anybody|who|we) (?:have|has|got)|have you got)\b(?:(?!${CRAFT})[^.?!\n]){0,40}\b${KEY}${ELSE}`,
+	String.raw`^\W*(?!(?:is|are|was|does|did|has)\b)(?:(?!${CRAFT})[\w'\u2019-]+ ){0,3}${KEY}(?: please| pls| plz)?\W*[?]`,
+	String.raw`\b${KEY},? (?:please|pls|plz)\b`,
+].join("|"), "i");
+/** Whether TEXT asks for or announces what lets somebody in, so that what follows it may be just that. */
+export const asksFor = (text: string) => CREDENTIAL.test(text) || REQUEST.test(text);
+/** How such a thing is doing, which is no value of it. */
+const DOING = String.raw`(?!(?:[a-z]+(?:ing|ed)|up|down|back|in|on|off|out|not|no|ready|complete|done|slow\w*|fast\w*|fine|ok|okay|good|great|bad|worse|better|best|broken|spotty|flaky|patchy|weak|strong|dead|still|now|just|live|clean\w*|messy|too|very|so|an?|the|all|really|here|there|under|almost|nearly|pretty|much|only|that|what|where|how|also|again|gone|wrong|right|new|old|simple\w*|short\w*|easy|hard|written|open|free|safe|same|different|in|at|for|to|from|with|by|of|and|or)(?![\w-]))`;
+const PLACED = String.raw` (?:at|for|to|in|on)(?: [\w'\u2019-]+){1,3}?`, IS = String.raw`(?: is| was|'s|\u2019s| are)(?: now| just| still)?:? `;
+/** Such a thing given away in so many words: "the wifi is" or "the code for the shed is", and then anything but how it is doing. Of code and a login alone, only what is as short as a value. */
+export const GIVEN = new RegExp([
+	String.raw`\b${SURE}(?:${PLACED})?(?:${IS}|: ?)${DOING}\S`,
+	String.raw`\b${KEY}${PLACED}(?:${IS}|: ?)${DOING}\S`,
+	String.raw`\b(?:codes?|log-?ins?|sign-?ins?)(?:${IS}|: ?)${DOING}(?:[\w'\u2019-]+ ?){1,3}(?:[.!,;]|$)`,
+	String.raw`\b(?:codes?|log-?ins?|sign-?ins?): ?${DOING}\S+(?: \S+){0,3}$`,
+].join("|"), "i");
+/** A label with nothing after it: what it names comes next. One that names code or a login may as well be over a list of work. */
+export const LABEL = new RegExp(`^\\W*(?:[\\w'\u2019-]+ ){0,2}${SURE}\\W*:\\W*$`, "i"), LOOSER = /^\W*(?:[\w'’-]+ ){0,2}(?:codes?|log-?ins?|sign-?ins?)\W*:\W*$/i;
 export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map() };
 
 /** A path as it is compared: from the Org folder down, in small letters, with no slash or star at its end. */

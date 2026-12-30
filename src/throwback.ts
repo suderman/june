@@ -59,19 +59,20 @@ const order = (then: Then, year: number) => { const years = year - then.year; re
  * is one of those that were found, or KNOWN from what was on the air.
  */
 export function createThrowbacks({ journal, immich, warn, fetch: get = fetch, back = 30 }: { journal: string; immich?: Immich; warn: (error: Error) => void; fetch?: typeof fetch; /** How many years photos are looked for. */ back?: number }) {
-	let held: { day: string; until: number; all: Promise<Then[]> } | undefined;
+	let held: { day: string; until: number; all: Promise<Then[]>; photos: Map<number, Photo>; /** Years whose look-up failed. */ left: number[] } | undefined;
 	const seen = new Set<string>();
-	const look = async (now: Date): Promise<Then[]> => {
-		const words = await journalOf(journal, now), photos = new Map<number, Photo>(), years = immich ? Array.from({ length: back }, (_, n) => now.getFullYear() - 1 - n) : [];
+	const look = async (now: Date, held: { until: number; photos: Map<number, Photo>; left: number[] }): Promise<Then[]> => {
+		const words = await journalOf(journal, now), { photos } = held, years = !immich ? [] : held.left.length > 0 ? held.left : Array.from({ length: back }, (_, n) => now.getFullYear() - 1 - n), missed = new Set(years);
 		// A few at a time, as the library is a household's. One that fails is asked for again soon, and when all do nothing more is asked now.
 		let failed = 0;
 		for (let i = 0, before = -1; i < years.length && failed - before < 5; i += 5) {
 			before = failed;
 			await Promise.all(years.slice(i, i + 5).map(async (year) => {
-				try { const photo = await photoOf(immich!, year, now, get); if (photo) { photos.set(year, photo); seen.add(photo.id); } } catch (error) { if (failed++ === 0) warn(error as Error); }
+				try { const photo = await photoOf(immich!, year, now, get); missed.delete(year); if (photo) { photos.set(year, photo); seen.add(photo.id); } else photos.delete(year); } catch (error) { if (failed++ === 0) warn(error as Error); }
 			}));
 		}
-		if (failed > 0 && held) held.until = Math.min(held.until, now.getTime() + 10 * 60_000);
+		held.left = [...missed];
+		if (failed > 0) held.until = Math.min(held.until, now.getTime() + 10 * 60_000);
 		return [...new Set([...words.keys(), ...photos.keys()])].map((year): Then => ({ year, ...(words.has(year) ? { text: words.get(year)! } : {}), ...(photos.has(year) ? { photo: photos.get(year)! } : {}) }))
 			.sort((a, b) => order(a, now.getFullYear()) - order(b, now.getFullYear()) || b.year - a.year);
 	};
@@ -79,7 +80,7 @@ export function createThrowbacks({ journal, immich, warn, fetch: get = fetch, ba
 		/** Looked up again every few hours, as a year may have been written meanwhile. */
 		then(now = Date.now()): Promise<Then[]> {
 			const day = new Date(now).toDateString();
-			if (held?.day !== day || now > held.until) { held = { day, until: now + 4 * 3_600_000, all: Promise.resolve([]) }; held.all = look(new Date(now)); }
+			if (held?.day !== day || now > held.until) { const same = held?.day === day ? held : undefined; held = { day, until: now + 4 * 3_600_000, all: Promise.resolve([]), photos: new Map(same?.photos), left: same?.left ?? [] }; held.all = look(new Date(now), held); }
 			return held.all;
 		},
 		async picture(id: string, known: (id: string) => boolean = () => false): Promise<Buffer | undefined> {

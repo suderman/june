@@ -7,7 +7,7 @@ import { createCatchUp, groupChats, shutOf, type Chat } from "../src/catchup.ts"
 import type { Mail } from "../src/mail.ts";
 import { Desk, further } from "../src/radio-desk.ts";
 import { dated, lifeMore, type Lives, lifeOf } from "../src/radio-life.ts";
-import { rulesOf, STRICT } from "../src/radio-rules.ts";
+import { asksFor, rulesOf, STRICT } from "../src/radio-rules.ts";
 import { type Ask, gistOf, sayable, Writer } from "../src/radio-script.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -176,4 +176,27 @@ test("ordinary talk of code, pins and logins empties neither a chat, a message n
 	assert.match(c!.message!, /^Mike 2 wrote: Practice moved to Tuesday\. Ana .*wrote: I can bring snacks\.$/u);
 	const many = card({ missed: { chats: [chat(Array.from({ length: 24 }, (_, i) => says("Priya", `Word ${"on and on ".repeat(30)}`, 50 - i)))] } })[0]!.message!;
 	assert.ok(many.length < 3000 && many.startsWith("Priya wrote: Word"));
+});
+
+test("a bare code, login or wifi asked for or given is a secret, and talk of work on one is not", () => {
+	for (const ask of ["Can you send me the code?","What's the wifi?","netflix login?","Do you have the combination to the shed?","What code do I use for the lockbox?","lockbox code?","need the pin for the tablet","PIN please","what are the login details","What's the wifi at the cabin?","what's the wifi? mine is down","can you text me the code, the button is stuck","what's the wifi? internet is not working","do you have the wifi, need to test something","whats the pin","hey what is the code again","anyone know the combo?","remind me of the login","What was the gate code","code?","Could you share the login for the streaming thing?","send wifi plz","Do we have the wifi there?","what's your pin number","I forgot the wifi, can you send it? what's the wifi"]) { assert.equal(asksFor(ask), true, ask); assert.deepEqual(shutOf([ask, "maple river boathouse"]), [true, true], ask); }
+	for (const talk of ["Can you review the code?","I pushed the code for the menu","Is the login page better?","The wifi is down again","The code is ready","The code is up for review","Is the wifi working?","The code review for the menu is up","text me when the code is done","Is the code ready?","I need to push the code tonight","Did you fix the login?","What changed in the code base?","I pinned the plan","Who has the login page open?","We need to finish the code","What is the code review about?","Dinner at six then?","tell Wren the code works","The code is passing now"]) { assert.equal(asksFor(talk), false, talk); assert.deepEqual(shutOf([talk, "Launch is on Thursday"]), [false, false], talk); }
+	for (const given of ["The cabin wifi is bluebird42 by the way.","The wifi is Maple2024 at the cabin okay.","wifi: maple river","The code for the shed is maple river.","The wifi is now walrus","The code is just walrus","The wifi is fast-otter-lamp","The wifi is new-orleans-9","The pin is four seven two nine.","The combo is left nine right four.","Login: priya / walrus","The code is walrus.","try Maple2024 at the cabin okay then","the wifi's walrus lamp","The combination to the shed is walrus."]) assert.equal(gistOf(given), "", given);
+	for (const told of ["The login is failing for everyone on the staging site.","Fixed it: the login was redirecting to the wrong page.","The code is complete and all tests pass.","The wifi is acting up.","The wifi is spotty.","The code is passing.","The code was refactored.","The wifi is down again.","The code is ready.","Added base64 decoding to the attachment parser.","The checksum is now sha256 for every release file.","I will bring the pins for the board.","Work on the login is nearly done."]) assert.notEqual(gistOf(told), "", told);
+	// One given away says nothing of the next line.
+	assert.deepEqual(shutOf(["The wifi is maple river", "Dinner at six then?"]), [true, false]);
+	assert.equal(gistOf("The wifi is down again. The code is ready."), "The wifi is down again. The code is ready.");
+	// What only stands in a link or an address is no secret of its neighbours'.
+	assert.equal(gistOf("Look at this! https://example.com/photo2024 So good."), "Look at this! So good.");
+	assert.match(gistOf("Mail lina2019@example.com. Then come over."), /Then come over\.$/);
+	for (const long of ["the wifi is ", "code for ", "send ", "wifi at a b "]) { const at = performance.now(); gistOf(long.repeat(500)); asksFor(long.repeat(500)); assert.ok(performance.now() - at < 500, long); }
+});
+
+test("sums of money go without breaking what is said, and hide no password", () => {
+	const on = rulesOf("* Off the air\n- =:private:=\n");
+	assert.deepEqual(["I will not pay, $500 is too much.", "He would trade it for $500 and a bike.", "We went up, $50 a month from May.", "Budget is C$500.", "It is $1,500/month from May.", "I owe you 85 dollars.", "It costs 85$ each.", "Somewhere from $500 to $600.", "It is $50-60 a seat.", "A $20-an-hour job."].map((t) => gistOf(t, on)),
+		["I will not pay, some money is too much.", "He would trade it for some money and a bike.", "We went up, some money a month from May.", "Budget is some money.", "It is some money a month from May.", "I owe you some money.", "It costs some money each.", "Somewhere from some money.", "It is some money a seat.", "Some money an-hour job."]);
+	assert.equal(gistOf("try Blue$42fish!9 on that one please", on), "");
+	assert.equal(sayable("Moved the bill to account 88213.", false, on), "Moved the bill to account.");
+	assert.deepEqual(["The card 1000 people used.", "The policy 2026 changes.", "The card ending 4520 is paid."].map((t) => sayable(t, false, on)), ["The card 1000 people used.", "The policy 2026 changes.", "The card is paid."]);
 });

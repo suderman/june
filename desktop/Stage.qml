@@ -71,7 +71,7 @@ Item {
   signal rest()
   /** The words up have been read: on to the next. */
   signal skip()
-  readonly property bool showing: files.length > 0 && !files[0].ticket && fresh && beat !== null && beat.who === "june"
+  readonly property bool showing: files.length > 0 && !files[0].ticket && !files[0].media && fresh && beat !== null && beat.who === "june"
 
   // ---- What is on the stage ----
   // The line said now or last, and whoever it answers (the user or a clanker), or null.

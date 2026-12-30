@@ -8,7 +8,7 @@ import type { Agenda, AgendaEntry, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import type { Missed } from "./catchup.ts";
 import { ago, ailing, type Card, cap, clock, count, type Job, type Headline, literal, low, named, type Show } from "./radio-desk.ts";
-import { banned, CREDENTIAL, diary, INTIMATE, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
+import { asksFor, banned, diary, INTIMATE, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
 import { gistOf } from "./radio-script.ts";
 import type { Then } from "./throwback.ts";
 import type { Waiting } from "./recall.ts";
@@ -141,7 +141,7 @@ export function dated(text: string, at: number, now: number): string {
 	return dayOf(at) === dayOf(now) ? text : text.replace(/\b(?:(today|tomorrow|tmrw?|yesterday)(?:'s)?(?: (morning|afternoon|evening|night))?|this (morning|afternoon|evening)|(tonight)|(last night))\b/gi, (_, day?: string, part?: string, now_?: string, tonight?: string, last?: string) => named(last ? -1 : tonight || now_ ? 0 : /^tod/i.test(day!) ? 0 : /^y/i.test(day!) ? -1 : 1, last || tonight ? "night" : now_ ?? part ?? ""));
 }
 /** They were asked for a password or a code, so what they wrote may be just that. */
-const answers = (w: Waiting) => (w.context ?? []).some((c) => c.from_me && CREDENTIAL.test(c.text));
+const answers = (w: Waiting) => (w.context ?? []).some((c) => c.from_me && asksFor(c.text));
 const wrote = (w: Waiting, most: number, now: number) => {
 	if (answers(w)) return "";
 	const others = (w.context ?? []).filter((c) => !c.from_me && !c.reaction && c.text), own = others.filter((c) => c.sender === w.sender);

@@ -6,7 +6,7 @@ import type { ModelChoice } from "./config.ts";
 import { type Card, clock, type Headline, literal, low, type Show } from "./radio-desk.ts";
 import { notesOf } from "./radio-notes.ts";
 import { plain } from "./plain.ts";
-import { banned, type Rules, STRICT, touches } from "./radio-rules.ts";
+import { banned, GIVEN, type Rules, STRICT, touches } from "./radio-rules.ts";
 import { spoken } from "./speech.ts";
 import type { Logger } from "./runtime.ts";
 import { user } from "./user.ts";
@@ -21,15 +21,17 @@ const spelled = (n: number): string => (n <= 20 ? "zero one two three four five 
 /** The hour H and minutes M as they stand, which is right for a time and for anything else that is written so. */
 const asWritten = (h: number, m: number) => `${spelled(h)} ${m < 10 ? "oh " : ""}${spelled(m)}`;
 /** What may be a password though nothing says so: letters with a tail of digits, or digits one by one in words. */
-const TAILED = /(?<![\w-])(?!(?:iphone|ipad|pixel|galaxy|windows|android|covid|fallout)\d)(?=\w{6,}(?!\w))\p{L}+\d{2,}\w*/iu, DIGITS = /\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)[\s,-]+){3,}(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/i;
-const loose = (part: string) => DIGITS.test(part) || (TAILED.test(part) && part.split(/\s+/).length <= 4);
+const TAILED = /(?<![\w-])(?!(?:iphone|ipad|pixel|galaxy|windows|android|covid|fallout|base|sha|utf|uint|int|float|arm|aarch|ios|macos|python|chrome|firefox)\d)(?=\w{6,}(?!\w))\p{L}+\d{2,}\w*/iu, DIGITS = /\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)[\s,-]+){3,}(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/i;
+const LINKS = /https?:\S+|\S+@\S+/gi;
+const loose = (part: string) => { const bare = part.replace(LINKS, " "); return DIGITS.test(bare) || TAILED.test(bare) || GIVEN.test(bare); };
 /** What stands beside a number that may let somebody in. */
 const KEYS = /\b(codes?|combinations?|combos?|pin|otp|pass ?(?:words?|codes?|phrases?|keys?)|keypad|doors?|gates?|locks?|unlock\w*|entry|access|safe|garage|intercom|secrets?|tokens?|keys?|log ?in|sign ?in|verif\w*|authentic\w*)\b/i;
 /** What is counted, after a full count and before it. */
 const TALLY = /^\W{0,2}(?:\w+ ){0,2}(?:pass\w*|tests?|checks?|done|steps?|files|cases|parts|green|ok|clean|suites?)\b/i, TALLIED = /\b(?:pass\w*|tests?|checks?|steps?|cases|suites?|green|score[ds]?)\W{0,3}(?:\w+ ){0,1}$/i;
 /** TEXT without its sums of money, where money may be spoken of: that a bill is due is news, and in figures the sum of it looks like a code. */
-const SUM = String.raw`[$€£]\s?\d+(?:[,.]\d+)*(?:\s?(?:k|m|thousand|million)\b)?`;
-const sumless = (text: string, rules: Rules) => (rules.money ? text : text.replace(new RegExp(`\\s*(?:[,:(\u2013-]|\\b(?:of|for))\\s*${SUM}\\)?`, "gi"), "").replace(new RegExp(SUM, "gi"), "some money").replace(/^some money/, "Some money"));
+const SUM = String.raw`(?:(?<![\w$€£]|\w[!@#%^&*])(?:(?:C(?:AD?)?|USD?|A) ?)?[$€£]\s?\d+(?:[,.]\d+)*(?:\s?(?:k|m|thousand|million)\b)?(?:\s?[-\u2013]\s?[$€£]?\d+(?:[,.]\d+)*k?)?|(?<![\w$€£.,-])\d+(?:[,.]\d+)*\s?(?:dollars|bucks|[$€£]))(?![\w$€£]|[!@#%^&*]\w)`;
+const TRAILING = new RegExp(String.raw`\s*(?:[,:(\u2013-]|\bfor)\s*${SUM}\)?(?=\s*(?:[.!?;]|$))`, "gi"), OF = new RegExp(String.raw`\s*\bof\s*${SUM}(?!\/|\s*(?:an?|per|each|and|or|to)\b)`, "gi"), RATE = new RegExp(String.raw`${SUM}\s?\/\s?(hour|day|night|week|month|year)\b`, "gi"), ANY = new RegExp(SUM, "gi");
+const sumless = (text: string, rules: Rules) => (rules.money ? text : text.replace(TRAILING, "").replace(OF, "").replace(RATE, "some money a $1").replace(ANY, "some money").replace(/some money-(?=\p{L})/gu, "some money ").replace(/some money(?: (?:to|or|and|-) some money)+/g, "some money").replace(/(^|[.!?]\s+)some money/g, "$1Some money"));
 /** TEXT with its dates, times and counts in words, which in figures look like a code and would keep all of it off the air. Not where there may be one. */
 function figures(text: string): string {
 	if (KEYS.test(text.normalize("NFKC"))) return text;
@@ -56,7 +58,7 @@ function figures(text: string): string {
 export function sayable(text: string, own = false, rules = STRICT): string {
 	const off = (t: string) => (own ? banned(t, rules) : touches(t, rules));
 	if (off(text)) return "";
-	const said = spoken(figures(own ? text : sumless(text, rules)).replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
+	const said = spoken(figures(own ? text : sumless(text, rules).replace(/\b(accounts?|acct|cards?|policy|transit|iban)(?:(?: (?:number|no\.?|ending(?: in)?)|:| ?#)+ ?\d(?:[ -]?\d){3,}| \d(?:[ -]?\d){4,})\b/gi, "$1")).replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
 	// Marks in the middle of a word hide it until they are out.
 	return off(said) ? "" : said;
 }

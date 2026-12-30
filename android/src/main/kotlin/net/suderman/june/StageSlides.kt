@@ -97,7 +97,8 @@ internal fun StageSlides(
         }
     }
     val slide = slides.getOrNull(at)
-    val on = slide != null && slide.file in set.indices
+    // A photo of a throwback may be out of reach by then, and June keeps the stage.
+    val on = slide != null && slide.file in set.indices && (slide.file in images || !set[slide.file].path.startsWith("media/"))
     val shown by animateFloatAsState(if (on) 1f else 0f, if (moving) tween(260) else snap(), label = "slides")
     // The one up now, over the one before it while it comes in.
     var stack by remember(set) { mutableStateOf(emptyList<Slide>()) }

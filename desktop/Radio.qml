@@ -22,7 +22,9 @@ Item {
   readonly property bool on: s.on
   readonly property bool mine: s.on && s.mine
   // Its voice is wanted here: the helper listens for as long, focus or not.
-  readonly property bool wanted: s.wanted
+  readonly property bool wanted: s.wanted || taking
+  // Playing on another device, and to be had here once there is a voice: taken without one, it would only be ended for both.
+  property bool taking: false
   readonly property var about: Rules.about(s)
   readonly property string reason: Rules.reason(s)
   readonly property var line: s.line
@@ -72,8 +74,11 @@ Item {
     if (watch) watching = true;
     if (!able) { shell.say("June has no radio yet; her daemon is older than this window"); watching = false; return; }
     if (mine) { if (s.paused) press(); return; }
-    // Taken from where it plays only to be ended here for want of a voice, it would be off everywhere.
-    if (s.on && speech.status.ready === false) { shell.say("no sound output here for the radio"); watching = false; return; }
+    if (s.on && !voiced) { taking = true; takeBy.restart(); return; }
+    tune();
+  }
+  function tune() {
+    taking = false;
     // What the sound last went to may be from long ago.
     output = "";
     carry(Rules.tune(s));
@@ -91,25 +96,27 @@ Item {
   function back() { carry(Rules.back(s, Date.now())); }
   function pass() { carry(Rules.pass(s, Date.now())); }
   function replay(id) { carry(Rules.replay(s, id, Date.now())); }
-  function off() { watching = false; carry(Rules.off(s, Date.now())); }
+  function off() { watching = false; if (taking) { taking = false; return; } carry(Rules.off(s, Date.now())); }
   /** The user speaks or writes to June: it waits for them to ask for it again, and her chat is up. */
-  function give() { if (wanted) carry(Rules.give(s, Date.now())); chat(); }
+  function give() { taking = false; if (s.wanted) carry(Rules.give(s, Date.now())); chat(); }
+  function voiceless() { shell.say(speech.status.ready === false ? "no sound output here for the radio" : "this computer has no voice of its own for the radio"); }
+  Timer { id: takeBy; interval: 8000; onTriggered: if (radio.taking) { radio.taking = false; radio.watching = false; radio.voiceless(); } }
   Timer {
     id: silentHere
     interval: 8000
-    onTriggered: if (radio.s.wanted && radio.shell.linked && !radio.speech.lines) { radio.off(); radio.shell.say(radio.speech.status.ready === false ? "no sound output here for the radio" : "this computer has no voice of its own for the radio"); }
+    onTriggered: if (radio.s.wanted && radio.shell.linked && !radio.speech.lines) { radio.off(); radio.voiceless(); }
   }
 
   // ---- What happens around it ----
   function receive(reply) {
     if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); deepens = (reply.features ?? []).includes("radio-more"); if (able) carry(Rules.linked(s, Date.now())); return; }
-    if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.mine && !s.wanted) watching = false; }
+    if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.mine && !s.wanted && !taking) watching = false; }
   }
   function hold(why, on) { carry(Rules.hold(s, why, on, Date.now())); }
   readonly property bool linked: shell.linked
   onLinkedChanged: if (!linked) hold("link", true)
   readonly property bool voiced: speech.lines && speech.status.ready === true
-  onVoicedChanged: hold("voice", !voiced)
+  onVoicedChanged: { hold("voice", !voiced); if (voiced && taking) tune(); }
   Component.onCompleted: hold("voice", !voiced)
   // June's own words, or a clanker's report read out: anything heard here that is not the programme.
   readonly property bool juneSpeaks: speech.active && (speech.status.playing ?? "") !== "" && !Rules.isRadio(speech.status.playing) && speech.status.state !== "unavailable"

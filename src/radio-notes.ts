@@ -1,7 +1,7 @@
 // What Workshop Radio reads of a task's own page: what its clanker reported and when, and, when the listener asks to be
 // told more, the notes on the work for June's reader. Nothing else in the page is taken: not what was said to a clanker or
 // by June, no block, table or link, no other task beneath it, and nothing RADIO.org keeps off the air.
-import { CREDENTIAL, type Rules } from "./radio-rules.ts";
+import { CREDENTIAL, GIVEN, LABEL, LOOSER, type Rules } from "./radio-rules.ts";
 import { user } from "./user.ts";
 
 /** One line a task's log has of a change of state, in the words of whoever made it. */
@@ -31,7 +31,7 @@ const STATES = "TODO|AUTO|WORK|LOOK|ASK|HOLD|DONE", MOST = 20_000;
 /** The notes in PAGE a line at a time, what is still to do apart from the rest. SAY is each as it may be said, "" for one that may not. */
 export function notesOf(page: string, rules: Rules, say: (text: string) => string): { notes: string[]; ahead: string[] } {
 	const notes: string[] = [], ahead: string[] = [];
-	let left = MOST, shut = "", past = 0, hush = 0;
+	let left = MOST, shut = "", past = 0, hush = 0, looser = false;
 	const add = (to: string[], text: string, what = "") => { const said = say(text); if (said === "" || said.length + what.length > left) return; left -= said.length + what.length; to.push(what + said); };
 	for (const { text } of reportsOf(page).slice(0, 6)) if (!approval(text)) add(notes, text, "The clanker reported: ");
 	for (const line of page.split("\n").slice(1)) {
@@ -52,6 +52,11 @@ export function notesOf(page: string, rules: Rules, say: (text: string) => strin
 		if (/^[ \t]*:[\w-]+:[ \t]*$/.test(line)) { shut = ":END:"; continue; }
 		if (line.trim() === "" || /^[ \t]*(#|\||(SCHEDULED|DEADLINE|CLOSED):)/.test(line)) continue;
 		// What follows a line that announces a password may be one, and need not say so.
+		// A few words right under "Code:" may be one.
+		if (looser && line.trim().split(/\s+/).length <= (/^[ \t]*[-+] /.test(line) ? 2 : 5)) { looser = false; continue; }
+		looser = LOOSER.test(line);
+		if (LABEL.test(line)) { hush = Infinity; continue; }
+		if (GIVEN.test(line)) continue;
 		if (CREDENTIAL.test(line) && (say(line.trim()) === "" || /:[ \t]*$/.test(line))) { hush = /:[ \t]*$/.test(line) ? Infinity : 2; continue; }
 		if (hush > 0) { hush--; continue; }
 		const box = /^[ \t]*[-+] \[([ Xx-])\] (.+)$/.exec(line);

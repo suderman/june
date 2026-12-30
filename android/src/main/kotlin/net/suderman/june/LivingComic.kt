@@ -1090,7 +1090,7 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
 internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, hold: LivingHold, bleed: androidx.compose.ui.unit.Dp, covered: Boolean, modifier: Modifier = Modifier) {
     val stamp = link.pictureStamp
     val base = link.attachedPath
-    val attachments = remember(avatar, stamp, base, link.keepPictures) { stamp?.let { avatar.attachments(it, base, link.keepPictures) } }
+    val attachments = remember(avatar, stamp, base, link.keepPictures, link.mediaPath) { stamp?.let { avatar.attachments(it, base, link.keepPictures, link.mediaPath) } }
     val art = rememberArt(link, decisions, avatar)
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()

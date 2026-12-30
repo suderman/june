@@ -28,7 +28,10 @@ Item {
   property real face: 100
   signal open(var item)
   readonly property var slide: at >= 0 ? slides[at] ?? null : null
-  readonly property bool on: slide !== null && slide.file >= 0
+  // A photo of a throwback may be out of reach by then, and June keeps the stage.
+  property string lost: "none"
+  onSlidesChanged: lost = "none"
+  readonly property bool on: slide !== null && slide.file >= 0 && (files[slide.file]?.url ?? "") !== lost
   readonly property var shown: { const out = []; for (const s of slides) if (s.file >= 0 && out.indexOf(s.file) < 0) out.push(s.file); return out; }
   readonly property string shownKey: shown.join()
   property var cards: []
@@ -98,6 +101,7 @@ Item {
           source: card.url
           sourceSize.width: 2400; sourceSize.height: 2400
           asynchronous: true; mipmap: true; autoTransform: true
+          onStatusChanged: if (status === Image.Error && card.file?.media) show.lost = card.url
           x: scene.place.x; y: scene.place.y; width: scene.place.w; height: scene.place.h
           readonly property bool glides: show.moves && card.settled && card.up && status === Image.Ready && !show.pushing
           Behavior on x { enabled: art.glides; NumberAnimation { duration: 780; easing.type: Easing.InOutCubic } }

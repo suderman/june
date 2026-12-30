@@ -287,8 +287,8 @@ class Avatar internal constructor(private val context: Context, private val tick
         return PoseBitmap(bitmap.asImageBitmap(), source.takeIf { sample > 1 && fullFits })
     }
 
-    internal fun attachments(stamp: ReadCache.Stamp, base: String?, kept: Boolean) =
-        Attachments(context, client, stamp, base, kept)
+    internal fun attachments(stamp: ReadCache.Stamp, base: String?, kept: Boolean, media: String? = null) =
+        Attachments(context, client, stamp, base, kept, media)
 
     companion object {
         /** The prefix the decisions give the daemon's pictures (june.mjs setArt). */

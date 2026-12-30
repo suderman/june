@@ -44,7 +44,10 @@ test("this day in earlier years comes from the journal's pages and the library, 
 	const shaky = createThrowbacks({ journal: join(tmp.dir, "none"), immich, warn: () => {}, back: 12, fetch: (async (u: string, i: RequestInit) => { tried++; return down && String(i.body).includes('"gte":"2025') ? new Response("", { status: 503 }) : good(u, i); }) as typeof fetch });
 	assert.deepEqual((await shaky.then(NOW)).map((x) => x.year), [2016]);
 	down = false; await shaky.then(NOW + 5 * 60_000); assert.equal(tried, 12);
-	assert.deepEqual((await shaky.then(NOW + 11 * 60_000)).map((x) => x.year), [2025, 2016]);
+	assert.deepEqual((await shaky.then(NOW + 11 * 60_000)).map((x) => x.year), [2025, 2016]); assert.equal(tried, 13, "only the year that failed");
+	down = true; assert.deepEqual((await shaky.then(NOW + 5 * 3_600_000)).map((x) => x.year), [2025, 2016], "and none that was found is lost to a later failure");
+	const kept: Record<number, unknown[]> = { 2025: [asset(1)] }, gone = createThrowbacks({ journal: join(tmp.dir, "none"), immich, warn: () => {}, back: 3, fetch: (async (u: string, i: RequestInit) => library(kept as never)(u, i)) as typeof fetch });
+	assert.equal((await gone.then(NOW)).length, 1); delete kept[2025]; assert.deepEqual(await gone.then(NOW + 5 * 3_600_000), [], "one put in the trash is out at the next look");
 	assert.equal((await createThrowbacks({ journal: tmp.dir, warn: () => {} }).then(NOW)).length, 2, "without a library");
 });
 
@@ -72,8 +75,8 @@ test("a throwback is told from the journal unless that is off the air, without w
 	const day = "We built the shelf. The kids went sledding. She kissed me by the tub. We locked the door. Moss came for supper. Sam was feverish all day. Then we slept.";
 	assert.equal(cards([{ year: 2025, text: day }])[0]!.message, "We built the shelf. Then we slept.");
 	const kept = (text: string) => cards([{ year: 2025, text }])[0]?.message;
-	for (const text of ["We slept together at last.", "We made out on the porch.", "Snuggled with her on the sofa.", "Her period was late.", "We fought all evening. I slept on the couch."]) assert.equal(kept(text), undefined, text);
-	assert.equal(kept("Gave Sam a bath. Then we read three books. I argued with the plumber."), "Gave Sam a bath. Then we read three books. I argued with the plumber.");
+	for (const text of ["We slept together at last.", "We made out on the porch.", "Snuggled with her on the sofa.", "Her period was late.", "We fought all evening. I slept on the couch.", "Priya and I argued about the move all evening.", "We took a shower together.", "We had an argument.", "We were arguing.", "Argued with Priya.", "Had a bath with Priya.", "We had a big fight.", "Priya and I fought."]) assert.equal(kept(text), undefined, text);
+	assert.equal(kept("Gave Sam a bath. Then we read three books. We had a snowball fight. I argued with the plumber."), "Gave Sam a bath. Then we read three books. We had a snowball fight. I argued with the plumber.");
 	assert.deepEqual(cards([{ year: 2006, photo: { id: id(2), people: [] } }]), []);
 	assert.deepEqual(lifeMore(cards([{ year: 2016, photo: { id: id(2), people: ["Dot"] } }])[0]!.key, { ...none, then: [{ year: 2016, photo: { id: id(2), people: ["Dot"] } }], rules: OPEN }).facts, []);
 	const desk = new Desk([], true); desk.scan([], NOW, cards(then)); assert.equal(desk.take(), undefined, "it is no news");
