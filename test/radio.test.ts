@@ -609,6 +609,20 @@ test("more that was asked for outlives a long pause, a session nobody can read, 
 	await b.more();
 	assert.match(JSON.stringify(b.me.at().next!.filter((i) => i.radio.kind === "more")), /being worked on.*Find the oil/);
 	b.s.radio.off();
+	const third = await tempDir(); t.after(third.cleanup);
+	const load = (cpu: number) => ({ ok: true, load: { cpu, mem: 10, memTotal: 64 } });
+	const c = station(third.dir, [], { agents: { hosts: [{ host: "shed", ...load(90) }, { host: "barn", ...load(20) }] as never } }), it = c.join("desk");
+	it.do("on");
+	for (let round = 0; round < 2; round++) {
+		let line: RadioItem | undefined;
+		for (let i = 0; i < 60 && !(line?.radio.look === "capacity" && line.radio.kind === "aside"); i++) { await it.ready(); line = it.say(); await sleep(2); }
+		assert.deepEqual([line?.radio.look, line?.radio.kind], ["capacity", "aside"]);
+		it.do("more", { item: line!.id });
+		await until(() => it.at().next!.some((i) => i.radio.of === line!.radio.story && !i.radio.ack));
+		assert.match(it.at().next!.filter((i) => i.radio.of === line!.radio.story).map((i) => i.text).join(" "), /Barn is at/, `round ${round}: it has new figures each time`);
+		c.pass(50 * MINUTE); await c.move();
+	}
+	c.radio.off();
 });
 
 test("what breaks in twice before it begins has one way back, and one that crossed on the wire is not lost", async (t) => {
