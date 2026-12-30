@@ -330,7 +330,11 @@ Item {
       tryCompare(talk, "first", 0);
       tryVerify(() => at().end > 0 && at().y === at().end);
       verify(at().stageH < at().pageH - 60, "a tall page, with lines above her");
-      for (const height of [586, 640, 586, 640, 694]) { loader.height = height; wait(30); compare(at().y, at().end, height); }
+      for (const height of [586, 640, 586, 640, 694]) {
+        loader.height = height; wait(30);
+        compare(at().y, at().end, height);
+        fuzzyCompare(findChild(talk, "radioCorner").y, at().pageH - at().stageH + 10, 1, "the key that floats the radio stays on the picture");
+      }
       root.history = whole;
       loader.anchors.fill = root;
     }

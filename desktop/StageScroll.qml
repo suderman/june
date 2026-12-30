@@ -922,7 +922,8 @@ FocusScope {
     z: 4
     spacing: 6
     x: body.width - width - 10
-    y: june.head + 10
+    // On the picture, which in a tall window begins far down the page.
+    y: Math.max(0, foot.y - view.contentY) + june.head + 10
     component Corner: Rectangle {
       id: key
       property string glyph: ""
