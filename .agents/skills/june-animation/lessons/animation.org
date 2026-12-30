@@ -73,3 +73,9 @@ The hour's shade lies over the whole room, so a screen that lights up at night w
 
 ** Rooms: June stands before the window
 In three columns and on the phone the room is a tall slice with her in the middle, and a visitor at the centre of the glass waved behind her hair. The window counts from the panel's edge to her head. Look at every one in a wide view and a tall one.
+
+** Rooms: animals at the window
+On 2026-12-30 =objects.py= painted each alone on flat ground in 10 to 16 s, and =motion.py= moved it from that still and back to it in about 45 s. Two seeds were plenty. One that touches the edge of its still is cut there for good, so ask for wide empty margins. White ones need a blue ground. A small story of three beats works best: a raccoon bites its cookie, hides it and looks about. Say how many of a thing there are and what must not move: a hare asked to flop one ear grew two more.
+
+** Rooms: put a lamp out by hand
+Asked twice to put out the reading nook's lamp in the dark, the model drew pools of light on the wall. Its unlit shade was good. =off.py= keeps that, and fills the wall behind from the same columns above, where the glow does not reach.

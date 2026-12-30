@@ -17,6 +17,15 @@ O={
 "sun":("A round golden sun with a grinning cartoon face wearing big black sunglasses, short wavy rays, centered, whole sun in view.",768,768),
 "goose":("A Canada goose in flight seen from the side, flying to the right, wings raised, neck stretched forward, beak open honking, whole bird in view, centered.",1024,768),
 "mug":("A single white coffee mug floating in the air tied to a small colourful parachute above it, whole object in view, centered.",768,1024),
+"snowman":("A cute small snowman seen from the front, black top hat, carrot nose, two coal eyes, red scarf, twig arms, looking at the viewer, whole snowman in view, centered, on a flat plain mid blue background.",768,768),
+"deer":("The head and shoulders of a cute young deer seen from the front, big dark eyes, two very small antlers, ears out to the sides, chewing a leaf, looking straight at the viewer, centered, small in the picture with wide empty margins all round.",768,768),
+"raccoon":("A cute chubby raccoon seen from the front, sitting upright, holding a big round cookie in both paws, black mask, striped tail, looking at the viewer as if caught, whole animal in view, centered.",768,768),
+"hare":("A cute fluffy white jackrabbit seen from the front, sitting upright, very long ears standing up, looking straight at the viewer, whole animal in view, centered, on a flat plain mid blue background.",768,768),
+"penguin":("A cute small penguin seen from the front, holding an open folded map in its flippers, a little brown suitcase beside it, puzzled look, whole bird in view, centered.",768,768),
+"duck":("A big glossy yellow rubber duck bath toy seen from the front, orange beak, round black eyes, whole toy in view, centered.",768,768),
+"whale":("A cute small blue whale swimming to the right seen from the side, pale belly, tail raised, whole whale in view, centered.",1024,768),
+"ghost":("A cute small white bedsheet ghost seen from the front, two round black eyes, no mouth, floating, whole ghost in view, centered, on a flat plain mid blue background.",768,768),
+"butterfly":("A single orange and black butterfly with its wings spread wide open, seen from above and slightly from the front, whole butterfly in view, small in the picture with wide empty margins all round, centered.",768,768),
 }
 if __name__=="__main__":
     seed=sys.argv[1]
