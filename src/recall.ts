@@ -29,6 +29,17 @@ export type Waiting = {
 	context?: { from_me: boolean; reaction?: unknown; sender: string; text: string; timestamp: string }[];
 };
 
+/** The names a picture's faces matched, and how many matched nobody. */
+export type Alike = { names: string[]; unknown: number };
+
+/** The line June reads beside a photo for who its faces matched, or undefined for nobody. */
+export function alikeNote(alike: Alike | undefined, user: string, which?: number): string | undefined {
+	if (!alike?.names.length) return undefined;
+	const { names, unknown } = alike, where = which === undefined ? "this photo" : `photo ${which}`;
+	const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+	return `[Faces in ${where} match people named in ${user}'s photo library: ${who}${unknown === 0 ? "" : `, plus ${unknown === 1 ? "one face that matches" : `${unknown} faces that match`} nobody`}. A match is nearly always right but can be wrong, so go by what ${user} says over it.]`;
+}
+
 const SOURCES: Record<string, string> = { slack: "Slack", telegram: "Telegram", bluebubbles: "iMessage", gmessages: "Google Messages", email: "Email" };
 
 /** Outside text, one short line with no control characters. */
@@ -77,7 +88,19 @@ export function createRecall(options: { config: Config["recall"]; log: Logger; s
 		return section(fresh, items.filter((w) => !fresh.includes(w)), config.days, at);
 	};
 
-	return { waiting, render };
+	/** Who is in PICTURE by their face, compared on the user's own machines with those named in their photo library. Undefined when that could not be told. */
+	const faces = async (picture: Buffer): Promise<Alike | undefined> => {
+		try {
+			const found = JSON.parse(await run([config.command, "faces", "name", "--root", config.root], 10_000, picture));
+			if (!Array.isArray(found?.names) || !Number.isSafeInteger(found.unknown) || found.unknown < 0) throw new Error("recall faces name did not return names");
+			return { names: found.names.flatMap((n: unknown) => clean(typeof n === "string" ? n : "", 60) || []), unknown: found.unknown };
+		} catch (error) {
+			log.warn("faces_failed", { error: (error as Error).message });
+			return undefined;
+		}
+	};
+
+	return { waiting, render, faces };
 }
 
 /** "15:22" today, "Dec 8 15:22" on another day, in local time. */

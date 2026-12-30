@@ -24,3 +24,8 @@ How I want Workshop Radio, in my words. June reads it before every story, so a c
 # Diaries with other people's names in them. All that is told is whether there are any today and when the first one starts, under the name after the dots.
 
 - =feeds/bookings.org= :: clinic
+
+* Places
+# What I call a place that my photos have another name for. The name on the photo comes first, mine after the dots.
+
+- Old Mill Flats :: around home

@@ -297,17 +297,18 @@ test("other people's bookings are nowhere named: not soon, not next, not in the 
 });
 
 test("RADIO.org: the template keeps off what the code does without one, and a list that is gone opens nothing", async (t) => {
-	const template = rulesFrom(() => join(import.meta.dirname, "../templates/RADIO.org"))(), { taste, bookings, ...held } = template, { taste: _, bookings: __, ...strict } = STRICT;
+	const template = rulesFrom(() => join(import.meta.dirname, "../templates/RADIO.org"))(), { taste, bookings, places, ...held } = template, { taste: _, bookings: __, places: ___, ...strict } = STRICT;
 	assert.deepEqual({ ...held, tags: [...new Set(held.tags)] }, strict);
 	assert.match(taste, /morning zoo/); assert.doesNotMatch(taste, /finance|clinic/, "only taste goes to the writer as it stands");
 	assert.deepEqual([...bookings], [["feeds/bookings.org", "clinic"]]);
+	assert.deepEqual([...places], [["old mill flats", "around home"]]);
 	const tmp = await tempDir(); t.after(tmp.cleanup);
 	const file = join(tmp.dir, "RADIO.org"), rules = rulesFrom(() => file);
 	assert.equal(rules(), STRICT);
 	writeFileSync(file, "* How it sounds\n- Slowly.\n* Off the air\n");
 	assert.deepEqual([rules().money, rules().health, rules().files, rules().taste], [true, true, STRICT.files, "* How it sounds\n- Slowly."]);
 	writeFileSync(file, "* Off the air\n- money\n- =projects/secret.org=\n- :surprise:\n- \"Project Walrus\"\n- The party in June\n");
-	assert.deepEqual(rules(), { taste: "", money: true, health: false, files: ["projects/secret.org"], tags: ["private", "surprise"], words: ["Project Walrus", "party in June"], also: ["The party in June"], bookings: new Map() } satisfies Rules);
+	assert.deepEqual(rules(), { taste: "", money: true, health: false, files: ["projects/secret.org"], tags: ["private", "surprise"], words: ["Project Walrus", "party in June"], also: ["The party in June"], bookings: new Map(), places: new Map() } satisfies Rules);
 	rmSync(file); assert.equal(rules(), STRICT);
 });
 

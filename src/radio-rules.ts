@@ -17,6 +17,8 @@ export type Rules = {
 	also: readonly string[];
 	/** Diaries with other people's names in them, by file, and what to call a day that has any. */
 	bookings: ReadonlyMap<string, string>;
+	/** What the listener calls a place their photos have another name for, by that name in small letters. */
+	places: ReadonlyMap<string, string>;
 };
 /** What a journal has of two people that is for nobody else to hear. */
 export const INTIMATE = /\b(sex\w*|intima\w+|naked|nude|lingerie|arous\w+|horny|(?:make|making|made) (?:love|out)|libido|(?:slept|sleep|sleeping|showered|bathed) together|(?:shower|bath) (?:together|with)|do not disturb|lock(?:ed|ing)? (?:the )?(?:bedroom )?door|bedroom|in bed|(?:hot |bath)tub|(?:the|in|a) tub|tub life|kiss\w*|cuddl\w*|snuggl\w*|spoon(?:ed|ing)|flirt\w*|romantic\w*|(?:her|my) period|(?:and I|we|she|he)(?: \w+)? (?:argued|arguing|fought|fighting)|(?:argued|arguing|fought|fight|argument) with (?!an? |the )|had an? (?:\w+ )?(?:argument|row)|had a (?:(?:big|huge|bad|small|little|silly|long|real) )?fight|quarrel\w*|(?:slept|sleep) on the (?:couch|sofa)|divorc\w*|cried|crying)\b/i;
@@ -53,7 +55,7 @@ export const GIVEN = new RegExp([
 ].join("|"), "i");
 /** A label with nothing after it: what it names comes next. One that names code or a login may as well be over a list of work. */
 export const LABEL = new RegExp(`^\\W*(?:[\\w'\u2019-]+ ){0,2}${SURE}\\W*:\\W*$`, "i"), LOOSER = /^\W*(?:[\w'’-]+ ){0,2}(?:codes?|log-?ins?|sign-?ins?)\W*:\W*$/i;
-export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map() };
+export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map(), places: new Map() };
 
 /** A path as it is compared: from the Org folder down, in small letters, with no slash or star at its end. */
 const pathOf = (path: string) => path.trim().replace(/^file:/, "").replace(/::.*$/, "").replace(/^(?:~\/|\/home\/[^/]+\/|\$HOME\/|\.?\/)*(?:org(?:\/|$))?/, "").replace(/(?:\/|\*)+$/, "").toLowerCase();
@@ -86,14 +88,14 @@ function named(item: string): { paths: string[]; tags: string[]; words: string[]
 const HEAD = /^(\*+)\s+(?:[A-Z]{2,}\s+)?(?:\[#\w+\]\s+)?(.*)$/, BULLET = /^\s*(?:[-+]|\*+|\d+[.)])\s+(?:\[[ Xx-]\]\s*)?/;
 
 export function rulesOf(text: string): Rules {
-	const parts: Record<"taste" | "off" | "booked", string[]> = { taste: [], off: [], booked: [] };
+	const parts: Record<"taste" | "off" | "booked" | "places", string[]> = { taste: [], off: [], booked: [], places: [] };
 	let part: keyof typeof parts = "taste", level = 0, joins = false;
 	for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
 		// Org's own keywords, and comments.
 		if (/^\s*#(\+|\s|$)/.test(line)) continue;
 		const head = HEAD.exec(line), deep = head?.[1]!.length ?? 0;
 		if (head && (part === "taste" || deep <= level)) {
-			part = /^off the air\b/i.test(head[2]!) ? "off" : /^bookings\b/i.test(head[2]!) ? "booked" : "taste"; level = deep; joins = false;
+			part = /^off the air\b/i.test(head[2]!) ? "off" : /^bookings\b/i.test(head[2]!) ? "booked" : /^places\b/i.test(head[2]!) ? "places" : "taste"; level = deep; joins = false;
 			if (part !== "taste") continue;
 		}
 		const to = parts[part];
@@ -104,6 +106,7 @@ export function rulesOf(text: string): Rules {
 	}
 	const taste = parts.taste.join("\n").trim().slice(0, 4000);
 	const bookings = new Map(parts.booked.flatMap((l) => { const [where = "", name = ""] = l.split(/\s::\s+/); return named(where.replace(BULLET, "")).paths.map((p): [string, string] => [p, name.replace(/[.\s]+$/, "")]); }));
+	const places = new Map(parts.places.flatMap((l): [string, string][] => { const [from = "", name = ""] = l.replace(BULLET, "").split(/\s::\s+/).map((s) => s.trim().replace(/[.\s]+$/, "")); return from && name ? [[from.toLowerCase(), name]] : []; }));
 	const found = parts.off.map((line) => ({ head: /^\*+ /.test(line), ...named(line.replace(BULLET, "")) }));
 	const rules = { files: found.flatMap((f) => f.paths), tags: [...new Set(["private", ...found.flatMap((f) => f.tags)])], words: found.flatMap((f) => f.words), also: [] as string[] };
 	for (const { head, rest, paths, tags, words } of found) {
@@ -114,10 +117,10 @@ export function rulesOf(text: string): Rules {
 		if (name.length > 2 && name.split(" ").length <= 3 && paths.length + tags.length + words.length === 0) rules.words.push(name);
 	}
 	// Emptied by accident is likelier than on purpose, and that would put everything on the air.
-	if (!parts.off.some((l) => BULLET.test(l))) return { ...STRICT, ...rules, files: [...STRICT.files, ...rules.files], taste, bookings };
+	if (!parts.off.some((l) => BULLET.test(l))) return { ...STRICT, ...rules, files: [...STRICT.files, ...rules.files], taste, bookings, places };
 	// Named anywhere in the section, marked or not, they are kept off: only taking them out lets them on. A path is only that.
 	const all = parts.off.join("\n").replace(/[\w.~-]*\/[\w./-]*|[\w-]+\.org\b/g, (p) => (/^\w+\/\w+$/.test(p) ? p : " "));
-	return { taste, bookings, money: /\b(money|financ\w*|bank\w*|income|salar\w*|budget\w*|tax(es)?|debts?|invoices?|wages?)\b/i.test(all), health: /\b(health\w*|medic\w*|illness\w*|sick\w*|doctors?)\b/i.test(all), ...rules };
+	return { taste, bookings, places, money: /\b(money|financ\w*|bank\w*|income|salar\w*|budget\w*|tax(es)?|debts?|invoices?|wages?)\b/i.test(all), health: /\b(health\w*|medic\w*|illness\w*|sick\w*|doctors?)\b/i.test(all), ...rules };
 }
 /** FILE's rules as they are now, read again only when it changed. One that cannot be read holds to what it last said. */
 export function rulesFrom(file: () => string | undefined): () => Rules {
@@ -159,5 +162,11 @@ export function banned(text: string, r: Rules): boolean {
 	const seen = ` ${plain(text)}  ${plain(text.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " "))}  ${plain(text.replace(/[*_=~+\p{Cf}]+/gu, ""))} `;
 	return r.words.some((w) => { const word = plain(w); return word !== "" && [word, word.replace(/ /g, "")].some((x) => seen.includes(` ${x} `) || seen.includes(` ${x}s `)); });
 }
+/** Where a photo was taken, as it follows "taken": PLACE by the listener's own name for it, or "in" what the photo says. Undefined where either is off the air. */
+export const whereabouts = (place: string | undefined, r: Rules): string | undefined => {
+	const name = r.places.get(place?.trim().toLowerCase() ?? "");
+	if (!place || telling(place, r) || (name !== undefined && telling(name, r))) return undefined;
+	return name === undefined ? `in ${place}` : /^home\b/i.test(name) ? `at ${name}` : /^(?:at|around|near|in|on|by|outside)\s/i.test(name) ? name : `in ${name}`;
+};
 /** What a day with entries from FILE is called where it is a diary with other people's names in it, "" for one without a name. */
 export const diary = (file: string, r: Rules): string | undefined => [...r.bookings].find(([path]) => within(file, path))?.[1];

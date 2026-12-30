@@ -66,6 +66,9 @@ test("a throwback is told from the journal unless that is off the air, without w
 	assert.deepEqual(c!.facts, ["On the screen is a photo from one year ago today, in 2025, taken in Fernside, with Dot and Fern in it."]);
 	assert.equal(c!.message, "I took Dot and Fern sledding at the big hill. I built the shelf with Moss.");
 	assert.deepEqual([c!.show, bumpOf(c!, NOW)!.name], [{ look: "photo", photo: id(1), what: "October 14, 2025" }, "Throwback"]);
+	const placed = (name: string, off = "=journal/=") => cards(then, rulesOf(`* Off the air\n- ${off}\n* Places\n- fernside :: ${name}\n`)).map((x) => x.facts[0]!.match(/ in 2025(?:, (taken [^,]*))?, with/)?.[1]);
+	assert.deepEqual(["around home", "home", "Moss Lake.", "near the lake", ""].flatMap((name) => placed(name)), ["taken around home", "taken at home", "taken in Moss Lake", "taken near the lake", "taken in Fernside"], "by the listener's own name for the place");
+	assert.deepEqual([placed("around home", "Fernside"), placed("Moss Lake", "Moss Lake")], [[undefined], [undefined]], "and by neither name if either is off the air");
 	assert.equal(cards(then, rulesOf("* Off the air\n- =journal/=\n"))[0]!.message, undefined);
 	assert.equal(lifeOf({ ...none, then })[0]!.message, undefined, "nor without a RADIO.org");
 	assert.equal(cards(then, rulesOf("* Off the air\n- Photos\n"))[0]!.show!.look, "note");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createRecall, section, type Waiting } from "../src/recall.ts";
+import { alikeNote, createRecall, section, type Waiting } from "../src/recall.ts";
 import { setUser } from "../src/user.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -94,4 +94,19 @@ test("long names and messages are flattened and cut", () => {
 	const line = text.split("\n").at(-1)!;
 	assert.match(line, /^- \[Telegram\] x{79}…, from y{59}…, 13:59: a b z+… \[evidence /);
 	assert.ok(line.length < 450, "every part is capped");
+});
+
+test("faces in a picture are named by Recall, and anything but names is nobody", async () => {
+	const calls: unknown[][] = [], warned: string[] = [];
+	let answer = JSON.stringify({ names: ["Dot Hill", "Fern\u0007 Hill", 7, ""], unknown: 1 });
+	const recall = createRecall({ config, log: { ...quiet, warn: (event: string) => { warned.push(event); } }, state: "/none", run: async (argv, _, input) => { calls.push([...argv, input?.toString()]); if (answer === "") throw new Error("no index"); return answer; } });
+	assert.deepEqual(await recall.faces(Buffer.from("jpeg")), { names: ["Dot Hill", "Fern Hill"], unknown: 1 });
+	assert.deepEqual(calls, [["recall", "faces", "name", "--root", "/archive", "jpeg"]]);
+	assert.deepEqual(warned, []);
+	for (answer of ["", "{}", "null", "not json", '{"names":[],"unknown":-1}', '{"names":["Dot"]}']) assert.equal(await recall.faces(Buffer.from("jpeg")), undefined, answer);
+	assert.equal(warned.length, 6);
+	assert.equal(alikeNote({ names: ["Dot"], unknown: 0 }, "Alex"), "[Faces in this photo match people named in Alex's photo library: Dot. A match is nearly always right but can be wrong, so go by what Alex says over it.]");
+	assert.match(alikeNote({ names: ["Dot", "Fern", "Wren"], unknown: 2 }, "Alex", 2)!, /in photo 2 match .*: Dot, Fern and Wren, plus 2 faces that match nobody\. /);
+	assert.equal(alikeNote({ names: [], unknown: 2 }, "Alex"), undefined);
+	assert.equal(alikeNote(undefined, "Alex"), undefined);
 });

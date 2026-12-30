@@ -42,6 +42,12 @@ test("a command June runs finds its input ended, so one that reads it does not w
 	assert.equal(await runProcess(["cat"], 5000), "");
 });
 
+test("a command June runs can be given its input, and need not read it", async () => {
+	assert.equal(await runProcess(["wc", "-c"], 5000, Buffer.alloc(3_000_000)).then((n) => n.trim()), "3000000");
+	await assert.rejects(runProcess(["sh", "-c", "echo no model >&2; exit 1"], 5000, Buffer.alloc(3_000_000)), /no model/);
+	assert.equal(await runProcess(["true"], 5000, Buffer.alloc(3_000_000)), "");
+});
+
 test("headings parse with state, title, and tags", () => {
 	assert.deepEqual(parseHeading("** AUTO Check mail :kit:", 3), { line: 3, level: 2, state: "AUTO", title: "Check mail", tags: ["kit"] });
 	assert.deepEqual(parseHeading("* Plain [#A] heading", 1), { line: 1, level: 1, title: "Plain [#A] heading", tags: [] });

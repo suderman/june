@@ -13,9 +13,10 @@ import { type Activity, ACTIVITY_BYTES, parseActivity, parseThread, type Thread,
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const isKnownAgent = (name: unknown) => typeof name === "string" && name.toLowerCase() in HARNESS_ALIASES;
 
-export type Run = (argv: readonly string[], timeoutMs: number) => Promise<string>;
+/** Runs ARGV, with INPUT as its standard input if there is any, and gives what it printed. */
+export type Run = (argv: readonly string[], timeoutMs: number, input?: Buffer) => Promise<string>;
 
-export const runProcess: Run = (argv, timeoutMs) =>
+export const runProcess: Run = (argv, timeoutMs, input) =>
 	new Promise((resolve, reject) => {
 		const child = execFile(argv[0]!, argv.slice(1), { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
 			if (!error) return resolve(stdout);
@@ -25,8 +26,10 @@ export const runProcess: Run = (argv, timeoutMs) =>
 			const timedOut = error.killed === true && !truncated;
 			reject(Object.assign(failure, { exitCode: typeof error.code === "number" ? error.code : undefined, stdout, stderr, ...(truncated ? { truncated } : {}), ...(timedOut ? { timedOut } : {}) }));
 		});
-		// Nothing is ever written to it, and a program that reads an open one waits: claude -p for three seconds.
-		child.stdin?.end();
+		// A program that ends without reading it all is judged by its exit code.
+		child.stdin?.on("error", () => {});
+		// Closed even with nothing to write, since a program that reads an open one waits: claude -p for three seconds.
+		child.stdin?.end(input);
 	});
 
 /** An hc terminal record, as `hc get` prints it. */

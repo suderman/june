@@ -63,6 +63,7 @@ test("June tells what a picture shows, and only who the card names in it", async
 	assert.equal(c!.message, "Priya Hill sent a picture. It shows: Two children on a sled in the snow. In it: Dot and Fern. Taken in Fernside. Alex wrote: The new shed.");
 	const off = (rules: string) => card({ rules: rulesOf(rules), missed: { chats: [chat(lines)] } })[0]!;
 	assert.equal(off("* Off the air\n- photos\n").message, "Alex wrote: The new shed.");
+	assert.match(off("* Off the air\n- =x/=\n* Places\n- Fernside :: around home\n").message!, /In it: Dot and Fern\. Taken around home\./);
 	assert.match(off("* Off the air\n- photos\n").facts.join(" "), /One of them is a picture or the like, without words/);
 	assert.doesNotMatch(off("* Off the air\n- \"Dot\"\n").message ?? "", /Dot/);
 	const of = (l: object) => card({ missed: { chats: [chat([{ ...says("Priya", "", 50), ...l }])] } })[0]!.message;

@@ -150,7 +150,16 @@ test("each picture's original checksum reaches only the read-only Immich lookup,
 	const faux = fauxProvider({ models: [{ id: "faux-1", input: ["text", "image"] }] });
 	faux.setResponses(Array.from({ length: 4 }, () => (ctx: TranscriptContext) => (asked.push(JSON.stringify(ctx.messages.filter((m) => m.role === "user").at(-1))), fauxAssistantMessage("ok"))));
 	const logged: string[] = [];
-	const daemon = await openTestDaemon({ ...tmp, faux, secrets, logSink: (_level, line) => logged.push(line) });
+	// Recall compares the faces of what the library names nobody in, once it has any to compare with.
+	let alike: object | undefined;
+	const compared: string[] = [];
+	const recallRun = async (argv: readonly string[], _: number, input?: Buffer) => {
+		assert.deepEqual(argv.slice(0, 3), ["recall", "faces", "name"]);
+		compared.push(input!.toString("base64"));
+		if (!alike) throw new Error("no named faces in the index");
+		return JSON.stringify(alike);
+	};
+	const daemon = await openTestDaemon({ ...tmp, faux, secrets, recallRun, config: { recall: { enabled: true, command: "recall", root: "/archive", days: 2 } }, logSink: (_level, line) => logged.push(line) });
 	t.after(() => daemon.close());
 	await until(async () => (await readdir(tmp.paths.state)).includes("immich.json") && (await import("node:fs")).readFileSync(join(tmp.paths.state, "immich.json"), "utf8").includes('"up":true'));
 	const send = async (requestId: string, extra: Record<string, unknown>) => {
@@ -169,10 +178,15 @@ test("each picture's original checksum reaches only the read-only Immich lookup,
 	assert.match(sourced.prompt, /recognized in photo 1: Sam\./);
 	assert.match(sourced.prompt, /recognized in photo 3: Mum\./);
 	assert.doesNotMatch(sourced.prompt, /photo 2/);
+	assert.deepEqual(compared.splice(0), [PNG], "only the picture the library named nobody in is compared, as it was attached");
+	assert.doesNotMatch(sourced.prompt, /Faces in/, "and without an answer nothing is said of it");
+	alike = { names: ["Fern Hill"], unknown: 1 };
 	// Reordered pictures carry their checksums with them.
 	const reordered = await send("out-src2", { imageSources: [{ sha1: hexB }, { sha1: hexA }, null] });
 	assert.match(reordered.prompt, /recognized in photo 1: Mum\./);
 	assert.match(reordered.prompt, /recognized in photo 2: Sam\./);
+	assert.match(reordered.prompt, /Faces in photo 3 match people named in .*: Fern Hill, plus one face that matches nobody/);
+	alike = undefined;
 	// A list that does not pair one entry with each picture is dropped whole: the attached bytes are looked up, as for
 	// an older client, and the message still goes.
 	for (const [id, imageSources] of [["out-bad1", [{ sha1: hexA }]], ["out-bad2", [{ sha1: hexA.toUpperCase() }, null, null]], ["out-bad3", [{ sha1: hexA, extra: 1 }, null, null]], ["out-bad4", { sha1: hexA }]] as const) {

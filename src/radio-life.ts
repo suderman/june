@@ -8,7 +8,7 @@ import type { Agenda, AgendaEntry, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import type { Missed, Note, Seen } from "./catchup.ts";
 import { ago, ailing, type Card, cap, clock, count, type Job, type Headline, literal, low, named, type Show } from "./radio-desk.ts";
-import { asksFor, banned, diary, INTIMATE, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
+import { asksFor, banned, diary, INTIMATE, kept, type Rules, STRICT, telling, whereabouts } from "./radio-rules.ts";
 import { gistOf } from "./radio-script.ts";
 import type { Then } from "./throwback.ts";
 import type { Waiting } from "./recall.ts";
@@ -180,8 +180,8 @@ const caller = (name: string, rules: Rules) => { const said = flat(name.replace(
 /** The picture in a message as June may tell of it, "" for none: what it shows, who is in it by the listener's own photo library, and where. */
 function pictured(seen: Seen | undefined, rules: Rules): string {
 	if (!seen || banned("photos", rules)) return "";
-	const shows = seen.shows && !INTIMATE.test(seen.shows) ? gistOf(flat(seen.shows, 300), rules).replace(/[.\s]+$/, "") : "", who = seen.people.map((n) => caller(n, rules)).filter((n) => n !== "Somebody").map((n) => n.split(" ")[0]!), place = seen.place && !telling(seen.place, rules) ? seen.place : "";
-	return shows === "" && who.length === 0 && place === "" ? "" : `${[shows || "What it shows is not known", ...(who.length > 0 ? [`In it: ${named(who, 6)}`] : []), ...(place ? [`Taken in ${place}`] : [])].join(". ")}.`;
+	const shows = seen.shows && !INTIMATE.test(seen.shows) ? gistOf(flat(seen.shows, 300), rules).replace(/[.\s]+$/, "") : "", who = seen.people.map((n) => caller(n, rules)).filter((n) => n !== "Somebody").map((n) => n.split(" ")[0]!), place = whereabouts(seen.place, rules);
+	return shows === "" && who.length === 0 && place === undefined ? "" : `${[shows || "What it shows is not known", ...(who.length > 0 ? [`In it: ${named(who, 6)}`] : []), ...(place ? [`Taken ${place}`] : [])].join(". ")}.`;
 }
 /** What WHO wrote and the picture they sent, each as a sentence of its own. */
 const did = (who: string, text: string, picture: string) => [...(text ? [`${who} wrote: ${text.replace(/([^.!?])$/, "$1.")}`] : []), ...(picture ? [`${who} sent a picture. It shows: ${picture}`] : [])];
@@ -286,11 +286,11 @@ function throwbacks({ then = [], now, rules = STRICT }: Lives): Card[] {
 	const today = new Date(now), pages = !kept("journal/day.org", [], rules), photos = !banned("photos", rules);
 	return then.flatMap(({ year, text, photo: p }) => {
 		const words = pages && text ? gistOf(open(text), rules) : "", photo = photos ? p : undefined, years = today.getFullYear() - year;
-		const who = (photo?.people ?? []).map((n) => caller(n, rules)).filter((n) => n !== "Somebody").map((n) => n.split(" ")[0]!), when = `${cap(count(years, "year"))} ago today`, place = photo?.place && !telling(photo.place, rules) ? photo.place : undefined;
+		const who = (photo?.people ?? []).map((n) => caller(n, rules)).filter((n) => n !== "Somebody").map((n) => n.split(" ")[0]!), when = `${cap(count(years, "year"))} ago today`, place = whereabouts(photo?.place, rules);
 		// Of a photo she has not seen there is nothing to say but who and where.
 		if (words === "" && who.length === 0 && place === undefined) return [];
 		return [base(`then:${year}:${dayOf(now)}`, now, when, [
-			photo ? `On the screen is a photo from ${low(when)}, in ${year}${place ? `, taken in ${place}` : ""}${who.length > 0 ? `, with ${named(who, 4)} in it` : ""}.` : `${when}, in ${year}, as your journal has it.`,
+			photo ? `On the screen is a photo from ${low(when)}, in ${year}${place ? `, taken ${place}` : ""}${who.length > 0 ? `, with ${named(who, 4)} in it` : ""}.` : `${when}, in ${year}, as your journal has it.`,
 		], { ...(photo ? { show: { look: "photo" as const, photo: photo.id, what: `${today.toLocaleDateString("en-CA", { month: "long", day: "numeric" })}, ${year}` } } : { show: { look: "note" as const, what: when, when: String(year) } }), ...(words ? { message: words } : {}) })];
 	});
 }

@@ -114,7 +114,7 @@ export async function openTestDaemon(options: {
 	openClock?: { now: () => Date; tickMs: number };
 	conflictsClock?: { now: () => Date; tickMs: number; run?: (argv: readonly string[]) => Promise<string> };
 	mailRun?: (argv: readonly string[]) => Promise<string>;
-	recallRun?: (argv: readonly string[]) => Promise<string>;
+	recallRun?: Run;
 	watchClock?: { now: () => Date; tickMs: number; home: string; run: (argv: readonly string[]) => Promise<string> };
 	subscriptionsClock?: { now: () => Date; tickMs: number };
 	remoteTiming?: { helloMs?: number; pingMs?: number; maxBuffered?: number };
