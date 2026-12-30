@@ -8,13 +8,14 @@ import type { Agenda, AgendaEntry, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import type { Missed } from "./catchup.ts";
 import { ago, ailing, type Card, cap, clock, count, type Job, type Headline, literal, low, named, type Show } from "./radio-desk.ts";
-import { diary, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
+import { banned, CREDENTIAL, diary, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
 import { gistOf } from "./radio-script.ts";
+import type { Then } from "./throwback.ts";
 import type { Waiting } from "./recall.ts";
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 /** What the life cards are made from. SINCE is when the programme began: what came after that is news. */
-export type Lives = { agenda: Agenda; agents: Agents; jobs: readonly Job[]; waiting: readonly Waiting[]; since: number; now: number; rules?: Rules; /** Chats and mail they have not kept up with, and the cards told, by when. */ missed?: Missed; told?: ReadonlyMap<string, number> };
+export type Lives = { agenda: Agenda; agents: Agents; jobs: readonly Job[]; waiting: readonly Waiting[]; since: number; now: number; rules?: Rules; /** Chats and mail they have not kept up with, and the cards told, by when. */ missed?: Missed; /** This day in earlier years. */ then?: readonly Then[]; told?: ReadonlyMap<string, number> };
 
 const LEGAL = /(^|[/_-])(legal|estate|journal|diary)(?=[/_.-])/i;
 const mine = (task: Task, r: Rules) => !(r.money && areaOf(task.file) === "finance") && !LEGAL.test(task.file) && !kept(task.file, task.tags, r) && task.protected !== true;
@@ -139,7 +140,10 @@ export function dated(text: string, at: number, now: number): string {
 	};
 	return dayOf(at) === dayOf(now) ? text : text.replace(/\b(?:(today|tomorrow|tmrw?|yesterday)(?:'s)?(?: (morning|afternoon|evening|night))?|this (morning|afternoon|evening)|(tonight)|(last night))\b/gi, (_, day?: string, part?: string, now_?: string, tonight?: string, last?: string) => named(last ? -1 : tonight || now_ ? 0 : /^tod/i.test(day!) ? 0 : /^y/i.test(day!) ? -1 : 1, last || tonight ? "night" : now_ ?? part ?? ""));
 }
+/** They were asked for a password or a code, so what they wrote may be just that. */
+const answers = (w: Waiting) => (w.context ?? []).some((c) => c.from_me && CREDENTIAL.test(c.text));
 const wrote = (w: Waiting, most: number, now: number) => {
+	if (answers(w)) return "";
 	const others = (w.context ?? []).filter((c) => !c.from_me && !c.reaction && c.text), own = others.filter((c) => c.sender === w.sender);
 	// Of several people, only the one who waits; under another spelling of the name, only the newest.
 	const theirs = (own.length > 0 ? own : others.slice(-1)).map((c) => dated(c.text, Date.parse(c.timestamp) || now, now));
@@ -160,7 +164,7 @@ function messages(l: Lives): Card[] {
 		return [base(`${letter(w)}${late ? ":late" : ""}`, now, `${from}, ${SOURCES[w.source] ?? "in a message"}`, [
 			`${from} ${late ? "is still waiting" : "is waiting"} to hear from you, ${SOURCES[w.source] ?? "in a message"}.`,
 			`They wrote ${ago(at, now)}.`,
-			...(email || text ? [] : ["There were no words in it, so a picture or the like."]),
+			...(email || text || answers(w) ? [] : ["There were no words in it, so a picture or the like."]),
 			...(job ? [`${job.who ?? "One of the crew"} is on a job for the same project right now, to ${low(job.title)}.`] : []),
 		], { show: { look: "letter", from, by: SOURCES[w.source] ?? "in a message", at, ...(late ? { late: true as const } : {}) }, ...(at > l.since ? { weight: 1 } : {}), ...(email || text ? { message: [...(email ? [`Subject: ${flat(w.conversation, 120)}.`] : []), text].filter(Boolean).join(" ") } : {}) })];
 	}).sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
@@ -171,7 +175,7 @@ const heardOf = (thread: string, told: Lives["told"]) => Math.max(0, ...[...(tol
 /** One who writes, by first name, or "Somebody" where the name is only a number or says too much. */
 const caller = (name: string, rules: Rules) => { const said = flat(name.replace(/\s*<[^>]*>|"/g, ""), 60); return said === "" || said.includes("@") || !/\p{L}/u.test(said) || telling(said, rules) ? "Somebody" : said; };
 /** Each of WROTE after its writer's name. What may not be told goes before they are joined, or another would be taken for its writer. */
-const together = (wrote: readonly { who: string; text: string }[], rules: Rules) => wrote.flatMap(({ who, text }) => { const gist = gistOf(flat(text, 400), rules).replace(/([^.!?])$/, "$1."); return gist === "" ? [] : [`${who} wrote: ${gist}`]; }).slice(-24).join(" ").slice(-3000).replace(/^.*?(?=[\p{L}.'’ -]+ wrote: )/u, "");
+const together = (wrote: readonly { who: string; text: string; shut?: true }[], rules: Rules) => wrote.slice(-80).flatMap(({ who, text, shut }) => { const gist = shut ? "" : gistOf(flat(text, 400), rules).replace(/\s*[<>]+\s*/g, " ").trim().replace(/([^.!?])$/, "$1."); return gist === "" ? [] : [`${who} wrote: ${gist}`]; }).slice(-24).join(" ").slice(-3000).replace(/^.*?(?=[\p{L}.'’ -]+ wrote: )/u, "");
 /** A group chat, and the inbox, as they have gone on without the listener. ALL: with what was told already. */
 function catchUps(l: Lives, all = false): Card[] {
 	const { missed, now, rules = STRICT } = l;
@@ -181,7 +185,7 @@ function catchUps(l: Lives, all = false): Card[] {
 		if (fresh.length === 0 || telling(label, rules) || l.waiting.some((w) => w.source === c.source && w.conversation === c.label)) return [];
 		const slack = c.source === "slack", called = label.replace(/^#/, ""), crowded = !/\p{L}{2}/u.test(called) || /[@,]|^mpdm-|…$/.test(called) || called.length > 40;
 		const name = crowded ? "a group chat" : `the ${slack ? called.replace(/[-_]+/g, " ") : called}${/\b(chat|group|channel)$/i.test(called) ? "" : slack ? " channel" : " chat"}`, who = [...new Set(fresh.map((m) => caller(m.who, rules)))], people = who.filter((w) => w !== "Somebody"), bare = fresh.filter((m) => m.text.trim() === "").length;
-		const since = heard > 0 ? "since you last heard of it here" : c.mine !== undefined ? "since you last wrote there" : "in the last two days", text = together(fresh.map((m) => ({ who: caller(m.who, rules), text: dated(m.text, m.at, now) })), rules);
+		const since = heard > 0 ? "since you last heard of it here" : c.mine !== undefined ? "since you last wrote there" : "in the last two days", text = together(fresh.map((m) => ({ ...m, who: caller(m.who, rules), text: dated(m.text, m.at, now) })), rules);
 		return [base(`chat:${c.key}:${fresh.at(-1)!.at}`, now, `What has been going on in ${name}`, [
 			`There ${fresh.length === 1 ? "is" : "are"} ${count(fresh.length, "new message")} in ${name}, ${SOURCES[c.source] ?? "in your messages"}, ${since}.`,
 			...(people.length > 0 ? [`Those writing: ${named(people, 4)}.`] : []),
@@ -200,6 +204,19 @@ function catchUps(l: Lives, all = false): Card[] {
 		...(strangers.length > 0 ? [`From others: ${named(strangers, 4)}.`] : []),
 		...(rest > 0 ? [`Another ${count(rest)} came from newsletters and machines.`] : []),
 	], { show: { look: "list", rows: post.slice(0, 3).map((m) => { const who = caller(m.from, rules); return { when: who, what: gistOf(m.subject, rules) || "An email" }; }), ...(post.length > 3 ? { more: post.length - 3 } : {}) }, ...(text ? { message: text } : {}) })];
+}
+/** This day in an earlier year, from the listener's journal unless that is kept off the air, and a photo of theirs unless those are. */
+function throwbacks({ then = [], now, rules = STRICT }: Lives): Card[] {
+	const today = new Date(now), pages = !kept("journal/day.org", [], rules), photos = !banned("photos", rules);
+	return then.flatMap(({ year, text, photo: p }) => {
+		const words = pages && text ? gistOf(text, rules) : "", photo = photos ? p : undefined, years = today.getFullYear() - year;
+		if (words === "" && !photo) return [];
+		const who = (photo?.people ?? []).map((n) => caller(n, rules)).filter((n) => n !== "Somebody").map((n) => n.split(" ")[0]!), when = `${cap(count(years, "year"))} ago today`, place = photo?.place && !telling(photo.place, rules) ? photo.place : undefined;
+		return [base(`then:${year}:${dayOf(now)}`, now, when, [
+			`${when}, in ${year}, it was a ${new Date(year, today.getMonth(), today.getDate(), 12).toLocaleDateString("en-CA", { weekday: "long" })}.`,
+			...(photo ? [`${photo.count === 1 ? "A photo from that day" : `One of the ${count(photo.count)} photos from that day`}${place ? `, taken in ${place},` : ""} is on the screen${who.length > 0 ? `, with ${named(who, 4)} in it` : ""}.`] : []),
+		], { ...(photo ? { show: { look: "photo" as const, photo: photo.id, what: `${today.toLocaleDateString("en-CA", { month: "long", day: "numeric" })}, ${year}` } } : { show: { look: "note" as const, what: when, when: String(year) } }), ...(words ? { message: words } : {}) })];
+	});
 }
 /** Something in the background that has stopped, which is news when it does. */
 const broken = ({ agents, now }: Lives): Card[] => (agents.services ?? []).filter((s) => s.status === "down" && s.until > now).map((s) => base(`down:${s.name.toLowerCase().replace(/\W+/g, "-")}`, now, `${s.name} is down`, [ailing(s)], { weight: 1, every: 12 * HOUR, show: { look: "note", what: s.name, when: "Down", late: true } }));
@@ -240,8 +257,10 @@ function quota(l: Lives): Card[] {
 	});
 }
 
+/** SOME with one of OTHERS after every second. */
+const weave = (some: Card[], others: Card[]) => { const out: Card[] = [], rest = [...others]; some.forEach((c, i) => { out.push(c); if (i % 2 === 1) out.push(...rest.splice(0, 1)); }); return [...out, ...rest]; };
 /** Every human story there is right now, those to tell first in front. One with a weight is news. */
-export const lifeOf = (l: Lives): Card[] => [...calendar(l), ...messages(l), ...broken(l), ...catchUps(l), ...duties(l), ...quota(l)];
+export const lifeOf = (l: Lives): Card[] => [...calendar(l), ...messages(l), ...broken(l), ...weave([...catchUps(l), ...duties(l), ...quota(l)], throwbacks(l))];
 /** What is next for the listener today, for the opening. */
 export function nextUp(l: Lives): string | undefined {
 	const e = on(dayOf(l.now), l).find((x) => x.at !== undefined && x.at > l.now);
@@ -259,10 +278,16 @@ export function lifeMore(key: string, l: Lives): Partial<Card> {
 		if (!card || !w) return { facts: [] };
 		return { ...own, title: card.title, facts: [...card.facts, ...(w.unanswered > 1 ? [`${cap(count(w.unanswered, "message"))} from them have had no answer.`] : []), ...(others.length > 0 ? [`Also waiting: ${others.slice(0, 3).map((c) => c.title).join("; ")}.`] : [])], message: [...(w.source === "email" ? [`Subject: ${flat(w.conversation, 120)}.`] : []), wrote(w, 1500, l.now)].join(" ") };
 	}
+	if (kind === "then") {
+		const card = throwbacks(l).find((c) => c.key === key);
+		return card ? { ...own, title: card.title, facts: card.facts, ...(card.message ? { message: card.message } : {}) } : { facts: [] };
+	}
 	if (kind === "chat" || kind === "mail") {
 		const thread = key.split(":").slice(0, 3).join(":"), card = catchUps(l, true).find((c) => c.key.startsWith(`${thread}:`));
 		return card ? { ...own, title: card.title, facts: card.facts, ...(card.message ? { message: card.message } : {}) } : { facts: [] };
 	}
+	// All there is to say of these was on their card.
+	if (kind === "work" || kind === "down") return { facts: [] };
 	const facts = kind === "quota" ? levels(l.agents).map(([, a]) => a).filter((a) => a.weekly !== undefined).slice(0, 6).map((a) => `${cap(a.name)} has ${count(Math.round(a.weekly!))} percent of its week left${a.hours === undefined ? "" : `, and ${within(a.hours)} to go`}.`)
 		: kind === "late" ? overdue(l).slice(1, 6).map((o) => slipped(o, l.now))
 		: kind === "week" ? [2, 3, 4, 5, 6].map((n) => after(today, n)).flatMap((d) => on(d, l).map((e) => `On ${weekday(d)}${e.at === undefined ? "" : `, at ${clock(e.at)}`}: ${titled(e.task)}${whose(e.task)}.`)).slice(0, 8)

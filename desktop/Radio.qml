@@ -77,8 +77,10 @@ Item {
     carry(Rules.tune(s));
     silentHere.restart();
   }
-  // Another device goes on with it, and this one only watches.
-  function watch() { if (s.on) watching = true; else start(true); }
+  // The radio is one programme and plays on one device: picked here, it moves here from wherever it was.
+  function watch() { if (mine) watching = true; else start(true); }
+  // It has the stage here.
+  readonly property bool airs: watching && s.on && (s.mine || s.wanted)
   function chat() { watching = false; }
   function press() { if (mine) carry(Rules.press(s, Date.now())); else start(false); }
   function skip() { carry(Rules.skip(s, Date.now())); }
@@ -99,7 +101,7 @@ Item {
   // ---- What happens around it ----
   function receive(reply) {
     if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); deepens = (reply.features ?? []).includes("radio-more"); if (able) carry(Rules.linked(s, Date.now())); return; }
-    if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.on && !s.wanted) watching = false; }
+    if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.mine && !s.wanted) watching = false; }
   }
   function hold(why, on) { carry(Rules.hold(s, why, on, Date.now())); }
   readonly property bool linked: shell.linked

@@ -283,6 +283,8 @@ export function cutaway(line, heard) {
 	if (words < least) return null;
 	for (const i of heard) { if (i.id === line.id) break; if (i.radio.story === line.radio.story && i.kind === "assistant" && i.text.trim().split(/\s+/).length >= least) return null; }
 	const slide = (word, file) => ({ word, file, how: "", box: null });
+	// A photo of the listener's own is worth a longer look, and is nobody's card.
+	if (about.show !== null && about.show.look === "photo") return { file: { preview: "picture", name: about.show.what, media: `immich/${about.show.photo}.jpg` }, slides: [slide(2, 0), ...(words > 44 ? [slide(42, -1)] : [])] };
 	// June begins it, and is back for how it ends.
 	return { file: { preview: "picture", name: about.title, ticket: Object.assign({ harness: line.radio.harness || "", org: line.radio.state || "" }, about) }, slides: [slide(words < 13 ? 2 : 4, 0), slide(Math.min(words - (words < 13 ? 2 : 4), 26), -1)] };
 }

@@ -26,6 +26,8 @@ FocusScope {
   readonly property var mouths: spoken ? speaker.tracks : clipMouths
   property string clips: ""
   property string pictures: ""
+  // Where the daemon serves media, for a photo on Workshop Radio.
+  property string media: ""
   property real heardAfter: 0
   required property var poses
   // The drawings between them (moves.mjs), and where their sheets are.
@@ -858,7 +860,7 @@ FocusScope {
     visible: !talk.resting && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
     foot: keys.height
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
-    files: talk.air ? talk.cut !== null && talk.line !== null ? [talk.cut.file] : [] : beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
+    files: talk.air ? talk.cut !== null && talk.line !== null ? [talk.cut.file.media ? Object.assign({ url: talk.media + talk.cut.file.media }, talk.cut.file) : talk.cut.file] : [] : beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
     pictures: talk.pictures
     slides: talk.slides; slide: talk.slide
     covering: talk.covering

@@ -102,6 +102,7 @@ import { Browser, createBrowserExtension } from "./tools/browser.ts";
 import { createHomeAssistantExtension, homeAssistantFrom } from "./tools/home-assistant.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createCatchUp } from "./catchup.ts";
+import { createThrowbacks } from "./throwback.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
@@ -260,6 +261,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const recall = config.recall.enabled ? createRecall({ config: config.recall, log, state: paths.state, ...(options.recallRun ? { run: options.recallRun } : {}) }) : undefined;
 		const mail = config.mail.enabled ? createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) : undefined;
 		const missed = createCatchUp({ ...(recall ? { root: config.recall.root } : {}), ...(mail ? { mail: mail.since } : {}), warn: (error) => log.warn("catch_up_failed", { error: error.name }) });
+		const photos = immichFrom({ ...(options.env ?? process.env), ...options.secrets });
+		const throwbacks = createThrowbacks({ journal: join(config.org.root, "journal"), ...(photos ? { immich: photos } : {}), warn: (error) => log.warn("throwbacks_failed", { error: error.name }) });
 		const radioModels = { producer: config.model.chat, presenter: config.model.patter, reader: config.model.chat };
 		// Workshop Radio reads the boards, which are made below, and asks the same models as her chat and her patter.
 		const radio = createRadio({
@@ -279,6 +282,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				sky: () => situation.sky(),
 				ahead: () => situation.ahead(),
 				missed: () => missed(),
+				then: (now) => throwbacks.then(now),
 				...(recall ? { waiting: () => recall.waiting({ context: 4, days: 4 }) } : {}),
 				names: () => new Map(readClankers(paths.data).map((c) => [c.slug, c.name])),
 			},
@@ -567,11 +571,23 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			socket.once("close", () => clients.delete(socket));
 			serve(socket, scope);
 		});
+		/** A photo June has shown on Workshop Radio, kept as briefly as any media. */
+		const photoFile = async (path: string, cache: string) => {
+			const id = /^([0-9a-f-]{36})\.jpg$/.exec(path)?.[1], at = join(cache, `photo-${id}.jpg`);
+			if (id === undefined) return undefined;
+			const shown = (i: { radio: { show?: { look: string; photo?: string } } }) => i.radio.show?.look === "photo" && i.radio.show.photo === id;
+			const bytes = await throwbacks.picture(id, () => radio.history().some(shown)).catch(() => undefined);
+			if (bytes === undefined) return undefined;
+			mkdirSync(cache, { recursive: true, mode: 0o700 });
+			for (const name of readdirSync(cache)) if (name.startsWith("photo-")) try { if (Date.now() - statSync(join(cache, name)).mtimeMs > 60 * 60_000) rmSync(join(cache, name), { force: true }); } catch {}
+			writeFileSync(at, bytes, { mode: 0o600 });
+			return { path: at, name: "photo.jpg", mimeType: "image/jpeg" };
+		};
 		// The listener is a convenience beside the socket: a port already taken is logged and shown in status, not fatal.
 		if (config.remote) {
 			try {
 				const reopenSession = reopener(herdr);
-				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: (host, path) => mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), evidence: (path, line) => { const file = evidenceFile(path); return file === undefined ? undefined : readEvidence(file, line); }, terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host), reopen: reopenSession }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
+				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: async (host, path) => host === "immich" ? photoFile(path, join(paths.state, "media-cache")) : mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), evidence: (path, line) => { const file = evidenceFile(path); return file === undefined ? undefined : readEvidence(file, line); }, terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host), reopen: reopenSession }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
 			} catch (error) {
 				remoteError = (error as Error).message;
 				log.error("remote_listen_failed", { port: config.remote.port, error: remoteError });

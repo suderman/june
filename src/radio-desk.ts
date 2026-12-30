@@ -56,7 +56,9 @@ export type Show =
 	/** One large figure and what it counts. */
 	| { look: "count"; count: number; what: string }
 	/** Something the listener is to do. */
-	| { look: "note"; what: string; when: string; late?: true };
+	| { look: "note"; what: string; when: string; late?: true }
+	/** One of the listener's own photos, by its ID in their library. */
+	| { look: "photo"; photo: string; what: string };
 /** One item of the line of headlines that runs along the top of the picture: OWN is a title of the listener's. */
 export type Headline = { tag: string; text: string; /** How far along, after it. */ done?: string; own?: true };
 /** One line of a task's checklist. */
@@ -152,12 +154,14 @@ function finish(job: Job, kind: "finish" | "recap", now: number): Card {
 	const at = job.report?.at ?? now;
 	return { ...card(job, kind, `report:${job.key}:${at}`, at, [`The clanker finished ${ago(at, now)}.`]), ...(job.report ? { report: job.report.text } : {}) };
 }
+/** When the question of JOB was put, where that is known. */
+const askedAt = (job: Job) => { const at = Date.parse(job.asked ?? ""); return Number.isNaN(at) ? undefined : at; };
 /** The card for a job that has moved, if that is news. AWAY: nobody looked for a while, so when it did is only known of a report. */
 export function changed(old: Job | undefined, job: Job, now: number, away = false): Card | undefined {
 	if (old?.state !== job.state) {
 		if (job.state === "ASK") {
 			// What it says of itself is the question only if it came with it.
-			const asks = job.report && now - job.report.at < 10 * 60_000 ? { report: job.report.text } : {};
+			const asks = job.report && (askedAt(job) ?? now) - job.report.at < 10 * MINUTE ? { report: job.report.text } : {};
 			return { ...card(job, "question", `ask:${job.key}:${job.asked ?? now}`, now, ["It has a question for you."]), ...asks };
 		}
 		if (job.state === "LOOK" || (job.state === "DONE" && old)) return away && now - (job.report?.at ?? now) > 10 * MINUTE ? { ...finish(job, "recap", now), weight: URGENCY.finish! } : finish(job, "finish", now);
@@ -359,7 +363,7 @@ const PARTS: Partial<Record<CardKind, Bump>> = {
 const SLOTS: Record<string, Bump> = {
 	weather: { name: "Weather", sting: "weather" }, forecast: { name: "The forecast", sting: "weather" }, machines: { name: "The engine room", sting: "traffic" }, services: { name: "System check", sting: "traffic" }, capacity: { name: "Traffic report", sting: "traffic" }, queue: { name: "Departures", sting: "traffic" }, tally: { name: "The big number", sting: "traffic" }, bit: { name: "The zoo", sting: "zoo" },
 	"life:soon": { name: "Coming up", sting: "coming" }, "life:booked": { name: "Today", sting: "coming" }, "life:today": { name: "Your day", sting: "coming" }, "life:tomorrow": { name: "Tomorrow", sting: "coming" }, "life:week": { name: "The week ahead", sting: "coming" },
-	"life:work": { name: "On your own bench", sting: "coming" }, "life:duty": { name: "Your to-do", sting: "coming" }, "life:late": { name: "Past due", sting: "gauge" }, "life:msg": { name: "The mailbag", sting: "mail" }, "life:chat": { name: "The group chat", sting: "mail" }, "life:mail": { name: "The inbox", sting: "mail" }, "life:down": { name: "Out of order", sting: "breaking" }, "life:quota": { name: "Fuel gauge", sting: "gauge" },
+	"life:work": { name: "On your own bench", sting: "coming" }, "life:duty": { name: "Your to-do", sting: "coming" }, "life:late": { name: "Past due", sting: "gauge" }, "life:msg": { name: "The mailbag", sting: "mail" }, "life:chat": { name: "The group chat", sting: "mail" }, "life:mail": { name: "The inbox", sting: "mail" }, "life:then": { name: "Throwback", sting: "recap" }, "life:down": { name: "Out of order", sting: "breaking" }, "life:quota": { name: "Fuel gauge", sting: "gauge" },
 };
 export function bumpOf(card: Card, now: number): Bump | undefined {
 	if (card.key === "back") return { name: "While you were away", sting: "recap" };
@@ -401,6 +405,8 @@ export class Desk {
 				facts: [`It is ${oclock(now)}.`, cap(`${count(busy.length, "job")} on the go.`), ...busy.slice(0, 2).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}.`), ...(coming ? [coming] : [])],
 				...(busy.length > 0 ? { show: { look: "list" as const, rows: busy.slice(0, 3).map((j) => ({ when: j.who ?? "Crew", what: j.title })), ...(busy.length > 3 ? { more: busy.length - 3 } : {}) } } : {}),
 			});
+			// One put while nobody looked is as open as any.
+			for (const job of jobs) if (job.state === "ASK" && now - (askedAt(job) ?? 0) < 2 * DAY) { const ask = changed(undefined, job, now)!; if (!this.told.has(ask.key)) this.news.set(job.key, ask); }
 		} else {
 			for (const key of this.jobs.keys()) if (!next.has(key)) this.news.delete(key);
 			for (const job of jobs) {
@@ -426,6 +432,8 @@ export class Desk {
 		this.#quiet = 0;
 		return news;
 	}
+	/** What was told, had CARDS not been. */
+	without(cards: Iterable<Card>): [string, number][] { const as = new Desk(this.told); for (const card of cards) as.untell(card.key); return [...as.told]; }
 	#fresh(key: string, now: number, ms: number) { return now - (this.told.get(key) ?? 0) > ms; }
 	#due(card: Card, now: number) {
 		const thread = threadOf(card.key);

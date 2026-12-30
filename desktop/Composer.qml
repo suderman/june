@@ -463,7 +463,7 @@ Rectangle {
       MenuItem { id: soundsAnswers; visible: composer.sounds !== null; height: visible ? implicitHeight : 0; text: "Sounds · " + Sounds.NAMES.answers; checkable: true; checked: composer.sounds === "answers"; onTriggered: composer.soundsPicked("answers") }
       MenuItem { id: soundsAll; visible: composer.sounds !== null; height: visible ? implicitHeight : 0; text: "Sounds · " + Sounds.NAMES.everything; checkable: true; checked: composer.sounds === "everything"; onTriggered: composer.soundsPicked("everything") }
       MenuSeparator { visible: radioItem.visible; height: visible ? implicitHeight : 0 }
-      MenuItem { id: radioItem; visible: composer.radio?.able === true; height: visible ? implicitHeight : 0; text: composer.radio?.mine ? "Turn Workshop Radio off" : composer.radio?.on ? "Workshop Radio · listen here" : "Workshop Radio"; onTriggered: if (composer.radio.mine) composer.radio.off(); else composer.radio.start(false) }
+      MenuItem { id: radioItem; visible: composer.radio?.able === true; height: visible ? implicitHeight : 0; text: composer.radio?.mine ? "Turn Workshop Radio off" : composer.radio?.on ? "Workshop Radio · bring it here" : "Workshop Radio"; onTriggered: if (composer.radio.mine) composer.radio.off(); else composer.radio.start(false) }
       Connections {
         target: composer.voice
         function onStatusChanged() {

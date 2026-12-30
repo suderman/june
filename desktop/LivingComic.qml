@@ -68,13 +68,12 @@ Item {
   readonly property var channels: {
     const r = shell.radio, a = r.about;
     if (present || past !== null || !r.able) return [];
-    const out = [{ id: "june", name: "June, live", note: air !== null && r.mine ? "Your chat with her, and the radio off" : "Your chat with her", on: air === null, lit: air === null }];
-    out.push({ id: "radio", name: "Workshop Radio", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + ", to follow along" : a.title || "On the air", on: air !== null, lit: r.playing });
-    if (r.on && !r.mine) out.push({ id: "here", name: "Listen here", note: "It moves from " + (a.device || "the other device"), on: false, lit: false });
+    const out = [{ id: "june", name: "June, live", note: air !== null ? "Your chat with her, and the radio off" : "Your chat with her", on: air === null, lit: air === null }];
+    out.push({ id: "radio", name: "Workshop Radio", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + " now; pick it to bring it here" : a.title || "On the air", on: air !== null, lit: r.playing });
     return out;
   }
-  // June, live, instead of the radio ends it here. One that plays elsewhere goes on there.
-  function turnTo(id) { const r = shell.radio; if (id === "radio") r.watch(); else if (id === "here") r.start(true); else if (r.mine) r.off(); else r.chat(); }
+  // June, live, instead of the radio ends it.
+  function turnTo(id) { const r = shell.radio; if (id === "radio") r.watch(); else if (r.mine || r.wanted) r.off(); else r.chat(); }
   /** What was heard of the programme, as lines for the stage. */
   function heard(about) {
     const items = shell.radio.s.heard, of = {};
@@ -192,6 +191,7 @@ Item {
       auto: comic.air !== null || comic.shell.voice.automatic && comic.past === null
       speaker: comic.air ? comic.air.seen : teller
       air: comic.air
+      media: comic.shell.media
       channels: comic.channels
       onChannel: id => comic.turnTo(id)
       past: comic.past !== null

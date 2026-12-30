@@ -1135,7 +1135,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     }
     val past = link.past
     // Workshop Radio has her stage, and what was heard of it her list (Workshop.kt); her chat is as it was when it is back.
-    val airs = Workshop.watching && Workshop.now.on && past == null
+    val airs = Workshop.airs && past == null
     val nowAirs by androidx.compose.runtime.rememberUpdatedState(airs)
     var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     // Anything but the present, with nothing over it: what comes then waits.

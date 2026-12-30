@@ -125,11 +125,12 @@ internal object Workshop : Lines {
         starting = true
         step("tune")
     }
-    /** Another device goes on with it, and this one shows what is said. */
-    fun watch(context: Context) { if (now.on) watching = true else start(context, true) }
-    fun chat() { watching = false }
-    /** From June, live, to the radio, and back, which ends it here. One that plays elsewhere goes on there. */
-    fun swap(context: Context) { if (!watching || !now.on) watch(context) else if (now.wanted || starting) off() else chat() }
+    /** The radio is one programme and plays on one device: picked here, it moves here from wherever it was. */
+    fun watch(context: Context) { if (now.mine) watching = true else start(context, true) }
+    /** It has the stage here. */
+    val airs get() = watching && now.on && (now.mine || now.wanted)
+    /** From June, live, to the radio, and back, which ends it. */
+    fun swap(context: Context) { if (airs || starting) off() else watch(context) }
     fun press() { if (now.mine) step("press") }
     fun play() { if (now.mine && now.paused) step("press") }
     fun pause() { if (now.mine && !now.paused) step("press") }

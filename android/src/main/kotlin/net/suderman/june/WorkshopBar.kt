@@ -36,13 +36,11 @@ internal class Tuned(val name: String, val note: String, val on: Boolean, val li
 internal fun channels(context: Context, done: () -> Unit): List<Tuned> {
     val now = Workshop.now
     if (!Workshop.able) return emptyList()
-    val airs = Workshop.watching && now.on
-    val away = now.device.ifEmpty { "another device" }
+    val airs = Workshop.airs
     fun one(name: String, note: String, on: Boolean = false, lit: Boolean = false, turn: () -> Unit) = Tuned(name, note, on, lit) { done(); turn() }
-    return listOfNotNull(
-        one("June, live", if (airs && now.wanted) "Your chat with her, and the radio off" else "Your chat with her", !airs, !airs) { if (airs) Workshop.swap(context) },
-        one("Workshop Radio", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On $away, to follow along" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
-        if (now.on && !now.mine) one("Listen here", "It moves from $away") { Workshop.start(context, watch = true) } else null,
+    return listOf(
+        one("June, live", if (airs) "Your chat with her, and the radio off" else "Your chat with her", !airs, !airs) { if (airs) Workshop.swap(context) },
+        one("Workshop Radio", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On ${now.device.ifEmpty { "another device" }} now; pick it to bring it here" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
     )
 }
 
@@ -65,7 +63,7 @@ internal fun ChannelRow(one: Tuned, palette: Style.Palette) = Row(
 @Composable
 internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modifier = Modifier) {
     val now = Workshop.now
-    if (!now.on && !now.wanted || shows && Workshop.watching && now.on) return
+    if (!now.mine && !now.wanted || shows && Workshop.airs) return
     val context = androidx.compose.ui.platform.LocalContext.current
     val line = now.reason.ifEmpty { if (now.asked) "More on that is coming" else when (now.state) { "paused" -> "Paused"; "quiet" -> "All caught up"; "wait" -> "The next story is on its way"; else -> now.who.ifEmpty { "June" } } }
     val shape = RoundedCornerShape(6.dp)
@@ -81,7 +79,7 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
             if (Workshop.tells) DeckKey("more", "Tell me more", 44.dp, palette, !now.asked) { Workshop.more(seen = true) }
             DeckKey("on", "The next story", 44.dp, palette) { Workshop.skip() }
             DeckKey("stop", "Turn the radio off", 44.dp, palette) { Workshop.off() }
-        } else Text("Listen here", Modifier.clip(shape).clickable(role = Role.Button) { Workshop.start(context, watch = false) }.padding(horizontal = 12.dp, vertical = 14.dp), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.surfaceInk), maxLines = 1)
+        }
     }
 }
 

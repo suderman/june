@@ -1305,7 +1305,7 @@ ShellRoot {
   }
   // Workshop Radio (Radio.qml): heard whatever shows, and on the living comic of June's window while it is `airing`.
   property alias radio: workshop
-  readonly property bool airing: workshop.on && workshop.watching && livingShown
+  readonly property bool airing: workshop.airs && livingShown
   Radio { id: workshop; shell: root; speech: root.voice; chatSpeaks: root.stageInMini || root.stageInWindow && !root.airing }
   // The microphone in the compose bars, June's and the clankers'. She is quiet while he speaks.
   property alias ear: hearing

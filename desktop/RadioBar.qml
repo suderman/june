@@ -1,5 +1,5 @@
 // Workshop Radio while it is only heard: a slim bar over the compose bar with what is on and its own keys, so it can be
-// held, skipped, stopped, or watched, from June's chat and from any look (Radio.qml). On another device it says where.
+// held, skipped, stopped, or watched, from June's chat and from any look (Radio.qml). Only where it plays.
 import QtQuick
 
 Item {
@@ -29,7 +29,6 @@ Item {
     anchors { right: parent.right; rightMargin: 6 }
     y: 3
     PressTab { visible: bar.shows && bar.width > 380; anchors.verticalCenter: parent.verticalCenter; small: true; text: "Watch"; onClicked: bar.watch(); property var hintPress: () => bar.watch(); Accessible.role: Accessible.Button; Accessible.name: "Watch Workshop Radio"; Accessible.onPressAction: bar.watch() }
-    PressTab { visible: bar.radio.on && !bar.radio.mine; anchors.verticalCenter: parent.verticalCenter; small: true; text: "Listen here"; onClicked: bar.radio.start(false); property var hintPress: () => bar.radio.start(false); Accessible.role: Accessible.Button; Accessible.name: "Listen to Workshop Radio here"; Accessible.onPressAction: bar.radio.start(false) }
     Item { width: 6; height: 1 }
     StageKey { size: 32; visible: bar.radio.mine; glyph: bar.radio.s.paused ? "play" : "pause"; tone: Theme.keyTone(bar.radio.s.paused ? "WORK" : "HOLD"); label: bar.radio.s.paused ? "Go on with the radio" : "Pause the radio"; onClicked: bar.radio.press() }
     StageKey { objectName: "radioMore"; size: 32; visible: bar.radio.tells; enabled: !bar.radio.asked; glyph: "more"; label: "Tell me more"; onClicked: bar.radio.more(true) }

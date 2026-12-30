@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -1094,7 +1094,7 @@ test("only work with a clanker on it is told as going on, and a job that has got
 
 test("a date, a time or a full count in figures does not keep a report off the air, and what may be a code still does", () => {
 	assert.equal(sayable("You closed this on 2026-12-29. It is in the version running now."), "You closed this on December 29. It is in the version running now.");
-	assert.equal(sayable("Review the 12:41 screencast."), "Review the 20 to one screencast.");
+	assert.equal(sayable("Review the 12:41 screencast."), "Review the twelve forty-one screencast.");
 	assert.deepEqual(["6:30", "6:30 pm", "18:30", "10:00", "9:15am"].map((x) => sayable(`Dinner at ${x}.`)), ["Dinner at half past six.", "Dinner at half past six in the evening.", "Dinner at half past six in the evening.", "Dinner at ten o'clock.", "Dinner at quarter past nine in the morning."]);
 	assert.equal(sayable("The suite passes, 524/524."), "The suite passes, all 524.");
 	for (const text of ["The gate is 12:41.", "Your code: 2026-12-29", "PIN 04:29", "Call 555-01-2026", "It is 1.4.0 (6) and 3965880.", "Dial 2026-12-291", "Say 04:29:11"]) assert.equal(sayable(text), "", text);
@@ -1105,4 +1105,115 @@ test("jobs closed with the same words each still have their turn", () => {
 	const desk = new Desk([], true), said = "The user closed this on 2026-10-14. It is in the version running now.";
 	desk.scan(["door", "gate", "lock"].map((k) => jobOf(task(k, { state: "DONE", headline: { text: said, state: "DONE", at: NOW - 60 * MINUTE } }), CREW)), NOW);
 	assert.deepEqual(desk.deck(NOW).filter((c) => c.kind === "recap").map((c) => c.task).sort(), ["door", "gate", "lock"]);
+});
+
+test("figures are read as they stand where they may be no time, date or count", () => {
+	const reads = (text: string) => sayable(text);
+	assert.deepEqual(["The 9:16 cut is in.", "The 0:30 teaser is in.", "It leaves at 7:23.", "It leaves at 7:05 pm.", "A 50/50 split.", "All steps: 12/12 passed."].map(reads),
+		["The nine sixteen cut is in.", "The zero thirty teaser is in.", "It leaves at seven twenty-three.", "It leaves at five past seven in the evening.", "A fifty-fifty split.", "All steps: all 12 passed."]);
+	assert.doesNotMatch(reads("Released on 12/12."), /all/);
+	const day = (years: number) => `${new Date().getFullYear() - years}-03-05`;
+	assert.equal(reads(`A backup from ${day(2)}.`), `A backup from March 5, twenty ${["twenty-four", "twenty-five", "twenty-six"][new Date().getFullYear() - 2026]}.`);
+});
+
+test("only words that the work is good count as the listener's nod", () => {
+	for (const t of ["Alex tried it and it doesn't work.", "Alex said the hinge is broken.", "Alex closed this as a duplicate.", "Alex tried it and it didn’t shut.", "Alex said the oil goes on Friday.", "Alex used the old latch.", "Alex tried it and it works but the hinge squeaks.", "Alex said the good latch is broken."]) assert.equal(approval(t), false, t);
+	for (const t of ["Alex closed this on 2026-10-14. It is in the version running now.", "Alex has heard it and likes it, it is fine.", "Alex said it works."]) assert.equal(approval(t), true, t);
+});
+
+test("what stands under a word for a password in the notes is not read, and work on such a thing is", () => {
+	const rules = rulesOf(""), read = (page: string) => { const { notes, ahead } = notesOf(page, rules, (t) => sayable(t, false, rules)); return [...notes, ...ahead].join(" | "); };
+	const page = "* LOOK Mend it\n** Notes\nThe hinge was dry.\n** Passwords\n- Router: Bluebird42\n*** Shed\n- Cabin: Wren\n** Later\nThe oil is in.\nThe wifi password:\n- Bluebird\n- Sparrow\n\nThe latch holds.\n** Password reset page\nThe form has a new button.\n";
+	assert.equal(read(page), "The hinge was dry. | The oil is in. | The latch holds. | The form has a new button.");
+});
+
+test("two jobs with the same words in their reports are each told", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [task("door"), task("lock")]), me = s.join("desk"), said: RadioItem[] = [];
+	const same = (key: string) => task(key, { state: "LOOK", headline: { text: "Reviewed. No findings.", state: "LOOK", at: NOW } });
+	const hear = async () => { for (let i = 0; i < 12; i++) { await sleep(4); if (me.at().next?.length) said.push(me.say()); } };
+	me.do("on"); await hear();
+	await s.move(same("door"), task("lock")); await hear();
+	await s.move(same("door"), same("lock")); await hear();
+	assert.deepEqual(said.filter((i) => i.text === "Reviewed. No findings.").map((i) => i.radio.task), ["door", "lock"]);
+	s.radio.off();
+});
+
+test("a question put while the daemon was down, or written and not yet heard, is told when it is back", async (t) => {
+	for (const how of ["down", "unheard", "crashed"]) {
+		const tmp = await tempDir(); t.after(tmp.cleanup);
+		let dir = tmp.dir;
+		const asked = task("door", { state: "LOOK", asked: new Date(NOW + 5 * MINUTE).toISOString() });
+		let s = station(tmp.dir, [task("door"), task("lock")]), me = s.join("phone");
+		me.do("on"); await me.ready(1); me.say();
+		if (how !== "down") { await s.move(asked, task("lock")); await until(() => me.at().next!.some((i) => i.radio.kind === "question")); if (how === "unheard") me.do("pause"); }
+		if (how === "crashed") {
+			// The next line begins, which is kept, and the question behind it is never heard.
+			me.say(); await s.move(asked, task("lock", { state: "LOOK", asked: new Date(NOW + 6 * MINUTE).toISOString() })); await until(() => me.at().next!.some((i) => i.radio.kind === "question" && i.radio.task === "lock"));
+			me.do("at", { item: me.at().next![0]!.id });
+			const other = await tempDir(); t.after(other.cleanup); dir = other.dir; copyFileSync(s.file, join(dir, "radio.json"));
+		}
+		s.radio.stop();
+		s = station(dir, [how === "crashed" ? task("door") : asked, how === "crashed" ? task("lock", { state: "LOOK", asked: new Date(NOW + 6 * MINUTE).toISOString() }) : task("lock")]); me = s.join("phone"); s.pass(20 * MINUTE);
+		me.do("on");
+		const want = how === "crashed" ? "lock" : "door";
+		for (let i = 0; i < 100 && !me.at().next?.some((q) => q.radio.kind === "question" && q.radio.task === want); i++) await sleep(5);
+		assert.ok(me.at().next?.some((q) => q.radio.kind === "question" && q.radio.task === want), how);
+		s.radio.off();
+	}
+});
+
+test("notes that could not be read are not called empty, and are read again once they change", async (t) => {
+	const dirs = [await tempDir(), await tempDir()]; for (const d of dirs) t.after(d.cleanup);
+	const bare = "* LOOK Mend it\nThe post had sunk on one side. ".padEnd(400, "It leaned a good deal more than it should. ");
+	const talk = (me: Awaited<ReturnType<typeof atTheGate>>["me"]) => me.at().next!.filter((i) => i.radio.kind === "more" && !i.radio.ack).map((i) => i.text).join(" ");
+	const past = async (me: Awaited<ReturnType<typeof atTheGate>>["me"]) => { for (let i = 0; i < 20 && me.at().next!.some((x) => x.radio.kind === "more"); i++) { me.say(); await sleep(3); } };
+	const bad = await atTheGate(dirs[0]!.dir, { ask: async (r) => { if (r === "reader") throw new Error("timed out"); return ""; }, pages: { gate: bare } });
+	await bad.more(); await until(() => /just now/.test(talk(bad.me)));
+	assert.doesNotMatch(talk(bad.me), /been through the notes/);
+	await past(bad.me); await bad.more();
+	assert.match(talk(bad.me), /can't get at the details just now/, "nor while the reader has a rest");
+	bad.s.radio.off();
+	let page = bare, reads = 0;
+	const s = await atTheGate(dirs[1]!.dir, { ask: async (r) => { if (r !== "reader") return ""; reads++; return JSON.stringify([page === bare ? "The post had sunk on one side." : "The post stands level now."]); }, page: async () => page });
+	await s.more(); await until(() => /post had sunk/.test(talk(s.me))); await past(s.me);
+	await s.more(); await past(s.me);
+	assert.equal(reads, 1, "the same page is read once");
+	page += " The post stands level now.";
+	await s.more(); await until(() => /stands level now/.test(talk(s.me)));
+	assert.equal(reads, 2);
+	s.s.radio.off();
+});
+
+test("a long pause in a question that broke into a story keeps the rest of that story", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [task("door"), told("gate"), told("shed")]), me = s.join("desk");
+	me.do("on"); await me.ready(3);
+	while (me.at().next![0]!.radio.kind !== "recap") { me.say(); await me.ready(3); }
+	const line = me.say(), rest = me.at().next!.filter((i) => i.radio.story === line.radio.story).map((i) => i.text);
+	assert.ok(rest.length > 0);
+	await s.move(task("door", { state: "LOOK", asked: new Date(NOW).toISOString() }), told("gate"), told("shed"));
+	await until(() => me.at().next![0]?.radio.kind === "question");
+	const ask = me.at().next![0]!; me.do("at", { item: ask.id, cut: true });
+	me.do("pause"); s.pass(6 * MINUTE); me.do("resume");
+	await until(() => me.at().next!.length > rest.length);
+	const next = me.at().next!.filter((i) => i.radio.story === line.radio.story).map((i) => [i.radio.kind === "bridge", i.text]);
+	assert.deepEqual(next.slice(1).map(([, x]) => x), [line.text, ...rest]); assert.equal(next[0]![0], true);
+	s.radio.off();
+});
+
+test("who had heard it all does not hear the last of it again, and no goodbye comes out of a long silence", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [told("gate")]), me = s.join("desk"), said: RadioItem[] = [];
+	me.do("on");
+	for (let i = 0; i < 80 && said.at(-1)?.radio.kind !== "signoff"; i++) { await sleep(4); if (me.at().next?.length) said.push(me.say()); }
+	assert.equal(said.at(-1)!.radio.kind, "signoff");
+	s.pass(50 * MINUTE); await s.move(told("gate")); await sleep(20);
+	const next = me.at().next!;
+	assert.ok(next[0]?.radio.kind !== "signoff", "not twice with nothing between");
+	const last = said.at(-1)!.text;
+	me.do("pause"); s.pass(60 * MINUTE); me.do("off"); me.do("on"); await me.ready(1);
+	assert.match(me.at().next!.map((i) => i.text).join(" "), /You are back after/);
+	assert.ok(me.at().next!.every((i) => i.text !== last));
+	s.radio.off();
 });

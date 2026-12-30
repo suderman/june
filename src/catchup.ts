@@ -6,10 +6,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Mail, Sorted } from "./mail.ts";
+import { CREDENTIAL } from "./radio-rules.ts";
 
 const DAY = 86_400_000;
 /** One group chat: LINES are what others wrote since the user last did, the oldest first, and MINE when that was. */
-export type Chat = { key: string; source: string; label: string; lines: { who: string; text: string; at: number }[]; mine?: number };
+export type Chat = { key: string; source: string; label: string; lines: { who: string; text: string; at: number; /** It is about a password or a code, or may be one. */ shut?: true }[]; mine?: number };
 /** Unread mail from people, and how much more came from machines and lists. */
 export type Post = { people: Mail[]; rest: number };
 export type Missed = { chats: Chat[]; post?: Post };
@@ -33,6 +34,11 @@ function people(file: string, ids: ReadonlySet<string>, labels: ReadonlyMap<stri
 	});
 }
 
+/** Which of TEXTS, one after another in a chat, may hold a password or a code: any that speaks of one, what stands beside it, and after it whatever is as short as an answer. */
+export function shutOf(texts: readonly string[]): boolean[] {
+	const asks = texts.map((t) => CREDENTIAL.test(t)), first = asks.indexOf(true);
+	return texts.map((t, i) => asks[i]! || asks[i + 1] === true || asks.slice(Math.max(0, i - 3), i).includes(true) || (first >= 0 && i > first && (/\d/.test(t) || t.trim().split(/\s+/).length <= 4)));
+}
 /** The group chats in the Recall archive ROOT with something in them since the user last wrote, over DAYS, the latest first. */
 export async function groupChats(root: string, now = Date.now(), days = 2): Promise<Chat[]> {
 	const replays = join(dirname(root), "replays"), events = new Map<string, Event>(), names = new Map<string, string>();
@@ -49,9 +55,11 @@ export async function groupChats(root: string, now = Date.now(), days = 2): Prom
 	for (const e of events.values()) { const id = JSON.stringify([e.source, e.account ?? "", e.conversation_id ?? ""]), held = chats.get(id); if (held) held.push(e); else chats.set(id, [e]); }
 	return [...chats].flatMap(([id, all]): Chat[] => {
 		const from = now - days * DAY, timed = all.map((e) => ({ e, at: Date.parse(e.timestamp ?? "") })).filter(({ at }) => at > from && at <= now + DAY).sort((a, b) => a.at - b.at);
-		// A thumb of theirs says that they have seen it, as much as a word.
-		const mine = timed.findLast(({ e }) => e.tags!.includes("from_me"))?.at;
-		const lines = timed.filter(({ e, at }) => at > (mine ?? 0) && !["from_me", "reaction", "automated"].some((t) => e.tags!.includes(t))).map(({ e, at }) => ({ who: names.get(e.sender_identity_id ?? "") ?? "", text: e.text ?? "", at }));
+		// A thumb of theirs says that they have seen it, as much as a word: Recall has it as theirs, or as a mark on what it was put to.
+		const mine = timed.findLast(({ e }) => e.tags!.includes("from_me") || e.tags!.includes("acknowledged"))?.at;
+		// What the user asked counts too: the answer to it is the first thing after.
+		const said = timed.filter(({ e }) => !e.tags!.includes("reaction")), shut = new Set(shutOf(said.map(({ e }) => e.text ?? "")).flatMap((is, i) => (is ? [said[i]!.e] : [])));
+		const lines = said.filter(({ e, at }) => at > (mine ?? 0) && !["from_me", "automated"].some((t) => e.tags!.includes(t))).map(({ e, at }) => ({ ...(shut.has(e) ? { shut: true as const } : {}), who: names.get(e.sender_identity_id ?? "") ?? "", text: e.text ?? "", at }));
 		return lines.length === 0 ? [] : [{ key: createHash("sha256").update(id).digest("hex").slice(0, 16), source: all[0]!.source ?? "", label: timed.at(-1)!.e.conversation_label ?? "", lines, ...(mine !== undefined ? { mine } : {}) }];
 	}).sort((a, b) => b.lines.at(-1)!.at - a.lines.at(-1)!.at);
 }

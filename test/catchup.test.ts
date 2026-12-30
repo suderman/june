@@ -3,12 +3,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { createCatchUp, groupChats, type Chat } from "../src/catchup.ts";
+import { createCatchUp, groupChats, shutOf, type Chat } from "../src/catchup.ts";
 import type { Mail } from "../src/mail.ts";
 import { Desk, further } from "../src/radio-desk.ts";
 import { dated, lifeMore, type Lives, lifeOf } from "../src/radio-life.ts";
 import { rulesOf, STRICT } from "../src/radio-rules.ts";
-import { type Ask, Writer } from "../src/radio-script.ts";
+import { type Ask, gistOf, Writer } from "../src/radio-script.ts";
 import { tempDir } from "./helpers.ts";
 
 const NOW = new Date(2026, 9, 14, 15, 0).getTime(), MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -114,4 +114,43 @@ test("a day in a message is the one its writer meant", () => {
 	assert.equal(dated("Tomorrow afternoon, or this evening?", at(2), NOW), "yesterday afternoon, or on Monday evening?");
 	const [c] = card({ missed: { chats: [chat([{ who: "Alex", text: "The zoo tomorrow!", at: at(1) }])] } });
 	assert.equal(c!.message, "Alex wrote: The zoo today!");
+});
+
+test("the answer to who asks for a password is not told, whoever asked, however plain it looks", async (t) => {
+	const texts = (...words: string[]) => shutOf(words).map((is, i) => (is ? "" : words[i])).filter(Boolean);
+	assert.deepEqual(texts("Skating on Saturday?", "Ten it is then.", "What is the wifi password at the cabin?", "Bluebird42", "Thanks!", "See you all there."), ["Skating on Saturday?"]);
+	assert.deepEqual(texts("What's the garage code again?", "one sec", "hang on a minute, I am driving", "let me look for it now", "Bring the sleds on Saturday, would you?", "four eight two one"), ["Bring the sleds on Saturday, would you?"]);
+	assert.deepEqual(texts("Skating on Saturday?", "Ten."), ["Skating on Saturday?", "Ten."]);
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const event = (id: string, minutes: number, more: object = {}) => ({ event_id: id, kind: "message", source: "slack", conversation_id: "c", conversation_label: "Shed", text: id, timestamp: new Date(NOW - minutes * MINUTE).toISOString(), tags: ["group"], ...more });
+	const file = join(tmp.dir, "replays/slack/data/normalized/2026/2026-10-14.jsonl"); mkdirSync(join(file, ".."), { recursive: true });
+	const put = (...rows: object[]) => writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n")), read = () => groupChats(join(tmp.dir, "archive"), NOW);
+	// The user's own question is not among what they missed, but what comes after is its answer.
+	put(event("What is the door code?", 30, { tags: ["group", "from_me"] }), event("quarter to one", 20));
+	assert.deepEqual((await read())[0]!.lines.map((l) => [l.text, l.shut]), [["quarter to one", true]]);
+	assert.equal(card({ missed: { chats: await read() } })[0]!.message, undefined);
+	// Recall marks what the user has put a thumb to, and has no word of theirs for it.
+	put(event("The sleds are here.", 30, { tags: ["group", "acknowledged"] }));
+	assert.deepEqual(await read(), []);
+	put(event("The sleds are here.", 30, { tags: ["group", "acknowledged"] }), event("And the skates.", 10));
+	assert.deepEqual((await read())[0]!.lines.map((l) => l.text), ["And the skates."]);
+	// Between two people it is the same.
+	const asked = (words: string): Lives["waiting"] => [{ source: "telegram", conversation: "Priya", direct: true, reason: "question", sender: "Priya", timestamp: new Date(NOW).toISOString(), text: "bluebird is what it is", unanswered: 1, context: [{ from_me: true, reaction: false, sender: "Me", text: words, timestamp: new Date(NOW - MINUTE).toISOString() }] }] as never;
+	const from = (words: string) => lifeOf({ ...none, waiting: asked(words) }).find((c) => c.key.startsWith("life:msg"))!;
+	assert.equal(from("Which password was it?").message, undefined); assert.doesNotMatch(from("Which password was it?").facts.join(" "), /no words/);
+	assert.match(from("Which bird was it?").message!, /bluebird/);
+	assert.deepEqual(["It is Bluebird42.", "Try four eight two one."].map((x) => gistOf(x)), ["", ""]);
+});
+
+test("signs in a message never take its neighbour's name or words", () => {
+	const [c] = card({ missed: { chats: [chat([says("Priya", "Love you all <3", 30), says("Alex", "I crashed the sled.", 20), says("Dot", "go home -> then call me", 10)])] } });
+	assert.equal(c!.message, "Priya wrote: Love you all 3. Alex wrote: I crashed the sled. Dot wrote: go home - then call me.");
+	assert.equal(gistOf(c!.message!), c!.message);
+	assert.equal(gistOf("Ask <@U0123> or <https://shed.example|the page> now"), "Ask or now");
+});
+
+test("more on a visit to a person's own job or on a service that is down is nothing of today's calendar", () => {
+	const l = { ...none, agenda: { tasks: { h: { key: "h", title: "Haircut", tags: [], file: "calendar/family.org", project: "Family", path: [] } }, days: [{ date: "2026-10-14", entries: [{ task: "h", type: "timestamp", date: "2026-10-14", at: NOW + 3 * HOUR }] }], overdue: [] } } as unknown as Lives;
+	assert.match(lifeMore("life:today:2026-10-14", l).facts!.join(), /Haircut/);
+	for (const key of ["life:work:gate", "life:down:mail"]) assert.deepEqual(lifeMore(key, l).facts, [], key);
 });

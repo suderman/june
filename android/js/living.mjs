@@ -75,7 +75,7 @@ export function living(art) {
 	}
 	function filesOf(b, files) {
 		let n = 0;
-		return files.map((f) => f.ticket ? { name: f.name, preview: "ticket", path: "", ticket: Object.assign({}, f.ticket, { crew: f.crew ?? null }) } : ({ name: f.name, size: f.size ?? "", preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
+		return files.map((f) => f.ticket ? { name: f.name, preview: "ticket", path: "", ticket: Object.assign({}, f.ticket, { crew: f.crew ?? null }) } : ({ name: f.name, size: f.size ?? "", preview: f.preview, expired: f.expired === true, path: f.media ? `media/${f.media}` : f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
 	}
 	function row(b, how, about) {
 		const out = { id: b.id, plays: b.who !== "note", opens: how.opens, missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, date: b.day, time: talk.clock(b.time), at: (b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3) + " ") + talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };

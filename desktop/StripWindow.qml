@@ -766,7 +766,7 @@ FloatingWindow {
       objectName: "radioBar"
       radio: win.shell.radio
       shows: win.shell.livingShown
-      visible: win.shell.radio.on && !(living.visible && living.air !== null) && (win.layout.columns || win.tab === "chat")
+      visible: (win.shell.radio.mine || win.shell.radio.wanted) && !(living.visible && living.air !== null) && (win.layout.columns || win.tab === "chat")
       anchors { left: composer.left; right: composer.right; bottomMargin: 8 }
       anchors.bottom: win.searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
       onWatch: { if (win.shell.past !== null) win.shell.backToToday(); win.shell.radio.watch(); }

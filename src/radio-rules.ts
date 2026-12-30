@@ -18,6 +18,8 @@ export type Rules = {
 	/** Diaries with other people's names in them, by file, and what to call a day that has any. */
 	bookings: ReadonlyMap<string, string>;
 };
+/** Words that ask for, or announce, what lets somebody in. The answer to them often says nothing of what it is. */
+export const CREDENTIAL = /\b(pass ?(?:words?|codes?|phrases?|keys?)|pwd|codes?|pins?|otp|combos?|combinations?|credentials?|log ?ins?|wi-?fi|(?:network|recovery|private|api) keys?|secrets?)\b/i;
 export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map() };
 
 /** A path as it is compared: from the Org folder down, in small letters, with no slash or star at its end. */
