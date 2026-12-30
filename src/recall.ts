@@ -25,6 +25,8 @@ export type Waiting = {
 	evidence: string | null;
 	/** The newest message's Message-ID, for email. */
 	message_id: string | null;
+	/** The conversation's last messages, when they were asked for. */
+	context?: { from_me: boolean; reaction?: unknown; sender: string; text: string; timestamp: string }[];
 };
 
 const SOURCES: Record<string, string> = { slack: "Slack", telegram: "Telegram", bluebubbles: "iMessage", gmessages: "Google Messages", email: "Email" };
@@ -45,8 +47,8 @@ export function createRecall(options: { config: Config["recall"]; log: Logger; s
 	const run = options.run ?? runProcess;
 	const seenFile = join(options.state, "recall-waiting.json");
 
-	const waiting = async (): Promise<Waiting[]> => {
-		const out = await run([config.command, "waiting", "--json", "--context", "0", "--days", String(config.days), "--root", config.root], 120_000);
+	const waiting = async ({ context = 0, days = config.days } = {}): Promise<Waiting[]> => {
+		const out = await run([config.command, "waiting", "--json", "--context", String(context), "--days", String(days), "--root", config.root], 120_000);
 		const items = JSON.parse(out || "[]") as Waiting[];
 		if (!Array.isArray(items)) throw new Error("recall waiting --json did not return a list");
 		return items;

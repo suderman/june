@@ -1,0 +1,216 @@
+// The human stories on Workshop Radio: what is on, what is due, who waits, and accounts running low. All of it invented.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Agenda, AgendaEntry, Agents, Task } from "../src/board.ts";
+import { type Card, Desk, type Job, clock } from "../src/radio-desk.ts";
+import { createRadio, type RadioItem } from "../src/radio.ts";
+import { type Lives, lifeMore, lifeOf, nextUp } from "../src/radio-life.ts";
+import { type Ask, gistOf, unsupported, Writer } from "../src/radio-script.ts";
+import type { Waiting } from "../src/recall.ts";
+import { tempDir } from "./helpers.ts";
+
+const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+/** A Tuesday afternoon, ten past four. */
+const NOW = new Date(2026, 11, 29, 16, 10).getTime();
+const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+const task = (key: string, title: string, more: Partial<Task> = {}): Task => ({ key, file: "calendar/family.org", line: 1, level: 1, title, tags: [], path: [], project: "Family calendar", sessions: [], revision: "1", ...more });
+const chore = (key: string, title: string, more: Partial<Task> = {}) => task(key, title, { file: "areas/house.org", project: "House", state: "TODO", ...more });
+const on = (t: Task, day: number, when?: number, type = "timestamp") => ({ t, day, entry: { task: t.key, type, ...(when === undefined ? {} : { at: when }) } as AgendaEntry });
+function lives(entries: ReturnType<typeof on>[], more: Partial<Lives> & { overdue?: { t: Task; date: string }[] } = {}): Lives {
+	const { overdue = [], ...rest } = more;
+	const days = Array.from({ length: 9 }, (_, n) => { const d = new Date(2026, 11, 29 + n); return { date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, entries: entries.filter((e) => e.day === 29 + n).map((e) => e.entry) }; });
+	const tasks = Object.fromEntries([...entries.map((e) => e.t), ...overdue.map((o) => o.t)].map((t) => [t.key, t]));
+	const agenda = { generatedAt: NOW, today: "2026-12-29", overdue: overdue.map((o) => ({ task: o.t.key, type: "deadline", date: o.date })), days, tasks, counts: {}, projects: [] } as Agenda;
+	return { agenda, agents: { hosts: [], workers: [] } as unknown as Agents, jobs: [], waiting: [], since: NOW - 10 * MINUTE, now: NOW, ...rest };
+}
+const waits = (more: Partial<Waiting> = {}): Waiting => ({ source: "slack", conversation: "Priya", direct: true, reason: "direct", sender: "Priya", timestamp: new Date(NOW - 2 * HOUR).toISOString(), text: "Could you look at the greenhouse quote before Friday? The glass has gone up again.", unanswered: 1, evidence: null, message_id: null, ...more });
+const find = (cards: Card[], start: string) => cards.find((c) => c.key.startsWith(`life:${start}`));
+const said = (card?: Card) => card?.facts.join(" ");
+
+test("what is about to begin is news, and the rest of the day is a story", () => {
+	const l = lives([on(task("swim", "Swimming lesson"), 29, at(29, 16, 50)), on(task("dinner", "Dinner with the Ferns"), 29, at(29, 18, 30)), on(task("gone", "Haircut"), 29, at(29, 9)), on(task("bins", "Blue bin"), 30)]);
+	const cards = lifeOf(l), soon = find(cards, "soon")!;
+	assert.equal(said(soon), "Coming up in about 40 minutes, at ten to five in the afternoon: Swimming lesson. It is on the family calendar.");
+	assert.ok(soon.weight);
+	assert.equal(said(find(cards, "today")), "Still to come for you today. At half past six in the evening: Dinner with the Ferns, on the family calendar.");
+	assert.equal(said(find(cards, "tomorrow")), "On for you tomorrow. Blue bin, on the family calendar.");
+	assert.equal(nextUp(l), "Next on your calendar, at ten to five in the afternoon: Swimming lesson.");
+	assert.doesNotMatch(JSON.stringify(cards), /Haircut/);
+	assert.equal(clock(at(29, 15, 15)), "quarter past three in the afternoon");
+});
+
+test("only the user's own things are told: no worker's queue, nothing private, no money, no health", () => {
+	const cards = lifeOf(lives([
+		on(chore("a", "Read the school mail", { state: "AUTO" }), 29, at(29, 18), "scheduled"),
+		on(chore("b", "Oil the hinge", { agent: "moss" }), 29, at(29, 18), "scheduled"),
+		on(chore("c", "Buy the surprise", { tags: ["private"] }), 29, at(29, 18), "scheduled"),
+		on(chore("d", "Pay the piper", { file: "finance/finance.org" }), 29, at(29, 18), "scheduled"),
+		on(chore("e", "Take the tablets", { file: "health/health.org" }), 29, at(29, 18), "scheduled"),
+		on(chore("f", "Sealed", { protected: true } as Partial<Task>), 29, at(29, 18), "scheduled"),
+		on(chore("g", "Done already", { state: "DONE" }), 29, at(29, 18), "scheduled"),
+		on(chore("h", "Ring the school about the bus"), 29, undefined, "deadline"),
+	]));
+	assert.deepEqual(cards.map((c) => c.key.split(":")[1]), ["today", "duty"]);
+	assert.equal(said(find(cards, "duty")), "Due today: Ring the school about the bus. It is on your house list.");
+	assert.doesNotMatch(JSON.stringify(cards), /mail|hinge|surprise|piper|tablets|Sealed|Done already/);
+});
+
+test("other people's bookings are counted, never named", () => {
+	const booked = (key: string, title: string, when: number) => on(task(key, title, { file: "feeds/salon.org", project: "Salon" }), 30, when);
+	const l = lives([booked("x", "Wren Hollis at one", at(30, 13)), booked("y", "Fern Abbott at two", at(30, 14))]);
+	assert.equal(said(find(lifeOf(l), "tomorrow")), "On for you tomorrow. Two bookings in the salon diary, the first at one o'clock in the afternoon.");
+	assert.doesNotMatch(JSON.stringify([lifeOf(l), lifeMore("life:tomorrow:2026-12-30", l)]), /Wren|Fern|Hollis|Abbott/);
+});
+
+test("a message is who, where and since when, with its words kept for the writer", () => {
+	const job = { key: "j", state: "WORK", title: "Mend the greenhouse door", who: "Moss", boxes: [] } as Job, base = lives([on(task("j", "Mend the greenhouse door", { project: "Greenhouse", file: "projects/greenhouse.org", state: "WORK" }), 40)]);
+	const l = { ...base, jobs: [job], waiting: [waits()] }, card = find(lifeOf(l), "msg")!;
+	assert.equal(said(card), "Priya is waiting to hear from you, on Slack. They wrote earlier this afternoon. Moss is on a job for the same project right now, to mend the greenhouse door.");
+	assert.match(card.message!, /glass has gone up/);
+	assert.equal(card.weight, undefined, "it was there before the programme began");
+	assert.equal(find(lifeOf({ ...l, waiting: [waits({ timestamp: new Date(NOW - MINUTE).toISOString() })] }), "msg")!.weight, 1);
+	const late = find(lifeOf({ ...l, waiting: [waits({ timestamp: new Date(NOW - 2 * DAY).toISOString() })] }), "msg")!;
+	assert.match(late.key, /:late$/); assert.match(said(late)!, /still waiting/);
+	// Email has its words in the conversation, and only theirs count.
+	const mail = find(lifeOf({ ...l, waiting: [waits({ source: "email", sender: "Alex <alex@example.org>", conversation: "The shed roof", text: "", context: [{ from_me: true, sender: "me", text: "My own words.", timestamp: "" }, { from_me: false, sender: "Alex", text: "Is Thursday any good?", timestamp: "" }] })] }), "msg")!;
+	assert.equal(mail.message, "Subject: The shed roof. Is Thursday any good?");
+	assert.doesNotMatch(said(mail)!, /example|shed/);
+	assert.equal(find(lifeOf({ ...l, waiting: [waits({ timestamp: "never" })] }), "msg"), undefined);
+});
+
+test("June covers a message and does not read it out, nor anything in it about money or health", async () => {
+	const l = lives([], { waiting: [waits()] }), card = find(lifeOf(l), "msg")!;
+	assert.equal(unsupported("Priya's after you on Slack about a greenhouse quote, and they'd like it before Friday.", card, []), "");
+	assert.equal(unsupported("Priya says could you look at the greenhouse quote before Friday.", card, []), "quote");
+	const thanks = find(lifeOf(lives([], { waiting: [waits({ text: "Thanks for confirming, see you there." })] })), "msg")!, bare = find(lifeOf(lives([], { waiting: [waits({ text: "" })] })), "msg")!;
+	for (const claim of ["Priya's on Slack, but there's no message to answer.", "Priya's on Slack, and it doesn't need an answer.", "Priya's on Slack, and that one can wait."]) assert.deepEqual([card, thanks, bare].map((c) => unsupported(claim, c, [])), ["claim no answer", "", "claim no answer"], claim);
+	const asked: string[] = [], ask: Ask = async (_role, _system, words) => { asked.push(words); return "Priya wants a word about a quote on Slack."; };
+	const { lines } = await new Writer({ names: () => [], ask }).write(card);
+	assert.deepEqual(lines, [{ who: "june", text: "Priya wants a word about a quote on Slack." }]);
+	assert.match(asked[0]!, /human story.*what they wrote.*glass has gone up/);
+	for (const text of ["Your credit card was declined at the shop.", "Here is the door passcode 4471.", "The new prescription is ready."]) {
+		asked.length = 0;
+		const out = await new Writer({ names: () => [], ask }).write(find(lifeOf(lives([], { waiting: [waits({ text })] })), "msg")!);
+		assert.doesNotMatch(asked.join(), /credit|4471|prescription/, text);
+		assert.doesNotMatch(JSON.stringify(out.lines), /credit|4471|prescription/, text);
+	}
+	const plain = await new Writer({ names: () => [] }).write(card);
+	assert.equal(plain.lines[0]!.text, "Priya is waiting to hear from you, on Slack. They wrote earlier this afternoon.", "with no model the words of it stay out");
+});
+
+test("what may be known of a message leaves out links, numbers, secrets and what stands beside them", () => {
+	assert.equal(gistOf("Hi Alex. See https://example.org/a/b?token=abc for the plan/map. Call 403-555-0100 or moss@example.org. Thursday?"), "Hi Alex. See for the plan or map. Call or Thursday?");
+	assert.doesNotMatch(gistOf("The shed is open. The door code is 4471. Then 2093 for the gate. Bring gloves. Mind the step."), /\d/);
+	assert.match(gistOf("The door code is 4471. Bring gloves. Mind the step."), /Mind the step/);
+	assert.equal(gistOf("The mortgage is due. Can you bring the ladder?"), "Can you bring the ladder?");
+});
+
+test("numbers, slashes and capitals in the real world", async () => {
+	const msg = (sender: string, more: Partial<Waiting> = {}) => find(lifeOf(lives([], { waiting: [waits({ sender, conversation: sender, ...more })] })), "msg");
+	assert.equal(msg("112"), undefined);
+	assert.match(said(msg("+14035550100"))!, /^Somebody who is not in your contacts is waiting/);
+	assert.doesNotMatch(JSON.stringify(msg("+14035550100")), /555/);
+	assert.match(said(msg("Priya", { text: "", context: [] }))!, /no words in it/);
+	const l = lives([on(task("a", "Blue/Green Cart"), 29), on(task("b", "SHOP CLOSED FOR HOLIDAYS"), 29)]);
+	assert.equal((await new Writer({ names: () => [] }).write(find(lifeOf(l), "today")!)).lines[0]!.text, "Still to come for you today. Blue and Green Cart, on the family calendar. Shop closed for holidays, on the family calendar.");
+	// A line that may not be said is not a story lost.
+	const { lines } = await new Writer({ names: () => [], ask: async () => "The keypad code is on the calendar, 4471 or so." }).write({ ...find(lifeOf(l), "today")!, facts: ["The number 4471."] });
+	assert.equal(lines.length, 1);
+});
+
+test("the user's own titles are said as they are, but never a secret", async () => {
+	const write = async (title: string) => (await new Writer({ names: () => [] }).write(find(lifeOf(lives([on(chore("t", title), 29, undefined, "deadline")])), "duty")!)).lines.map((l) => l.text).join(" ");
+	assert.match(await write("Renew the mortgage"), /Renew the mortgage/);
+	assert.doesNotMatch(await write("Change the password to hunter2"), /hunter2/);
+});
+
+test("an account is told of only when it matters", () => {
+	const agents = (more: object) => ({ hosts: [], workers: [], accounts: [{ harness: "claude", accounts: [{ account: "claude1", label: "home", spends: "anthropic 1", usable: true, weekly: 60, hours: 60, five: 80, fiveHours: 3, ...more }] }, { harness: "pi", accounts: [{ account: "pi1", spends: "anthropic 1", usable: true, weekly: 1, hours: 60, fiveHours: 3 }] }] }) as unknown as Agents;
+	const cards = (more: object) => lifeOf(lives([], { agents: agents(more) })).filter((c) => c.key.startsWith("life:quota"));
+	assert.deepEqual(cards({}), [], "and one account is one, whoever spends it");
+	assert.equal(said(cards({ weekly: 8 })[0]), "The home Claude account has eight percent left of its week. It fills up again in about three days. At this rate it runs dry in about nine hours.");
+	assert.match(said(cards({ weekly: 30, hours: 120 })[0])!, /30 percent left.*runs dry in about 21 hours/);
+	assert.deepEqual(cards({ weekly: 30, hours: 20 }), [], "it will last");
+	assert.deepEqual(cards({ weekly: 80, hours: 160 }), [], "too early to say");
+	assert.match(said(cards({ five: 5, fiveHours: 3 })[0])!, /five percent left of its five hours/);
+	assert.deepEqual(cards({ five: 5, fiveHours: 0.5 }), [], "soon over");
+	assert.match(said(cards({ weekly: 0 })[0])!, /has nothing left/);
+	assert.deepEqual(cards({ weekly: 3, stale: true }), []);
+	const desk = new Desk([], true), low = lifeOf(lives([], { agents: agents({ weekly: 8 }) }));
+	desk.scan([], NOW, low); desk.tell(desk.take()!, NOW);
+	desk.scan([], NOW + HOUR, low); assert.equal(desk.take(), undefined, "not every hour");
+	desk.scan([], NOW + 25 * HOUR, low); assert.ok(desk.take(), "but the next day");
+	assert.ok(cards({ weekly: 30, hours: 120 })[0]!.key !== cards({ weekly: 9, hours: 120 })[0]!.key, "nearly gone is news again");
+});
+
+test("the work comes first, with a human story between, and they fill the quiet after it", () => {
+	const jobs = ["a", "b", "c"].map((key) => ({ key, state: "WORK", title: `Mend the ${key} hinge`, boxes: [] }) as Job);
+	const l = lives([on(task("bins", "Blue bin"), 30), on(task("swim", "Swimming gala"), 32)], { waiting: [waits()] }), desk = new Desk([], true);
+	desk.scan(jobs, NOW, lifeOf(l));
+	const kinds = (cards: Card[]) => cards.map((c) => (c.own ? "life" : c.kind));
+	const deck = desk.deck(NOW);
+	assert.deepEqual(kinds(deck).slice(0, 6), ["visit", "life", "aside", "visit", "life", "aside"]);
+	assert.equal(kinds(deck).filter((k) => k === "life").length, 3);
+	for (const card of deck.filter((c) => c.own)) desk.tell(card, NOW);
+	assert.equal(desk.deck(NOW).filter((c) => c.own).length, 0, "each is told once");
+	assert.deepEqual(desk.deck(NOW + 5 * HOUR).filter((c) => c.own).map((c) => c.key.split(":")[1]), ["tomorrow"], "but for the day, which comes round again");
+});
+
+test("what presses comes as news after the opening, once, and goes when it no longer holds", () => {
+	const swim = on(task("swim", "Swimming lesson"), 29, at(29, 16, 50)), l = lives([swim]), desk = new Desk();
+	desk.scan([], NOW, lifeOf(l), nextUp(l));
+	const opening = desk.take()!;
+	assert.equal(opening.kind, "opening"); assert.match(said(opening)!, /Next on your calendar/);
+	const soon = desk.take()!;
+	assert.match(soon.key, /^life:soon/); desk.tell(soon, NOW);
+	desk.scan([], NOW + MINUTE, lifeOf({ ...l, now: NOW + MINUTE }));
+	assert.equal(desk.take(), undefined);
+	const fresh = { ...l, waiting: [waits({ timestamp: new Date(NOW - MINUTE).toISOString() })] };
+	desk.scan([], NOW, lifeOf(fresh)); desk.scan([], NOW, lifeOf(l));
+	assert.equal(desk.take(), undefined, "it was answered first");
+});
+
+test("asked for more, she has more", () => {
+	const l = lives([on(chore("a", "Ring the school"), 29), ...[1, 2, 3, 4, 5, 6].map((n) => on(task(`d${n}`, `Thing number ${"abcdef"[n - 1]}`), 32))], { waiting: [waits({ unanswered: 3 }), waits({ sender: "Alex", conversation: "Alex" })], overdue: [{ t: chore("o", "Fix the tap"), date: "2026-12-20" }, { t: chore("p", "Clear the gutter"), date: "2026-12-10" }] });
+	const cards = lifeOf(l), more = (start: string) => lifeMore(find(cards, start)!.key, l);
+	assert.match(more("msg").facts!.join(" "), /Three messages from them have had no answer\. Also waiting: Alex, on Slack\.$/);
+	assert.match(more("msg").message!, /greenhouse/);
+	assert.equal(more("week").facts!.length, 6);
+	assert.match(said(find(cards, "late"))!, /Two things on your lists are past their day\. Fix the tap, which was for nine days ago\./);
+	assert.match(more("late").facts!.join(" "), /Clear the gutter/);
+	assert.deepEqual(lifeMore("life:msg:0123456789abcdef", l).facts, []);
+});
+
+test("on the programme: a message is told once, with more to tell, and Recall failing or slow holds nothing up", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const l = lives([on(task("bins", "Blue bin"), 30)]), until = async (what: () => boolean) => { for (let i = 0; i < 400 && !what(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(what()); };
+	let clock = NOW, asked = 0, list: Waiting[] | undefined, look = () => {};
+	const warned: string[] = [];
+	const radio = createRadio({
+		file: `${tmp.dir}/radio.json`, log: { info() {}, warn: (e: string) => void warned.push(e) }, now: () => clock, random: () => 0, everyMs: 1e6,
+		sources: { agenda: async () => l.agenda, agents: async () => l.agents, page: async () => "", steps: async () => [], sky: () => undefined, names: () => new Map(), watch(changed) { look = changed; return () => {}; }, waiting: async () => { asked++; if (!list) throw new Error("no archive"); return list; } },
+	});
+	let next: RadioItem[] = [], n = 0;
+	const me = radio.session((r) => { if (r.type === "radio") next = r.next ?? next; }, "phone");
+	const send = (action: "on" | "at" | "more" | "off", item?: string) => me.handle({ op: "radio", requestId: `q${++n}`, action, ...(item ? { item } : {}) });
+	const say = () => { const line = next[0]!; send("at", line.id); return line; };
+	assert.equal(asked, 0, "nothing is asked while nobody listens");
+	send("on");
+	await until(() => next.length > 0 && warned.includes("radio_waiting_failed"));
+	assert.equal(say().radio.kind, "opening", "it goes on without");
+	const heard: RadioItem[] = [];
+	const hear = async (what: (i: RadioItem) => boolean) => { for (let i = 0; i < 40; i++) { await until(() => next.length > 0); heard.push(say()); if (what(heard.at(-1)!)) return heard.at(-1)!; } throw new Error("never came"); };
+	list = [waits({ timestamp: new Date(NOW + 5 * MINUTE).toISOString() })];
+	clock += 6 * MINUTE; look();
+	await until(() => next.some((i) => i.text.startsWith("Priya")) || asked > 1);
+	const line = await hear((i) => i.text.startsWith("Priya"));
+	assert.equal(asked, 2, "and not again at every look");
+	assert.deepEqual([line.radio.kind, line.radio.title], ["aside", "Priya, on Slack"]);
+	assert.doesNotMatch(JSON.stringify(line), /glass|quote/, "nor do its words reach a screen");
+	send("more", line.id);
+	const more = await hear((i) => i.radio.kind === "more" && !i.radio.ack);
+	assert.match(more.text, /Priya is waiting to hear from you/);
+	look(); await new Promise((r) => setTimeout(r, 30));
+	assert.equal(heard.filter((i) => i.radio.kind === "aside" && i.text.startsWith("Priya")).length, 1);
+	send("off");
+});

@@ -9,7 +9,9 @@ import { defineExtension, type Extension, section } from "@earendil-works/pi-dur
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Reply, Request } from "./protocol.ts";
 import { boxesOf, type Card, type CardKind, cap, deeper, Desk, doing, further, type Job, jobOf, onAir } from "./radio-desk.ts";
+import { type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
+import type { Waiting } from "./recall.ts";
 import type { Logger } from "./runtime.ts";
 import type { Sky } from "./situation.ts";
 import type { Step } from "./thread.ts";
@@ -48,6 +50,8 @@ const KEPT = 300, SHOWN = 120, NOTED = 14;
 const LOST_MS = 10 * 60_000;
 /** After a pause this long what was written before it is stale: the hour, who is doing what, and what has just come in. */
 const STALE_MS = 5 * 60_000;
+/** How often it is asked who waits to hear from the user: Recall gathers messages every quarter of an hour. */
+const WAITS_MS = 5 * 60_000;
 /** June's own conversation is told anew what was on when the user writes to her, and at most this often otherwise. */
 const NOTE_MS = 30 * 60_000;
 /** Stories written ahead of the one being said. */
@@ -77,6 +81,8 @@ export type RadioSources = {
 	/** What a session has been doing. */
 	steps(worker: Worker): Promise<readonly Step[]>;
 	sky(): Sky | undefined;
+	/** Who waits to hear from the user, which takes a moment to find out; not there without Recall. */
+	waiting?(): Promise<readonly Waiting[]>;
 	/** The clankers by folder. */
 	names(): ReadonlyMap<string, string>;
 };
@@ -132,7 +138,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	const item = (said: Said, about: RadioAbout): RadioItem => {
 		const id = `r${++last}`, { clanker } = about;
 		if (said.who === "clanker") return { kind: "worker", id, text: said.text, harness: about.harness ?? "", ...(clanker ? { clanker } : {}), title: about.title, signal: about.state === "ASK" ? "LOOK" : (about.state ?? ""), radio: about };
-		const faces = FACES[about.kind];
+		const faces = about.look?.startsWith("life:") ? FACES.visit : FACES[about.kind];
 		return { kind: "assistant", id, text: said.text, streaming: false, answers: "", expression: faces[Math.floor(random() * faces.length)]!, radio: about };
 	};
 	function storyOf(card: Card, lines: Said[]): RadioItem[] {
@@ -161,14 +167,26 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		}
 		return out;
 	}
+	/** Who was waiting when that was last asked, and since when the programme is on. */
+	let waits: { at: number; since: number; list: readonly Waiting[]; asking?: true } = { at: 0, since: 0, list: [] };
+	/** Asks again now and then, and holds nothing up. */
+	function mail() {
+		if (!sources.waiting || waits.asking || now() - waits.at < WAITS_MS) return;
+		waits.asking = true;
+		sources.waiting().then((list) => { waits.list = list; }, (error) => log.warn("radio_waiting_failed", { error: (error as Error).message.slice(0, 200) }))
+			.finally(() => { delete waits.asking; waits.at = now(); if (on && !paused) void stir(); });
+	}
 	type Around = { agenda: Agenda; agents: Agents; jobs: Job[] };
+	const lives = (around: Around): Lives => ({ ...around, waiting: waits.list, since: waits.since, now: now() });
 	let scans: Promise<unknown> = Promise.resolve();
 	/** One at a time, or an older look could undo a newer. */
 	const scan = () => (scans = scans.then(look, look)) as Promise<Around>;
 	async function look(): Promise<Around> {
 		const agenda = await sources.agenda(), seen = await jobs(agenda);
-		desk.scan(seen, now());
-		return { agenda, agents: await sources.agents(), jobs: seen };
+		const around = { agenda, agents: await sources.agents(), jobs: seen }, life = lives(around);
+		desk.scan(seen, now(), lifeOf(life), nextUp(life));
+		mail();
+		return around;
 	}
 	/** CARD with what can only be read when its turn comes. */
 	async function closer(card: Card, around: Around): Promise<Card> {
@@ -266,6 +284,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 				const seen = job.state === "WORK" ? job : { ...job, boxes: boxesOf(text) }, done = seen.boxes.filter((b) => b.done).length;
 				card = { ...card, title: job.title, task: job.key, state: job.state, ...(job.who ? { who: job.who } : {}), ...(report ? { report } : {}), ...deeper(seen, told, does, now()) };
 				shown = { ...shown, state: job.state, ...(seen.boxes.length > 0 ? { done, steps: seen.boxes.length } : {}) };
+			} else if (key.startsWith("life:")) { if (!told.has("")) card = { ...card, ...lifeMore(key, lives(around)) }; told.add("");
 			} else if (task === undefined && !told.has("")) { const sky = sources.sky(); card.facts = further(key, { ...around, now: now(), ...(sky ? { sky } : {}) }); told.add(""); }
 			if (card.facts.length > 0) lines = await writer.deepen(card, heard.map((i) => i.text), mine.stop.signal);
 			if (digging === mine && lines.length > 0) { owed = { story: mine.story, key, told }; if (task !== undefined) desk.dwelt(task, now()); }
@@ -391,6 +410,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		on = true;
 		if (!again) {
 			desk = new Desk(desk.told, back);
+			waits = { at: 0, since: now(), list: [] };
 			signed = false;
 			unwatch = sources.watch(() => void stir());
 			// Visits come round again with time, and a host's load has no change to tell of.

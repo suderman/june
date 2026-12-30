@@ -27,6 +27,12 @@ export type Card = {
 	state?: string;
 	done?: number;
 	steps?: number;
+	/** From the listener's own life (radio-life.ts), KEY beginning "life:"; what somebody wrote to them, for the writer alone. */
+	own?: true;
+	message?: string;
+	/** How pressing it is, if not by its kind, and how long until it may be told again. */
+	weight?: number;
+	every?: number;
 	at: number;
 };
 /** One line of a task's checklist. */
@@ -34,8 +40,8 @@ export type Box = { done: boolean; words: string };
 /** A task as the radio sees it. */
 export type Job = { key: string; state: string; title: string; clanker?: string; who?: string; /** What it runs in, for its art and voice. */ harness?: string; report?: { text: string; at: number }; boxes: Box[]; /** Its checklist could not be read yet. */ unread?: true; /** When its question was asked. */ asked?: string };
 
-const URGENCY: Partial<Record<CardKind, number>> = { question: 3, finish: 2, start: 1, tick: 1, opening: 1 };
-export const urgency = (card: Card) => URGENCY[card.kind] ?? 0;
+const URGENCY: Partial<Record<CardKind, number>> = { question: 3, finish: 2, start: 1, tick: 1, opening: 3 };
+export const urgency = (card: Card) => card.weight ?? URGENCY[card.kind] ?? 0;
 
 const WORDS = "no one two three four five six seven eight nine ten eleven twelve".split(" ");
 export const cap = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1);
@@ -57,16 +63,20 @@ export function ago(when: number, now: number): string {
 }
 /** The time in words with the part of the day it is in: a writer told only "quarter to eleven" says good morning at night. */
 export function oclock(now: number): string {
-	const hour = new Date(now + 2.5 * MINUTE).getHours();
-	return `${dial(now)} ${hour === 0 || hour >= 21 ? "at night" : hour < 5 ? "in the dead of night" : hour < 12 ? "in the morning" : hour < 18 ? "in the afternoon" : "in the evening"}`;
+	return `about ${clock(now)}`;
+}
+/** The same of a time that is set. */
+export function clock(at: number): string {
+	const hour = new Date(at + 2.5 * MINUTE).getHours();
+	return `${dial(at)} ${hour === 0 || hour >= 21 ? "at night" : hour < 5 ? "in the dead of night" : hour < 12 ? "in the morning" : hour < 18 ? "in the afternoon" : "in the evening"}`;
 }
 function dial(now: number): string {
 	const at = new Date(now), names = [...WORDS.slice(1), "one"];
 	const hour = names[(at.getHours() + 11) % 12]!, after = names[at.getHours() % 12]!;
 	const near = Math.round(at.getMinutes() / 5) * 5;
-	if (near % 60 === 0) return `about ${near === 0 ? hour : after} o'clock`;
-	if (near === 15 || near === 30) return `about ${near === 15 ? "quarter" : "half"} past ${hour}`;
-	return near === 45 ? `about quarter to ${after}` : near < 30 ? `about ${near} past ${hour}` : `about ${60 - near} to ${after}`;
+	if (near % 60 === 0) return `${near === 0 ? hour : after} o'clock`;
+	if (near === 15 || near === 30) return `${near === 15 ? "quarter" : "half"} past ${hour}`;
+	return near === 45 ? `quarter to ${after}` : near < 30 ? `${count(near)} past ${hour}` : `${count(60 - near)} to ${after}`;
 }
 
 /** Projects about the household's own affairs, wherever they are kept. */
@@ -210,16 +220,6 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a:
 		},
 		more: ({ jobs }) => jobs.filter((j) => j.state === "AUTO").slice(1, 5).map((j) => `Also waiting: ${j.title}${j.who ? `, for ${j.who}` : ""}.`),
 	},
-	plan: {
-		about: "what is still planned for today",
-		look({ agenda }) {
-			const today = agenda.days.find((d) => d.date === agenda.today)?.entries ?? [];
-			const left = [...new Set(today.filter((e) => e.type === "scheduled" || e.type === "deadline").map((e) => e.task))].map((k) => agenda.tasks[k]).filter((t): t is Task => t !== undefined && t.state === "TODO" && open(t));
-			// What nobody but the user has had is counted, and not named.
-			const named = left.find(onAir);
-			return left.length === 0 ? [] : [`${cap(count(left.length, "thing is", "things are"))} on the plan for today.`, ...(named ? [`One of them: ${named.title}.`] : [])];
-		},
-	},
 	tally: {
 		about: "the time, and how many jobs reported in today",
 		look({ jobs, now }) {
@@ -240,17 +240,19 @@ export class Desk {
 	readonly news = new Map<string, Card>();
 	readonly told: Map<string, number>;
 	#quiet = 0;
+	#life: readonly Card[] = [];
 	/** Whether the programme has had its opening, as one that goes on after a break. */
 	#opened: boolean;
 	constructor(told: Iterable<[string, number]> = [], opened = false) { this.told = new Map(told); this.#opened = opened; }
 
-	scan(jobs: readonly Job[], now: number): void {
+	/** JOBS as they are, and the human stories there are: LIFE, with what is NEXT for the listener. */
+	scan(jobs: readonly Job[], now: number, life: readonly Card[] = [], coming?: string): void {
 		const next = new Map(jobs.map((j) => [j.key, j]));
 		if (this.jobs === undefined) {
 			const busy = jobs.filter((j) => j.state === "WORK");
 			if (!this.#opened) this.news.set("opening", {
 				key: "opening", kind: "opening", title: "", at: now,
-				facts: [`It is ${oclock(now)}.`, cap(`${count(busy.length, "job")} on the go.`), ...busy.slice(0, 2).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}.`)],
+				facts: [`It is ${oclock(now)}.`, cap(`${count(busy.length, "job")} on the go.`), ...busy.slice(0, 2).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}.`), ...(coming ? [coming] : [])],
 			});
 		} else {
 			for (const key of this.jobs.keys()) if (!next.has(key)) this.news.delete(key);
@@ -262,6 +264,10 @@ export class Desk {
 			}
 		}
 		this.jobs = next;
+		// A human story is news while it holds: the minutes run on, and a message gets its answer.
+		for (const key of this.news.keys()) if (key.startsWith("life:")) this.news.delete(key);
+		for (const c of life) if (c.weight !== undefined && this.#due(c, now)) this.news.set(c.key, c);
+		this.#life = life.filter((c) => c.weight === undefined);
 	}
 	/** The most pressing news, taken off the pile: a question, or anything but. */
 	take(question = false): Card | undefined {
@@ -272,19 +278,21 @@ export class Desk {
 		return news;
 	}
 	#fresh(key: string, now: number, ms: number) { return now - (this.told.get(key) ?? 0) > ms; }
-	/** What to talk about while nothing is happening, best first: a visit, two stories, a look around, and again. */
+	#due(card: Card, now: number) { return card.every === undefined ? !this.told.has(card.key) : this.#fresh(card.key, now, card.every); }
+	/** What to talk about while nothing is happening, best first: a visit, two stories, one of the listener's own life, a look around, and again. */
 	deck(now: number): Card[] {
 		const jobs = [...(this.jobs?.values() ?? [])], seen = new Set<string>();
 		const visits = jobs.filter((j) => j.state === "WORK" && this.#fresh(`visit:${j.key}`, now, 8 * MINUTE)).map((j) => visit(j, now));
 		const recaps = jobs.filter((j) => ["LOOK", "ASK", "DONE"].includes(j.state) && j.report && now - j.report.at < 2 * DAY).map((j) => finish(j, "recap", now))
 			.sort((a, b) => b.at - a.at).filter((c) => !this.told.has(c.key) && !seen.has(c.report!) && seen.add(c.report!));
 		const asides = Object.entries(LOOKS).filter(([key]) => this.#fresh(key, now, 45 * MINUTE)).map(([key, { about }]): Card => ({ key, kind: "aside", title: about, facts: [], at: now }));
+		const life = this.#life.filter((c) => this.#due(c, now));
 		const out: Card[] = [];
-		while (visits.length + recaps.length + asides.length > 0) out.push(...visits.splice(0, 1), ...recaps.splice(0, 2), ...asides.splice(0, 1));
+		while (visits.length + recaps.length + life.length + asides.length > 0) out.push(...visits.splice(0, 1), ...recaps.splice(0, 2), ...life.splice(0, 1), ...asides.splice(0, 1));
 		return out;
 	}
 	look(aside: Card, around: Around): Card {
-		return aside.kind === "aside" ? { ...aside, title: "", facts: LOOKS[aside.key]?.look(around) ?? [] } : aside;
+		return aside.kind === "aside" && !aside.own ? { ...aside, title: "", facts: LOOKS[aside.key]?.look(around) ?? [] } : aside;
 	}
 	tell(told: Card, now: number): void {
 		this.told.set(told.key, now);
@@ -300,6 +308,6 @@ export class Desk {
 	untell(key: string): void { this.told.delete(key); }
 	/** CARD was let go before it was heard. A question is news again until it is answered; the rest comes round by itself. */
 	again(card: Card): void { if (card.kind === "question" && card.task !== undefined && this.jobs?.get(card.task)?.state === "ASK") this.news.set(card.task, card); }
-	/** How long to rest after a story, in ms: brisk after news, longer as a lull goes on. */
-	gap(): number { return [1500, 2500, 4000, 6000, 8000, 10_000][Math.min(this.#quiet, 5)]!; }
+	/** How long to rest after a story, in ms: brisk after news, a breath longer as a lull goes on. More than this sounds like dead air (Jon, 2026-12-29). */
+	gap(): number { return [1200, 1600, 2000, 2500, 3000][Math.min(this.#quiet, 4)]!; }
 }
