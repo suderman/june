@@ -1754,6 +1754,9 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.deepEqual(dispatchNormalKey({ text: "q" }, { ...win, leader: true }), { action: "toggleQuiet" });
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, { ...win, leader: true }), { action: "toggleLook" });
 	assert.deepEqual(dispatchNormalKey({ text: "d" }, { ...win, leader: true }), { action: "cycleScheme" });
+	assert.deepEqual(dispatchNormalKey({ text: "w" }, { ...win, leader: true }), { action: "swapRadio" });
+	// Every key the strip along the bottom names does something.
+	for (const { key } of LEADER_HINTS) assert.notEqual(dispatchNormalKey({ text: key }, { ...win, leader: true }).action, "cancelLeader", key);
 	assert.deepEqual(dispatchNormalKey({ text: "?" }, { ...win, helpOpen: true }), { action: "closeHelp" });
 	assert.deepEqual(dispatchNormalKey({ text: "l" }, { ...win, previewOpen: true }), { action: "previewNext" });
 	assert.deepEqual(dispatchNormalKey({ text: "n" }, { ...win, previewOpen: true }), { action: "previewPage", delta: 1 });

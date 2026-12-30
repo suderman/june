@@ -260,7 +260,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		let rootId: unknown;
 		const recall = config.recall.enabled ? createRecall({ config: config.recall, log, state: paths.state, ...(options.recallRun ? { run: options.recallRun } : {}) }) : undefined;
 		const mail = config.mail.enabled ? createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) : undefined;
-		const missed = createCatchUp({ ...(recall ? { root: config.recall.root } : {}), ...(mail ? { mail: mail.since } : {}), warn: (error) => log.warn("catch_up_failed", { error: error.name }) });
+		const missed = createCatchUp({ ...(recall ? { root: config.recall.root } : {}), ...(mail ? { mail: (from, to) => mail.since(from, to), read: (from, to) => mail.since(from, to, "tag:inbox and not tag:unread") } : {}), warn: (error) => log.warn("catch_up_failed", { error: error.name }) });
 		const photos = immichFrom({ ...(options.env ?? process.env), ...options.secrets });
 		const throwbacks = createThrowbacks({ journal: join(config.org.root, "journal"), ...(photos ? { immich: photos } : {}), warn: (error) => log.warn("throwbacks_failed", { error: error.name }) });
 		const radioModels = { producer: config.model.chat, presenter: config.model.patter, reader: config.model.chat };

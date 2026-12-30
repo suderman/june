@@ -570,6 +570,7 @@ export const LEADER_HINTS = [
 	{ key: "l", label: "live June" },
 	{ key: "a", label: "attach file (a task sheet's reply, else June)" },
 	{ key: "r", label: "refresh" },
+	{ key: "w", label: "Workshop Radio / June, live" },
 	{ key: "t", label: "terminal" },
 	{ key: "e", label: "editor" },
 	{ key: "?", label: "cheatsheet" },
@@ -790,6 +791,7 @@ export function dispatchNormalKey(ev, ctx) {
 		if (text === "l") return { action: "toggleLive" };
 		if (text === "a") return { action: "attach" };
 		if (text === "r") return { action: "refresh" };
+		if (text === "w") return { action: "swapRadio" };
 		if (text === "t") return { action: "openApp", app: "terminal" };
 		if (text === "e") return { action: "openApp", app: "editor" };
 		if (text === "?") return { action: "openHelp" };

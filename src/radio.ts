@@ -12,7 +12,7 @@ import type { Reply, Request } from "./protocol.ts";
 import type { Missed } from "./catchup.ts";
 import type { Then } from "./throwback.ts";
 import { boxesOf, type Card, type Bump, bumpOf, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, ago, urgency, welcome } from "./radio-desk.ts";
-import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
+import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp, reminders } from "./radio-life.ts";
 import { approval, reportsOf } from "./radio-notes.ts";
 import type { Rules } from "./radio-rules.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
@@ -68,6 +68,8 @@ const GIVEN_UP_MS = 10 * 60_000, PLACE_MS = 12 * 60 * 60_000;
 const WAITS_MS = 5 * 60_000;
 /** How often chats and mail are looked through for what they have missed. */
 const MISSED_MS = 10 * 60_000;
+/** How often it is asked what of the last days is worth a reminder, when anything was said since. */
+const REMIND_MS = 2 * 60 * 60_000;
 /** She says that all has been told no more often than this: after that only the picture does. */
 const SIGNS_MS = 45 * 60_000;
 /** June's own conversation is told anew what was on when the user writes to her, and at most this often otherwise. */
@@ -225,7 +227,23 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	}
 	/** What went on in chats and mail without them, as that was last looked through. */
 	const missed: { at: number; got?: Missed; asking?: true } = { at: 0 }, years: { at: number; day?: string; then?: readonly Then[]; asking?: true } = { at: 0 };
+	const picks: { at: number; of: string; ids: ReadonlySet<string>; asking?: true } = { at: 0, of: "", ids: new Set() };
+	/** What was said lately is gone through for what to remind them of. */
+	async function remind() {
+		if (picks.asking || !writer.picks || now() - picks.at < REMIND_MS || !missed.got?.notes?.length) return;
+		const notes = reminders(lives({ agenda: { tasks: {}, days: [], overdue: [] } as unknown as Agenda, agents: {} as Agents, jobs: [] })), of = digest(JSON.stringify(notes));
+		if (of === picks.of || !notes.some((n) => n.id !== undefined)) return;
+		picks.asking = true;
+		try {
+			const ids = await writer.remind(notes, now());
+			// Where no answer came it is asked again before long.
+			Object.assign(picks, ids ? { at: now(), of, ids: new Set(ids) } : { at: now() - REMIND_MS + MISSED_MS });
+			log.info("radio_reminders", { from: notes.length, picked: ids?.length ?? -1 });
+		} finally { delete picks.asking; }
+		if (on && !paused) void stir();
+	}
 	function catchUp() {
+		void remind().catch((error) => log.warn("radio_remind_failed", { error: (error as Error).name }));
 		const failed = (error: unknown) => { log.warn("radio_missed_failed", { error: (error as Error).name }); return undefined; }, moved = () => { if (on && !paused) void stir(); };
 		if (sources.missed && !missed.asking && now() - missed.at >= MISSED_MS) {
 			missed.asking = true;
@@ -242,7 +260,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	const outside = (around: Around) => { const sky = sources.sky(), ahead = sources.ahead?.(); return { ...around, now: now(), ...(sky ? { sky } : {}), ...(ahead ? { ahead } : {}) }; };
 	type Around = { agenda: Agenda; agents: Agents; jobs: Job[] };
 	const lives = (around: Around): Lives => ({ ...around, // By then they may have had their answer.
-		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), told: desk.told, ...(missed.got && now() - missed.at < 3 * MISSED_MS ? { missed: missed.got } : {}), ...(years.then && years.day === new Date(now()).toDateString() ? { then: years.then } : {}), ...(rules ? { rules: rules() } : {}) });
+		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), told: desk.told, ...(missed.got && now() - missed.at < 3 * MISSED_MS ? { missed: missed.got, picked: picks.ids } : {}), ...(years.then && years.day === new Date(now()).toDateString() ? { then: years.then } : {}), ...(rules ? { rules: rules() } : {}) });
 	let scans: Promise<unknown> = Promise.resolve();
 	/** One at a time, or an older look could undo a newer. */
 	const scan = () => (scans = scans.then(look, look)) as Promise<Around>;

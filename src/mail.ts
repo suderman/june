@@ -81,15 +81,15 @@ export function createMail(options: { config: Config["mail"]; log: Logger; run?:
 	let mine: string[] | undefined;
 	let root: string | undefined;
 
-	/** Inbox mail that arrived in [from, to), sorted; the user's own messages left out. */
-	const since = async (from: Date, to: Date): Promise<Sorted> => {
+	/** Inbox mail that arrived in [from, to), sorted; the user's own messages left out. QUERY: other mail than what is configured. */
+	const since = async (from: Date, to: Date, query = config.query): Promise<Sorted> => {
 		if (mine === undefined) {
 			const get = async (key: string) => (await notmuch("config", "get", key).catch(() => "")).split(/[;\n]/).map((a) => a.trim().toLowerCase()).filter(Boolean);
 			mine = [...(await get("user.primary_email")), ...(await get("user.other_email"))];
 			root = (await notmuch("config", "get", "database.mail_root").catch(() => "")).trim() || undefined;
 		}
 		const range = `date:@${Math.floor(from.getTime() / 1000)}..@${Math.floor(to.getTime() / 1000) - 1}`;
-		const ids = JSON.parse((await notmuch("search", "--format=json", "--output=messages", `(${config.query}) and ${range}`)) || "[]") as string[];
+		const ids = JSON.parse((await notmuch("search", "--format=json", "--output=messages", `(${query}) and ${range}`)) || "[]") as string[];
 		const sorted: Sorted = { people: [], automated: [], bulk: 0 };
 		// Read fresh each check: the rolodex and address book change as June keeps them.
 		const [known, book] = ids.length > 0 ? [rolodex(options.people), await contacts(run)] : [new Map(), new Map()];

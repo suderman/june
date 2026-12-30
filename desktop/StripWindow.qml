@@ -340,6 +340,7 @@ FloatingWindow {
       if (!(windowTasks.hasKeys && windowTasks.current.page.attachFiles())) windowPicker.open();
       return;
     }
+    if (res.action === "swapRadio") win.focusColumn = "chat";
     win.shell.runLeaderCommand(res.action, res.app ?? "");
   }
 

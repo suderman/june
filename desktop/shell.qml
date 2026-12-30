@@ -115,6 +115,7 @@ ShellRoot {
     else if (action === "cycleScheme") scheme = Desktop.SCHEMES[(Desktop.SCHEMES.indexOf(scheme) + 1) % Desktop.SCHEMES.length];
     else if (action === "toggleLive") liveEnabled = !liveEnabled;
     else if (action === "refresh") refresh();
+    else if (action === "swapRadio") swapRadio();
     else if (action === "openApp" && arg === "terminal" && embeddedTerminal) openTerminal(true);
     else if (action === "openApp" && arg === "editor" && editorReady()) openEditor(true);
     else if (action === "openApp" && arg) openApp(arg);
@@ -1090,7 +1091,11 @@ ShellRoot {
     focusJuneWindow();
   }
   /** June's window with her living comic up, for the radio. */
-  function showRadio() { toWindow(); windowTerminalOpen = false; windowEditorOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
+  function showRadio() { toWindow(); toStage(); }
+  /** Whatever page her window is on, today's living comic. */
+  function toStage() { windowTerminalOpen = false; windowEditorOpen = false; pageOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
+  /** The two channels swapped, as a long press on the living comic's corner does; from another page her window goes to the radio. The keys stay where they are. */
+  function swapRadio() { if (airing && stageInWindow) workshop.off(); else { toStage(); workshop.watch(); } }
   /** A picture, file or piece of code from her small window wants more room than she has there. */
   function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
   // Another window was clicked: she lets go of the keyboard first, since going at once would hand it to the window used before.
