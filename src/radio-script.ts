@@ -110,6 +110,8 @@ function early(text: string, ahead: readonly string[], known: string): boolean {
 	return text.toLowerCase().split(/[.!?;:]\s+|,|\b(?:and|but|so|then|because|while|before)\b/).some((part) => gist(part).some((w) => words.has(w))
 		&& (BEEN.test(part.replace(/\bto \w+/g, "to")) && !TO_COME.test(part) || /\balready\b/.test(part) && !DENIED.test(part)));
 }
+/** Words for a part of the day, those of one part together. */
+const PARTS = [/\bmornings?\b/, /\b(afternoons?|arvo)\b/, /\b(evenings?|nights?|tonight)\b/];
 const DENIED = /\b(no|not|nothing|never|none|nobody|without|cannot)\b|n't\b/;
 /** Why June may not say TEXT about CARD, or "" if she may. NAMES are every clanker's. */
 export function unsupported(text: string, card: Card, names: readonly string[], most = 340): string {
@@ -136,6 +138,7 @@ export function unsupported(text: string, card: Card, names: readonly string[], 
 	}
 	if (card.ahead?.length && early(text, card.ahead, [card.title, card.who ?? "", ...card.facts, ...(card.did ?? []), card.report ?? ""].join(" "))) return "claim ahead";
 	if (card.ahead?.length && NOTHING.test(text.toLowerCase())) return "claim nothing left";
+	if (PARTS.some((part) => part.test(text.toLowerCase()) && !part.test(lower))) return "time of day";
 	const over = OVER.exec(text.toLowerCase())?.[0];
 	if (over && !told.includes(over) && !(settled && over.endsWith("done"))) return "claim over";
 	// A capital within a sentence is a name, of someone or something the card does not know of.

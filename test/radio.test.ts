@@ -27,11 +27,32 @@ const cardOf = (more: Partial<Card> = {}): Card => ({ key: "k", kind: "recap", t
 test("times and counts are words, whatever the hour", () => {
 	assert.equal(ago(NOW - 21 * MINUTE, NOW), "about 20 minutes ago");
 	assert.equal(ago(NOW - 26 * 60 * MINUTE, NOW), "yesterday afternoon");
-	assert.equal(oclock(NOW), "about two o'clock");
-	assert.equal(oclock(new Date(2026, 11, 29, 23, 58).getTime()), "about twelve o'clock");
-	assert.equal(oclock(new Date(2026, 11, 29, 0, 45).getTime()), "about quarter to one");
+	const at = (hour: number, minute: number) => oclock(new Date(2026, 11, 29, hour, minute).getTime());
+	assert.equal(oclock(NOW), "about two o'clock in the afternoon");
+	assert.equal(at(23, 58), "about twelve o'clock at night");
+	assert.equal(at(0, 45), "about quarter to one at night");
+	assert.equal(at(2, 45), "about quarter to three in the dead of night");
+	assert.equal(at(4, 58), "about five o'clock in the morning");
+	assert.equal(at(10, 45), "about quarter to eleven in the morning");
+	assert.equal(at(11, 58), "about twelve o'clock in the afternoon");
+	assert.equal(at(18, 0), "about six o'clock in the evening");
+	assert.equal(at(22, 45), "about quarter to eleven at night");
 	assert.equal(count(1, "job is", "jobs are"), "one job is");
 	assert.equal(count(40, "gig"), "40 gigs");
+});
+
+test("June does not greet the wrong part of the day", async () => {
+	const opening = (hour: number): Card => { const now = new Date(2026, 11, 29, hour, 45).getTime(); return { key: "opening", kind: "opening", title: "", at: now, facts: [`It is ${oclock(now)}.`, "Five jobs on the go."] }; };
+	const why = (text: string, hour: number) => unsupported(text, opening(hour), []);
+	assert.equal(why("Morning, you. It's about quarter to eleven, with five jobs on the go.", 22), "time of day");
+	assert.equal(why("Morning, you. It's about quarter to eleven, with five jobs on the go.", 10), "");
+	for (const line of ["Evening, you. Five jobs on the go.", "Five jobs on the go tonight.", "Quarter to eleven at night, and five jobs on the go."]) assert.equal(why(line, 22), "", line);
+	assert.equal(why("Evening, you. Five jobs on the go.", 14), "time of day");
+	assert.equal(why("Five jobs on the go this arvo.", 14), "");
+	assert.equal(unsupported("Moss had a go at the hinge this morning.", cardOf({ facts: ["The clanker finished yesterday evening."] }), ["Moss"]), "time of day");
+	const { lines } = await new Writer({ names: () => [], ask: async () => "Morning, you. Five jobs on the go." }).write(opening(22));
+	assert.match(lines.map((l) => l.text).join(" "), /quarter to eleven at night/);
+	assert.doesNotMatch(lines.map((l) => l.text).join(" "), /Morning, you/);
 });
 
 test("only work of the projects is on the air", () => {

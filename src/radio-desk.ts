@@ -55,7 +55,12 @@ export function ago(when: number, now: number): string {
 	if (days === 0) return then.getHours() < 5 ? "in the small hours" : `${minutes < 180 ? "earlier this" : "this"} ${part}`;
 	return days === 1 ? `yesterday ${part}` : `${count(days)} days ago`;
 }
+/** The time in words with the part of the day it is in: a writer told only "quarter to eleven" says good morning at night. */
 export function oclock(now: number): string {
+	const hour = new Date(now + 2.5 * MINUTE).getHours();
+	return `${dial(now)} ${hour === 0 || hour >= 21 ? "at night" : hour < 5 ? "in the dead of night" : hour < 12 ? "in the morning" : hour < 18 ? "in the afternoon" : "in the evening"}`;
+}
+function dial(now: number): string {
 	const at = new Date(now), names = [...WORDS.slice(1), "one"];
 	const hour = names[(at.getHours() + 11) % 12]!, after = names[at.getHours() % 12]!;
 	const near = Math.round(at.getMinutes() / 5) * 5;
