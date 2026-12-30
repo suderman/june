@@ -293,7 +293,7 @@ private class Acting {
     private var nextFrame: Frame? = null
     /** The frame she will be in once she is there. */
     val coming get() = nextFrame?.takeIf { mayCut(it) } ?: frame
-    private fun mayCut(to: Frame) = frame == null || to.shot == frame?.shot || to.shot == "anchor" || time >= cutAt + CutEvery
+    private fun mayCut(to: Frame) = frame == null || to.shot == frame?.shot || to.shot == "anchor" || to.shot == "two" || time >= cutAt + CutEvery
     private var cutAt = -100f
     /** The routine she is in, "" for none, and its step. */
     var gag by mutableStateOf("")
@@ -579,7 +579,9 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
     val line = scene.optString("line")
     val playing = scene.optBoolean("play")
     var acted by remember { mutableStateOf("") }
-    val anchored = remember(scene.optString("wants"), still) { JSONObject().put("wants", scene.optString("wants")).put("shot", "anchor").put("quietly", still) }
+    // How she is seen with nothing to act: clear of a clanker beside her.
+    val calm = if (fresh && scene.optJSONObject("crew") != null && (files.length() == 0 || scene.optBoolean("airs"))) "two" else "anchor"
+    val anchored = remember(scene.optString("wants"), still, calm) { JSONObject().put("wants", scene.optString("wants")).put("shot", calm).put("quietly", still) }
     var crewed by remember { mutableStateOf("") }
     val june = scene.optString("who") == "june"
     LaunchedEffect(line, wanted) {
@@ -716,7 +718,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
             acting.sound("poke", true)
             val hits = errand.getJSONArray("actors").getJSONObject(which).optInt("hits")
             pows.add(floatArrayOf(at.x, at.y, acting.time, hits.toFloat())); if (pows.size > 4) pows.removeAt(0)
-            val view = JSONObject().put("faceX", faceX).put("faceY", faceY).put("face", face).put("zoom", near).put("absent", acting.absent)
+            val view = JSONObject().put("faceX", faceX).put("faceY", faceY).put("face", face).put("zoom", near).put("back", place.getDouble("back") * density).put("absent", acting.absent)
             poking.launch { struck(errand, which, t, view, size.width.toFloat(), size.height.toFloat(), at)?.let { hand.thrown = it } }
         }
     }
@@ -756,7 +758,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
             }
         }
         // The floor going on behind her, as near as the camera has the room.
-        StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, hand, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
+        StageFloor(place.getDouble("back").toFloat() * density, floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, hand, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
         val drawing = acting.drawing ?: wanted
         val still = drawing?.let { art[it.url] }
@@ -987,7 +989,7 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
             val sound = crew.optString("sound")
             if (noisy && sound.isNotEmpty()) Text(
                 sound, Modifier.align(Alignment.BottomCenter).graphicsLayer(rotationZ = -5f), maxLines = 1, softWrap = false,
-                style = TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(18f, size * 0.3f).sp, color = Style.color(crew.getJSONObject("look").optString("sound", "#555555")),
+                style = TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = (size * 0.3f).coerceIn(18f, 44f).sp, color = Style.color(crew.getJSONObject("look").optString("sound", "#555555")),
                     shadow = androidx.compose.ui.graphics.Shadow(if (palette.neon) Color(0xFF0E0B18) else Color(0xFFFFFCF5), blurRadius = 4f)),
             )
         }
@@ -995,7 +997,7 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
         val called = crew.optJSONObject("called")
         val drop = called?.let { (it.getDouble("y").toFloat() * unit - tall * body[3]).coerceAtLeast(0f) } ?: 0f
         val put = Modifier.padding(top = (drop + 1).dp).offset(x = ((called?.getDouble("x")?.toFloat() ?: 0f) * unit).dp)
-        val hand = TextStyle(fontFamily = Style.robot, fontSize = if (staged) max(15f, size * 0.16f).sp else 14.sp, color = palette.pageInk)
+        val hand = TextStyle(fontFamily = Style.robot, fontSize = if (staged) (size * 0.16f).coerceIn(15f, 24f).sp else 14.sp, color = palette.pageInk)
         if (staged) Lettered(crew.optString("name"), hand.copy(color = androidx.compose.ui.graphics.lerp(Style.color(crew.optJSONObject("lit")?.optString("light") ?: crew.optString("subtitle")), Color.White, 0.12f)), put)
         else Text(crew.optString("name"), put, style = hand, maxLines = 1)
     }

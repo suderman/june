@@ -12,8 +12,8 @@ Item {
   property var clankers: null
   // Who is on the floor, floor.mjs onFloor.
   property var crew: []
-  // What they are sized by: the picture's height, but no giants in a tall narrow one.
-  readonly property real tall: Math.min(height, width * 1.4)
+  // What they are sized by, from June's own size (stage.mjs layout `back`).
+  required property real tall
   property bool on: false
   // How dark the room is, 0 to 1.
   property real dusk: 0

@@ -98,14 +98,15 @@ private class Errand(val spec: JSONObject) {
 
 /**
  * The clankers of workers truly at work, on errands behind June, as desktop/StageFloor.qml. CREW is who is there and ASK
- * works out the next errand (android/js/living.mjs `floor`). It draws only while one of them is about.
+ * works out the next errand (android/js/living.mjs `floor`). They are sized by BACK, from June's own size (stage.mjs layout). It draws only while one of them is about.
  */
 @Composable
-internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, hand: FloorHand, onCrash: (Boolean) -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
+internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, hand: FloorHand, onCrash: (Boolean) -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
     var errand by remember { mutableStateOf<Errand?>(null) }
     var time by remember { mutableFloatStateOf(0f) }
     var tall by remember { mutableFloatStateOf(0f) }
     var broad by remember { mutableFloatStateOf(0f) }
+    val unit by rememberUpdatedState(back)
     val art = remember(artVersion) { mutableStateMapOf<String, ImageBitmap>() }
     val crash by rememberUpdatedState(onCrash)
     val next by rememberUpdatedState(ask)
@@ -122,7 +123,7 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             var now = Errand(spec)
             for (a in now.actors) for (state in a.art.keys()) a.art.getJSONObject(state).let { d ->
                 val url = d.getString("url")
-                val wide = (a.size * tall / d.getJSONArray("body").getDouble(3)).toInt()
+                val wide = (a.size * unit / d.getJSONArray("body").getDouble(3)).toInt()
                 if (url !in art && wide > 0) avatar.pose(url, IntSize(wide, wide))?.let { art[url] = it }
             }
             time = 0f; hand.thrown = null; errand = now
@@ -143,7 +144,7 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
         hand.now = { errand?.let { it.spec to time } }
         hand.over = { at, reach ->
             errand?.actors?.indexOfLast { a ->
-                val side = max(reach, a.size * minOf(tall, broad * 1.4f) * abs(a.track.value(3, time)) * 1.2f) / 2
+                val side = max(reach, a.size * unit * abs(a.track.value(3, time)) * 1.2f) / 2
                 abs(a.track.value(0, time) * broad - at.x) < side && abs(a.track.value(1, time) * tall - at.y) < side
             } ?: -1
         }
@@ -158,7 +159,7 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             val d = a.art.optJSONObject(shown) ?: continue
             val picture = art[d.getString("url")] ?: continue
             // Further back, it is smaller.
-            val wide = a.size * abs(a.track.value(3, time)) * minOf(size.height, size.width * 1.4f) / d.getJSONArray("body").getDouble(3).toFloat()
+            val wide = a.size * abs(a.track.value(3, time)) * back / d.getJSONArray("body").getDouble(3).toFloat()
             val x = a.track.value(0, time) * size.width
             val y = a.track.value(1, time) * size.height
             withTransform({
@@ -174,14 +175,14 @@ internal fun StageFloor(crew: String, on: Boolean, avatar: Avatar, artVersion: I
             }
             val says = a.sounds.during(time, 1.1f)
             if (says.isNotEmpty()) {
-                val words = measure.measure(says, TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(13f, minOf(size.height, size.width * 1.4f) / density * 0.036f).sp, color = a.ink, shadow = Shadow(Color(0xFF0E0B18), blurRadius = 5f)), softWrap = false, maxLines = 1)
+                val words = measure.measure(says, TextStyle(fontFamily = Style.robot, fontWeight = FontWeight.Bold, fontSize = max(13f, back / density * 0.036f).sp, color = a.ink, shadow = Shadow(Color(0xFF0E0B18), blurRadius = 5f)), softWrap = false, maxLines = 1)
                 withTransform({ translate(x - words.size.width / 2f, y - wide * 0.55f); rotate(-5f, Offset.Zero) }) { drawText(words) }
             }
         }
         for (p in now.props) {
             val seen = p.track.value(3, time)
             if (seen < 0.01f) continue
-            val unit = p.size * minOf(size.height, size.width * 1.4f)
+            val unit = p.size * back
             withTransform({ translate(p.track.value(0, time) * size.width, p.track.value(1, time) * size.height); rotate(p.track.value(2, time) * 180 / PI.toFloat(), Offset.Zero) }) {
                 if (p.kind == "paper") {
                     val sheet = Size(unit * 0.8f, unit)

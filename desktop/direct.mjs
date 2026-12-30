@@ -48,10 +48,10 @@ export function frame(shot, spec, place, w, h, foot, quiet) {
 const HITS = ["surprised", "indignant", "confused"];
 const BIG = ["cheering", "laughing", "exasperated", "delighted", "bashful", "smug", "pout"];
 
-/** The shot a line is said in: BEAT with the expression of its drawing, whoever she answers, and what was SHOWN before it. */
+/** The shot a line is said in: BEAT with the expression of its drawing, whether a clanker is beside her (CREW), for whom she steps aside, and what was SHOWN before it. */
 export function shotOf(beat, spec, crew, before) {
 	if (!beat) return "anchor";
-	if (beat.who === "clanker") return "two";
+	if (crew || beat.who === "clanker") return "two";
 	if (beat.who !== "june") return "anchor";
 	const mood = spec ? spec.expression : "", was = before ? before.expression : "";
 	if (mood === was) return "anchor";
@@ -59,8 +59,8 @@ export function shotOf(beat, spec, crew, before) {
 	if (BIG.indexOf(mood) >= 0) return spec.tall ? "full" : "waist";
 	return "anchor";
 }
-/** Whether a cut to `to` may be made now, `at` seconds after the last one. Going back to the anchor shot is always allowed. */
-export const mayCut = (from, to, at) => from !== to && (to === "anchor" || at >= CUT_EVERY);
+/** Whether a cut to `to` may be made now, `at` seconds after the last one. Going back to the anchor shot is always allowed, and so is making room for a clanker. */
+export const mayCut = (from, to, at) => from !== to && (to === "anchor" || to === "two" || at >= CUT_EVERY);
 
 // ---- At work ----
 const WORK = [

@@ -331,10 +331,10 @@ export function living(art) {
 		},
 		/**
 		 * Errand E, as `floor` or this gave it, once actor WHICH has been poked at (X, Y) of a stage WIDTH by HEIGHT, T seconds in (floor.mjs
-		 * struck). VIEW is how near the camera has her, { faceX, faceY, face, zoom, absent }.
+		 * struck). VIEW is how near the camera has her, { faceX, faceY, face, zoom, back, absent }.
 		 */
 		struck(e, which, t, view, width, height, x, y, roll) {
-			const at = floor.seat(view, width, height, view.absent, x, y), now = floor.struck(e, which, t, at.x, at.y, at.room, roll), short = (one) => Object.assign({}, one, { track: one.track.map((v) => Math.round(v * 1e4) / 1e4) });
+			const at = floor.seat(view, width, height, view.back, view.absent, x, y), now = floor.struck(e, which, t, at.x, at.y, at.room, roll), short = (one) => Object.assign({}, one, { track: one.track.map((v) => Math.round(v * 1e4) / 1e4) });
 			return Object.assign(now, { cues: sounds.ofErrand(now).filter((one) => one[1] > t), actors: now.actors.map(short), props: now.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, short(p))) });
 		},
 		/** Where slide ONE's picture of PW by PH stands on a stage (slides.mjs frame), the ring round its part, and the corner she looks on from. */

@@ -36,7 +36,7 @@ Item {
     id: flyer
     x: crew.reach + crew.offX; y: crew.rotor + crew.offY
     width: crew.size; height: crew.bodyH
-    ClankerLight { under: true; art: crew.art; mirror: crew.turned; time: crew.time; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
+    ClankerLight { under: true; visible: drawn.status === Image.Ready; art: crew.art; mirror: crew.turned; time: crew.time; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
     Image {
       id: drawn
       x: -(crew.turned ? 1 - crew.body[0] - crew.body[2] : crew.body[0]) * crew.unit
@@ -72,7 +72,7 @@ Item {
       text: crew.art ? crew.art.sound : ""
       x: crew.size / 2 - width / 2; y: crew.bodyH - height * 0.62
       rotation: -5
-      font.family: Theme.robot; font.bold: true; font.pixelSize: Math.max(18, crew.size * 0.3)
+      font.family: Theme.robot; font.bold: true; font.pixelSize: Math.max(18, Math.min(44, crew.size * 0.3))
       color: Clankers.clankerLook(crew.beat ? crew.beat.harness : "", Theme.neon).sound
       style: Text.Outline
       styleColor: Theme.neon ? "#0e0b18" : "#fffcf5"
@@ -80,10 +80,11 @@ Item {
   }
   Text {
     id: tag
+    visible: drawn.status === Image.Ready
     x: (crew.width - width) / 2 + crew.place.x * crew.unit + crew.offX
     y: crew.rotor + crew.place.y * crew.unit + (crew.noisy && !crew.place.under ? 8 : 2) + crew.offY
     text: crew.beat ? crew.beat.name ?? "" : ""
-    font.family: Theme.robot; font.pixelSize: crew.staged ? Math.max(17, crew.size * 0.16) : 15
+    font.family: Theme.robot; font.pixelSize: crew.staged ? Math.max(17, Math.min(24, crew.size * 0.16)) : 15
     color: crew.staged && crew.art ? Qt.lighter(crew.art.light, 1.12) : Theme.pageInk
     style: crew.staged ? Text.Outline : Text.Normal
     styleColor: "#0e0b18"

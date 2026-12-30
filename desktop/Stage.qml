@@ -67,6 +67,9 @@ Item {
   property var lead: null
   readonly property var opener: beat === null || beat.who === "june" ? lead : beat
   readonly property var crew: opener !== null && opener.who === "clanker" ? opener : null
+  // How she is seen with nothing to act: clear of a clanker beside her.
+  readonly property string calm: crew !== null && fresh && !showing ? "two" : "anchor"
+  onCalmChanged: if (nextShot === "anchor" || nextShot === "two") { nextShot = calm; if (pending === "") cutTo(calm); }
   readonly property bool crewSpeaks: beat !== null && beat.who === "clanker"
 
   // ---- Acting ----
@@ -174,7 +177,7 @@ Item {
   function quiet() { return said > 0 ? (Date.now() - said) / 1000 : time - idleFrom; }
   onToilingChanged: {
     shifts = -1; shiftAt = 0;
-    if (toiling) stopGag(); else if (full && beat !== null) { nextShot = "anchor"; const to = resting(asked); if (pose !== to || pending !== "") { figure.hold(to); turn(to); } else cutTo("anchor"); }
+    if (toiling) stopGag(); else if (full && beat !== null) { nextShot = calm; const to = resting(asked); if (pose !== to || pending !== "") { figure.hold(to); turn(to); } else cutTo(calm); }
   }
   // What is heard of her (sounds.mjs): `answer` when it comes of something the user did.
   signal sounded(string name, bool answer)
@@ -219,7 +222,7 @@ Item {
     routine(name); direct();
   }
   function pokeClanker(which, atX, atY) {
-    const seat = Floor.seat(view, width, height, absent, atX, atY), hits = floor.strike(which, seat.x, seat.y, seat.room);
+    const seat = Floor.seat(view, width, height, place.back, absent, atX, atY), hits = floor.strike(which, seat.x, seat.y, seat.room);
     if (hits === 0) return;
     sounded("poke", true);
     bursts.itemAt(pows++ % bursts.count).land(atX, atY, hits - 1, view.face * 0.8);
@@ -238,7 +241,7 @@ Item {
     const steps = Direct.stepsOf(gag), now = steps[step + 1];
     if (!now) {
       stopGag(); gagAt = time + Direct.lull(Math.random(), hour);
-      nextShot = "anchor"; turn(Stage.LISTENING);
+      nextShot = calm; turn(Stage.LISTENING);
       return;
     }
     if (!figure.has(now.pose)) { figure.hold(now.pose); stepAt = time + 0.2; return; }
@@ -271,7 +274,7 @@ Item {
     // One she is only found in, not seen to say, has already passed: she idles.
     const wants = act ? asked : resting(asked);
     figure.hold(wants);
-    nextShot = act ? Direct.shotOf(b, poses[wants], crew !== null, before) : "anchor";
+    nextShot = act ? Direct.shotOf(b, poses[wants], calm === "two", before) : calm;
     before = b.who === "june" ? poses[wants] ?? null : before;
     const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
@@ -571,6 +574,7 @@ Item {
       id: floor
       width: stage.width; height: stage.height
       transform: Scale { origin.x: stage.view.faceX; origin.y: stage.view.faceY; xScale: Math.max(1, stage.view.zoom); yScale: xScale }
+      tall: stage.place.back
       clankers: stage.clankers
       crew: stage.floorCrew
       on: stage.full && stage.visible && stage.floorCrew.length > 0 && !stage.showing

@@ -38,6 +38,8 @@ test("the camera cuts for a change of mood or a clanker, and not again at once",
 	assert.equal(Direct.shotOf(june, spec("surprised", false), false, spec("surprised", false)), "anchor", "the same mood again is no news");
 	assert.equal(Direct.shotOf(june, spec("cheering", true), false, calm), "full");
 	assert.equal(Direct.shotOf({ who: "clanker" }, calm, true, null), "two");
+	assert.equal(Direct.shotOf(june, spec("surprised", false), true, calm), "two", "one beside her is never behind her face");
+	assert.equal(Direct.mayCut("close", "two", 1), true);
 	assert.equal(Direct.mayCut("anchor", "close", 2), false);
 	assert.equal(Direct.mayCut("anchor", "close", 8), true);
 	assert.equal(Direct.mayCut("close", "anchor", 1), true);

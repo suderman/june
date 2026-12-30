@@ -47,7 +47,9 @@ const REACH = 2.4;
  * Where everything stands on a `w` by `h` stage, in its pixels. June keeps one size and one place whatever is said: only
  * the stage's own size decides. On one taller than it is wide she is larger, and stands low enough that no drawing, which
  * all end at the waist or below, stops short of the foot of the stage. `size` is the subtitles' lettering, of which two lines fit under her chin in `slot`, and
- * `most` the letters that fill them. A clanker hovers at her side, its name under it clear of the subtitles.
+ * `most` the letters that fill them. A clanker is about the size of her head (Jon, 2026-12-29): `crew` is its body's width as it
+ * hovers at her side, its name under it clear of the subtitles, and `back` is what those on the floor behind her are sized by
+ * (floor.mjs), a third smaller, being further off.
  * FOOT is how much of the foot of the stage the media keys stand on: the subtitles keep above it.
  */
 export function layout(w, h, foot = 0) {
@@ -59,8 +61,10 @@ export function layout(w, h, foot = 0) {
 	const face = clamp(Math.min(h * 0.36, w * (0.34 + 0.08 * tallness)), 56, 270 + 70 * tallness);
 	// Where her face would be with nothing said under it, and where it is above the words: never out of the picture.
 	const freeY = Math.max(h * 0.42, face * 1.08, h - face * REACH), faceY = Math.min(freeY, Math.max(slot.y - face * 0.5, face * 0.5));
-	const crew = clamp(Math.min(face, w * 0.34) * 0.8, 44, 120);
-	return { face, faceX: w * (0.57 + 0.03 * tallness), faceY, freeY, size, slot, most: Math.round(clamp((2 * wide * 0.88) / (size * 0.5), 34, 84)), crew, crewX: Math.max(crew * 0.8, w * 0.19), crewY: Math.max(crew * 0.75, Math.min(faceY, slot.y - crew * 0.7 - 24)) };
+	const faceX = w * (0.57 + 0.03 * tallness);
+	// She steps back and aside for it (direct.mjs frame, "two"), and it reaches three quarters of its width to either side.
+	const crew = clamp(Math.min(face * 0.82, (w * 0.66 - face * 0.42) / 1.5, (slot.y - 24) / 1.45), 44, 320);
+	return { face, faceX, faceY, freeY, size, slot, most: Math.round(clamp((2 * wide * 0.88) / (size * 0.5), 34, 84)), crew, back: Math.min(face * 3, crew * 3.6), crewX: Math.max(crew * 0.75, w * 0.19), crewY: Math.max(crew * 0.75, Math.min(faceY, slot.y - crew * 0.7 - 24)) };
 }
 
 /** One step of a damped spring toward `to`: `v` and `x` in place, `dt` in seconds. */

@@ -1,7 +1,7 @@
 // The floor going on behind June (Jon, 2026-12-28): the clankers of workers truly at work scuttle about behind her on
 // errands. They are clever and physically clumsy; she is tidy, and minds. One errand at a time is worked out here for the
 // desktop (StageFloor.qml) and the phone (LivingComic.kt) alike, as tracks sampled RATE times a second, so neither has a
-// choreography of its own. Across is in stage widths, down in stage heights, sizes in stage heights and turns in radians.
+// choreography of its own. Across is in stage widths, down in stage heights, sizes in stage.mjs layout's `back` and turns in radians.
 // Plain functions for QML's engine, QuickJS and Node: no object spread, Array.prototype.at or flatMap.
 import { harnessName } from "./clankers.mjs";
 
@@ -168,11 +168,11 @@ const BOUNCES = ["BONK", "PANG", "DOINK"];
  * Errand E from T on, once actor WHICH has been poked at (x, y) (Jon, 2026-12-29): off it goes, away from the finger and back into the
  * room, off the walls and the ceiling with its hover misfiring, until it crashes; then up again, dizzy, and away. Poked on its way, it
  * goes again, harder. ROOM is what is in view, in the stage's measures: { left, right, top, bottom }, and `wide`, its width over its
- * height; and `her`, June in front of it all: { left, right } at her head, { wideLeft, wideRight } from `low` down. It bounces off her
+ * height, and `unit`, what sizes are in, over its height; and `her`, June in front of it all: { left, right } at her head, { wideLeft, wideRight } from `low` down. It bounces off her
  * more often than it passes behind, so that most of it is seen. Everyone else carries on, and up to T nothing changes. What a clanker's track has fourth is its way and, here, how far back it is.
  */
 export function struck(e, which, t, x, y, room, roll) {
-	const was = e.actors[which], now = sample(was.track, t), hits = (was.hits || 0) + 1, step = 1 / RATE, wide = room.wide, start = Math.floor(t * RATE);
+	const was = e.actors[which], now = sample(was.track, t), hits = (was.hits || 0) + 1, bulk = was.size * (room.unit || 1), step = 1 / RATE, wide = room.wide, start = Math.floor(t * RATE);
 	let dice = roll;
 	const next = () => { dice = (dice * 9301 + 0.49297) % 1; return dice; };
 	let px = now[0], py = now[1], turn = now[2], deep = Math.abs(now[3]);
@@ -184,17 +184,17 @@ export function struck(e, which, t, x, y, room, roll) {
 	let vx = dx / far * 1.5 * hard, vy = dy / far * 0.8 * hard - 0.6, spin = (dx < 0 ? -1 : 1) * (9 + 6 * next()), kick = 0.35, said = 0, crash = -1, s = 0;
 	if (Math.abs(vx) < 0.7) vx = vx < 0 ? -0.7 : 0.7;
 	const wild = 1.7 + 0.25 * Math.min(hits, 4), sounds = was.sounds.filter((one) => one[0] <= t).concat([[t + 0.02, "WHRRR!"]]);
-	const her = room.her || null, body = (was.size * 0.3) / wide, mid = her ? (her.left + her.right) / 2 : 0;
+	const her = room.her || null, body = (bulk * 0.3) / wide, mid = her ? (her.left + her.right) / 2 : 0;
 	// The gaps beside her that it fits in, and whether it is behind her now.
 	const fits = [her !== null && her.left - room.left > body * 1.6, her !== null && room.right - her.right > body * 1.6], hidden = () => her !== null && px > her.left && px < her.right;
 	let behind = false;
 	// Behind her shoulders is as far down as it is seen to go; it crashes there, and drops to the floor from it.
-	const ground = () => Math.min(FLOOR - was.size * 0.36 * deep, her !== null && px > her.wideLeft - body && px < her.wideRight + body ? Math.max(her.low, 0.3) : 1);
+	const ground = () => Math.min(FLOOR - bulk * 0.36 * deep, her !== null && px > her.wideLeft - body && px < her.wideRight + body ? Math.max(her.low, 0.3) : 1);
 	const bounce = () => { spin = -spin * 0.8 + (next() - 0.5) * 12; if (s - said > 0.3 && s < wild) { said = s; sounds.push([t + s, BOUNCES[Math.floor(next() * 3)]]); } };
 	// Out of control, in steps a quarter of a sample long, until it is down for good.
 	while (crash < 0 && s < wild + 3) {
 		for (let i = 0; i < 4 && crash < 0; i++) {
-			const h = step / 4, half = was.size * 0.36 * deep, falls = s >= wild && (!hidden() || s > wild + 1);
+			const h = step / 4, half = bulk * 0.36 * deep, falls = s >= wild && (!hidden() || s > wild + 1);
 			s += h;
 			vy += (falls ? 2.6 : 0.9) * h;
 			deep += (0.58 - deep) * Math.min(1, 1.5 * h);
@@ -220,7 +220,7 @@ export function struck(e, which, t, x, y, room, roll) {
 	sounds.push([hit, "CRASH!"], [hit + 2.1, "bzzt…"]);
 	// On its head, then up on its hover again, and off by the nearer side without looking back.
 	const rise = 1.5, leave = 2.7, long = 4.9, settle = (b) => 0.09 * Math.sin(b * 7);
-	const lies = Math.max(low, FLOOR - was.size * 0.36 * deep), drops = lies - low > 0.02, down = (b) => (drops ? Math.min(lies, low - 0.5 * b + 2.4 * b * b) : low - Math.max(0, 0.5 * b - 2.4 * b * b));
+	const lies = Math.max(low, FLOOR - bulk * 0.36 * deep), drops = lies - low > 0.02, down = (b) => (drops ? Math.min(lies, low - 0.5 * b + 2.4 * b * b) : low - Math.max(0, 0.5 * b - 2.4 * b * b));
 	for (let b = step; b <= long + step / 2; b += step) {
 		const lifted = ease(clamp((b - rise) / 0.8, 0, 1)), going = clamp((b - leave) / (long - leave), 0, 1);
 		out.push(
@@ -239,14 +239,14 @@ export function struck(e, which, t, x, y, room, roll) {
 	for (let i = 0; i < 3; i++) props.push(falling("bolt", seconds, t, t + 1.6, now[0], now[1], (0.35 * next() - 0.17) / wide, -0.3 - 0.3 * next(), 11 - i * 7, false));
 	for (let i = 0; i < 5; i++) props.push(falling("bolt", seconds, hit, hit + 2, from, low - 0.02, (i - 2) * 0.1 / wide, -0.7 - 0.25 * next(), 12 - i * 6, false));
 	for (let i = 0; i < 4; i++) { const a = (i - 1.5) * 0.7, reach = 0.13 + 0.04 * next(); props.push({ kind: "puff", size: 0.07 + 0.03 * next(), track: track(seconds, (c) => { const b = c - hit, o = 1 - Math.exp(-4 * Math.max(0, b)); return [from + Math.sin(a) * reach * o / wide, low - Math.cos(a) * reach * o, a + b * 0.4, b < 0 ? 0 : clamp((1.1 - b) / 0.6, 0, 1)]; }) }); }
-	for (let i = 0; i < 3; i++) props.push({ kind: "star", size: 0.03, track: track(seconds, (c) => { const b = c - hit, a = b * 4 + i * whole / 3, p = sample(out, c); return [p[0] + 0.05 * Math.cos(a) / wide, p[1] - was.size * deep * 0.55 + 0.014 * Math.sin(a), b, b > 0.3 && b < 3.4 ? 1 : 0]; }) });
+	for (let i = 0; i < 3; i++) props.push({ kind: "star", size: 0.03, track: track(seconds, (c) => { const b = c - hit, a = b * 4 + i * whole / 3, p = sample(out, c); return [p[0] + 0.05 * Math.cos(a) / wide, p[1] - bulk * deep * 0.55 + 0.014 * Math.sin(a), b, b > 0.3 && b < 3.4 ? 1 : 0]; }) });
 	const thrown = { who: was.who, size: was.size, hits, track: out, sounds, shows: was.shows.filter((one) => one[0] <= t).concat([[t, "dizzy"], [hit + rise + 0.9, "sheepish"]]) };
 	return Object.assign({}, e, { name: "struck", seconds, crash: hit, props, actors: e.actors.map((a, i) => (i === which ? Object.assign({}, a, thrown) : a)) });
 }
-/** Where (X, Y) of a stage W by H is on the floor behind June, which is as near as her VIEW { faceX, faceY, face, zoom } has the room, and what is in view of it (struck). */
-export function seat(view, w, h, absent, x, y) {
+/** Where (X, Y) of a stage W by H is on the floor behind June, sized by BACK (stage.mjs layout), which is as near as her VIEW { faceX, faceY, face, zoom } has the room, and what is in view of it (struck). */
+export function seat(view, w, h, back, absent, x, y) {
 	const near = Math.max(1, view.zoom), inX = (v) => (view.faceX + (v - view.faceX) / near) / w, inY = (v) => (view.faceY + (v - view.faceY) / near) / h, at = (k) => inX(view.faceX + view.face * k);
-	return { x: inX(x), y: inY(y), room: { left: inX(0), right: inX(w), top: inY(0), bottom: inY(h), wide: w / h, her: absent ? null : { left: at(-0.6), right: at(0.6), wideLeft: at(-1.1), wideRight: at(1.1), low: inY(view.faceY + view.face * 0.6) } } };
+	return { x: inX(x), y: inY(y), room: { left: inX(0), right: inX(w), top: inY(0), bottom: inY(h), wide: w / h, unit: back / h, her: absent ? null : { left: at(-0.6), right: at(0.6), wideLeft: at(-1.1), wideRight: at(1.1), low: inY(view.faceY + view.face * 0.6) } } };
 }
 /** Whether (X, Y) is on June herself, near enough, who stands before the rest. */
 export function onHer(view, x, y) {
