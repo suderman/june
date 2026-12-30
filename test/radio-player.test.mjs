@@ -248,7 +248,7 @@ test("told more is wanted, the story under way ends first and nothing else begin
 	assert.equal(s.line.id, "r2");
 	s = Radio.tick(Radio.ended(s, 9000), 18_000);
 	assert.equal(s.line.id, "r5");
-	assert.equal(Radio.about(s).asked, false, "she has said that she will");
+	assert.equal(Radio.about(s).asked, true, "she says only that she will");
 	s = Radio.take(s, next(), 18_100);
 	s = Radio.ended(s, 19_000);
 	assert.deepEqual([Radio.stands(s), s.asked.story], ["playing", 1], "she is about to go on");
@@ -264,7 +264,9 @@ test("told all at once, more is still coming until she begins on it", () => {
 	s = Radio.take(s, next(ack(5, 1), deep(6, 1), item(2, 2)), 6100);
 	assert.deepEqual([Radio.about(s).asked, did(Radio.more(s, 6200))], [true, []]);
 	s = Radio.tick(Radio.ended(s, 7000), 8000);
-	assert.deepEqual([s.line.id, Radio.about(s).asked, did(Radio.more(s, 8200))], ["r5", false, ["more r5"]]);
+	assert.deepEqual([s.line.id, Radio.about(s).asked, did(Radio.more(s, 8200))], ["r5", true, []], "a second press as she says that she will is none");
+	s = Radio.tick(Radio.ended(s, 9000), 10_000);
+	assert.deepEqual([s.line.id, Radio.about(s).asked, did(Radio.more(s, 10_200))], ["r6", false, ["more r6"]], "and one as she tells it asks for more yet");
 });
 
 test("where nothing comes of asking, the programme goes on", () => {

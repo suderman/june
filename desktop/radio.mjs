@@ -155,8 +155,8 @@ export function skip(s, now) {
 	const asked = s.asked && s.line && s.line.radio.of === s.asked.story ? null : s.asked;
 	return run(add(Object.assign(woken, { passed, asked, phase: "over", next: s.next.filter((i) => i.radio.story !== from) }), { send: { action: "skip" } }), now);
 }
-/** More was asked for, and June has not begun on it. */
-export const coming = (s) => s.asked !== null && !s.asked.got || s.next.some((i) => i.radio.kind === "more" && i.radio.ack === true && i.radio.again === undefined);
+/** More was asked for, and June has not begun on it: she may be just saying that she will. */
+export const coming = (s) => s.asked !== null || s.phase !== "" && s.line !== null && s.line.radio.ack === true || s.next.some((i) => i.radio.kind === "more" && i.radio.ack === true && i.radio.again === undefined);
 /** The line whose story the listener means by "tell me more", null for none. SEEN: asked on a screen. */
 export function meant(s, now, seen) {
 	const line = s.line || s.heard[s.heard.length - 1];
@@ -173,7 +173,7 @@ export function meant(s, now, seen) {
  * story under way is said first, unless it was the one before that was meant.
  */
 export function more(s, now, seen) {
-	const line = s.asked || coming(s) ? null : meant(s, now, seen);
+	const line = coming(s) ? null : meant(s, now, seen);
 	if (!line) return step(s);
 	const asked = { id: line.id, story: line.radio.story, at: now, got: false };
 	const woken = Object.assign(step(s), { next: untold(s.next, asked, s.line), asked, until: 0, paused: false, why: "" });
