@@ -972,6 +972,10 @@ Item {
     finding: find.browsing && masthead.onDays
     onFindWanted: field.focusField()
     onFindDone: { field.text = ""; find.filter = ""; field.letGo(); }
+    property bool gliding: false
+    onLiveWanted: if (!gliding) reading = false
+    onRadioWanted: { fake.past = null; fake.calls = fake.calls.concat(["radio on"]); radio = true; }
+    onRadioLeft: radio = false
   }
   JuneDays {
     id: week
@@ -1083,6 +1087,40 @@ Item {
       compare(fake.past, null);
       masthead.cycleSection();
       verify(!masthead.onDays);
+    }
+    function test_the_radio_is_a_third_place() {
+      const at = i => { wait(40); mouseClick(lenses(), lenses().width * (i + 0.5) / lenses().sections.length, lenses().height / 2); };
+      compare(lenses().sections.length, 2, "none without a radio");
+      masthead.radioAble = true;
+      compare(lenses().sections.map(s => s.label), ["live", "chat", "radio"]);
+      masthead.radioPlays = true;
+      verify(lenses().sections[2].dot);
+      for (let i = 0; i < 4; i++) masthead.cycleSection(1);
+      for (let i = 0; i < 4; i++) masthead.cycleSection(-1);
+      compare(fake.calls.filter(c => c.startsWith("radio")), [], "the bracket keys never start it");
+      masthead.stepDay(-1);
+      at(2);
+      compare(fake.calls[fake.calls.length - 1], "radio on");
+      compare(masthead.radio, true);
+      compare([lenses().current, masthead.onDays, lenses().sections[2].dot], ["radio", false, false]);
+      masthead.reading = true;
+      compare(lenses().current, "radio", "over its own list as well");
+      at(2);
+      compare([masthead.reading, masthead.radio], [false, true], "again: back to where it is on");
+      masthead.reading = true;
+      at(1);
+      compare([masthead.radio, masthead.reading, masthead.onDays, lenses().current], [false, false, true, "days"]);
+      masthead.radio = masthead.reading = masthead.gliding = true;
+      at(1);
+      compare([masthead.daysLens, masthead.finding], [true, false], "from its own list, still on the way: the chat, and no month");
+      masthead.reading = masthead.gliding = false;
+      masthead.radio = true;
+      masthead.cycleSection(-1);
+      compare([masthead.radio, lenses().current], [false, "days"]);
+      masthead.radio = true;
+      masthead.cycleSection(1);
+      compare([masthead.radio, lenses().current], [false, "chat"]);
+      masthead.radioAble = masthead.radioPlays = false;
     }
     function test_step_back_enters_days() {
       masthead.stepDay(-1);
@@ -1200,7 +1238,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 12 passed, 0 failed/);
+	assert.match(output, /Totals: 13 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

@@ -406,10 +406,10 @@ internal fun lensEdge(widths: Map<Int, Int>, position: Float, edge: Int): Float 
 
 /**
  * The floor's or the desk's lens switch in its masthead: the lenses by name, the one showing filled; BADGES puts a count
- * beside a lens (what needs the user, beside activity).
+ * beside a lens (what needs the user, beside activity), and DOT marks one where something goes on, in no room of its own.
  */
 @Composable
-internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = emptyMap(), swipe: BarSwipe? = null, onPick: (Int) -> Unit) {
+internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = emptyMap(), swipe: BarSwipe? = null, dot: Int = -1, onPick: (Int) -> Unit) {
     val p = LocalPalette.current
     val shape = if (p.console) RectangleShape else RoundedCornerShape(17.dp)
     val widths = remember(labels.size) { mutableStateMapOf<Int, Int>() }
@@ -428,7 +428,10 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
             val on = i == at
             val start = lensEdge(widths, i.toFloat(), 0)
             Row(
-                Modifier.heightIn(min = 40.dp).onSizeChanged { widths[i] = it.width }.semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
+                Modifier.heightIn(min = 40.dp).onSizeChanged { widths[i] = it.width }.drawWithContent {
+                    drawContent()
+                    if (i == dot) drawCircle(p.accent, 3.dp.toPx(), Offset(size.width - 7.dp.toPx(), size.height / 2 - 7.dp.toPx()))
+                }.semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
                     .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {

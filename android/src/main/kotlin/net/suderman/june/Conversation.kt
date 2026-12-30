@@ -410,10 +410,27 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday(); living.live() }
     // Days, chosen again: the search put away and back to today, or already there in the living comic, the month.
     fun juneToDays() {
-        val month = reading && !onAir && link.past == null && !juneFocused
+        val month = reading && link.past == null && !juneFocused
         if (onDays) { juneQuery = ""; juneFilter = ""; link.backToToday() }
         juneLens = "days"
         if (month) juneAsk++
+    }
+    val juneSwipe = rememberBarSwipe()
+    // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): it stays chosen over its own list, and only a tap
+    // starts it, never a swipe. From there to either of the others it goes on, in the small bar.
+    val juneSwitch: @Composable () -> Unit = {
+        val able = Workshop.able && StyleChoice.living && !StyleChoice.console
+        LensSwitch(
+            if (able) JuneLabels + "radio" else JuneLabels, if (onAir) 2 else if (onDays) 1 else 0, swipe = juneSwipe,
+            dot = if (able && !onAir && Workshop.now.on && !Workshop.now.paused) 2 else -1,
+        ) { i ->
+            when {
+                i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch(context) }
+                onAir -> { if (i == 1) living.list = { juneLens = "days" }; Workshop.chat() }
+                i == 0 -> juneToChat()
+                else -> juneToDays()
+            }
+        }
     }
     fun juneDay(date: String) { if (!reading || !living.toDay(date)) { if (date == link.today) link.backToToday() else link.openDay(date) } }
     // Her days begin among what was said, and scrolling back down to June, live, leaves them and the search.
@@ -459,7 +476,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val editorBar = remember(editorSwipe) { TerminalBar(editorSwipe) }
     // The other pages' bars go between their lenses with a sideways swipe (BarSwipe.kt).
     val floorSwipe = rememberBarSwipe()
-    val juneSwipe = rememberBarSwipe()
     val deskSwipe = rememberBarSwipe()
     val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + editorRel + (if (link.editorReady()) 1 else 0) }
     var prevFirst by remember { androidx.compose.runtime.mutableIntStateOf(first) }
@@ -749,9 +765,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             )
                         }
                         androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
-                            LensSwitch(JuneLabels, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
-                                if (i == 0) juneToChat() else juneToDays()
-                            }
+                            juneSwitch()
                         }
                     }
                     // Scrolling the living comic turns the lens alone here: there is no rail for the week to replace, and June would lose the room.
@@ -796,9 +810,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
                         // Days again, as on the desktop: the search put away and back to today (Jon, 2026-12-11).
-                        LensSwitch(JuneLabels, if (onDays) 1 else 0, swipe = juneSwipe) { i ->
-                            if (i == 0) juneToChat() else juneToDays()
-                        }
+                        juneSwitch()
                     }
                 }
                 LensPages(JuneLenses, if (dated) "days" else "chat", juneSwipe, Modifier.fillMaxWidth()) { shown, layer ->
@@ -1333,7 +1345,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                                 translationX = (chatPos - pos) * (size.width + 16.dp.toPx())
                                                 alpha = kotlin.math.sqrt(chatWeight)
                                             }
-                                            .lensSwipe(juneSwipe, if (searches) juneQuery.isEmpty() else field.text.isEmpty(), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
+                                            .lensSwipe(juneSwipe, !onAir && (if (searches) juneQuery.isEmpty() else field.text.isEmpty()), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
                                         false,
                                     )
                                 }

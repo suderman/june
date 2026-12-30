@@ -1240,7 +1240,16 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // The page's two resting places, and what a hand on it does (Reader).
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) reader.touch() else if (it is androidx.compose.foundation.interaction.DragInteraction.Stop || it is androidx.compose.foundation.interaction.DragInteraction.Cancel) reader.release() } }
     // Turned to another programme, she is live there.
-    LaunchedEffect(airs) { if (airs || !reader.atFoot && Workshop.now.on) { whole(); reader.live(); reader.snap(false) } }
+    LaunchedEffect(airs) {
+        val said = hold.list.takeIf { !airs }
+        hold.list = null
+        if (airs || !reader.atFoot && Workshop.now.on) { whole(); reader.live(); reader.snap(false) }
+        if (said == null) return@LaunchedEffect
+        // To the end of the chat, once its lines are here in place of the radio's.
+        kotlinx.coroutines.withTimeoutOrNull(2000) { snapshotFlow { ids }.first { it.lastOrNull()?.startsWith("r") != true } }
+        androidx.compose.runtime.withFrameNanos { }
+        reader.leave(); reader.snap(false); said()
+    }
     fun live() { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
     // The effect below outlives many replays, and closes the one there is.
     val goLive by androidx.compose.runtime.rememberUpdatedState({ live() })
@@ -1530,6 +1539,8 @@ internal class LivingHold {
     var reading by mutableStateOf(false)
     var live: () -> Unit = {}
     var leave: () -> Unit = {}
+    /** From the radio the reader goes to what was said, not to June, live. Called once they are there. */
+    var list: (() -> Unit)? = null
     /** Which lines alone show, "files", "crew" or "" for all, and the key that changes it. */
     var filter by mutableStateOf("")
     var sift: (String) -> Unit = {}

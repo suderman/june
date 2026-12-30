@@ -364,6 +364,18 @@ Item {
       tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "to live");
       compare(JSON.stringify(talk.keyBoxes()), keys);
     }
+    // Turned to from the radio, the list is at its newest line, though the rows of older ones are made meanwhile.
+    function test_the_list_at_once() {
+      root.automatic = false;
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report();
+      verify(talk.first > 0, "older lines have no rows yet");
+      talk.leave();
+      tryCompare(talk, "first", 0);
+      wait(1200);
+      verify(!at().atFoot);
+      verify(Math.abs(at().y - at().last) < 1.5, at().y + " of " + at().last);
+    }
     function test_the_tape_follows_the_list() {
       root.automatic = false;
       loader.active = true;

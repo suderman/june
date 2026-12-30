@@ -4,7 +4,7 @@ import QtQuick
 
 Rectangle {
   id: bar
-  // [{ id, label, badge }]
+  // [{ id, label, badge, dot }]
   property var sections: []
   property string current: ""
   signal picked(string id)
@@ -74,6 +74,14 @@ Rectangle {
             fill: Theme.accent
             text: String(cellItem.modelData.badge ?? 0)
           }
+        }
+        // Something goes on there. It takes no room, so the names stay where they are.
+        Rectangle {
+          visible: cellItem.modelData.dot === true
+          x: Math.min(parent.width - 9, (parent.width + name.width) / 2 + 2)
+          y: Math.round((parent.height - name.height) / 2) + 1
+          width: 6; height: 6; radius: Theme.consoleStyle ? 0 : 3
+          color: Theme.accent
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bar.picked(cellItem.modelData.id) }

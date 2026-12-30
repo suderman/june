@@ -161,7 +161,11 @@ FocusScope {
     const end = Date.now() + ms, was = foot.y;
     while (first > to && Date.now() <= end) { feed.insert(0, { at: first - 1, coming: -1 }); first--; }
     column.forceLayout();
-    if (!atFoot && !opening) view.shift(foot.y - was);
+    if (atFoot || opening) return;
+    // A slide on its way goes on to the same line.
+    const by = foot.y - was;
+    if (slide.running) { slide.from += by; slide.to += by; }
+    view.shift(by);
   }
   // They wait while a hand is on the page, whose glide any placing of the page would end, unless it is near their edge.
   Timer { interval: 16; repeat: true; running: talk.first > 0 && (!view.handled || view.contentY < view.height); onTriggered: talk.layOlder(0, 8) }
@@ -702,7 +706,9 @@ FocusScope {
         property real to: 0
         property real t: 0
         property bool leaving: false
-        function way(a, b) { from = a; to = b; t = 0; leaving = !talk.atFoot && a > view.last + view.give && b <= view.last + 1; start(); }
+        // Bound for the list's end, wherever that is by the time it is there: rows are still being made and measured.
+        property bool last: false
+        function way(a, b) { from = a; to = b; t = 0; last = !talk.atFoot && Math.abs(b - view.last) < 1; leaving = !talk.atFoot && a > view.last + view.give && b <= view.last + 1; start(); }
         function eased(k) {
           if (talk.atFoot) return 1 - Math.pow(1 - k, 3);
           const u = (leaving ? Math.pow(k, 1.7) : k) - 1;
@@ -710,6 +716,7 @@ FocusScope {
         }
         onTriggered: {
           t = Math.min(1, t + Math.min(frameTime, 0.025) / (talk.atFoot ? 0.32 : leaving ? 0.56 : 0.4));
+          if (last) to = view.last;
           view.contentY = from + (to - from) * eased(t);
           if (t >= 1) stop();
         }

@@ -43,6 +43,12 @@ Item {
   readonly property bool onDays: daysShown && (chosen || reading)
   // The list has days to pick from; the radio's has none.
   readonly property bool dated: onDays && !radio
+  // Workshop Radio can be watched here, a third lens (Jon, 2026-12-30), and whether it is heard somewhere that is not
+  // on show. Only picking it starts it: the bracket keys only ever lead away from it.
+  property bool radioAble: false
+  property bool radioPlays: false
+  signal radioWanted()
+  signal radioLeft()
   // From the list back to June live.
   signal liveWanted()
   onDaysLensChanged: if (!daysLens && reading) liveWanted()
@@ -63,12 +69,24 @@ Item {
     if (browser !== null) browser.backToToday();
     if (!was && reading) liveWanted();
   }
-  // With two tabs, either bracket takes the other one.
-  function cycleSection() { if (daysShown) pickLens(onDays ? "chat" : "days"); }
+  // Between June live and what was said either bracket takes the other one.
+  function cycleSection(delta) { if (daysShown) pickLens(radio ? (delta < 0 ? "days" : "chat") : onDays ? "chat" : "days"); }
   function pickLens(id) {
+    if (id === "radio") {
+      if (radio) { if (reading) liveWanted(); return; }
+      findDone();
+      daysLens = false;
+      radioWanted();
+      return;
+    }
+    if (radio) {
+      const list = reading;
+      radioLeft();
+      if (list) liveWanted();
+      if (id === "days") { daysLens = false; daysLens = true; return; }
+    }
     if (id === "chat") toChat();
     // Again: the search put away and back to today, or already there in the living comic, the month.
-    else if (reading && radio) return;
     else if (reading && (browser?.past ?? null) === null && !finding) openBrowse();
     else if (onDays) { findDone(); browser.backToToday(); daysLens = true; }
     else daysLens = true;
@@ -110,11 +128,11 @@ Item {
     visible: masthead.daysShown
     anchors.right: parent.right
     y: Math.max(masthead.implicitHeight, masthead.band) - height
-    width: Theme.consoleStyle ? 156 : 132
+    width: (Theme.consoleStyle ? 78 : 66) * sections.length
     height: 32
-    // June live, and what was said (Jon, 2026-12-29).
-    sections: [{ id: "chat", label: "live" }, { id: "days", label: "chat" }]
-    current: masthead.onDays ? "days" : "chat"
+    // June live, what was said (Jon, 2026-12-29), and the radio, which stays chosen over its own list.
+    sections: [{ id: "chat", label: "live" }, { id: "days", label: "chat" }].concat(masthead.radioAble ? [{ id: "radio", label: "radio", dot: masthead.radioPlays && !masthead.radio }] : [])
+    current: masthead.radio ? "radio" : masthead.onDays ? "days" : "chat"
     onPicked: id => masthead.pickLens(id)
   }
   // One live line: who is waiting on whom, the connection while there is none.

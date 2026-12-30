@@ -270,7 +270,7 @@ FloatingWindow {
     if (res.action === "lens") {
       if (win.activeColumn === "agents") activeAgentsBoard().cycleSection(res.delta);
       else if (win.activeColumn === "projects") activeProjectsBoard().cycleSection(res.delta);
-      else masthead.cycleSection();
+      else masthead.cycleSection(res.delta);
       return;
     }
     if (res.action === "flag") { if (win.shell.livingShown) living.flagSpot(); return; }
@@ -551,6 +551,10 @@ FloatingWindow {
       reading: win.shell.livingShown && living.reading
       at: living.at
       radio: win.onAir
+      radioAble: win.shell.radio.able && win.shell.livingShown
+      radioPlays: win.shell.radio.s.on && !win.shell.radio.s.paused
+      onRadioWanted: { win.shell.toStage(); win.shell.radio.watch(); }
+      onRadioLeft: win.shell.radio.chat()
       showDays: win.layout.columns || win.tab === "chat"
       finding: juneFind.browsing && win.searchBar
       onFindWanted: win.openJuneFind()
