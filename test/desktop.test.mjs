@@ -21,7 +21,7 @@ import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
 import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, clankerTurn, mergeClankers, readClankers, smallClanker } from "../desktop/clankers.mjs";
-import { HARNESS_NAMES } from "../shared/harnesses.mjs";
+import { LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
 	const arrived = new Date(2026, 10, 30, 0, 50).getTime();
@@ -2259,13 +2259,14 @@ test("a worker's headline opens its own panel, its clanker's state from the task
 	assert.deepEqual(consoleLines(strip[1])[0], { kind: "worker", prefix: "claude:", text: "Build fixed.", colour: clankerColours("claude").eye });
 });
 
-test("the base set has every clanker state for the gray generic set and every harness, one shape for all", () => {
-	for (const name of ["generic", ...HARNESS_NAMES]) for (const state of Object.keys(CLANKER_STATES)) assert.ok(CLANKERS.harnesses[name][state], `${name} ${state}`);
+test("the base set has every clanker state for the gray generic set and every harness June can start, one shape for all", () => {
+	for (const name of ["generic", ...LAUNCHABLE_HARNESSES]) for (const state of Object.keys(CLANKER_STATES)) assert.ok(CLANKERS.harnesses[name][state], `${name} ${state}`);
 	for (const state of Object.keys(CLANKER_STATES)) assert.ok(manifest.clankers.states[state], `${state} geometry`);
 	assert.equal(clankerArt(CLANKERS, "pi", "proud").url, "file:///set/clankers/pi/proud.svg");
 	assert.deepEqual(clankerArt(CLANKERS, "pi", "proud").marks, ["sparkle"]);
 	assert.equal(clankerArt(CLANKERS, "", "reporting").harness, "generic", "no Herdr link: the generic clanker");
 	assert.equal(clankerArt(CLANKERS, "hermes", "reporting").url, "file:///set/clankers/generic/reporting.svg", "a harness without art: generic");
+	assert.equal(clankerArt(CLANKERS, "opencode", "reporting").url, "file:///set/clankers/generic/reporting.svg", "a retired harness: generic");
 	assert.equal(clankerArt(null, "pi", "idle"), null);
 });
 
@@ -2276,7 +2277,7 @@ test("a clanker's selected image keeps its source's facing, size and geometry", 
 	for (const [design, state, url, source] of [
 		["pi", "reporting", "mine/pi/reporting.png", PERSONAL_CLANKERS.clankers],
 		["pi", "working", "base/clankers/pi/working.svg", manifest.clankers],
-		["opencode", "reporting", "base/clankers/opencode/reporting.svg", manifest.clankers],
+		["agy", "reporting", "base/clankers/agy/reporting.svg", manifest.clankers],
 		["pax", "reporting", "mine/generic/reporting.png", PERSONAL_CLANKERS.clankers],
 		["pax", "idle", "mine/pax/idle.png", PERSONAL_CLANKERS.clankers],
 	]) {
@@ -2457,7 +2458,7 @@ test("the phone lays out the worker's clanker with its art's url", async () => {
 	for (const [harness, signal, url, facing] of [
 		["pi", "LOOK", "daemon:pi/reporting.png", "left"],
 		["pi", "WORK", "clankers/pi/working.svg", "right"],
-		["opencode", "LOOK", "clankers/opencode/reporting.svg", "right"],
+		["agy", "LOOK", "clankers/agy/reporting.svg", "right"],
 	]) {
 		const [mixed] = phone.panels([worker("4#w0", "Docs tidied.", harness, signal), june("5", "Well done.")], { running: false }, false);
 		for (const width of [900, 360]) for (const side of ["left", "right"]) {

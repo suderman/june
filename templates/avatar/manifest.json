@@ -151,17 +151,6 @@
         "resting": { "file": "clankers/pi/resting.svg", "play": "still" },
         "dizzy": { "file": "clankers/pi/dizzy.svg", "play": "still" }
       },
-      "opencode": {
-        "idle": { "file": "clankers/opencode/idle.svg", "play": "still" },
-        "reporting": { "file": "clankers/opencode/reporting.svg", "play": "still" },
-        "proud": { "file": "clankers/opencode/proud.svg", "play": "still" },
-        "asking": { "file": "clankers/opencode/asking.svg", "play": "still" },
-        "sheepish": { "file": "clankers/opencode/sheepish.svg", "play": "still" },
-        "alarmed": { "file": "clankers/opencode/alarmed.svg", "play": "still" },
-        "working": { "file": "clankers/opencode/working.svg", "play": "still" },
-        "resting": { "file": "clankers/opencode/resting.svg", "play": "still" },
-        "dizzy": { "file": "clankers/opencode/dizzy.svg", "play": "still" }
-      },
       "agy": {
         "idle": { "file": "clankers/agy/idle.svg", "play": "still" },
         "reporting": { "file": "clankers/agy/reporting.svg", "play": "still" },
