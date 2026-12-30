@@ -6,9 +6,9 @@ import { test } from "node:test";
 import type { Agenda, AgendaEntry, Agents, Task } from "../src/board.ts";
 import { type Card, Desk, type Job, clock } from "../src/radio-desk.ts";
 import { createRadio, type RadioItem } from "../src/radio.ts";
-import { type Lives, lifeMore, lifeOf, nextUp } from "../src/radio-life.ts";
-import { type Rules, rulesFrom, rulesOf, STRICT } from "../src/radio-rules.ts";
-import { type Ask, gistOf, unsupported, Writer } from "../src/radio-script.ts";
+import { headlines, type Lives, lifeMore, lifeOf, nextUp } from "../src/radio-life.ts";
+import { banned, kept, type Rules, rulesFrom, rulesOf, STRICT } from "../src/radio-rules.ts";
+import { type Ask, gistOf, sayable, unsupported, Writer } from "../src/radio-script.ts";
 import type { Waiting } from "../src/recall.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -307,8 +307,45 @@ test("RADIO.org: the template keeps off what the code does without one, and a li
 	writeFileSync(file, "* How it sounds\n- Slowly.\n* Off the air\n");
 	assert.deepEqual([rules().money, rules().health, rules().files, rules().taste], [true, true, STRICT.files, "* How it sounds\n- Slowly."]);
 	writeFileSync(file, "* Off the air\n- money\n- =projects/secret.org=\n- :surprise:\n- \"Project Walrus\"\n- The party in June\n");
-	assert.deepEqual(rules(), { taste: "", money: true, health: false, files: ["projects/secret.org"], tags: ["private", "surprise"], words: ["Project Walrus"], also: ["The party in June"], bookings: new Map() } satisfies Rules);
+	assert.deepEqual(rules(), { taste: "", money: true, health: false, files: ["projects/secret.org"], tags: ["private", "surprise"], words: ["Project Walrus", "party in June"], also: ["The party in June"], bookings: new Map() } satisfies Rules);
 	rmSync(file); assert.equal(rules(), STRICT);
+});
+
+test("RADIO.org says it in the user's words, and none of them lets something on by accident", () => {
+	const off = (...items: string[]) => rulesOf(`* Off the air\n${items.join("\n")}\n`), both = (r: Rules) => [r.health, r.money];
+	for (const list of [['- Health, such as "blood test" results.', '- Money ("invoice", "rent").'], ["- Health/money"], ["- *Health* and *money*"], ["- [ ] Health", "- [X] Money"], ["- Anything about my health", "- Finances"], ["1. Health", "2) Money"], ["** Health", "** Money", "- =areas/x.org="], ["Health and money.", "- =areas/x.org="]]) assert.deepEqual(both(off(...list)), [true, true], list.join(" "));
+	assert.deepEqual(both(off("- =finance/=", "- =health/=")), [false, false], "taken off the list, only the files are left");
+	for (const item of ["=areas/salon=", "=Areas/Salon/=", "~areas/salon.org~", "=~/org/areas/salon.org=", "[[file:~/org/areas/salon.org][the salon]]", "[[file:/home/alex/org/areas/salon.org::*Bookings]]", "areas/salon.org", "=salon.org=", "=areas/kids.org=, and =areas/salon.org="]) {
+		const r = off(`- ${item}`); assert.ok(kept("areas/salon.org", [], r), item); assert.ok(!kept("areas/saloon.org", [], r), item); assert.ok(!banned("Salt and pepper", r), item);
+	}
+	assert.ok(kept("projects/a/a.org", ["loud"], off("- =:quiet:= and =:loud:=")));
+	const r = off("- 'Merlin'", "- \"Sam\"", "- The in-laws", "- =Osprey=");
+	for (const text of ["Ask Merlin", "Mer*lin*", "TheMerlinPlan", "merlin_plan", "Sam's coat", "Dinner with the in-laws", "In laws", "the osprey"]) assert.ok(banned(text, r), text);
+	for (const text of ["The same coat", "Don't mind the user's 'gate'", "Law books"]) assert.ok(!banned(text, r), text);
+	for (const text of ["* TODO Off the air\n- \"Merlin\"", "*  Off the air\r\n- \"Merlin\"\r\n", "* Radio\n** Off the air\n- \"Merlin\"\n* More", "* Off the air\n- Money\n* Else\n* Off the air :x:\n- \"Merlin\""]) { const r = rulesOf(text); assert.deepEqual(r.words, ["Merlin"], text); assert.doesNotMatch(r.taste, /Merlin/); }
+	const empty = off("Nothing from =areas/salon.org=."); assert.deepEqual([...both(empty), kept("areas/salon.org", [], empty), kept("finance/x.org", [], empty)], [true, true, true, true]);
+	assert.ok(kept("areas/house-insurance.org", [], off("- Money")) && kept("projects/medical/x.org", [], off("- Health")), "with the files that are about them");
+	assert.ok(!kept("areas/house-insurance.org", [], off("- Health")) && !kept("projects/medical/x.org", [], off("- Money")));
+});
+
+test("a diary of bookings stays one wherever it is and whatever is in it, unless its file is off the air", () => {
+	const l = (rules: string, file: string, more: Partial<Task> = {}) => { const t = task("w", "Wren Hollis cut", { file, ...more }); return lives([on(t, 29, at(29, 16, 50)), on(t, 30, at(30, 9))], { rules: rulesOf(rules), overdue: [{ t, date: "2026-12-20" }] }); };
+	for (const [file, more] of [["calendar/salon.org", {}], ["feeds/salon.org", { state: "TODO" }], ["feeds/salon.org", { state: "HOLD" }]] as const) {
+		const x = l(`* Bookings\n- =${file}= :: clinic\n`, file, more);
+		assert.equal(said(find(lifeOf(x), "booked")), "There is clinic today. It starts at ten to five in the afternoon.");
+		assert.doesNotMatch(JSON.stringify([lifeOf(x), headlines(x), headlines({ ...x, now: at(29, 9) }), nextUp({ ...x, now: at(29, 9) }), lifeMore("life:late", x), lifeMore("life:week", x), lifeMore("life:tomorrow:2026-12-30", x)]), /Wren|Hollis/, file);
+	}
+	assert.deepEqual(lifeOf(l("* Off the air\n- =feeds/salon.org=\n* Bookings\n- =feeds/salon.org= :: clinic\n", "feeds/salon.org")), []);
+	assert.deepEqual(lifeOf(l("", "areas/legal/x.org")), [], "nor is anything told of the law");
+});
+
+test("a sender whose name gives it away is somebody, in words, on the card and when more is asked for", async () => {
+	const clinic = waits({ sender: "Fernside Cancer Clinic", conversation: "Fernside Cancer Clinic", source: "gmessages", text: "Please come at nine on Friday." }), l = lives([], { waiting: [clinic, waits()] });
+	const cards = lifeOf(l), hers = cards.find((c) => c.title.startsWith("Priya"))!, seen: string[] = [];
+	assert.doesNotMatch(JSON.stringify([cards, lifeMore(hers.key, l)]), /Fernside|Cancer/); assert.match(JSON.stringify(lifeMore(hers.key, l)), /Also waiting: Somebody/);
+	const w = new Writer({ names: () => [], ask: async (_, __, card) => { seen.push(card); return "It can wait, they say."; } });
+	const told = await w.deepen({ ...hers, ...lifeMore(hers.key, l), key: `more:${hers.key}`, facts: ["Priya is waiting to hear from you.", "The doctor rang too."] }, []);
+	assert.doesNotMatch(JSON.stringify([told, seen]), /can wait, they say[^\]]*$|doctor/); assert.match(told[0]!.text, /Priya is waiting/);
 });
 
 test("what RADIO.org keeps off the air is kept off by the code", async () => {
@@ -321,11 +358,13 @@ test("what RADIO.org keeps off the air is kept off by the code", async () => {
 	assert.match(seen[0]!, /shipping forecast[\s\S]*Never touch on.*trip to the coast.*Project Walrus/);
 	assert.equal(gistOf("The doctor rang.", rules).trim(), "The doctor rang.", "health was taken off the list");
 	assert.equal(gistOf("You owe me ten.", rules).trim(), ""); assert.equal(gistOf("The door code is hunter22, keep it.", rules).trim(), "", "a secret never was on it");
+	assert.equal(gistOf("Here it is. The password is hunter22. Use it twice. The gate is oiled.").trim(), "The gate is oiled.", "nor what stands beside one");
+	assert.equal(sayable("Paint the walrus for Project Walrus", false, rules), ""); assert.equal(sayable("The walrus is painted", false, rules), "The walrus is painted");
 });
 
 test("a graphic shows no more than may be said", async () => {
 	const write = async (l: Lives, start: string) => (await new Writer({ names: () => [] }).write(find(lifeOf(l), start)!)).card.show;
-	assert.deepEqual(await write(lives([on(task("s", "Swimming lesson"), 29, at(29, 16, 50))]), "soon"), { look: "clock", at: at(29, 16, 50), what: "Swimming lesson" });
+	assert.deepEqual(await write(lives([on(task("s", "Swimming lesson"), 29, at(29, 16, 50))]), "soon"), { look: "clock", at: at(29, 16, 50), time: "16:50", what: "Swimming lesson" });
 	assert.deepEqual(await write(lives([on(task("s", "Dinner with the Ferns"), 29, at(29, 18, 30)), on(task("k", "The password is hunter22"), 29, at(29, 19))]), "today"), { look: "list", rows: [{ when: "18:30", what: "Dinner with the Ferns" }] });
 	assert.deepEqual(await write(lives([], { waiting: [waits()] }), "msg"), { look: "letter", from: "Priya", by: "on Slack", at: NOW - 2 * HOUR });
 });

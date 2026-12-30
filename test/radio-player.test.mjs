@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Radio from "../desktop/radio.mjs";
+const { BUMPS } = Radio;
 
 const item = (n, story, more = {}) => ({ kind: "assistant", id: `r${n}`, text: `Line ${n}.`, radio: { story, kind: "recap", title: `Job ${story}`, facts: [], ...more } });
 const next = (...items) => ({ type: "radio", on: true, mine: true, paused: false, items: [], next: items });
@@ -373,8 +374,8 @@ test("a story is announced once, its sting filling the rest before it", () => {
 	let s = Radio.take(Radio.tune(Radio.start()), next(...all), 0);
 	assert.deepEqual(did(s), ["at r1", "sting", "wake"], "it has begun, and the voice waits"); assert.deepEqual([s.bumper.name, s.bumper.tone, s.phase], ["open", "sun", "held"]);
 	s = Radio.take(s, next(...all.slice(1)), 1000);
-	assert.deepEqual([did(s), wakes(s)], [["wake"], Radio.BUMPS.open.ms - 1000], "a reply meanwhile starts it over no more than it cuts it short");
-	s = Radio.tick(s, Radio.BUMPS.open.ms);
+	assert.deepEqual([did(s), wakes(s)], [["wake"], BUMPS.open.ms - 1000], "a reply meanwhile starts it over no more than it cuts it short");
+	s = Radio.tick(s, BUMPS.open.ms);
 	assert.deepEqual([did(s), s.bumper], [["say r1"], null]);
 	s = Radio.ended(s, 10_000);
 	assert.ok(wakes(s) < 1000, "no long silence before a sting"); s = Radio.tick(s, 10_000 + wakes(s));
@@ -389,12 +390,27 @@ test("an announcement gives way: to a pause, to June, to being skipped, to a que
 	let s = Radio.press(open(), 1500); assert.deepEqual([did(s), s.bumper], [["pause", "sting"], null]); assert.equal(s.todo[1].sting, "");
 	s = Radio.press(s, 9000); assert.deepEqual([did(s), s.bumper], [["resume", "say r2"], null], "and then she just goes on");
 	s = Radio.hold(open(), "june", true, 1500); assert.deepEqual([did(s), s.bumper], [["sting"], null]);
-	s = Radio.skip(open(), 1500); assert.deepEqual([did(s), s.bumper.story], [["skip", "at r3", "sting", "wake"], 3], "what was announced is what is skipped");
+	s = Radio.skip(open(), 1500); assert.deepEqual([did(s), s.bumper.story], [["sting", "skip", "at r3", "sting", "wake"], 3], "what was announced is what is skipped");
 	s = Radio.take(open(), next(item(9, 9, { kind: "question", cut: true, ...bump("breaking") }), item(2, 2, { again: "r2" })), 1500);
 	assert.deepEqual([did(s), s.bumper.story], [["sting", "at r9 cut", "sting", "wake"], 9], "at once");
 	s = Radio.tick(s, 1500 + wakes(s)); assert.deepEqual(did(s), ["say r9"]);
 	s = Radio.more(open(), 1500, true); assert.deepEqual([did(s).slice(0, 2), s.bumper], [["sting", "more r1"], null]);
 	s = Radio.off(open(), 1500); assert.deepEqual([did(s), s.bumper], [["off", "sting"], null]);
+});
+
+test("no music goes on under what comes next, though it rings on past its bumper", () => {
+	const quieted = (s) => s.todo.some((t) => t.sting === "");
+	const begun = () => Radio.tick(onAir(item(1, 1, bump("open")), item(2, 2)), BUMPS.open.ms), late = BUMPS.open.ms + 400;
+	assert.equal(quieted(Radio.tick(begun(), late)), false, "by itself it rings out");
+	const ways = { skip: (s, now) => Radio.skip(s, now), pause: (s, now) => Radio.press(s, now), june: (s, now) => Radio.hold(s, "june", true, now), off: (s, now) => Radio.off(s, now), elsewhere: (s, now) => Radio.take(s, { on: true, mine: false, device: "phone", items: [] }, now), question: (s, now) => Radio.take(s, next(item(9, 9, { kind: "question", cut: true })), now) };
+	for (const [name, way] of Object.entries(ways)) {
+		assert.ok(quieted(way(begun(), late)), name);
+		assert.ok(!quieted(way(begun(), late + 5000)), `${name}, once it is over`);
+		const drum = Radio.ended(onAir(item(1, 1, { rest: 2000, after: "rimshot" }), item(2, 2)), 1000);
+		assert.ok(quieted(way(drum, 1300)), `${name}, under the drum after a joke`);
+	}
+	const alone = Radio.skip(onAir(item(1, 1, bump("open"))), 300);
+	assert.deepEqual([quieted(alone), alone.bumper], [true, null], "with nothing to go on to");
 });
 
 test("a question cuts into a line under its own sting, and a joke has its drum after it", () => {

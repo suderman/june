@@ -7,7 +7,8 @@ import { BACKGROUND_CONTEXT as BG } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import type { Agenda, Agents, Task } from "../src/board.ts";
 import { Client, type Reply } from "../src/protocol.ts";
-import { ago, boxesOf, type Card, changed, count, deeper, Desk, doing, further, jobOf, oclock, onAir, type Job, visit } from "../src/radio-desk.ts";
+import { ago, boxesOf, type Card, changed, count, crawl, deeper, Desk, doing, further, jobOf, JOKES, oclock, onAir, type Job, visit } from "../src/radio-desk.ts";
+import { type Rules, rulesOf } from "../src/radio-rules.ts";
 import { type Ask, numbers, sayable, setPhrases, short, unsupported, Writer } from "../src/radio-script.ts";
 import { createRadio, type RadioItem } from "../src/radio.ts";
 // @ts-expect-error Plain JavaScript, shared with QML and the phone.
@@ -71,6 +72,26 @@ test("only work of the projects is on the air", () => {
 	assert.equal(onAir(task("a", { protected: true })), false);
 	const { agent: _, ...nobodys } = task("a");
 	assert.equal(onAir(nobodys), false, "a task no worker had is Alex's own");
+});
+
+test("work in a file, a folder or under a tag that RADIO.org keeps off the air is not told, in no place", async (t) => {
+	const secret = task("treehouse", { file: "projects/shed-surprise/shed-surprise.org" }), hushed = task("cake", { tags: ["Quiet"] });
+	const rules = () => rulesOf("* Off the air\n- Health\n- =projects/shed-surprise/=\n- =:quiet:=\n- \"Project Merlin\"\n");
+	assert.deepEqual([secret, hushed, task("door")].map((x) => onAir(x, rules())), [false, false, true]);
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [secret, hushed, task("merlin", { title: "Paint Project_Merlin" }), task("door"), told("gate")], { rules }), me = s.join("desk");
+	me.do("on"); await me.ready(3);
+	for (let i = 0; i < 12 && me.at().next!.length > 0; i++) { me.say(); await sleep(5); }
+	assert.doesNotMatch(JSON.stringify(me.replies), /treehouse|shed-surprise|cake|merlin/i); assert.match(JSON.stringify(me.replies), /door hinge/);
+	assert.deepEqual(me.at().headlines!.map((h) => h.text), ["Mend the door hinge"]);
+	me.do("off"); await s.move(); me.replies.length = 0; me.do("on");
+	assert.deepEqual(me.replies[0]!.headlines, [], "nor are the last programme's headlines the first of the next");
+});
+
+test("every joke gets on the air, and a headline keeps its count", async () => {
+	for (const joke of JOKES) assert.notEqual(sayable(joke), "", joke);
+	const job = jobOf(task("review", { title: "Review the code for the gate" }), CREW, [{ done: true, words: "a" }, { done: false, words: "b" }]);
+	assert.deepEqual(new Writer({ names: () => [] }).headlines(crawl([job], NOW)), [{ tag: "Moss", text: "Review the code for the gate, 1 of 2 done" }]);
 });
 
 test("a checklist is read from its own heading alone", () => {
@@ -228,12 +249,12 @@ test("a lull has visits, stories and looks around, each once", () => {
 
 // The programme, with a board that moves by hand and a listener that says each line when told to.
 type RadioReply = Extract<Reply, { type: "radio" }>;
-function station(dir: string, tasks: Task[], options: { ask?: Ask; pages?: Record<string, string>; page?: (key: string) => Promise<string>; agents?: Partial<Agents>; steps?: () => Promise<[]> } = {}) {
+function station(dir: string, tasks: Task[], options: { ask?: Ask; pages?: Record<string, string>; page?: (key: string) => Promise<string>; agents?: Partial<Agents>; steps?: () => Promise<[]>; rules?: () => Rules } = {}) {
 	let agenda = agendaOf(...tasks), subscribed = 0, clock = NOW;
 	const watchers = new Set<() => void>();
 	const file = join(dir, "radio.json");
 	const radio = createRadio({
-		file, log: quiet, now: () => clock, random: () => 0, everyMs: 1e6, ...(options.ask ? { ask: options.ask } : {}),
+		file, log: quiet, now: () => clock, random: () => 0, everyMs: 1e6, ...(options.ask ? { ask: options.ask } : {}), ...(options.rules ? { rules: options.rules } : {}),
 		sources: {
 			agenda: async () => agenda, agents: async () => agentsOf(options.agents), page: async (t) => options.page ? options.page(t.key) : (options.pages?.[t.key] ?? ""), steps: options.steps ?? (async () => []), sky: () => undefined, names: () => CREW,
 			watch(changed) { subscribed++; watchers.add(changed); return () => { subscribed--; watchers.delete(changed); }; },
@@ -297,6 +318,7 @@ test("a question breaks in, and the story goes on from the line it cut", async (
 	assert.deepEqual([next[0]!.radio.kind, next[0]!.radio.cut], ["question", true]);
 	assert.match(next[1]!.text, /Moss has a question for you/);
 	assert.deepEqual([next[2]!.radio.kind, next[3]!.text, next[3]!.radio.again], ["bridge", cut.text, cut.id]);
+	assert.ok(cut.radio.bump); assert.deepEqual([next[2]!, next[3]!].map((i) => [i.radio.bump, i.radio.after]), [[undefined, undefined], [undefined, undefined]], "announced once, the way back to it is not");
 	assert.deepEqual(next.slice(4, 4 + rest.length).map((i) => i.id), rest);
 	me.say(true); me.say(); me.say();
 	assert.ok(s.radio.history().some((i) => i.id === cut.id));

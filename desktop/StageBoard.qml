@@ -64,7 +64,8 @@ Rectangle {
     Row {
       id: hours
       spacing: 30
-      readonly property var at: new Date(board.art.at ?? 0)
+      // As it is said, which where this screen is may be another hour.
+      readonly property var then: String(board.art.time ?? "0:00").split(":").map(Number)
       // Minutes from now, as it stands while it is up.
       property real minutes: 0
       function tick() { minutes = Math.round(((board.art.at ?? 0) - Date.now()) / 60000); }
@@ -80,19 +81,19 @@ Rectangle {
           anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
           ShapePath {
             strokeWidth: -1; fillColor: board.tone.ground; startX: 118; startY: 118
-            PathAngleArc { moveToStart: false; centerX: 118; centerY: 118; radiusX: 100; radiusY: 100; startAngle: hours.at.getMinutes() * 6 - 90 - hours.minutes * 6; sweepAngle: hours.minutes * 6 * Math.max(0.01, board.part(0.1, 0.6)) }
+            PathAngleArc { moveToStart: false; centerX: 118; centerY: 118; radiusX: 100; radiusY: 100; startAngle: hours.then[1] * 6 - 90 - hours.minutes * 6; sweepAngle: hours.minutes * 6 * Math.max(0.01, board.part(0.1, 0.6)) }
             PathLine { x: 118; y: 118 }
           }
         }
         Repeater { model: 12; delegate: Item { required property int index; anchors.fill: parent; rotation: index * 30; Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 15; width: index % 3 ? 5 : 9; height: index % 3 ? 13 : 23; color: "#1b1a1f" } } }
-        Item { anchors.fill: parent; rotation: (hours.at.getHours() % 12 + hours.at.getMinutes() / 60) * 30 * board.part(0, 0.7); Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 62; width: 13; height: 66; radius: 5; color: "#1b1a1f" } }
-        Item { anchors.fill: parent; rotation: hours.at.getMinutes() * 6 * board.part(0, 0.7); Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 30; width: 9; height: 98; radius: 4; color: "#1b1a1f" } }
+        Item { anchors.fill: parent; rotation: (hours.then[0] % 12 + hours.then[1] / 60) * 30 * board.part(0, 0.7); Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 62; width: 13; height: 66; radius: 5; color: "#1b1a1f" } }
+        Item { anchors.fill: parent; rotation: hours.then[1] * 6 * board.part(0, 0.7); Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 30; width: 9; height: 98; radius: 4; color: "#1b1a1f" } }
         Rectangle { anchors.centerIn: parent; width: 25; height: 25; radius: 13; color: board.tone.pop; border.color: "#1b1a1f"; border.width: 4 }
       }
       Column {
         width: parent.width - 266; spacing: 8
         anchors.verticalCenter: parent.verticalCenter
-        Big { width: parent.width; text: Qt.formatTime(hours.at, "h:mm"); font.pixelSize: 88; height: 100 }
+        Big { width: parent.width; text: board.art.time ?? ""; font.pixelSize: 88; height: 100 }
         Rectangle {
           visible: soon.text !== ""
           width: soon.implicitWidth + 22; height: soon.implicitHeight + 8; color: board.tone.ground; border.color: "#1b1a1f"; border.width: 3

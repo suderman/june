@@ -54,9 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.Instant
 import java.time.LocalTime
-import java.time.ZoneId
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -364,16 +362,17 @@ private class Pen(val scope: DrawScope, val measurer: TextMeasurer, val by: Floa
     }
 
     fun clock(show: JSONObject) {
-        val then = Instant.ofEpochMilli(show.optLong("at")).atZone(ZoneId.systemDefault())
+        // As it is said, which where the phone is may be another hour.
+        val time = show.optString("time"); val (hour, minute) = time.split(":").mapNotNull { it.toIntOrNull() }.let { if (it.size == 2) it else listOf(0, 0) }
         val minutes = ((show.optLong("at") - System.currentTimeMillis()) / 60000f).roundToInt()
         disc(118f, 118f, 118f, Paper, 7f)
         // From now until then, where that is less than an hour.
-        if (minutes in 1..59) scope.drawArc(tone.ground, then.minute * 6f - 90 - minutes * 6, minutes * 6 * max(0.01f, part(0.1f, 0.6f)), true, at(18f, 18f), Size(200 * by, 200 * by))
+        if (minutes in 1..59) scope.drawArc(tone.ground, minute * 6f - 90 - minutes * 6, minutes * 6 * max(0.01f, part(0.1f, 0.6f)), true, at(18f, 18f), Size(200 * by, 200 * by))
         for (i in 0 until 12) turned(i * 30f, 118f, 118f) { val w = if (i % 3 == 0) 9f else 5f; box(118 - w / 2, 15f, w, if (i % 3 == 0) 23f else 13f, Ink) }
-        turned((then.hour % 12 + then.minute / 60f) * 30 * part(0f, 0.7f), 118f, 118f) { box(111.5f, 62f, 13f, 66f, Ink, round = 5f) }
-        turned(then.minute * 6 * part(0f, 0.7f), 118f, 118f) { box(113.5f, 30f, 9f, 98f, Ink, round = 4f) }
+        turned((hour % 12 + minute / 60f) * 30 * part(0f, 0.7f), 118f, 118f) { box(111.5f, 62f, 13f, 66f, Ink, round = 5f) }
+        turned(minute * 6 * part(0f, 0.7f), 118f, 118f) { box(113.5f, 30f, 9f, 98f, Ink, round = 4f) }
         disc(118f, 118f, 12.5f, tone.pop, 4f)
-        val big = figure("${then.hour}:${"%02d".format(then.minute)}", 88f, 290f)
+        val big = figure(time, 88f, 290f)
         val soon = if (minutes in 1..89) "in $minutes min" else if (minutes < 0) "since then" else ""
         val tag = words(soon, Style.caption, 24f, 280f)
         val what = words(show.optString("what"), Style.caption, 32f, 290f, lines = 3)

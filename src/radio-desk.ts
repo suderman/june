@@ -1,6 +1,7 @@
 // What Workshop Radio may talk about (src/radio.ts). A Card is one thing to say something about, its facts short plain
 // sentences made here from the boards; a report is the one line a worker wrote for June to quote when it finished. Task
 // notes, dialogs, chat and anything a terminal printed never get in: from a session only the kind of each step does.
+import { kept, STRICT } from "./radio-rules.ts";
 import type { Agenda, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import type { Sky } from "./situation.ts";
@@ -40,7 +41,7 @@ export type Card = {
 /** One graphic of the programme: what there is to draw, in figures and a few words that may be read as well as heard. */
 export type Show =
 	/** Something at a set time. */
-	| { look: "clock"; at: number; what: string }
+	| { look: "clock"; at: number; /** That as it is said, where the listener is. */ time: string; what: string }
 	/** A running order: WHEN is a time or a day in a few letters. */
 	| { look: "list"; rows: { when: string; what: string }[]; more?: number }
 	/** Somebody waits: their name, by what road, and since when. */
@@ -53,7 +54,7 @@ export type Show =
 	/** Something the listener is to do. */
 	| { look: "note"; what: string; when: string; late?: true };
 /** One item of the line of headlines that runs along the top of the picture: OWN is a title of the listener's. */
-export type Headline = { tag: string; text: string; own?: true };
+export type Headline = { tag: string; text: string; /** How far along, after it. */ done?: string; own?: true };
 /** One line of a task's checklist. */
 export type Box = { done: boolean; words: string };
 /** A task as the radio sees it. */
@@ -106,7 +107,7 @@ const PERSONAL = /(^|[/_-])(finances?|money|tax(es)?|bank(ing)?|budget|mortgage|
 /** Work that may be named aloud: a project's, never the household's or anything marked private. */
 const open = (task: Task) => areaOf(task.file) === "projects" && !PERSONAL.test(task.file) && task.protected !== true && !task.tags.some((t) => t.toLowerCase() === "private");
 /** The work a worker is on, or has reported. */
-export const onAir = (task: Task): boolean => open(task) && (task.agent !== undefined || task.sessions.length > 0);
+export const onAir = (task: Task, rules = STRICT): boolean => open(task) && !kept(task.file, task.tags, rules) && (task.agent !== undefined || task.sessions.length > 0);
 /** The checklist under a task's own Checklist heading, TEXT being the task with all beneath it: a child may be private, or another's. */
 export function boxesOf(text: string): Box[] {
 	const own = /^\*+(?= )/.exec(text)?.[0].length ?? 0;
@@ -210,7 +211,7 @@ export function deeper(job: Job, told: Set<string>, does: string[], now: number)
 export type Around = { agenda: Agenda; agents: Agents; jobs: readonly Job[]; sky?: Sky; now: number };
 const WEATHER: Record<string, string> = { "clear-night": "a clear night", cloudy: "cloudy", fog: "foggy", hail: "hailing", lightning: "stormy", "lightning-rainy": "stormy", partlycloudy: "partly cloudy", pouring: "pouring", rainy: "raining", snowy: "snowing", "snowy-rainy": "sleeting", sunny: "sunny", windy: "windy", "windy-variant": "windy" };
 /** For the joke slot: told as they stand without a model, and what she makes something of with one. */
-const JOKES = [
+export const JOKES = [
 	"I asked the 3D printer how its day was, and it's been going round and round about it ever since.",
 	"The label maker has labelled itself. It says label maker. That's the most self-aware thing in here.",
 	"There are two kinds of tape measure. The one you own, and the one you can find.",
@@ -219,7 +220,7 @@ const JOKES = [
 	"The robot vacuum has asked for a transfer. It says the work sucks.",
 	"Today's workshop horoscope: a small screw will leave your life, and it will be the important one.",
 	"This programme is brought to you by the wrong size of hex key. The wrong size of hex key: there's one in every drawer.",
-	"I tried to tell the toaster a secret. It popped up in the next conversation.",
+	"I told the toaster something in confidence. It popped up in the next conversation.",
 	"The clock on the wall's been dismissed for taking its time.",
 	"And now sport. The extension lead finished second. It was a tie.",
 	"A reminder that the coffee machine is not a colleague, however much more it gets done.",
@@ -304,7 +305,7 @@ export function crawl(jobs: readonly Job[], now: number): Headline[] {
 	const who = (j: Job) => j.who ?? "One of the crew", of = (state: string) => jobs.filter((j) => j.state === state);
 	return [
 		...of("ASK").slice(0, 2).map((j) => ({ tag: "Question", text: `${who(j)}: ${j.title}` })),
-		...of("WORK").slice(0, 5).map((j) => ({ tag: who(j), text: `${j.title}${j.boxes.length > 1 ? `, ${ticked(j)} of ${j.boxes.length} done` : ""}` })),
+		...of("WORK").slice(0, 5).map((j) => ({ tag: who(j), text: j.title, ...(j.boxes.length > 1 ? { done: `${ticked(j)} of ${j.boxes.length} done` } : {}) })),
 		...of("LOOK").filter((j) => now - (j.report?.at ?? 0) < 60 * MINUTE).slice(0, 2).map((j) => ({ tag: "Just in", text: `${who(j)}: ${j.title}` })),
 	];
 }
@@ -329,7 +330,7 @@ export class Desk {
 			if (!this.#opened) this.news.set("opening", {
 				key: "opening", kind: "opening", title: "", at: now,
 				facts: [`It is ${oclock(now)}.`, cap(`${count(busy.length, "job")} on the go.`), ...busy.slice(0, 2).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}.`), ...(coming ? [coming] : [])],
-				...(busy.length > 0 ? { show: { look: "list" as const, rows: busy.slice(0, 3).map((j) => ({ when: j.who ?? "", what: j.title })), ...(busy.length > 3 ? { more: busy.length - 3 } : {}) } } : {}),
+				...(busy.length > 0 ? { show: { look: "list" as const, rows: busy.slice(0, 3).map((j) => ({ when: j.who ?? "Crew", what: j.title })), ...(busy.length > 3 ? { more: busy.length - 3 } : {}) } } : {}),
 			});
 		} else {
 			for (const key of this.jobs.keys()) if (!next.has(key)) this.news.delete(key);

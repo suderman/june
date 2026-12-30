@@ -17,7 +17,11 @@ export type Said = { who: "june" | "clanker"; text: string };
 const NEXT = "Next on your calendar";
 /** TEXT as it may be said, or "" when it looks like it holds a secret or is the household's own business: June's own rules, with hashes and markup out. OWN: it is a title of the listener's own, who wants those as they are. */
 export function sayable(text: string, own = false, rules = STRICT): string {
-	return (own ? banned(text, rules) : touches(text, rules)) ? "" : spoken(text.replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
+	const off = (t: string) => (own ? banned(t, rules) : touches(t, rules));
+	if (off(text)) return "";
+	const said = spoken(text.replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
+	// Marks in the middle of a word hide it until they are out.
+	return off(said) ? "" : said;
 }
 /** What may be known of a MESSAGE to the listener: no links, addresses or numbers to ring, nor a sentence on money or health, or with a secret in it or beside it. */
 export function gistOf(message: string, rules = STRICT): string {
@@ -27,10 +31,12 @@ export function gistOf(message: string, rules = STRICT): string {
 	// A code need not say that it is one.
 	return kept.replace(/\p{Nd}{3,}/gu, "");
 }
+/** Whether CARD is about what somebody wrote, or is more of that. */
+const letter = (card: Card) => /^(more:)?life:msg/.test(card.key);
 /** What of CARD's own may be said as it stands: the listener's titles, and not what others write to them. */
-const owned = (card: Card) => (card.own === true && !card.key.startsWith("life:msg")) || card.facts.some((f) => f.startsWith(NEXT));
+const owned = (card: Card) => (card.own === true && !letter(card)) || card.facts.some((f) => f.startsWith(NEXT));
 /** TEXT for CARD's story as it may be aired. */
-const aired = (text: string, card: Card, rules: Rules) => (card.key.startsWith("life:msg") && touches(text, rules, true) ? "" : sayable(text, owned(card), rules));
+const aired = (text: string, card: Card, rules: Rules) => (letter(card) && touches(text, rules, true) ? "" : sayable(text, owned(card), rules));
 /** TEXT up to the last whole clause that fits. */
 export function short(text: string, most = 230): string {
 	if (text.length <= most) return text;
@@ -150,7 +156,7 @@ export function unsupported(text: string, card: Card, names: readonly string[], 
 	// The day on the card is the listener's, not June's.
 	if ((card.own || card.facts.some((f) => f.startsWith(NEXT))) && /\b(I'm|I am|I'll|I will|I've|I have|I need|I get|my|mine|we're|our)\b/i.test(text.replace(/[’]/g, "'"))) return "claim mine";
 	// Told so wrongly, they would leave somebody waiting.
-	if (card.key.startsWith("life:msg") && SETTLED.test(text) && !(THANKS.test(card.message ?? "") && !ASKS.test(card.message!))) return "claim no answer";
+	if (letter(card) && SETTLED.test(text) && !(THANKS.test(card.message ?? "") && !ASKS.test(card.message!))) return "claim no answer";
 	const settled = card.state === "LOOK" ? "finished" : card.state === "DONE" ? "finished complete" : "";
 	const known = [card.title, ...card.facts, ...(card.did ?? []), ...(card.ahead ?? []), card.report ?? "", card.message ?? "", card.who ?? "", settled].join(" "), lower = known.toLowerCase();
 	const have = numbers(known);
@@ -237,7 +243,7 @@ export class Writer {
 	/** LINES as they may run along the top of the picture. */
 	headlines(lines: readonly Headline[]): Omit<Headline, "own">[] {
 		const rules = this.#rules();
-		return lines.map(({ tag, text, own }) => ({ tag: TIME.test(tag) ? tag : sayable(tag, true, rules), text: short(sayable(text, own, rules), 90).replace(/\.$/, "") })).filter((l) => l.text !== "");
+		return lines.map(({ tag, text, done, own }) => { const says = short(sayable(text, own, rules), 90).replace(/\.$/, ""); return { tag: TIME.test(tag) ? tag : sayable(tag, true, rules), text: says && done ? `${says}, ${done}` : says }; }).filter((l) => l.text !== "");
 	}
 	/** The next card of DECK. The producer orders several at once, so it is asked only now and then. */
 	async choose(deck: readonly Card[], signal?: AbortSignal): Promise<Card | undefined> {
@@ -255,8 +261,9 @@ export class Writer {
 	async write(raw: Card, signal?: AbortSignal): Promise<{ card: Card; lines: Said[] }> {
 		const rules = this.#rules(), report = raw.report === undefined ? undefined : sayable(raw.report, false, rules);
 		const { report: _, message: __, ...rest } = raw, message = short(gistOf(raw.message ?? "", rules), 600);
-		const card: Card = { ...rest, title: short(sayable(raw.title, raw.own, rules), 140), facts: raw.facts.map((f) => short(sayable(f, raw.own || f.startsWith(NEXT), rules), 200)).filter((f) => f !== ""), ...(report ? { report } : {}), ...(message ? { message } : {}) };
-		if (raw.show) { const seen = shown(raw.show, (t) => short(sayable(t, raw.own, rules), 90)); if (seen) card.show = seen; else delete card.show; }
+		const clean = (t: string) => (letter(raw) && touches(t, rules, true) ? "" : sayable(t, raw.own, rules));
+		const card: Card = { ...rest, title: short(clean(raw.title), 140), facts: raw.facts.map((f) => short(f.startsWith(NEXT) ? sayable(f, true, rules) : clean(f), 200)).filter((f) => f !== ""), ...(report ? { report } : {}), ...(message ? { message } : {}) };
+		if (raw.show) { const seen = shown(raw.show, (t) => short(clean(t), 90)); if (seen) card.show = seen; else delete card.show; }
 		// A question still counts when its words may not be said.
 		if ((raw.title !== "" && card.title === "") || (raw.report && !report && raw.kind !== "question")) { this.#log?.info("radio_kept_back", { kind: raw.kind }); return { card, lines: [] }; }
 		if (card.facts.length === 0 && !card.report) return { card, lines: [] };
@@ -270,7 +277,7 @@ export class Writer {
 	}
 	/** More about CARD for a listener who asked, HEARD being what they had of it; none when there is no more that may be said. */
 	async deepen(raw: Card, heard: readonly string[], signal?: AbortSignal): Promise<Said[]> {
-		const rules = this.#rules(), clean = (lines: readonly string[] = []) => lines.map((l) => short(sayable(l, raw.own, rules), 200)).filter((l) => l !== "");
+		const rules = this.#rules(), clean = (lines: readonly string[] = []) => lines.map((l) => short(letter(raw) && touches(l, rules, true) ? "" : sayable(l, raw.own, rules), 200)).filter((l) => l !== "");
 		const { report: _, message: __, ...rest } = raw, report = sayable(raw.report ?? "", false, rules), message = gistOf(raw.message ?? "", rules);
 		const card = { ...rest, title: short(sayable(raw.title, raw.own, rules), 140), facts: clean(raw.facts), ...(message ? { message } : {}), did: clean(raw.did), ahead: clean(raw.ahead), ...(report ? { report } : {}) };
 		// Without anything new, or with a title that may not be said, there is nothing to go into.

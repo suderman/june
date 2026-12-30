@@ -52,15 +52,18 @@ export function popOf(line) {
 /** From the last word of a story to the sting of the next. */
 const TURN = 420;
 export const isRadio = (id) => /^r\d+$/.test(String(id || ""));
-export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, asked: null, bumper: null, headlines: [], pop: null, todo: [] });
+export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, asked: null, bumper: null, headlines: [], pop: null, ring: 0, todo: [] });
 const step = (s, more) => Object.assign({}, s, { todo: [] }, more);
 const add = (s, ...todo) => Object.assign({}, s, { todo: s.todo.concat(todo) });
+/** How long a sting may ring on past its bumper. */
+const TAIL = 1300;
+const strike = (s, sting, now) => add(Object.assign({}, s, { ring: now + (BUMPS[sting] ? BUMPS[sting].ms : 0) + TAIL }), { sting });
 const say = (s, line, more) => {
 	const lines = [line].concat(s.again, s.again.length === 0 && s.back ? [s.back] : [], s.next).slice(0, READY + 1).map((i) => i.id);
 	return add(Object.assign({}, s, { line, phase: "saying", mute: false }, more), { say: line.id, lines });
 };
-/** An announcement is over, as when what it was for does not come now. */
-const hush = (s) => (s.bumper ? add(Object.assign({}, s, { bumper: null, until: 0 }), { sting: "" }) : s);
+/** An announcement is over, as when what it was for does not come now, and so is any music that still sounds. */
+const hush = (s, now) => (s.bumper || now < s.ring ? add(Object.assign({}, s, { bumper: null, ring: 0 }, s.bumper ? { until: 0 } : {}), { sting: "" }) : s);
 const sounding = (s) => s.phase === "saying" || s.phase === "paused";
 export const holding = (s) => Object.keys(s.holds).some((k) => s.holds[k]);
 /** Whether an older line is being said again. */
@@ -78,24 +81,24 @@ function begin(s, line, cut, now) {
 	const begun = add(Object.assign({}, s, { heard, next, asked, again: [], back: null, bumper: null }), { send: Object.assign({ action: "at", item: line.id }, broke ? { cut: true } : {}) });
 	const bump = line.radio.bump, look = bump ? BUMPS[bump.sting] : undefined;
 	if (!look) return say(begun, line);
-	return add(Object.assign(begun, { line, phase: "held", mute: false, rests: false, bumper: { story: line.radio.story, name: bump.name, sting: bump.sting, tone: look.tone, ms: look.ms, at: now }, until: now + look.ms }), { sting: bump.sting }, { wake: look.ms });
+	return add(strike(Object.assign(begun, { line, phase: "held", mute: false, rests: false, bumper: { story: line.radio.story, name: bump.name, sting: bump.sting, tone: look.tone, ms: look.ms, at: now }, until: now + look.ms }), bump.sting, now), { wake: look.ms });
 }
 /** What follows from how things stand. */
 function run(s, now) {
 	if (!s.on || !s.mine) {
-		const quiet = hush(sounding(s) ? add(s, { stop: true }) : s);
+		const quiet = hush(sounding(s) ? add(s, { stop: true }) : s, now);
 		return Object.assign({}, quiet, { phase: "", again: [], back: null, line: s.on ? (s.heard.length > 0 ? s.heard[s.heard.length - 1] : null) : null });
 	}
-	if (holding(s)) return s.phase === "saying" || s.phase === "paused" ? add(Object.assign({}, s, { phase: "held" }), { stop: true }) : hush(s);
-	if (s.paused) return s.phase === "saying" ? add(Object.assign({}, s, { phase: "paused" }), { pause: true }) : hush(s);
+	if (holding(s)) return s.phase === "saying" || s.phase === "paused" ? hush(add(Object.assign({}, s, { phase: "held" }), { stop: true }), now) : hush(s, now);
+	if (s.paused) return s.phase === "saying" ? hush(add(Object.assign({}, s, { phase: "paused" }), { pause: true }), now) : hush(s, now);
 	const first = s.next[0], breaks = first !== undefined && first.radio.cut === true;
 	if (s.phase === "paused") return add(Object.assign({}, s, { phase: "saying" }), { resume: true });
-	if (s.phase === "saying") return breaks ? begin(add(s, { stop: true }), first, true, now) : s;
+	if (s.phase === "saying") return breaks ? begin(hush(add(s, { stop: true }), now), first, true, now) : s;
 	if (now < s.until && !(breaks && (s.phase !== "held" || s.bumper !== null))) return add(s, { wake: s.until - now });
-	if (s.phase === "held") return breaks ? begin(hush(s), first, true, now) : say(Object.assign({}, s, { bumper: null }), s.line);
+	if (s.phase === "held") return breaks ? begin(hush(s, now), first, true, now) : say(Object.assign({}, s, { bumper: null }), s.line);
 	if (s.again.length > 0) return say(Object.assign({}, s, { again: s.again.slice(1) }), Object.assign({}, s.again[0], { replayed: true }));
 	if (s.back) return say(Object.assign({}, s, { back: null }), s.back);
-	return first ? begin(s, first, breaks && s.phase === "", now) : s;
+	return first ? begin(breaks ? hush(s, now) : s, first, breaks && s.phase === "", now) : s;
 }
 
 /** What may go on in NEXT until June has heard what was ASKED: the rest of the story LINE is in, or nothing when the one before was meant. */
@@ -145,7 +148,8 @@ const announced = (s) => s.next.length > 0 && s.next[0].radio.bump !== undefined
 export function ended(s, now) {
 	if (s.phase !== "saying" && s.phase !== "paused") return step(s);
 	const rest = s.line.replayed ? (s.again.length > 0 ? undefined : 600) : s.line.radio.rest;
-	return run(step(s, { phase: "over", mute: false, pop: s.line.replayed || popOf(s.line) === "" ? null : { word: popOf(s.line), id: s.line.id }, rests: rest !== undefined && rest > 700, fails: s.mute ? s.fails : 0, until: now + (rest === undefined ? BREATH : announced(s) ? Math.min(rest, TURN) : rest), todo: s.line.radio.after && !s.line.replayed && !s.mute ? [{ sting: s.line.radio.after }] : [] }), now);
+	const over = step(s, { phase: "over", mute: false, pop: s.line.replayed || popOf(s.line) === "" ? null : { word: popOf(s.line), id: s.line.id }, rests: rest !== undefined && rest > 700, fails: s.mute ? s.fails : 0, until: now + (rest === undefined ? BREATH : announced(s) ? Math.min(rest, TURN) : rest) });
+	return run(s.line.radio.after && !s.line.replayed && !s.mute ? strike(over, s.line.radio.after, now) : over, now);
 }
 /** The user has read the line in hand and wants what follows it. */
 export function pass(s, now) {
@@ -184,7 +188,7 @@ const silent = (s) => (sounding(s) ? add(s, { stop: true }) : s);
 /** On to the next story; from one said again, back to the programme. */
 export function skip(s, now) {
 	if (!s.on || !s.mine) return step(s);
-	const quiet = Object.assign(silent(step(s)), { until: 0, paused: false, why: "", mute: false }, { bumper: null });
+	const quiet = Object.assign(hush(silent(step(s)), now), { until: 0, paused: false, why: "", mute: false });
 	const woken = s.paused ? add(quiet, { send: { action: "resume" } }) : quiet;
 	if (replaying(s)) return run(Object.assign(woken, { again: [], phase: "over" }), now);
 	const from = s.line && s.phase !== "" ? s.line.radio.story : s.next.length > 0 ? s.next[0].radio.story : 0;
@@ -216,7 +220,7 @@ export function more(s, now, seen) {
 	const line = coming(s) ? null : meant(s, now, seen);
 	if (!line) return step(s);
 	const asked = { id: line.id, story: line.radio.story, at: now, got: false };
-	const woken = Object.assign(hush(step(s)), { next: untold(s.next, asked, s.line), asked, until: 0, paused: false, why: "" });
+	const woken = Object.assign(hush(step(s), now), { next: untold(s.next, asked, s.line), asked, until: 0, paused: false, why: "" });
 	return run(add(s.paused ? add(woken, { send: { action: "resume" } }) : woken, { send: { action: "more", item: line.id } }), now);
 }
 /** Line ID again, and the rest of its story after it; then on from where it was. */
@@ -226,7 +230,7 @@ export function replay(s, id, now) {
 	const story = s.heard[at].radio.story;
 	const live = replaying(s) ? s.back : s.phase === "saying" || s.phase === "paused" || s.phase === "held" ? s.line : null;
 	const again = s.heard.slice(at).filter((i) => i.radio.story === story && !(live && i.id === live.id && i.id !== id)).map((i) => (live && i.id === live.id ? Object.assign({}, i, { live: true }) : i));
-	const quiet = Object.assign(silent(hush(step(s))), { again, back: live && live.id !== id ? live : null, phase: "over", until: 0, paused: false, why: "", mute: false });
+	const quiet = Object.assign(silent(hush(step(s), now)), { again, back: live && live.id !== id ? live : null, phase: "over", until: 0, paused: false, why: "", mute: false });
 	return run(s.paused ? add(quiet, { send: { action: "resume" } }) : quiet, now);
 }
 /** This story from its beginning, or at its beginning the one before it. */

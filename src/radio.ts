@@ -169,7 +169,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	async function jobs(agenda: Agenda): Promise<Job[]> {
 		const called = sources.names(), out: Job[] = [];
 		for (const task of Object.values(agenda.tasks)) {
-			if (!onAir(task)) continue;
+			if (!onAir(task, rules?.())) continue;
 			// Only work under way has steps worth following; its text is read again once it changed.
 			if (task.state === "WORK") {
 				const held = boxes.get(task.key);
@@ -244,7 +244,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		}
 		// That all was told is said afresh when it is so again, and that more is coming when she says that anew.
 		if (current.radio.kind === "signoff" || (current.radio.ack && lines[0]!.radio.kind === "more")) { queue = [...lines, ...queue]; return; }
-		const { rest: _, ...about } = current.radio;
+		const { rest: _, bump: __, after: ___, ...about } = current.radio;
 		if (current.radio.kind === "bridge") { queue = [...lines, { ...current, id: `r${++last}`, radio: { ...about, again: current.id } }, ...queue]; return; }
 		const bridge = item({ who: "june", text: BACK[Math.floor(random() * BACK.length)]! }, { ...about, kind: "bridge" });
 		const again = repeat(current);
@@ -407,6 +407,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		if (!on) return;
 		log.info("radio_off", { heard: history.length });
 		on = paused = false;
+		headlines = [];
 		writing?.abort();
 		clear();
 		at = device = wanted = undefined;
