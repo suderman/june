@@ -33,8 +33,9 @@ Item {
     visible: false
     layer.enabled: true
 
+    // Nothing in here is shown or hidden with `visible`: under an item that is itself hidden for its layer, Qt does not draw
+    // the change, and the window stayed empty after June changed rooms. With nothing to show each is empty.
     Item {
-      visible: scene.win !== null
       x: scene.win ? scene.win.x : 0
       y: scene.win ? scene.win.y : 0
       width: scene.win ? scene.win.w : 0
@@ -63,10 +64,8 @@ Item {
         width: scene.sunR * 2; height: width; radius: scene.sunR
         color: scene.sky.sun
         opacity: scene.sky.sunOpacity
-        visible: opacity > 0
       }
       Image {
-        visible: scene.plate !== null
         source: scene.plate ? scene.plate.url : ""
         anchors.bottom: parent.bottom
         width: parent.width
@@ -81,7 +80,6 @@ Item {
       }
       Shape {
         anchors.fill: parent
-        visible: scene.sky.falling !== null
         ShapePath {
           strokeColor: scene.sky.falling === "snow" ? "transparent" : "#c9d6e8"
           fillColor: scene.sky.falling === "snow" ? "#ffffff" : "transparent"
