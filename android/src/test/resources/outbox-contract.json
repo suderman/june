@@ -789,7 +789,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     },
     {
@@ -825,7 +826,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": true,
    "outcome": {
@@ -890,7 +892,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     },
     {
@@ -926,7 +929,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": true,
    "outcome": {
@@ -969,7 +973,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     },
     {
@@ -1010,7 +1015,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": true,
    "outcome": {
@@ -1070,7 +1076,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     },
     {
@@ -1107,7 +1114,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": true,
    "outcome": {
@@ -1159,7 +1167,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     }
    ],
@@ -1191,7 +1200,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": true,
    "outcome": {
@@ -1253,7 +1263,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     }
    ],
@@ -1284,7 +1295,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": false,
    "outcome": {
@@ -1332,7 +1344,8 @@
       "away",
       "cast",
       "lines",
-      "notice"
+      "notice",
+      "radio"
      ]
     },
     {
@@ -1368,7 +1381,8 @@
     "away",
     "cast",
     "lines",
-    "notice"
+    "notice",
+    "radio"
    ],
    "sent": true,
    "outcome": {
