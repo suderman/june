@@ -216,7 +216,7 @@ async function runQt(t, dir) {
 	assert.equal(code, 0, output);
 }
 
-test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 20000 }, async t => {
+test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 30000 }, async t => {
 	const dir = await qtFolder(t);
 	// No pilot audio clips in this test.
 	await writeFile(join(dir, "ui", "StageVoice.qml"), "import QtQuick\nItem { property var mouths; property string clips; property real heardAfter; signal ended() }");
@@ -348,9 +348,13 @@ Item {
       const keys = JSON.stringify(talk.keyBoxes());
       compare(at().stageH, at().pageH, "live, June has the whole page");
       let between = false;
-      const there = () => { const r = at(); if (r.y < r.end - 40 && r.y > r.last + 40) between = true; return !r.atFoot && Math.abs(r.y - r.last) < 1.5; };
       wheel(120);
-      tryVerify(there, 3000, "one notch is the list, at its newest line");
+      const view = findChild(talk, "stageView");
+      tryVerify(() => !view.snapping && !view.handled && at().y === at().end);
+      verify(at().atFoot && at().y === at().end, "one notch springs back to live");
+      const there = () => { const r = at(); if (r.y < r.end - 40 && r.y > r.last + 40) between = true; return !r.atFoot && Math.abs(r.y - r.last) < 1.5; };
+      wheel(360);
+      tryVerify(there, 3000, "a firm scroll opens the list, at its newest line");
       verify(between, "and the page glides over to it");
       compare(JSON.stringify(talk.keyBoxes()), keys);
       wait(900);
@@ -367,6 +371,43 @@ Item {
       compare(at().tape, 1, "the last key runs the tape on");
       tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "to live");
       compare(JSON.stringify(talk.keyBoxes()), keys);
+    }
+    function test_pull_both_ways() {
+      loader.active = true;
+      const talk = loader.item, view = findChild(talk, "stageView");
+      tryCompare(talk, "first", 0);
+      tryVerify(() => view.end > 0 && view.contentY === view.end && !view.snapping);
+      function drag(by, live) {
+        // In the gutter, clear of selectable text.
+        mousePress(root, 8, 330);
+        for (let i = 1; i <= 10; i++) mouseMove(root, 8, 330 + i * by / 10, 15);
+        verify(view.dragging && Math.abs(view.slack) > 20, "the page resists the pull");
+        mouseRelease(root, 8, 330 + by);
+        tryVerify(() => !view.snapping && !view.handled && talk.atFoot === live && Math.abs(view.contentY - (live ? view.end : view.last)) < 1);
+      }
+      drag(140, true);
+      drag(250, false);
+      drag(-140, false);
+      drag(-250, true);
+    }
+    function test_stop_at_newest() {
+      loader.active = true;
+      const talk = loader.item, view = findChild(talk, "stageView");
+      tryCompare(talk, "first", 0);
+      talk.toLast();
+      wait(300);
+      // Even from less than a notch away, and still turning after the bounce.
+      view.go(view.last - 12);
+      wheel(-480);
+      tryVerify(() => view.contentY > view.last && view.contentY <= view.last + view.give && !talk.atFoot, 1000, "a small bounce");
+      for (let i = 0; i < 12; i++) { wait(80); wheel(-240); verify(!talk.atFoot); }
+      tryVerify(() => !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1);
+      verify(!talk.atFoot);
+      wheel(-120);
+      tryVerify(() => !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1);
+      verify(!talk.atFoot && Math.abs(view.contentY - view.last) < 1, "one notch springs back to chat");
+      wheel(-120); wait(50); wheel(-120);
+      tryVerify(() => talk.atFoot && view.contentY === view.end, 3000, "a new scroll from the bottom goes live");
     }
     // Turned to from the radio, the list is at its newest line, though the rows of older ones are made meanwhile.
     function test_the_list_at_once() {
@@ -386,7 +427,7 @@ Item {
       const talk = loader.item, at = () => talk.report(), top = () => talk.where(at().spot).row[1];
       tryCompare(talk, "first", 0);
       tryVerify(() => at().end > 0 && at().y === at().end, 5000, "at rest, live");
-      wheel(120);
+      wheel(360);
       tryVerify(() => !at().atFoot && Math.abs(at().y - at().last) < 1.5);
       wait(900);
       wheel(480);
@@ -429,7 +470,7 @@ Item {
       tryCompare(talk, "first", 0);
       // A turn of the wheel is lost on a page still coming to rest, as it is on a slow machine.
       tryVerify(() => at().end > 0 && at().y === at().end, 5000, "at rest, live");
-      wheel(120);
+      wheel(360);
       tryVerify(() => !at().atFoot);
       wait(900);
       talk.replayAt(81);

@@ -622,12 +622,13 @@ FocusScope {
       readonly property real rest: body.height - (sheet.rising ? sheet.held : sheet.goal)
       readonly property real last: Math.max(0, foot.y - rest)
       readonly property real end: foot.y + foot.height - body.height
-      // How far a hand pulls before the page goes over to the other.
+      // A wheel must turn two notches in one gesture. Fingers must pull the page itself, before the coast.
       readonly property real give: 24
-      // June's own place holds on a little to fingers on a trackpad or the screen (Jon, 2026-12-29): it follows with less and
-      // less of their way, springs back when let go, and past four times `give` snaps clear. `slack` is how far it lags. A
-      // wheel's notch goes over at once, as ever.
+      readonly property real resistance: give * 7
       property bool fingers: false
+      property real angle: 0
+      property bool fromLast: false
+      // Both edges follow only part of the pull. Slack is the difference, released as the page snaps over.
       property real slack: 0
       function stretch(pulled) { const far = give * 6.5; return far * (1 - 1 / (pulled * 0.6 / far + 1)); }
       NumberAnimation { id: catches; target: view; property: "slack"; to: 0; duration: 240; easing.type: Easing.OutCubic }
@@ -639,11 +640,15 @@ FocusScope {
       function glide(y) { const to = Math.max(0, y); if (talk.motion === "still") { go(to); return; } stop(); slide.way(contentY, to); }
       // Over to June or the list. What is left of the gesture that did it goes no further: the next one scrolls.
       property bool snapping: false
-      property real snapped: 0
-      property real wheeled: 0
-      function snap(y) {
+      function snap(y, bounce = false) {
+        snapping = true;
         momentum.coast.stop();
-        snapped = Date.now(); snapping = true;
+        if (bounce) {
+          go(last + give);
+          slack = give - stretch(give);
+        }
+        if (talk.motion === "still") { catches.stop(); slack = 0; }
+        else if (slack !== 0) catches.restart();
         if (Math.abs(contentY - y) < 1 || !talk.opened) go(y); else glide(y);
         ease.restart();
       }
@@ -651,14 +656,24 @@ FocusScope {
         id: ease
         interval: 40; repeat: true
         onTriggered: {
-          const now = Date.now();
-          if (slide.running || (now - view.wheeled < 110 && now - view.snapped < 700)) return;
+          if (slide.running || hand.running) return;
           stop();
           view.snapping = false;
           view.follow();
         }
       }
-      WheelHandler { target: null; blocking: false; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => { view.fingers = event.phase !== Qt.NoScrollPhase; view.wheeled = Date.now(); hand.restart(); } }
+      WheelHandler {
+        target: null
+        blocking: false
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+          view.fingers = event.phase !== Qt.NoScrollPhase || event.pixelDelta.y !== 0;
+          const by = event.angleDelta.y;
+          if (!hand.running || view.fingers || by * view.angle < 0) view.angle = 0;
+          if (!view.fingers) view.angle += by;
+          hand.restart();
+        }
+      }
       // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
       // Lines made or grown above June, live, carry her place with them: she stays put, and a slide to her goes on.
       property real ended: 0
@@ -670,32 +685,59 @@ FocusScope {
         else go(end);
       }
       onLastChanged: follow()
-      function home() { if (talk.atFoot && !handled && !snapping) snap(end); }
+      function home() {
+        if (handled || snapping || slide.running) return;
+        if (talk.atFoot) snap(end); else if (contentY > last) snap(last);
+      }
       function follow() {
         // On its way over to June or the list, it is not placed there: it glides.
         if (handled || snapping || slide.running) return;
-        if (talk.atFoot) { if (end - contentY > 1 && end - contentY < give * 4 + 1) Qt.callLater(home); else if (contentY !== end) go(end); }
+        if (talk.atFoot) { if (end - contentY > 1 && end - contentY < resistance + 1) Qt.callLater(home); else if (contentY !== end) go(end); }
+        else if (contentY > last + 1) Qt.callLater(home);
         else if (talk.opening || contentY > last) go(last);
       }
       // A hand is on the page, or its glide has not run out: then the page places nothing itself.
       readonly property bool handled: !snapping && (moving || momentum.coast.running || hand.running || sweep.pressed)
-      property real began: 0
-      onHandledChanged: if (handled) began = contentY; else follow()
+      onHandledChanged: {
+        if (handled) fromLast = contentY >= last - 1;
+        else follow();
+      }
       Timer { id: hand; interval: 200 }
+      // Disabling a Flickable mid-drag loses its release. Snap once the pointer lifts.
+      onDraggingChanged: {
+        if (dragging) { fingers = true; angle = 0; }
+        else if (handled && !talk.going) cross(talk.atFoot ? end - contentY : contentY - last, true);
+      }
       // The view settles onto a whole pixel by itself when the talk grows, which is not a hand on it.
       property real placed: 0
       onContentYChanged: {
         Qt.callLater(look);
-        if (talk.atFoot && !catches.running) { const d = end - contentY; slack = (fingers || dragging) && d > 0 && d < give * 5 || slack !== 0 && snapping ? stretch(Math.max(0, d)) - Math.max(0, d) : 0; }
+        const d = Math.max(0, talk.atFoot ? end - contentY : contentY - last);
+        const shown = !talk.atFoot && !fromLast ? Math.min(give, d) : d;
+        if (!catches.running && !snapping) slack = handled && !slide.running ? (talk.atFoot ? -1 : 1) * (d - stretch(shown)) : 0;
         // Nor is the page shifting as the bars around it change with June live or the list.
         if (ours || talk.going || slide.running || !handled || Math.abs(contentY - placed) <= 1) return;
         placed = -1e9;
         talk.opening = false;
-        if (talk.atFoot) { if (contentY < end - give * (fingers || dragging ? 4 : 1)) { catches.restart(); talk.leave(); } return; }
-        talk.cursor = ""; talk.following = false;
-        if (contentY <= last + give) return;
-        // A replay is not left by a throw from further up: that stops on the newest line.
-        if (talk.band && began < last - give) { momentum.coast.stop(); go(last); } else talk.reachLive();
+        if (!talk.atFoot) {
+          talk.cursor = ""; talk.following = false;
+          if (contentY < last - 1) fromLast = false;
+        }
+        if (!dragging) cross(d);
+      }
+      // A phased wheel starts Glide on ScrollEnd just before Qt releases the drag. Count the pull up to release only.
+      function cross(d, released = false) {
+        if (d <= give) return;
+        // Even a long throw through chat ends on the newest line. Only a fresh pull there goes live.
+        if (!talk.atFoot && !fromLast) { snap(last, true); return; }
+        if (!released && (momentum.coast.running || (fingers && flicking))) {
+          snap(talk.atFoot ? end : last);
+          return;
+        }
+        if (fingers) {
+          if (d < resistance) return;
+        } else if ((talk.atFoot ? angle : -angle) < 240) return;
+        if (talk.atFoot) talk.leave(); else talk.reachLive();
       }
       onMovementStarted: slide.stop()
       // Leaving, she gets under way gently, for the page around her changes as she goes (Jon, 2026-12-29), flies out a

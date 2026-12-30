@@ -17,7 +17,7 @@ When nobody needs her, June finds something to do. She throws paper planes, eats
 
 @@html:<a href="docs/images/june-live-idle.webp">@@ @@html:<img src="docs/images/june-live-idle.webp" width="640" alt="Animation of June alone in the kitchen. She slurps noodles with full cheeks, notices she is being watched and blushes, while a blue robot bumbles about behind her." />@@ @@html:</a>@@
 
-Pull the page down to read back. The chat holds what you, June and the clankers said, by day, with a search over all of it. Press the time beside a line and June plays the conversation again from there, in the light of that hour. The media keys pause, skip and go back to live.
+Pull the page down to read back. On desktop, scrolling through chat stops at the newest message. Scroll down again from there to return to live June. The chat holds what you, June and the clankers said, by day, with a search over all of it. Press the time beside a line and June plays the conversation again from there, in the light of that hour. The media keys pause, skip and go back to live.
 
 @@html:<a href="docs/images/june-chat.webp">@@ @@html:<img src="docs/images/june-chat.webp" width="560" alt="The chat page. A week of days runs along the top. Below are messages between the user and June, reports from the clankers Reed and Fern in zigzag balloons, and June's last line drawn as a comic panel. Media keys and a search field are at the foot." />@@ @@html:</a>@@
 
