@@ -858,6 +858,7 @@ export function taskThreads(workers, task) {
 			status: w.status, working: w.status === "working", readable: THREADED.indexOf(w.agent) >= 0, link: w.herdrLink ?? "",
 			line: w.line ?? "", tail: Array.isArray(w.tail) ? w.tail : [],
 			stamp: `${w.status}:${w.changedAt ?? ""}:${w.line ?? ""}:${w.said?.at ?? ""}:${w.session ?? ""}`,
+			saidAt: w.said?.at ?? 0,
 			// What the user will likely say next, while it rests (src/suggest.ts).
 			suggestion: w.status !== "working" && typeof w.suggestion === "string" ? w.suggestion : "",
 			// Several answers, when it asked something.
@@ -870,7 +871,7 @@ export function taskThreads(workers, task) {
 		seen.add(session);
 		out.push({
 			key: `${host}/${agent}:${session}`, host, terminal: "", agent, session, who: agent, label: `${agent}@${host} · ended`,
-			live: false, status: "", working: false, readable: THREADED.indexOf(agent) >= 0, link: target, line: "", tail: [], stamp: "", suggestion: "", suggestions: [],
+			live: false, status: "", working: false, readable: THREADED.indexOf(agent) >= 0, link: target, line: "", tail: [], stamp: "", saidAt: 0, suggestion: "", suggestions: [],
 		});
 	}
 	return out;

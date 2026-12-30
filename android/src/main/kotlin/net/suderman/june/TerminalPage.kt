@@ -636,6 +636,10 @@ internal fun TerminalPage(
         // A sideways swipe on it goes through the sessions as the heads line up, round and round as the desktop's [ and ].
         val swipe = bar?.swipe ?: rememberBarSwipe()
         val dictation = rememberAside(context, target.key)
+        // What to say to the agent next, when the pencil asks.
+        val prompts = remember(target.key) { Prompts(link::suggest) { link.toast("no suggestions just now") } }
+        val heard = here?.worker?.let { "${it.optString("session")}|${it.optJSONObject("said")?.optLong("at") ?: 0}" }.orEmpty()
+        LaunchedEffect(prompts, heard) { prompts.about(heard) }
         val compose: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
                 value = draft,
@@ -644,6 +648,7 @@ internal fun TerminalPage(
                 palette = palette,
                 canSend = draft.text.isNotBlank() && attached,
                 onSend = {
+                    prompts.drop()
                     view.send(draft.text.trimEnd())
                     draft = androidx.compose.ui.text.input.TextFieldValue("")
                     if (context !is FrameActivity) Terminals.drafts.remove(target.key)
@@ -666,11 +671,14 @@ internal fun TerminalPage(
                 // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
                 suggestion = if (editor || back || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
                 offers = if (editor || back || here?.worker?.optString("status") == "working") emptyList() else here?.worker?.optJSONArray("suggestions").strings(),
+                prompts = prompts.takeIf { !editor && !back && attached && here?.worker != null && link.suggestsSessions && link.status is LinkStatus.Linked },
+                onPrompt = { here?.worker?.let { w -> prompts.ask(w.optJSONArray("suggestions").strings().ifEmpty { listOf(w.optString("suggestion")).filter { it.isNotEmpty() } }, to = sessionAsk(target.host, target.terminal)) } },
                 dictating = dictation?.takeIf { here?.worker != null || it.stage != Dictating.Stage.Idle },
                 onRecord = {
                     here?.worker?.let { to -> dictation?.start { words, done -> ClankerWords.say(context, to.optString("host"), to.optString("terminal"), to.optString("agent"), words) { why -> done(why?.let(::IllegalStateException)) } } }
                 },
                 onSendSuggestion = if (attached) { text ->
+                    prompts.drop()
                     view.send(text)
                     draft = androidx.compose.ui.text.input.TextFieldValue("")
                     if (context !is FrameActivity) Terminals.drafts.remove(target.key)

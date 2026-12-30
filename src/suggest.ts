@@ -14,9 +14,10 @@ import type { ThreadItem } from "./thread.ts";
 
 /**
  * What the model reads: the task the session works on, if any, and the session's recent turns, oldest first. MODEL is
- * the one that did the turn, as the session's harness names it (said.ts).
+ * the one that did the turn, as the session's harness names it (said.ts). SAID is empty while a turn is under way. ASKED
+ * when the user pressed for suggestions, with those he has seen, which are not to come again.
  */
-export type SuggestInput = { user: string; task?: string; items: readonly ThreadItem[]; said: string; model: string };
+export type SuggestInput = { user: string; task?: string; items: readonly ThreadItem[]; said: string; model: string; asked?: { seen: readonly string[]; working: boolean } };
 
 /** Guesses the user's next message for INPUT, likeliest first: one, up to three different ones when the agent asked something, none when there is no clear one. */
 export type Suggest = (input: SuggestInput, signal?: AbortSignal) => Promise<string[]>;
@@ -38,19 +39,28 @@ Keep it under 25 words. When the agent asks ${user} something or offers choices,
 Never write as the agent, never imitate automatic notices or system messages, and never thank or praise. Never ask to close, snooze or approve; ${user} has buttons for those. Output only what ${user} would type, without quotation marks.`;
 }
 
+/** The rules when USER asks for suggestions himself: always several, whatever was said last, also while the agent works. */
+export function askedRules(user: string, working: boolean): string {
+	return `${user} is about to write to a coding agent and asked for suggestions of what to say. Write ${SUGGESTIONS} different messages ${user} could send it now, one per line, the likeliest first, and nothing else.
+${working ? "The agent is still working and reads the message when it next can: correct its course, add what it should know or do as well, or ask where it stands." : "When the agent's last reply asks something or offers choices, each answers it with another decision, declining or waiting included. Otherwise each takes the work on in another way: the next step it named, a check or fix that is plainly still missing, or a question about what it did."}
+Each is a whole message in ${user}'s own words, under 30 words, clear on its own about what it means: match the length, tone, casing and punctuation of their earlier messages in this session. Never invent a fact only ${user} would know, and never ask for what the conversation already says.
+Never write as the agent, never imitate automatic notices or system messages, and never merely thank or praise. Never ask to close, snooze or approve; ${user} has buttons for those. No numbering, bullets or quotation marks.`;
+}
+
 /** The model's request: the rules, then the session's recent turns as one transcript, ending on the agent's last reply. */
 export function suggestRequest(input: SuggestInput, now = Date.now()): ModelContext {
 	const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 	const turns = input.items.filter((i): i is Extract<ThreadItem, { text: string }> => i.kind === "you" || i.kind === "said").slice(-TURNS);
 	// The last reply is the boards' own when the thread has not caught up with it.
 	const last = turns.at(-1);
-	if (!(last?.kind === "said" && last.text.trim() === input.said.trim())) turns.push({ kind: "said", text: input.said });
+	if (input.said && !(last?.kind === "said" && last.text.trim() === input.said.trim())) turns.push({ kind: "said", text: input.said });
 	const lines = turns.map((t, i) => `${t.kind === "you" ? input.user : "Agent"}: ${clip(t.text.trim(), i === turns.length - 1 ? SAID_CHARS : TURN_CHARS)}`);
+	const seen = input.asked?.seen.length ? `\n\nAlready suggested, and passed over. Write something else:\n${input.asked.seen.map((s) => `- ${s}`).join("\n")}` : "";
 	const task = input.task ? `The session works on the task "${input.task}".\n\n` : "";
 	return {
 		messages: [
-			{ role: "system", content: suggestRules(input.user), timestamp: now } as Message,
-			{ role: "user", content: `${task}${lines.join("\n\n")}\n\nWhat will ${input.user} type next?`, timestamp: now } as Message,
+			{ role: "system", content: input.asked ? askedRules(input.user, input.asked.working) : suggestRules(input.user), timestamp: now } as Message,
+			{ role: "user", content: `${task}${lines.join("\n\n")}${seen}\n\nWhat ${input.asked ? "could" : "will"} ${input.user} type next?`, timestamp: now } as Message,
 		],
 	};
 }

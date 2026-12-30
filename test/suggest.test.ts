@@ -83,3 +83,12 @@ test("a question gets up to three different answers, one a line", () => {
 	assert.deepEqual(offerables("1. yes, push it\n- run the tests first\n\nYes, push it\nnothing\nleave it for now\nand a fifth"), ["yes, push it", "run the tests first", "leave it for now"]);
 	assert.deepEqual(offerables("nothing"), []);
 });
+
+test("asked for, there are always several, none seen before, and an agent at work is steered", () => {
+	const items = [{ kind: "you" as const, text: "fix the flaky test" }, { kind: "said" as const, text: "Reading it now." }];
+	const words = (input: object) => (suggestRequest({ user: "Jon", items, said: "", model: "m", ...input } as never, 0).messages as { content: string }[]).map((m) => m.content);
+	const [rules, ask] = words({ asked: { seen: ["push it"], working: true } });
+	assert.match(rules!, /Write 3 different messages Jon could send.*still working/s);
+	assert.match(ask!, /^Jon: fix the flaky test\n\nAgent: Reading it now\.\n\nAlready suggested.*\n- push it\n\nWhat could Jon type next\?$/s, "no empty reply at its end");
+	assert.doesNotMatch(words({ said: "Reading it now.", asked: { seen: [], working: false } }).join(), /still working|Already suggested/);
+});

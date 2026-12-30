@@ -182,9 +182,11 @@ internal fun ComposeBar(
     // This turn's suggestion once sent, answered or put away; the next turn's comes back.
     var putAway by remember(turn) { mutableStateOf("") }
     val prompted = prompts?.texts.orEmpty()
-    @Suppress("NAME_SHADOWING") val offers = prompted.ifEmpty { offers }
     val first = offers.firstOrNull() ?: suggestion
-    val offered = onSendSuggestion != null && first.isNotEmpty() && (prompted.isNotEmpty() || first != putAway) && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
+    @Suppress("NAME_SHADOWING") val offers = prompted.ifEmpty { offers }
+    // Sent or put away: all that was suggested is done with, prepared and asked for alike.
+    val settle = { putAway = first; prompts?.drop(); Unit }
+    val offered = onSendSuggestion != null && (prompted.isNotEmpty() || first.isNotEmpty() && first != putAway) && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
@@ -235,7 +237,7 @@ internal fun ComposeBar(
     androidx.compose.animation.AnimatedVisibility(
         offered && offers.isNotEmpty(), enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeOut(),
-    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { if (prompted.isEmpty()) putAway = first; onSendSuggestion?.invoke(it) }, edit) { if (prompted.isEmpty()) putAway = first else prompts?.drop() } }
+    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { settle(); onSendSuggestion?.invoke(it) }, edit, settle) }
     if (offered && offers.isEmpty()) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -320,7 +322,7 @@ internal fun ComposeBar(
         )
         Row(Modifier.layoutId("after")) {
         val microphone = dictating != null && value.text.isEmpty()
-        if (prompts?.able == true && value.text.isEmpty()) PromptPencil(prompts.asking, muted, action, onPrompt)
+        if (prompts != null && onSendSuggestion != null && value.text.isEmpty()) PromptPencil(prompts.asking, muted, action, onPrompt)
         if (microphone) Box(
             Modifier
                 .size(SLOT)
@@ -334,7 +336,7 @@ internal fun ComposeBar(
                 },
             contentAlignment = Alignment.Center,
         ) { Icon(MicrophoneIcon, "Record a message", Modifier.size(20.dp), tint = actionInk) }
-        if (!microphone) SendArrow(palette, canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() }
+        if (!microphone) SendArrow(palette, canSend) { if (value.text.isNotBlank()) settle(); onSend() }
         }
     }
     }

@@ -179,6 +179,10 @@ internal class Threads(
     val activity: (String) -> JSONObject?,
     val poll: (JSONObject) -> Unit,
     val live: suspend (JSONObject, JSONObject?, Long) -> JSONObject,
+    /** Asks for something to say to a session (Link.suggest), whether the daemon can, and tells that nothing came. */
+    val suggests: () -> Boolean = { false },
+    val suggest: (JSONObject, (JSONObject) -> Unit) -> Boolean = { _, _ -> false },
+    val unsuggested: () -> Unit = {},
 )
 
 /** The floor view's sessions: all of them and the one picked, and when words last went to it from here (0 for never). */
@@ -716,7 +720,7 @@ internal fun TaskSheet(
         if (pending.size <= ReplyFiles) {
             val answering = needsYou
             actions.edit(key, change, null)
-            sending = Sent(reply.trim(), pending.toList())
+            sending = Sent(change.optString("text"), pending.toList())
             onReply("")
             pending.clear()
             if (answering) actions.nextNeed()
@@ -738,6 +742,11 @@ internal fun TaskSheet(
     val listener = session?.takeIf { it.optBoolean("live") } ?: sessionList.firstOrNull { it.optBoolean("live") }
     val toSession = listener != null && threads != null && answer.optString("how") == "say"
     val resumes = answer.optString("how") == "resume"
+    // What to say next, when the pencil in the reply asks: to the session that hears it, or the ended one it wakes.
+    val suggestTo = if (toSession) listener else if (resumes) session else null
+    val prompts = remember(slot) { Prompts({ request, done -> actions.threads?.suggest?.invoke(request, done) == true }) { actions.threads?.unsuggested?.invoke() } }
+    val heard = suggestTo?.let { "${it.optString("key")}|${it.optString("session")}|${it.optLong("saidAt")}" }.orEmpty()
+    LaunchedEffect(prompts, heard) { prompts.about(heard) }
     val sessionView = if (session != null && threads != null) SessionView(sessionList, session, { threadPick = it; sayNote = "" }, threads, if (sentKey == session.optString("key")) sentAt else 0L) else null
     val dictation = rememberAside(context, "task:$slot")
     val sayToSession: (String) -> Unit = { text ->
@@ -851,6 +860,7 @@ internal fun TaskSheet(
                     placeholder = if (toSession) "${if (listener!!.optBoolean("working")) "queue a reply to" else "reply to"} ${listener.optString("who")}..."
                         else if (resumes) (if (d.optBoolean("asked")) "answer " else "reply to ") + answer.optString("who").lowercase() + "..." else "write a note...",
                     send = {
+                        prompts.drop()
                         if (toSession) sayToSession(reply) else if (reply.isNotBlank() || pending.isNotEmpty()) {
                             if (resumes) threadPick = 0
                             sendReply(replyChange(resumes))
@@ -858,7 +868,16 @@ internal fun TaskSheet(
                     },
                     // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
                     suggestion = if (toSession && newestShows && !listener!!.optBoolean("working")) listener.optString("suggestion") else "",
-                    sendSuggestion = if (toSession) { text -> sayToSession(text) } else null,
+                    sendSuggestion = if (toSession) { text -> prompts.drop(); sayToSession(text) } else if (resumes) { text -> prompts.drop(); threadPick = 0; sendReply(replyChange(true).put("text", text)) } else null,
+                    prompts = prompts.takeIf { suggestTo != null && threads?.suggests?.invoke() == true },
+                    prompt = {
+                        suggestTo?.let { t ->
+                            prompts.ask(
+                                t.optJSONArray("suggestions").strings().ifEmpty { listOf(t.optString("suggestion")).filter { it.isNotEmpty() } },
+                                to = sessionAsk(t.optString("host"), if (t.optBoolean("live")) t.optString("terminal") else "", t.optString("agent"), t.optString("session")),
+                            )
+                        }
+                    },
                     answers = if (toSession && newestShows && !listener!!.optBoolean("working")) listener.optJSONArray("suggestions").strings() else emptyList(),
                     dictating = dictation,
                     record = {
@@ -2044,6 +2063,7 @@ private fun ReplyBar(
     picks: ReplyPicks, camera: (() -> Unit)?, photos: (() -> Unit)?, documents: (() -> Unit)?,
     busy: Boolean, onFocus: (Boolean) -> Unit, placeholder: String, send: () -> Unit,
     suggestion: String = "", sendSuggestion: ((String) -> Unit)? = null, answers: List<String> = emptyList(), dictating: Dictating? = null, record: () -> Unit = {},
+    prompts: Prompts? = null, prompt: () -> Unit = {},
 ) {
     var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
     LaunchedEffect(text) { if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)) }
@@ -2065,6 +2085,8 @@ private fun ReplyBar(
         // Not over attached files, as the desktop's: they would go with it.
         suggestion = if (pending.isEmpty()) suggestion else "",
         offers = if (pending.isEmpty()) answers else emptyList(),
+        prompts = prompts?.takeIf { pending.isEmpty() && !busy },
+        onPrompt = prompt,
         // As on June's bar; with files waiting, the arrow that sends them keeps its place.
         dictating = dictating?.takeIf { (pending.isEmpty() && !busy) || it.stage != Dictating.Stage.Idle },
         onRecord = record,

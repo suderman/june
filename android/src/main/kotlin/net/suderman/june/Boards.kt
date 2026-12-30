@@ -791,6 +791,9 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
                 poll = { link.fetchActivity(it) },
                 live = { s, activity, sentAt -> JSONObject(decisions.call("board.liveShow", s, activity, sentAt, System.currentTimeMillis())) },
                 say = { t, text, files, done -> link.sayTo(t, text, files, done) },
+                suggests = { link.suggestsSessions && link.status is LinkStatus.Linked },
+                suggest = link::suggest,
+                unsuggested = { link.toast("no suggestions just now") },
                 // With its middle's fold (board.mjs threadFold), as the desktop draws it.
                 rows = { t, show, lined -> JSONObject(decisions.call("board.threadRows", t, System.currentTimeMillis(), show, lined)).let { r -> r.put("fold", JSONObject(decisions.call("board.threadFold", r.optJSONArray("rows") ?: org.json.JSONArray()))) } },
             ),

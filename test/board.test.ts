@@ -348,6 +348,17 @@ test("a resting session gets a suggestion for its latest turn, once; one at work
 	await boards.agents(0);
 	await until(async () => (await boards.agents()).value.workers.find((w) => w.terminal === "t1")?.suggestion === "yes, push it (2)");
 	assert.deepEqual(asked, ["Tests pass. Push to main?", "Pushed. Anything else?"]);
+	const host = config.herdr.host;
+	// Asked for, a session gets one whatever it is at; what was seen does not come again.
+	live.t1!.status = "working";
+	await boards.agents(0);
+	assert.deepEqual(await boards.suggestFor({ host: host, terminal: "t1" }, []), ["yes, push it (3)"]);
+	assert.equal(asked[2], "", "at work, its last reply is not what is answered");
+	live.t1!.status = "done";
+	await boards.agents(0);
+	assert.deepEqual(await boards.suggestFor({ host: host, terminal: "t1" }, ["something else"]), ["yes, push it (4)"]);
+	assert.deepEqual(await boards.suggestFor({ host: host, terminal: "t1" }, ["Yes, push it (5)"]), []);
+	await assert.rejects(boards.suggestFor({ host: host, terminal: "t9" }, []), /no longer running/);
 });
 
 /** A fake export: the tasks given, as june-agenda.el prints them, on its last line after a log line. */

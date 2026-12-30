@@ -793,7 +793,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     },
     {
@@ -833,7 +834,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": true,
    "outcome": {
@@ -902,7 +904,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     },
     {
@@ -942,7 +945,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": true,
    "outcome": {
@@ -989,7 +993,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     },
     {
@@ -1034,7 +1039,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": true,
    "outcome": {
@@ -1098,7 +1104,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     },
     {
@@ -1139,7 +1146,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": true,
    "outcome": {
@@ -1195,7 +1203,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     }
    ],
@@ -1231,7 +1240,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": true,
    "outcome": {
@@ -1297,7 +1307,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     }
    ],
@@ -1332,7 +1343,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": false,
    "outcome": {
@@ -1384,7 +1396,8 @@
       "radio",
       "radio-more",
       "read",
-      "suggest"
+      "suggest",
+      "suggest-session"
      ]
     },
     {
@@ -1424,7 +1437,8 @@
     "radio",
     "radio-more",
     "read",
-    "suggest"
+    "suggest",
+    "suggest-session"
    ],
    "sent": true,
    "outcome": {

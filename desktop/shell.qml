@@ -1860,7 +1860,12 @@ ShellRoot {
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
     if ((reply.type === "document" || reply.type === "error") && reply.requestId !== undefined && documentAsks[reply.requestId] !== undefined) { documentAnswered(reply.requestId, reply); return; }
     if ((reply.type === "activity" || reply.type === "error") && reply.requestId !== undefined && activityAsks[reply.requestId] !== undefined) { activityAnswered(reply.requestId, reply); return; }
-    if (promptKeeper.answered(reply)) return;
+    if ((reply.type === "suggest" || reply.type === "error") && suggestAsks[reply.requestId] !== undefined) {
+      const done = suggestAsks[reply.requestId];
+      delete suggestAsks[reply.requestId];
+      done(reply);
+      return;
+    }
     if ((reply.type === "thread" || reply.type === "error") && reply.requestId !== undefined && threadAsks[reply.requestId] !== undefined) { threadAnswered(reply.requestId, reply); return; }
     if ((reply.type === "say" || reply.type === "error") && reply.requestId !== undefined && sayAsks[reply.requestId] !== undefined) {
       const a = Object.assign({}, sayAsks); const ask = a[reply.requestId]; delete a[reply.requestId]; sayAsks = a;
@@ -2053,9 +2058,17 @@ ShellRoot {
     about: Strip.newestSaid(root.view.items) + "|" + root.flags.map(f => f.id + ":" + f.text.length).join()
     flags: root.flags
     offered: root.offered
-    send: request => root.send(request)
-    rid: () => root.rid()
+    send: (request, done) => root.suggest(request, done)
     onFailed: root.say("no suggestions just now")
+  }
+  // The same for an agent's session (TaskDetail.qml, TerminalOverlay.qml), of a daemon that can.
+  readonly property bool suggestsSessions: linked && (features ?? []).indexOf("suggest-session") >= 0
+  property var suggestAsks: ({})
+  function suggest(request, done) {
+    const id = rid();
+    if (!send(Object.assign({ op: "suggest", requestId: id }, request))) return false;
+    suggestAsks[id] = done;
+    return true;
   }
   // A message has gone into the outbox.
   signal submitted()

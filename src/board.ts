@@ -1002,6 +1002,40 @@ export class Boards {
 		}
 	}
 
+	/**
+	 * What the user could say to a session now, when he asks (Jon, 2026-12-30): the live one at HOST and TERMINAL, or an
+	 * ended one by AGENT and SESSION. The model that did its last turn writes them; else, or when it fails, FALLBACK. None of SEEN.
+	 */
+	async suggestFor(target: { host: string; terminal?: string; agent?: string; session?: string }, seen: readonly string[], fallback?: string): Promise<string[]> {
+		const suggest = this.#o.suggest;
+		if (!suggest) throw new Error("June has no model to write suggestions with");
+		const agents = (await this.agents()).value;
+		const worker = target.terminal === undefined ? undefined : agents.workers.find((w) => w.host === target.host && w.terminal === target.terminal);
+		const agent = worker?.agent ?? target.agent, session = worker?.session ?? target.session;
+		if (!worker && (target.terminal !== undefined || agent === undefined || session === undefined)) throw new Error("That session is no longer running there");
+		const working = worker?.status === "working";
+		const said = working ? "" : worker?.said?.text ?? "";
+		const thread = await this.#o.herdr.thread(target.host, agent!, session, worker?.pid).catch(() => undefined);
+		const items = thread?.items ?? [];
+		if (!said && !items.some((i) => i.kind === "you" || i.kind === "said")) return [];
+		const task = worker?.taskKey ? (this.#agenda?.value.tasks ?? agents.tasks)[worker.taskKey] : undefined;
+		const models = [...new Set([worker?.said?.model, fallback].filter((m): m is string => m !== undefined))];
+		const passed = new Set(seen.map((t) => t.toLowerCase()));
+		let failure: Error | undefined;
+		for (const model of models) {
+			const started = Date.now();
+			try {
+				const texts = (await suggest({ user: this.#o.config.user.name ?? "the user", ...(task ? { task: task.title } : {}), items, said, model, asked: { seen, working } }, AbortSignal.timeout(30_000))).filter((t) => !passed.has(t.toLowerCase()));
+				this.#o.log.info("suggestions_asked", { host: target.host, terminal: target.terminal, agent, model, count: texts.length, again: seen.length > 0, working, ms: Date.now() - started });
+				return texts;
+			} catch (error) {
+				failure = error as Error;
+				this.#o.log.warn("suggestion_failed", { host: target.host, terminal: target.terminal, model, error: failure.message.slice(0, 200) });
+			}
+		}
+		throw failure ?? new Error("June has no model to write suggestions with");
+	}
+
 	/** Settle what dueToSettle names, one at a time, each checked again just before; then look at the agents again. */
 	async #settleDue(): Promise<void> {
 		if (!this.#autoSettle || this.#settling || !this.#agents) return;

@@ -50,15 +50,24 @@ Rectangle {
   property var suggestions: []
   property string suggestion: ""
   property string putAway: ""
-  readonly property bool stacked: suggestions.length > 0
-  readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && canSend
+  // Those the user asked for with the pencil (Prompts.qml) come first.
+  property var prompts: null
+  readonly property bool prompted: prompts !== null && prompts.texts.length > 0
+  readonly property bool prompting: prompts !== null && prompts.able && !speaking && input.text === "" && canSend
+  readonly property var choices: prompted ? prompts.texts : suggestions
+  readonly property bool stacked: choices.length > 0
+  readonly property bool suggestionShown: (prompted || suggestion !== "" && suggestion !== putAway) && input.text === "" && canSend
+  // Once something is sent or ✕ pressed, all that was suggested is done with, prepared and asked for alike.
+  function settleSuggestions() { putAway = suggestion; if (prompts) prompts.drop(); }
   readonly property real suggestTray: !suggestionShown ? 0 : stacked ? offerView.implicitHeight + 10 : 40
   function sendSuggestion(words) {
-    putAway = suggestion;
-    if (send(words ?? suggestion)) clear();
+    const said = words ?? choices[0] ?? suggestion;
+    if (!send(said)) return;
+    settleSuggestions();
+    clear();
   }
   function editSuggestion(words) {
-    input.text = words ?? suggestion;
+    input.text = words ?? choices[0] ?? suggestion;
     input.cursorPosition = input.length;
     input.forceActiveFocus();
   }
@@ -72,7 +81,7 @@ Rectangle {
     target: bar.ear
     function onHeard(owner, words, edit) {
       if (owner !== bar) return;
-      if (!edit && bar.send(words)) { bar.putAway = bar.suggestion; return; }
+      if (!edit && bar.send(words)) { bar.settleSuggestions(); return; }
       input.text = words;
       input.cursorPosition = input.length;
       input.forceActiveFocus();
@@ -171,13 +180,13 @@ Rectangle {
     visible: bar.suggestionShown && bar.stacked
     x: 10; y: 8
     width: bar.width - 20
-    answers: bar.suggestions
+    answers: bar.choices
     ink: bar.colors.fg
     muted: Qt.alpha(bar.colors.fg, 0.55)
     accent: bar.colors.cursor
     onSend: words => bar.sendSuggestion(words)
     onEdit: words => bar.editSuggestion(words)
-    onDismiss: bar.putAway = bar.suggestion
+    onDismiss: bar.settleSuggestions()
   }
   SuggestionStrip {
     visible: bar.suggestionShown && !bar.stacked
@@ -190,7 +199,7 @@ Rectangle {
     onAccent: bar.colors.bg
     onSend: bar.sendSuggestion()
     onEdit: bar.editSuggestion()
-    onDismiss: bar.putAway = bar.suggestion
+    onDismiss: bar.settleSuggestions()
   }
 
   Press {
@@ -207,7 +216,7 @@ Rectangle {
     id: scroll
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     anchors.left: plus.right; anchors.leftMargin: 6
-    anchors.right: sendButton.left; anchors.rightMargin: 6
+    anchors.right: pencil.visible ? pencil.left : sendButton.left; anchors.rightMargin: 6
     anchors.top: parent.top; anchors.topMargin: bar.suggestTray + (bar.full ? 13 : 0); anchors.bottom: parent.bottom; anchors.bottomMargin: bar.full ? 13 : 0
     TextArea {
       id: input
@@ -230,16 +239,18 @@ Rectangle {
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
         if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
         if (event.key === Qt.Key_Tab && mods === 0) { bar.toProgram(); event.accepted = true; return; }
+        // Ctrl+G: suggestions of what to say, as the pencil; others each press.
+        if (event.key === Qt.Key_G && mods === Qt.ControlModifier && bar.prompting) { bar.prompts.ask(); event.accepted = true; return; }
         // A suggestion over the empty box: Ctrl+Enter sends it, Right puts it in the box (keys.mjs suggestionStep).
         if (bar.suggestionShown && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right)) {
-          const step = KeyNav.suggestionStep(input.text, bar.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
+          const step = KeyNav.suggestionStep(input.text, bar.choices[0] ?? bar.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
             { ctrl: (mods & Qt.ControlModifier) !== 0, shift: (mods & Qt.ShiftModifier) !== 0, alt: (mods & Qt.AltModifier) !== 0, meta: (mods & Qt.MetaModifier) !== 0 });
           if (step === "send") { bar.sendSuggestion(); event.accepted = true; return; }
           if (step === "edit") { bar.editSuggestion(); event.accepted = true; return; }
         }
         if (bar.suggestionShown && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-          const nth = KeyNav.offerStep(input.text, bar.suggestions, event.key - Qt.Key_0, { ctrl: mods === Qt.ControlModifier });
-          if (nth >= 0) { bar.sendSuggestion(bar.suggestions[nth]); event.accepted = true; return; }
+          const nth = KeyNav.offerStep(input.text, bar.choices, event.key - Qt.Key_0, { ctrl: mods === Qt.ControlModifier });
+          if (nth >= 0) { bar.sendSuggestion(bar.choices[nth]); event.accepted = true; return; }
         }
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && mods === 0 && bar.history.length > 0) {
           const r = KeyNav.recallStep(input.text, input.cursorPosition, bar.history, bar.recallAt, event.key === Qt.Key_Up);
@@ -248,7 +259,7 @@ Rectangle {
         }
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
           if (mods === Qt.ShiftModifier || mods === Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
-          if (mods === 0) { if (input.text.trim() !== "") bar.putAway = bar.suggestion; if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }
+          if (mods === 0) { if (input.text.trim() !== "") bar.settleSuggestions(); if (bar.send(input.text)) bar.clear(); event.accepted = true; return; }
         }
         // A screenshot or copied files on the clipboard go to the terminal; words paste here as usual.
         const pasting = (event.key === Qt.Key_V && (mods === Qt.ControlModifier || mods === Qt.MetaModifier)) || (event.key === Qt.Key_Insert && mods === Qt.ShiftModifier);
@@ -258,6 +269,18 @@ Rectangle {
     }
   }
 
+  // What to say next (Prompts.qml).
+  PromptPencil {
+    id: pencil
+    objectName: "terminalPrompts"
+    prompts: bar.prompts
+    visible: bar.prompting
+    ink: Qt.alpha(bar.colors.fg, 0.8)
+    accent: bar.colors.cursor
+    anchors.right: sendButton.left; anchors.rightMargin: 2
+    anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 36) / 2
+    onPressed: input.forceActiveFocus()
+  }
   Rectangle {
     id: sendButton
     objectName: "terminalSend"
@@ -280,7 +303,7 @@ Rectangle {
       id: sendArea
       anchors.fill: parent; hoverEnabled: true
       cursorShape: sendButton.ready || sendButton.mic ? Qt.PointingHandCursor : Qt.ArrowCursor
-      onClicked: if (sendButton.mic) bar.ear.start(bar); else if (sendButton.ready) { bar.putAway = bar.suggestion; if (bar.send(input.text)) bar.clear(); }
+      onClicked: if (sendButton.mic) bar.ear.start(bar); else if (sendButton.ready) { bar.settleSuggestions(); if (bar.send(input.text)) bar.clear(); }
     }
   }
 

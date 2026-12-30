@@ -103,7 +103,7 @@ import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
-import { askOf, startOffers } from "./answers.ts";
+import { askOf, labelFor, startOffers } from "./answers.ts";
 import { loadManifest, startExpressions } from "./expression.ts";
 import { TEMPLATES } from "./init.ts";
 import { CreatedTasks } from "./created.ts";
@@ -551,7 +551,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
 		}, (words) => aloud(words, paths.data), cast.voices, log);
-		const scope: Scope = { speech, voice, radio, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
+		const scope: Scope = { speech, voice, radio, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), ...(expression ? { quickModel: `${expression.provider}/${expression.modelId}` } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -651,11 +651,13 @@ type Scope = CommandScope & { radio: Radio; speech: ReturnType<typeof speechHub>
 	taskbar?: Pick<TaskbarStore, "state" | "apply" | "onChange">;
 	expressions?: ReturnType<typeof startExpressions>;
 	offers?: ReturnType<typeof startOffers>;
+	/** The quick model her face comes from, "provider/model", for a session whose own model June cannot ask. */
+	quickModel?: string;
 	ntfy?: ReturnType<typeof createNtfy> };
 /** The sky a view sends with its state, and how it learns of a change. */
 type SkySource = Pick<Situation, "sky" | "onSky">;
 /** The boards' revisions a view sends with its state, and their contents for the requests. */
-type BoardSource = Pick<Boards, "revisions" | "onChange" | "agenda" | "agents" | "seen" | "snooze" | "isSnoozed" | "settle" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr">;
+type BoardSource = Pick<Boards, "suggestFor" | "revisions" | "onChange" | "agenda" | "agents" | "seen" | "snooze" | "isSnoozed" | "settle" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr">;
 /** How many followed tasks are still going, and how a view learns of a change. */
 export type FollowSource = { following(): number; follows(): Followed[]; onFollowing(listener: () => void): () => void; refresh?(): Promise<void> };
 
@@ -868,6 +870,13 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				return send({ type: "push", requestId: request.requestId });
 			}
 			case "suggest": {
+				if (request.host !== undefined) {
+					const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+					const host = text(request.host), terminal = text(request.terminal), agent = text(request.agent), session = text(request.session);
+					if (!host) throw new Error("suggest needs a session's host");
+					const texts = await boards().suggestFor({ host, ...(terminal ? { terminal } : {}), ...(agent ? { agent } : {}), ...(session ? { session } : {}) }, askOf(request).seen, scope.quickModel);
+					return send({ type: "suggest", requestId: request.requestId, answers: texts.map((t) => ({ label: labelFor(t), text: t })) });
+				}
 				if (!scope.offers) throw new Error("June has no model to write suggestions with");
 				return send({ type: "suggest", requestId: request.requestId, answers: await scope.offers.suggest(askOf(request)) });
 			}

@@ -128,7 +128,7 @@ Rectangle {
     target: composer.ear
     function onHeard(owner, words, edit) {
       if (owner !== composer) return;
-      if (!edit && !composer.memo && composer.send(words, false, true)) { composer.putAway = composer.suggestion; return; }
+      if (!edit && !composer.memo && composer.send(words, false, true)) { composer.settleSuggestions(); return; }
       input.text = words;
       // A task's page sends what its box holds.
       if (!edit && composer.memo) { composer.send(words, false); return; }
@@ -168,14 +168,16 @@ Rectangle {
   // Those the user asked for with the pencil (Prompts.qml), which answer what is marked as well. They come first.
   property var prompts: null
   readonly property bool prompted: prompts !== null && prompts.texts.length > 0
-  readonly property bool prompting: prompts !== null && prompts.able && !memo && !speaking && input.text === "" && attachments.length === 0 && enabled
+  readonly property bool prompting: prompts !== null && prompts.able && !speaking && input.text === "" && attachments.length === 0 && enabled
   readonly property var choices: prompted ? prompts.texts : suggestions
   readonly property bool stacked: choices.length > 0
   readonly property bool suggestionShown: (prompted || suggestion !== "" && suggestion !== putAway && flags.length === 0) && input.text === "" && attachments.length === 0 && enabled
-  function dismissSuggestions() { if (prompted) prompts.drop(); else putAway = suggestion; }
+  // Once something is sent or ✕ pressed, all that was suggested is done with, prepared and asked for alike.
+  function settleSuggestions() { putAway = suggestion; if (prompts) prompts.drop(); }
   function sendSuggestion(words) {
-    putAway = suggestion;
-    input.text = words ?? choices[0] ?? suggestion;
+    const said = words ?? choices[0] ?? suggestion;
+    settleSuggestions();
+    input.text = said;
     recallAt = -1;
     if (send(input.text, false)) input.clear();
   }
@@ -208,7 +210,7 @@ Rectangle {
     answers: composer.choices
     onSend: words => composer.sendSuggestion(words)
     onEdit: words => composer.editSuggestion(words)
-    onDismiss: composer.dismissSuggestions()
+    onDismiss: composer.settleSuggestions()
   }
   SuggestionStrip {
     visible: composer.suggestionShown && !composer.stacked
@@ -217,7 +219,7 @@ Rectangle {
     text: composer.suggestion
     onSend: composer.sendSuggestion()
     onEdit: composer.editSuggestion()
-    onDismiss: composer.putAway = composer.suggestion
+    onDismiss: composer.settleSuggestions()
   }
 
   // What it answers, one chip each; one pressed is let go.
@@ -374,41 +376,16 @@ Rectangle {
     MouseArea { id: micArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.ear.start(composer) }
   }
 
-  // What to say next: a pencil, writing while June's daemon thinks of it.
-  Item {
+  // What to say next (Prompts.qml).
+  PromptPencil {
     id: promptButton
     objectName: "composerPrompts"
-    readonly property bool busy: composer.prompts?.asking === true
+    prompts: composer.prompts
+    answering: composer.flags.length > 0
     visible: composer.prompting
-    width: 36; height: 36
     anchors.right: parent.right; anchors.rightMargin: 5 + (voiceButton.visible ? 36 : 0) + (micButton.visible ? 36 : 0)
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-    Accessible.role: Accessible.Button
-    Accessible.name: "Suggest what to say"
-    Accessible.description: composer.flags.length > 0 ? "Answers to the marked messages, or press Ctrl+G" : "Messages to send June next, or press Ctrl+G"
-    Accessible.onPressAction: composer.prompts.ask()
-    ToolTip.text: busy ? "Thinking of something to say" : composer.prompted ? "Suggest others" : composer.flags.length > 0 ? "Suggest an answer" : "Suggest what to say"
-    ToolTip.visible: promptArea.containsMouse
-    Shape {
-      id: pencil
-      anchors.centerIn: parent
-      width: 24; height: 24
-      scale: 0.8
-      preferredRendererType: Shape.CurveRenderer
-      ShapePath { strokeWidth: -1; fillColor: promptArea.containsMouse || promptButton.busy ? Theme.accent : Theme.muted; PathSvg { path: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" } }
-      transform: Translate { id: stroke }
-      SequentialAnimation {
-        running: promptButton.busy && promptButton.visible
-        loops: Animation.Infinite
-        onRunningChanged: if (!running) { stroke.x = 0; pencil.rotation = 0; }
-        ParallelAnimation {
-          NumberAnimation { target: stroke; property: "x"; from: -3; to: 3; duration: 420; easing.type: Easing.InOutSine }
-          SequentialAnimation { loops: 3; NumberAnimation { target: pencil; property: "rotation"; to: 9; duration: 70 } NumberAnimation { target: pencil; property: "rotation"; to: -9; duration: 70 } }
-        }
-        NumberAnimation { target: stroke; property: "x"; to: -3; duration: 200; easing.type: Easing.InOutSine }
-      }
-    }
-    MouseArea { id: promptArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { composer.prompts.ask(); input.forceActiveFocus(); } }
+    onPressed: input.forceActiveFocus()
   }
 
   Button {
@@ -575,7 +552,7 @@ Rectangle {
         if (event.modifiers & Qt.AltModifier) { input.insert(input.cursorPosition, "\n"); event.accepted = true; return; }
         composer.recallAt = -1;
         // Once something is sent, this turn's suggestion has had its answer, until the next turn brings another.
-        if (input.text.trim() !== "") composer.putAway = composer.suggestion;
+        if (input.text.trim() !== "") composer.settleSuggestions();
         if (composer.send(input.text, Boolean(event.modifiers & Qt.ShiftModifier))) input.clear();
         event.accepted = true;
       }

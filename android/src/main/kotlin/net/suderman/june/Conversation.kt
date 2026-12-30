@@ -916,7 +916,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val spokenNotice = if (dictation.stage == Dictating.Stage.Idle) dictation.notice else ""
         val sentBefore = remember(dictation) { dictation.sent }
         LaunchedEffect(dictation.sent) { if (dictation.sent != sentBefore) { Workshop.give(); link.speech.reclaim(); link.backToToday(); if (reading) living.live() } }
-        LaunchedEffect(Outbox.draft) { sendNotice = ""; link.prompts.hush(); if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
+        LaunchedEffect(Outbox.draft) { sendNotice = ""; if (dictation.stage == Dictating.Stage.Idle) dictation.notice = "" }
         // The outbox as it is on disk, so what waits shows offline too, before any pass has run in this process.
         LaunchedEffect(Unit) { Delivery.refresh(context) }
         val canSend = anything && !keeping
@@ -1033,7 +1033,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     spokenNotice, color = palette.accent, fontSize = 13.sp,
                     modifier = Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                if (link.prompts.notice.isNotEmpty()) Text(link.prompts.notice, color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (sendNotice.isNotEmpty()) Text(sendNotice, color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 if (Outbox.notice.isNotEmpty()) Text("not attached: ${Outbox.notice}", color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
@@ -1064,8 +1063,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                 },
                 offers = if (showing != null || anything || Flags.list.isNotEmpty() || keeping || link.status !is LinkStatus.Linked) emptyList() else link.state.raw.optJSONObject("offers")?.optJSONArray("answers").objects().map { it.optString("text") }.filter { it.isNotEmpty() },
-                prompts = link.prompts.takeIf { showing == null && !anything && !keeping && link.status is LinkStatus.Linked },
-                onPrompt = { link.prompts.ask(Flags.list, link.state.raw.optJSONObject("offers")?.optJSONArray("answers").objects().map { it.optString("text") }) },
+                prompts = link.prompts.takeIf { link.suggestsJune && showing == null && !anything && !keeping && link.status is LinkStatus.Linked },
+                onPrompt = { link.prompts.ask(link.state.raw.optJSONObject("offers")?.optJSONArray("answers").objects().map { it.optString("text") }, Flags.list) },
                 turn = link.state.raw.optJSONObject("offers")?.optString("for").orEmpty(),
                 onSendSuggestion = { text ->
                     keeping = true

@@ -385,6 +385,19 @@ Item {
   readonly property bool earlierOpen: earlierOpened ?? (thread === null || !thread.readable || threadReply?.error !== undefined)
   property bool saying: false
   property string sayNote: ""
+  // What to say to the session next, when the pencil in the reply asks: the one that hears it, or the ended one it wakes.
+  readonly property var suggestTo: toSession ? listener : resumes ? thread : null
+  Prompts {
+    id: prompter
+    readonly property string none: "no suggestions just now"
+    able: page.suggestTo !== null && page.threads?.suggestsSessions === true
+    to: page.suggestTo === null ? null : page.suggestTo.live ? { host: page.suggestTo.host, terminal: page.suggestTo.terminal } : { host: page.suggestTo.host, agent: page.suggestTo.agent, session: page.suggestTo.session }
+    about: page.suggestTo === null ? "" : [page.suggestTo.key, page.suggestTo.session, page.suggestTo.saidAt ?? ""].join("|")
+    offered: page.suggestTo?.suggestions?.length > 0 ? page.suggestTo.suggestions : page.suggestTo?.suggestion ? [page.suggestTo.suggestion] : []
+    send: (request, done) => page.threads.suggest(request, done)
+    onAskingChanged: if (asking && page.sayNote === none) page.sayNote = ""
+    onFailed: page.sayNote = none
+  }
   // The last reply: "copied" for a moment after a copy.
   property bool replyCopied: false
   readonly property string replyKey: detail?.key ?? ""
@@ -2964,6 +2977,7 @@ Item {
         // What the session answered will likely hear next, while it rests (src/suggest.ts).
         suggestion: page.toSession && !page.listener.working ? (page.listener.suggestion ?? "") : ""
         suggestions: page.toSession && !page.listener.working ? (page.listener.suggestions ?? []) : []
+        prompts: prompter
         onTextChanged: page.keepReply()
         escAction: () => page.restoreFocus()
         function focusField() { focusInput(); }

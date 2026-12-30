@@ -184,6 +184,15 @@ Item {
 
   // The shell (shell.qml), for the floor's badges and the task sheet's tasks, edits and headings; null leaves both out.
   property var shell: null
+  // What to say to the agent next, when the pencil in its compose bar asks.
+  Prompts {
+    id: prompter
+    able: !overlay.editor && overlay.worker !== null && overlay.shell?.suggestsSessions === true
+    to: overlay.worker ? { host: overlay.worker.host, terminal: overlay.worker.terminal } : null
+    about: overlay.worker ? [overlay.worker.host, overlay.worker.terminal, overlay.worker.session ?? "", overlay.worker.said?.at ?? ""].join("|") : ""
+    offered: overlay.worker?.suggestions ?? (overlay.worker?.suggestion ? [overlay.worker.suggestion] : [])
+    send: (request, done) => overlay.shell.suggest(request, done)
+  }
   readonly property var agents: editor ? [] : Terms.floorAgents(Terms.terminalAgents(board), shell?.agentsView ?? null)
   // The picker's sessions: those the filter's words match, the latest first (terminal.mjs pickAgents).
   property string pickQuery: ""
@@ -587,6 +596,7 @@ Item {
           item.messages = Qt.binding(() => overlay.messages);
           item.sentHistory = Qt.binding(() => overlay.editor ? [] : Board.replyHistory([], overlay.shell?.threads?.[overlay.threadKey] ?? null));
           item.suggestion = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? "" : String(overlay.worker.suggestion ?? ""));
+          if (item.prompts !== undefined) item.prompts = prompter;
           item.ear = Qt.binding(() => overlay.shell?.ear ?? null);
           item.suggestions = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? [] : overlay.worker.suggestions ?? []);
           item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
