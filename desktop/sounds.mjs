@@ -15,6 +15,8 @@ export const nextLevel = (level) => LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.
 const PRESSES = ["poke", "send"];
 /** Whether sound NAME may play at LEVEL: ANSWER says it comes of something the user did. The phone has its own copy (Tape.kt). */
 export const may = (level, answer, name) => level === "everything" || (level === "answers" && answer === true) || (level === "clicks" && PRESSES.indexOf(name) >= 0);
+/** Whether the radio plays its music at LEVEL: it is hers, and no press. */
+export const music = (level) => may(level, true);
 
 /** Every effect there is a file for. */
 export const EFFECTS = ["beep", "blanket", "blip", "bolts", "bulb", "clap", "clink", "clonk", "crunch", "ding", "dizzy", "doze", "duck", "duster", "files", "game", "gum", "hammer", "headset", "horn", "hover", "kettle", "keys", "mug", "neat", "needles", "over", "page", "palm", "papers", "pen", "pencil", "plane", "poke", "puzzled", "rotor", "send", "shades", "sip", "sleeve", "slide", "sneeze", "sparkle", "startle", "steps", "tumble", "twirl", "whrr", "wrench", "zap"];

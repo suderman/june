@@ -20,6 +20,7 @@ test("on clicks only the user's own presses sound", () => {
 });
 
 test("every bumper of the radio has its sting, and no file is left over", () => {
+	assert.deepEqual(Sounds.LEVELS.filter(Sounds.music), ["answers", "everything"]);
 	assert.deepEqual(readdirSync(new URL("../desktop/sounds/radio/", import.meta.url)).sort(), [...Object.keys(BUMPS), "rimshot"].map((name) => `${name}.ogg`).sort());
 });
 

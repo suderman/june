@@ -336,7 +336,7 @@ internal object Workshop : Lines {
     /** One of the programme's stings (desktop/sounds/radio), over any before it; "" for quiet. */
     private fun sting(name: String) {
         stings?.let { stings = null; runCatching { it.release() } }
-        if (name.isEmpty() || !now.mine || focus == null || StyleChoice.sounds == "off") return
+        if (name.isEmpty() || !now.mine || focus == null || StyleChoice.sounds == "off" || StyleChoice.sounds == "clicks") return
         val player = android.media.MediaPlayer()
         runCatching {
             context!!.assets.openFd("sounds/radio/$name.ogg").use { player.setDataSource(it.fileDescriptor, it.startOffset, it.length) }

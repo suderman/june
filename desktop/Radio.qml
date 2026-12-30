@@ -4,6 +4,7 @@
 // to June's own voice, to the user speaking or writing, and to the sound going to another output.
 import QtQuick
 import QtMultimedia
+import "sounds.mjs" as Sounds
 import "radio.mjs" as Rules
 
 Item {
@@ -41,7 +42,7 @@ Item {
       else if (t.resume) { if (teller.beat !== "") teller.resume(); else tell(s.line.id, [s.line.id]); }
       else if (t.send) shell.send(Object.assign({ op: "radio", requestId: shell.rid() }, t.send));
       else if (t.say) tell(t.say, t.lines);
-      else if (t.sting !== undefined) { if (t.sting === "") sting.stop(); else { sting.stop(); sting.source = Qt.resolvedUrl("sounds/radio/" + t.sting + ".ogg"); sting.play(); stings++; } }
+      else if (t.sting !== undefined) { if (t.sting === "" || !Sounds.music(shell.livingSounds)) sting.stop(); else { sting.stop(); sting.source = Qt.resolvedUrl("sounds/radio/" + t.sting + ".ogg"); sting.play(); stings++; } }
       else if (t.read !== undefined) { reading.interval = t.read; reading.restart(); }
     }
     const wake = next.todo.find(t => t.wake !== undefined);
