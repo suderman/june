@@ -1,7 +1,7 @@
 // The strip's masthead, shaped as the floor's and the desk's: June's name, and under it one live line of who is waiting on
 // whom (june-page.mjs presence), both opening her page; her lenses on the right, as their tabs (Jon, 2026-12-11). In
-// chat, today, live: her rail (JuneRail.qml) below and the compose bar. In days, a week strip (JuneDays.qml) below,
-// the line naming the day on show, and a search field where the compose bar was, its finds over the column
+// chat, today, live: her rail (JuneRail.qml) below. In days, a week strip (JuneDays.qml) below and the line naming the
+// day on show. The compose bar is under both, and a search field in its place once asked for, its finds over the column
 // (JuneFind.qml); the column lays those out and answers findWanted and findDone. What needs the user on the floor is
 // the floor's badge on the navbar, not a pill here.
 import QtQuick
@@ -61,7 +61,7 @@ Item {
   // The days lens with the search field taking the keys: its month, then what the words find.
   function openBrowse() { if (!masthead.daysShown) return; daysLens = true; findWanted(); }
   function closeBrowse() { findDone(); }
-  // Back to the chat lens: today, live, the compose bar.
+  // Back to the chat lens: today, live.
   function toChat() {
     findDone();
     const was = daysLens;

@@ -1,6 +1,6 @@
-// June's search in her days lens (Jon, 2026-12-11), taking her column as the floor's and the desk's finds take theirs.
-// Its field sits where the compose bar is (the column's FindField); this is what fills the column above it: with the
-// field focused and empty, the month, each day with conversation dotted, a tap opening it; with words, what you and
+// June's search (Jon, 2026-12-11), taking her column as the floor's and the desk's finds take theirs.
+// Its field takes the compose bar's place once asked for (the column's FindField); this is what fills the column above
+// it: in her days lens with the field pressed and empty, the month, each day with conversation dotted, a tap opening it; with words, what you and
 // June said that matches, newest first under each day's rule, the words marked. The week strip (JuneDays.qml) keeps one
 // day's hits (`filter`). The shell (`browser`) gives the days, today, the day on show and the hits: search(words),
 // listDays(), with openDay and openMoment through chooseDay and chooseHit. See "Browse June's history by day" in

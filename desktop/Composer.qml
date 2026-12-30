@@ -169,6 +169,8 @@ Rectangle {
   property var prompts: null
   readonly property bool prompted: prompts !== null && prompts.texts.length > 0
   readonly property bool prompting: prompts !== null && prompts.able && !speaking && input.text === "" && attachments.length === 0 && enabled
+  // Her search in this bar's place, by the magnifier beside the pencil while the box is empty; null leaves it out.
+  property var seek: null
   readonly property var choices: prompted ? prompts.texts : suggestions
   readonly property bool stacked: choices.length > 0
   readonly property bool suggestionShown: (prompted || suggestion !== "" && suggestion !== putAway && flags.length === 0) && input.text === "" && attachments.length === 0 && enabled
@@ -387,6 +389,27 @@ Rectangle {
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
     onPressed: input.forceActiveFocus()
   }
+  Item {
+    id: seekButton
+    objectName: "composerSeek"
+    visible: composer.seek !== null && !composer.speaking && input.text === "" && composer.attachments.length === 0
+    width: 36; height: 36
+    anchors.right: parent.right; anchors.rightMargin: 5 + (voiceButton.visible ? 36 : 0) + (micButton.visible ? 36 : 0) + (promptButton.visible ? 36 : 0)
+    anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+    Accessible.role: Accessible.Button
+    Accessible.name: "Search what you and June said"
+    Accessible.onPressAction: composer.seek()
+    ToolTip.text: "Search what you and June said"
+    ToolTip.visible: seekArea.containsMouse
+    Shape {
+      anchors.centerIn: parent
+      width: 24; height: 24
+      scale: 0.8
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath { strokeWidth: 2.4; strokeColor: seekArea.containsMouse ? Theme.accent : Theme.muted; fillColor: "transparent"; capStyle: ShapePath.RoundCap; PathSvg { path: "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5" } }
+    }
+    MouseArea { id: seekArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.seek() }
+  }
 
   Button {
     id: voiceButton
@@ -476,7 +499,7 @@ Rectangle {
   ScrollView {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + 6 : 18
-    anchors.rightMargin: (voiceButton.visible ? 46 : 18) + (micButton.visible ? 36 : 0) + (promptButton.visible ? 36 : 0)
+    anchors.rightMargin: (voiceButton.visible ? 46 : 18) + (micButton.visible ? 36 : 0) + (promptButton.visible ? 36 : 0) + (seekButton.visible ? 36 : 0)
     anchors.topMargin: composer.tray + composer.suggestTray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {

@@ -1411,10 +1411,9 @@ ShellRoot {
   // The task sheets' unsent replies, kept on disk by task (ReplyKeeper.qml), so a restart loses none (Jon, 2026-12-18).
   ReplyKeeper { id: replyKeeper }
   readonly property var replyDrafts: replyKeeper
-  // Messages marked to be answered (flags.mjs), kept with the unsent replies until they are. While `answering`, the compose
-  // bar stays with what is being read, in the search bar's place.
+  // Messages marked to be answered (flags.mjs), kept with the unsent replies until they are.
   readonly property var flags: Flags.kept(replyKeeper.texts["june|flags"] ?? "")
-  property bool answering: false
+  signal flagged()
   function setFlags(next) { replyKeeper.set("june|flags", Flags.keep(next)); }
   /** Mark a line (stage-history.mjs), or let it go; with TEXT, only those words of it. */
   function flag(beat, text) {
@@ -1425,7 +1424,7 @@ ShellRoot {
     next = Flags.toggled(next, f);
     if (next.length === was && was > 0) { say("an answer takes " + Flags.MOST + " messages at most"); return; }
     setFlags(next);
-    answering = next.length > 0;
+    if (next.length > 0) flagged();
   }
   function unflag(id) { setFlags(flags.filter(f => f.id !== id)); }
   // Keep a refused send recoverable even if its window closed while awaiting the reply.
@@ -2098,7 +2097,7 @@ ShellRoot {
     if (!handoff.send(Flags.answer(flags, input.kind === "empty" ? "" : input.text), outbox, followUp, voice)) return false;
     submitted();
     promptKeeper.drop();
-    setFlags([]); answering = false;
+    setFlags([]);
     if (!linked) say(refused ? "saved; it waits until this device is paired again" : "saved; June gets it when she is reachable");
     // Sent from a past day, the message joins today's conversation, so the strip follows it there.
     backToToday();

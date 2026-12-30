@@ -2814,6 +2814,21 @@ Item {
       compare(failures.count, 1); verify(!prompts.asking);
       bar.flags = []; root.marks = []; bar.prompts = null; bar.ear = null;
     }
+    function test_seek() {
+      verify(root.find(bar, "composerSeek") === null, "nothing to search, no magnifier");
+      let sought = 0;
+      bar.seek = () => sought++; bar.prompts = prompts; bar.ear = ear;
+      const glass = root.find(bar, "composerSeek"), pencil = root.find(bar, "composerPrompts");
+      verify(glass !== null && glass.x + glass.width === pencil.x, "beside the pencil");
+      mouseClick(glass);
+      compare(sought, 1); compare(bar.text, "");
+      bar.text = "a"; verify(!glass.visible, "only while the box is empty");
+      bar.clear(); verify(glass.visible);
+      mouseClick(root.find(bar, "composerMic")); verify(!glass.visible, "not over a recording");
+      keyClick(Qt.Key_Escape); verify(glass.visible);
+      bar.prompts = null; bar.ear = null; compare(glass.x + glass.width, bar.width - 5, "alone, at the end");
+      bar.seek = null; verify(!glass.visible);
+    }
     function test_prompts_to_an_agent() {
       root.asked = [];
       verify(root.find(term, "terminalPrompts") === null, "nobody to ask, no pencil");

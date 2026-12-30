@@ -59,8 +59,7 @@ internal fun glance(sent: String): String {
 
 /**
  * The messages marked to be answered, one or several of anybody's, and answered together (Jon, 2026-12-28; the desktop's are
- * in shell.qml). Kept by this phone until they are. While ANSWERING, the compose bar stays with what is being read, in the
- * search's place, and a tap marks.
+ * in shell.qml). Kept by this phone until they are. While ANSWERING, a tap on another marks it too.
  */
 internal object Flags {
     const val MOST = 12

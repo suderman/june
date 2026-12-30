@@ -61,10 +61,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 // June's days lens on the phone, as the desktop's (JuneDays.qml, JuneFind.qml; Jon, 2026-12-11): her masthead switches
-// between chat and days; days has a week strip in place of her status rail, built as the desk's agenda rail, and the
-// compose bar turns into a search of all she and Jon have said. Typing fills her column with the hits under each day's
-// rule; a tap opens that moment, and back returns to the hits with it marked (Nav.kt). The field taken with nothing
-// typed shows the month. See "Browse June's history by day" in docs/interfaces.org.
+// between chat and days; days has a week strip in place of her status rail, built as the desk's agenda rail. In either, the
+// compose bar's magnifier or a swipe on it brings a search of all she and Jon have said in its place (Jon, 2026-12-30).
+// Typing fills her column with the hits under each day's rule; a tap opens that moment, and back returns to the hits with
+// it marked (Nav.kt). In days the field taken with nothing typed shows the month. See "Browse June's history by day" in docs/interfaces.org.
 
 private val LABEL = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.CANADA)
 private val LABEL_YEAR = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.CANADA)

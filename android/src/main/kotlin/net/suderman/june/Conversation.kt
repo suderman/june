@@ -353,21 +353,22 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
     }
     // June's lenses, as the desktop's (Jon, 2026-12-11; Browse.kt): chat, or days, her conversation a day at a time with
-    // a week strip, where the compose bar is a search of all she and Jon have said. A past day on show is the days lens.
+    // a week strip. A past day on show is the days lens.
     // The lens is a part of the place; the search's words, the day it keeps and the hit last opened ride along with it,
     // so back from a hit returns to the hits (Nav.kt).
     var juneLens by places.part("june")
-    // The living comic's list is searched where it stands, so away from June live the bottom bar is her search too, and
-    // the days lens shows (Jon, 2026-12-28). That is not a place of its own: only the lens chosen by hand is.
+    // Away from June live in the living comic the days lens shows (Jon, 2026-12-28). That is not a place of its own: only
+    // the lens chosen by hand is.
     val living = remember { LivingHold() }
     val reading = StyleChoice.living && !StyleChoice.console && living.reading
     val onDays = juneLens == "days" || link.past != null || reading
-    // Answering marked messages (Flags.kt) keeps the compose bar with what is being read, in the search's place.
-    val answering = reading && Flags.answering
     // Workshop Radio's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
     val onAir = StyleChoice.living && !StyleChoice.console && Workshop.airs && link.past == null
     val dated = onDays && !onAir
-    val searches = dated && !answering
+    // The bottom bar talks to June wherever she is read, and searches all she and Jon have said only when asked to: its
+    // magnifier, or a swipe on it (Jon, 2026-12-30). The lens at the top is no part of it.
+    var seeking by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val searches = seeking && !onAir
     LaunchedEffect(reading) { Flags.answering = false }
     // The row of what is being answered opens and closes, rather than being there at once.
     val chips = remember { androidx.compose.animation.core.MutableTransitionState(Flags.list.isNotEmpty()) }
@@ -380,8 +381,14 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // until the moment lands, so the two change in one step. The daemon answers with the first item shown at or after
     // the hit, which need not be the hit itself, so it is the landing that counts.
     var juneOpening by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
+    // The search away and the compose bar back; put away by hand, with what it kept the list to.
+    fun juneFound() { seeking = false; juneQuery = ""; juneFilter = "" }
+    fun juneUnseek() { juneFound(); if (living.filter.isNotEmpty()) living.sift(living.filter) }
+    // A message marked to be answered is answered in the compose bar.
+    LaunchedEffect(Flags.list) { if (Flags.answering) seeking = false }
+    LaunchedEffect(onAir) { if (onAir) juneFound() }
     fun juneOpen(h: SearchHit) {
-        if (reading && link.past == null && living.land(h.id.toString())) { juneMarked = h.id; juneQuery = ""; juneFilter = ""; return }
+        if (reading && link.past == null && living.land(h.id.toString())) { juneMarked = h.id; juneFound(); return }
         juneMarked = h.id; juneOpening = link.landing; link.openMoment(h.id)
     }
     var juneFocused by remember { mutableStateOf(false) }
@@ -397,7 +404,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         link.search(q)
     }
     LaunchedEffect(link.landing) {
-        if (juneOpening >= 0 && link.landing != juneOpening) { juneOpening = -1; juneQuery = ""; juneFilter = "" }
+        if (juneOpening >= 0 && link.landing != juneOpening) { juneOpening = -1; juneFound() }
     }
     LaunchedEffect(link.hits, link.searchDone, juneScroll) {
         if (!juneScroll) return@LaunchedEffect
@@ -407,15 +414,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         else if (link.searchDone && link.hits.isNotEmpty()) juneScroll = false
     }
     LaunchedEffect(onDays) { if (onDays) link.listDays() }
-    fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday(); living.live() }
+    fun juneToChat() { juneFound(); juneLens = ""; link.backToToday(); living.live() }
     // Days, chosen again: the search put away and back to today, or already there in the living comic, the month.
     fun juneToDays() {
         val month = reading && link.past == null && !juneFocused
-        if (onDays) { juneQuery = ""; juneFilter = ""; link.backToToday() }
+        if (onDays) { juneUnseek(); link.backToToday() }
         juneLens = "days"
-        if (month) juneAsk++
+        if (month) { seeking = true; juneAsk++ }
     }
+    // The masthead's lenses slide by one, and the bar at the bottom between June and the search by the other.
     val juneSwipe = rememberBarSwipe()
+    val seekSwipe = rememberBarSwipe()
     // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): it stays chosen over its own list, and only a tap
     // starts it, never a swipe. From there to either of the others it goes on, in the small bar.
     val juneSwitch: @Composable () -> Unit = {
@@ -433,9 +442,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
     }
     fun juneDay(date: String) { if (!reading || !living.toDay(date)) { if (date == link.today) link.backToToday() else link.openDay(date) } }
-    // Her days begin among what was said, and scrolling back down to June, live, leaves them and the search.
+    // Her days begin among what was said, and scrolling back down to June, live, leaves them.
     LaunchedEffect(juneLens) { if (juneLens == "days" && link.past == null) living.leave() }
-    LaunchedEffect(living.reading) { if (!living.reading && StyleChoice.living && link.past == null) { juneLens = ""; juneQuery = ""; juneFilter = "" } }
+    LaunchedEffect(living.reading) { if (!living.reading && StyleChoice.living && link.past == null) juneLens = "" }
     // The full screen's pages, side by side, the desktop's five: the terminal, the floor, the strip (June), the desk and
     // the editor (Boards.kt). A swipe moves the strip
     // aside to show one; the assistant sheet keeps the strip alone. The Terminal page
@@ -570,7 +579,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         else if ((link.past?.date ?: "") != day || at.isNotEmpty()) { if (day.isEmpty()) link.backToToday() else link.openDay(day) }
         if (StyleChoice.living && !StyleChoice.console) living.wanted = (t["talk"] ?: "") to (t["talkHeld"] == "1")
         juneOpening = -1
-        if (t["juneSearch"] == "1") {
+        seeking = t["juneSearch"] == "1"
+        if (seeking) {
             juneQuery = t["juneQuery"] ?: ""
             juneFilter = t["juneFilter"] ?: ""
             juneMarked = t["juneHit"]?.toLongOrNull() ?: 0L
@@ -650,7 +660,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             page == "agents" -> floorLens = lens
             page == "projects" -> deskLens = lens
             lens == "chat" -> { juneSheet = ""; juneToChat() }
-            lens == "search" -> { juneSheet = ""; juneLens = "days"; juneAsk++ }
+            lens == "search" -> { juneSheet = ""; juneLens = "days"; seeking = true; juneAsk++ }
             lens == "page" -> juneSheet = "1"
             lens == "settings" -> juneSheet = "settings"
         }
@@ -835,7 +845,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         val toTalk = {
             juneSheet = ""
-            if (onDays || reading) juneToChat()
+            if (onDays || reading || searches) juneToChat()
             if (boards && board != chatPage) link.requested = "chat" to ""
         }
         if (fromSheet) PowerKey(toTalk) else MicrophoneKeys(toTalk)
@@ -883,7 +893,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             )
                         } }
                         val comic = StyleChoice.living && !StyleChoice.console && ready != null && avatar != null
-                        if (!comic && onDays && (juneSearching || juneFocused)) finds(Modifier.weight(1f).fillMaxWidth())
+                        // The words find over either lens; the month is the days'.
+                        val covered = searches && (juneSearching || onDays && juneFocused)
+                        if (!comic && covered) finds(Modifier.weight(1f).fillMaxWidth())
                         else if (link.status !is LinkStatus.Linked && link.shownFetchedAt == 0L) {
                             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 Text("Not connected to June yet; nothing saved on this device.", color = palette.muted)
@@ -893,12 +905,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         } else if (ready != null && avatar != null) {
                             if (StyleChoice.living) Box(Modifier.weight(1f).fillMaxWidth()) {
                                 // The finds lie over the scroll, which keeps its place under them.
-                                val covered = !onAir && (juneSearching && (onDays || reading) || onDays && juneFocused)
                                 if (!afloat) LivingComic(link, ready, avatar, palette, living, hMargin, covered, Modifier.fillMaxSize())
                                 if (covered) {
                                     // As wide as the scroll itself, which reaches past this place on both sides.
                                     Box(Modifier.fillMaxSize().drawBehind { drawRect(palette.page, Offset(-hMargin.toPx(), 0f), size.copy(width = size.width + 2 * hMargin.toPx())) }) { finds(Modifier.fillMaxSize()) }
-                                    androidx.activity.compose.BackHandler(juneSearching && juneLens != "days" && link.past == null) { juneQuery = "" }
                                 }
                             }
                             else Strip(link, ready, avatar, palette, Modifier.weight(1f).fillMaxWidth())
@@ -909,6 +919,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                 }
+                // Back puts the search away first, but where its words are a step of their own.
+                androidx.activity.compose.BackHandler((!boards || board == chatPage) && searches && (!juneSearching || juneLens != "days" && link.past == null)) { juneUnseek() }
                 if (link.checking) Text("Checking for updates…", Modifier.align(Alignment.Center), color = palette.muted)
             }
         }
@@ -1023,8 +1035,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         LaunchedEffect(summoned) {
             if (summoned != answered) {
                 answered = summoned
-                // From the days lens, back to the chat first: the field to type in is its compose bar.
-                if (!onAir && (onDays || reading)) { juneToChat(); kotlinx.coroutines.delay(100) }
+                // From the search, back to the compose bar first.
+                if (searches) { juneUnseek(); kotlinx.coroutines.delay(100) }
                 runCatching { words.requestFocus() }
                 keyboard?.show()
             }
@@ -1088,6 +1100,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 },
                 offers = if (showing != null || anything || Flags.list.isNotEmpty() || keeping || link.status !is LinkStatus.Linked) emptyList() else link.state.raw.optJSONObject("offers")?.optJSONArray("answers").objects().map { it.optString("text") }.filter { it.isNotEmpty() },
                 prompts = link.prompts.takeIf { link.suggestsJune && showing == null && !anything && !keeping && link.status is LinkStatus.Linked },
+                onSeek = if (onAir || anything) null else ({ seeking = true; juneAsk++ }),
                 onPrompt = { link.prompts.ask(link.state.raw.optJSONObject("offers")?.optJSONArray("answers").objects().map { it.optString("text") }, Flags.list) },
                 turn = link.state.raw.optJSONObject("offers")?.optString("for").orEmpty(),
                 onSendSuggestion = { text ->
@@ -1118,12 +1131,21 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 )
             }
         }
-        // In days, the compose bar is her search (Browse.kt): the keyboard's search key opens the one hit, or puts the
-        // keyboard away to leave the hits to tap.
+        // Asked for, her search takes the compose bar's place (Browse.kt): the keyboard's search key opens the one hit, or puts
+        // the keyboard away to leave the hits to tap.
         val juneField = remember { androidx.compose.ui.focus.FocusRequester() }
+        var wordsAsk by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+        LaunchedEffect(wordsAsk) { if (wordsAsk > 0) { kotlinx.coroutines.delay(100); runCatching { words.requestFocus() }; keyboard?.show() } }
         LaunchedEffect(juneAsk) { if (juneAsk > 0) { kotlinx.coroutines.delay(300); runCatching { juneField.requestFocus() }; keyboard?.show() } }
+        // A swipe while either is empty brings the other, and the keyboard with it when it was up.
+        val juneBarSwipe: @Composable (Modifier) -> Modifier = { mod ->
+            mod.lensSwipe(seekSwipe, !onAir && dictation.stage == Dictating.Stage.Idle && (if (searches) juneQuery.isEmpty() else field.text.isEmpty()), JuneBars, if (searches) "search" else "june") {
+                if (it == "search") { seeking = true; if (typing) juneAsk++ }
+                else { juneUnseek(); if (typing) wordsAsk++ }
+            }
+        }
         val juneBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
-            if (onAir || !searches && !(reading && !answering && dictation.stage == Dictating.Stage.Idle)) chatComposeBar(mod, framed)
+            if (!searches) chatComposeBar(mod, framed)
             else {
                 val frame = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(23.dp)
                 DeskField(
@@ -1335,7 +1357,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 )
                                 if (chatWeight > 0.001f) {
                                     juneBar(
-                                        Modifier
+                                        juneBarSwipe(Modifier
                                             .layout { measurable, constraints ->
                                                 val placeable = measurable.measure(constraints)
                                                 val h = (minBarPx + (placeable.height - minBarPx) * chatWeight).roundToInt().coerceAtLeast(minBarPx)
@@ -1344,8 +1366,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                             .graphicsLayer {
                                                 translationX = (chatPos - pos) * (size.width + 16.dp.toPx())
                                                 alpha = kotlin.math.sqrt(chatWeight)
-                                            }
-                                            .lensSwipe(juneSwipe, !onAir && (if (searches) juneQuery.isEmpty() else field.text.isEmpty()), JuneLenses, if (onDays) "days" else "chat") { if (it == "days") juneLens = "days" else juneToChat() },
+                                            }),
                                         false,
                                     )
                                 }
@@ -1383,7 +1404,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (!boards) {
             radioBar()
             chatAttachments()
-            juneBar(Modifier.fillMaxWidth().padding(vertical = 10.dp), true)
+            juneBar(juneBarSwipe(Modifier.fillMaxWidth().padding(vertical = 10.dp).clipToBounds()), true)
         }
     }
     if (boards && ready != null && terminalColours != null) {
@@ -1431,6 +1452,8 @@ private fun SiftKey(kind: String, living: LivingHold, p: Style.Palette) {
 }
 private val PageIcon by lazy { strokeIcon("Files", "M13.5 3H6V21H18V7.5ZM13.5 3V7.5H18M9.5 12.5H14.5M9.5 16.5H14.5") }
 
+/** What the bar at the foot of June's page does: talk to her, or search. */
+private val JuneBars = listOf("june", "search")
 /** June's lenses, as her masthead switches them. */
 private val JuneLenses = listOf("chat", "days")
 /** What they are called (Jon, 2026-12-29): June live, and what was said. */

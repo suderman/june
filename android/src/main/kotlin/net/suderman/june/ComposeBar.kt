@@ -143,7 +143,7 @@ object RecentGallery {
  * a tap sends one, a long press puts it in the box. TURN is the question, so another one's are offered afresh.
  *
  * PROMPTS puts a pencil beside the microphone while the field is empty, and what it brings (Prompts.kt) in the offers' place;
- * ON_PROMPT asks.
+ * ON_PROMPT asks. ON_SEEK puts a magnifier before it, for June's search in this bar's place.
  *
  * With DICTATING and an empty field, the microphone has Send's place, and the page puts Send beside what is attached
  * (SendArrow; Jon, 2026-12-28). A recording takes the whole bar.
@@ -171,6 +171,7 @@ internal fun ComposeBar(
     offers: List<String> = emptyList(),
     prompts: Prompts? = null,
     onPrompt: () -> Unit = {},
+    onSeek: (() -> Unit)? = null,
     turn: String = "",
     speech: Link? = null,
     dictating: Dictating? = null,
@@ -322,6 +323,10 @@ internal fun ComposeBar(
         )
         Row(Modifier.layoutId("after")) {
         val microphone = dictating != null && value.text.isEmpty()
+        if (onSeek != null && value.text.isEmpty()) Box(
+            Modifier.size(SLOT).clickable(onClickLabel = "Search what you and June said", role = Role.Button, onClick = onSeek),
+            contentAlignment = Alignment.Center,
+        ) { Icon(SeekIcon, "Search what you and June said", Modifier.size(20.dp), tint = muted) }
         if (prompts != null && onSendSuggestion != null && value.text.isEmpty()) PromptPencil(prompts.asking, muted, action, onPrompt)
         if (microphone) Box(
             Modifier
@@ -694,6 +699,7 @@ internal val PlayIcon by lazy { composeIcon("Replay", "M7 4.5V19.5L19.5 12Z") }
 internal val PauseIcon by lazy { composeIcon("Pause", "M6.5 5H10V19H6.5Z M14 5H17.5V19H14Z") }
 internal val SelectIcon by lazy { composeIcon("Select text", "M5 4H19V7.5H17V6H13V18H15.5V20H8.5V18H11V6H7V7.5H5Z") }
 internal val ChipCross by lazy { composeIcon("Remove", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
+private val SeekIcon by lazy { strokeIcon("Seek", "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5") }
 private val PencilIcon by lazy { composeIcon("Pencil", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z") }
 private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z") }
 private val MicrophoneIcon by lazy {

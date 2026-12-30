@@ -36,13 +36,13 @@ FloatingWindow {
   // What shows the conversation: the comic, or the living comic while this device has it on.
   readonly property var talk: shell.livingShown ? living : strip
   readonly property var belowTalk: radioBar.visible ? radioBar.top : searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
-  // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
-  // Answering marked messages keeps the compose bar with what is being read (shell.qml flags).
-  readonly property bool answering: shell.livingShown && living.reading && shell.answering && shell.flags.length > 0
-  readonly property bool searchBar: !answering && !onAir && (masthead.onDays || (shell.livingShown && living.reading))
+  // The bottom bar talks to June wherever she is read, and searches only when asked to: its magnifier, a swipe on it, / or
+  // d (Jon, 2026-12-30). The lens at the top is no part of it.
+  property bool seeking: false
+  readonly property bool searchBar: seeking && !onAir && masthead.daysShown
   // Workshop Radio's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
   readonly property bool onAir: shell.livingShown && living.air !== null
-  onAnsweringChanged: if (answering && visible && !normalMode) Qt.callLater(() => composer.focusInput())
+  onOnAirChanged: if (onAir) putAwayFind()
   // True only while this window is both shown and the compositor's active window (Window.active can stay true while hidden).
   readonly property bool focused: visible && column.Window.active
   // Modal keyboard state: INSERT (typing in composer) ↔ NORMAL (hjkl/np/Z/[/]/SPC/?).
@@ -66,29 +66,29 @@ FloatingWindow {
     else if (win.searchBar) win.enterNormal();
     else composer.focusInput();
   }
-  // June's search field in her days lens (Masthead findWanted, findDone): the keys to it, and away with its words.
-  function openJuneFind() { carried = false; Qt.callLater(() => juneField.focusField()); }
-  // The keys came to the field along with the list: the month does not come up over it until the field is pressed.
+  // June's search field in the compose bar's place, with the keys (Masthead findWanted), and away with its words and what it
+  // kept the list to (findDone).
+  function openJuneFind() { seeking = true; carried = false; Qt.callLater(() => juneField.focusField()); }
+  // Over what is on show, June live or the list: the month does not come up over it until the field is pressed.
   property bool carried: false
-  function carryToFind() { carried = true; juneField.focusField(); }
-  function putAwayFind() { hitOpening = false; juneField.text = ""; juneFind.filter = ""; juneField.letGo(); }
+  function seek() { seeking = true; carried = true; Qt.callLater(() => juneField.focusField()); }
+  function putAwayFind() {
+    // A hit on its way drops the filter as it lands.
+    if (!hitOpening && living.filter !== "") living.sift(living.filter);
+    hitOpening = false; seeking = false; juneField.text = ""; juneFind.filter = ""; juneField.letGo();
+  }
   // A hit chosen, its moment on the way (JuneFind onChooseHit).
   property bool hitOpening: false
-  // The reader was writing to June when they went back to read, so the keys return to that with her.
-  property bool typedLive: false
   Connections { target: win.shell; function onLanded(panel) { if (win.hitOpening) win.putAwayFind(); } }
-  // The living comic went from June live to what was said, or back. The keys go along with the bar they were in, and what
-  // was being written waits in the one put away.
+  // The living comic went from June live to what was said, or back. The bar at the bottom, and the keys in it, stay.
   Connections {
     target: living
-    function onReadingChanged() {
-      if (!win.visible || !win.shell.livingShown) return;
-      const typing = !win.normalMode && !windowTasks.hasKeys && win.activeColumn === "chat";
-      win.shell.answering = false;
-      if (living.reading) { win.typedLive = typing; if (typing && !masthead.chosen) Qt.callLater(() => { if (win.searchBar) win.carryToFind(); }); return; }
-      masthead.daysLens = false; win.putAwayFind();
-      if (typing || win.typedLive) Qt.callLater(() => { if (!win.searchBar) composer.focusInput(); });
-    }
+    function onReadingChanged() { if (win.visible && win.shell.livingShown && !living.reading) masthead.daysLens = false; }
+  }
+  // A message marked to be answered is answered in the compose bar.
+  Connections {
+    target: win.shell
+    function onFlagged() { win.seeking = false; if (win.visible && !win.normalMode) Qt.callLater(() => composer.focusInput()); }
   }
   Connections {
     target: masthead
@@ -125,9 +125,8 @@ FloatingWindow {
     normalCatcher.forceActiveFocus();
   }
   function enterInsert() {
-    // Typing is talking to her: from the days lens, back to chat (Jon, 2026-12-11).
-    if (masthead.onDays && !win.answering && !win.onAir) masthead.toChat();
-    if (win.searchBar) living.landOnNewest();
+    // Typing is talking to her, beside whatever is being read (Jon, 2026-12-30).
+    win.putAwayFind();
     if (!win.layout.columns && win.tab !== "chat") win.shell.windowTab = "chat";
     normalMode = false;
     leader = false;
@@ -256,7 +255,7 @@ FloatingWindow {
       if (win.activeColumn === "agents" && activeAgentsBoard().clearFind()) return;
       if (win.activeColumn === "projects" && activeProjectsBoard().dismissSheet()) return;
       if (win.activeColumn === "projects" && activeProjectsBoard().clearFind()) return;
-      win.dismissHoveredSheet();
+      if (!win.dismissHoveredSheet() && win.activeColumn === "chat") win.putAwayFind();
       return;
     }
     if (res.action === "moveColumn") {
@@ -331,9 +330,9 @@ FloatingWindow {
     if (res.action === "search" && (win.activeColumn === "projects" || win.activeColumn === "agents")) { win.focusFind(win.activeColumn); return; }
     // Searching her chat from the radio's list goes to the chat; the radio goes on.
     if ((res.action === "search" || res.action === "calendar") && win.onAir) win.shell.radio.chat();
-    // What was said, in the living comic, is searched where it stands; the month is in her days.
-    if (res.action === "search" && win.shell.livingShown && !masthead.chosen) { living.readBack(); Qt.callLater(win.carryToFind); return; }
-    if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
+    // The search comes over what is on show, as from the compose bar; the month is in her days.
+    if (res.action === "search") { win.seek(); return; }
+    if (res.action === "calendar") { masthead.openBrowse(); return; }
     if (res.action === "stepDay") { masthead.stepDay(res.delta); return; }
     if (res.action === "today") { win.shell.backToToday(); return; }
     if (res.action === "undo") {
@@ -461,7 +460,7 @@ FloatingWindow {
     masthead.daysLens = p.june === "days";
     if (win.shell.livingShown) living.revisit(p);
     if (p.juneSearch && win.shell.livingShown) living.readBack();
-    if (p.juneSearch) { juneField.text = p.juneQuery ?? ""; juneFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
+    if (p.juneSearch) { win.seeking = true; juneField.text = p.juneQuery ?? ""; juneFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
     if (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen) win.keysBack();
   }
   // Back and forward, as a browser's; inside the terminal the program keeps Alt+← and Alt+→.
@@ -488,8 +487,10 @@ FloatingWindow {
   Connections {
     target: masthead
     function onBrowseOpenChanged() {
-      // Once whatever put it away is done: still in the days lens, or from NORMAL, NORMAL's keys; else the compose bar.
+      // Once whatever put it away is done: from NORMAL, or with the search still up, NORMAL's keys; else the compose bar.
+      // Its last word rubbed out puts nothing away.
       if (!masthead.browseOpen && win.visible) Qt.callLater(() => {
+        if (juneField.focused) return;
         if (win.normalMode || win.searchBar) win.enterNormal();
         else composer.focusInput();
       });
@@ -502,6 +503,7 @@ FloatingWindow {
       if (preview.open) preview.close();
       // Typing with her page up: Esc gives it the keys first; a second Esc puts it away.
       else if (win.shell.pageOpen) win.enterNormal();
+      else if (juneField.focused) juneField.escaped();
       else if (!win.dismissHoveredSheet()) win.enterNormal();
     }
   }
@@ -794,7 +796,7 @@ FloatingWindow {
       onRemove: id => win.shell.deletePending(id)
     }
 
-    // Where the compose bar is, in the days lens: her search (JuneFind.qml), as the floor's and the desk's finds.
+    // Where the compose bar is, once asked for: her search (JuneFind.qml), as the floor's and the desk's finds.
     FindField {
       id: juneField
       objectName: "juneSearch"
@@ -805,10 +807,10 @@ FloatingWindow {
       placeholder: "search what you and June said…"
       takesUp: true
       onAccepted: juneFind.accept()
-      onEscaped: { if (text === "" && !juneFind.visible && living.out()) return; win.typedLive = false; win.putAwayFind(); if (win.searchBar) win.enterNormal(); }
+      onEscaped: { if (text === "" && !juneFind.visible && living.out()) return; win.putAwayFind(); win.keysBack(); }
       onPressed: win.carried = false
       onFocusedChanged: if (!focused) win.carried = false
-      tools: [SiftKey { comic: living; kind: "files" }, SiftKey { comic: living; kind: "crew" }]
+      tools: [SiftKey { comic: living; kind: "files"; visible: living.reading }, SiftKey { comic: living; kind: "crew"; visible: living.reading }]
       onDown: juneFind.stepHit(1)
       onUp: juneFind.stepHit(-1)
     }
@@ -827,9 +829,10 @@ FloatingWindow {
       anchors.leftMargin: 16
       anchors.rightMargin: 16
       anchors.bottomMargin: win.layout.columns ? 16 : 8
-      // Answered from what was said, she is live again to hear it.
       ear: win.shell.ear
-      send: (text, followUp, voice) => { const there = win.answering; if (!win.shell.submit(text, followUp, voice)) return false; if (there) living.landOnNewest(); return true; }
+      seek: masthead.daysShown && !win.onAir ? win.seek : null
+      // Sent from what was said, she is live again to hear it.
+      send: (text, followUp, voice) => { const there = win.shell.livingShown && living.reading && !win.onAir; if (!win.shell.submit(text, followUp, voice)) return false; if (there) living.landOnNewest(); return true; }
       history: win.shell.youSaid
       stop: () => win.shell.stopJune()
       turn: win.shell.offers?.for ?? ""
@@ -852,15 +855,15 @@ FloatingWindow {
       escAction: () => win.enterNormal()
       onEnteredInsert: win.enterInsert()
     }
-    // A swipe on either goes between chat and days.
+    // A swipe on either brings the other.
     BarSwipe {
       objectName: "juneBarSwipe"
       anchors.fill: bar
       bar: win.searchBar ? juneField : composer
       visible: bar.visible && masthead.daysShown
-      enabled: bar.text === ""
-      can: way => way === (masthead.onDays ? -1 : 1)
-      onStep: way => masthead.pickLens(way > 0 ? "days" : "chat")
+      enabled: bar.text === "" && !win.onAir && !composer.speaking
+      can: way => way === (win.searchBar ? -1 : 1)
+      onStep: way => { if (way > 0) win.seek(); else { win.putAwayFind(); win.keysBack(); } }
     }
 
     NavBar {
