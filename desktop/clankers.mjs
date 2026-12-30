@@ -120,7 +120,8 @@ function smallName(clankers, harness) {
 
 /**
  * A worker's clanker in `state`, from merged clankers: its harness's art, else the generic set's, in that state, else
- * idle. `eye` and `body` are fractions of the image, as are `glass` and `disc` (src/avatar.ts), null where the art does not
+ * idle. A state nobody has painted yet is not drawn plainly beside painted ones: the harness's painted idle stands in for
+ * it. `eye` and `body` are fractions of the image, as are `glass` and `disc` (src/avatar.ts), null where the art does not
  * measure them; `marks` decorate the state, `mood` is the state asked for and `light` the colour of its eye and hover. Null
  * when no set has clankers.
  */
@@ -131,7 +132,7 @@ export function clankerArt(clankers, harness, state) {
 	for (const want of [state, "idle"]) {
 		for (const name of order) {
 			const art = clankers.harnesses[name][want];
-			if (!art?.url) continue;
+			if (!art?.url || !art.glass && clankers.harnesses[name].idle?.glass) continue;
 			const meant = CLANKER_STATES[state] ?? CLANKER_STATES.idle;
 			return Object.assign({}, art, { harness: name, state: want, mood: CLANKER_STATES[state] ? state : "idle", light: clankerLight(name), marks: (CLANKER_STATES[want] ?? { marks: [] }).marks, sound: meant.sound });
 		}

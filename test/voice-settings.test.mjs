@@ -280,6 +280,53 @@ Item {
       compare(off, 0, "and nothing of the list shows as she comes");
       loader.anchors.fill = root;
     }
+    // The list behind the counter: a press there turns to the radio, and reaches nothing behind it.
+    SignalSpy { id: turned; target: loader.item; signalName: "channel" }
+    function dialOf(item, id) {
+      if (item.modelData?.id === id && item.press) return item;
+      for (const child of item.children) { const found = dialOf(child, id); if (found) return found; }
+      return null;
+    }
+    function test_turn_to_the_radio() {
+      root.automatic = false;
+      loader.active = true;
+      const talk = loader.item;
+      tryCompare(talk, "first", 0);
+      tryVerify(() => talk.report().end > 0 && talk.report().y === talk.report().end);
+      talk.channels = [{ id: "june", name: "June, live", note: "", on: true, lit: true }, { id: "radio", name: "Workshop Radio", note: "", on: false, lit: false }];
+      const behind = Qt.createQmlObject("import QtQuick; Item { property int taps: 0; anchors.fill: parent; TapHandler { onTapped: parent.taps++ } }", findChild(talk, "stageView"));
+      turned.clear();
+      talk.choosing = true;
+      wait(60);
+      mouseClick(dialOf(talk, "radio"));
+      compare(turned.count, 1);
+      compare(turned.signalArguments[0][0], "radio");
+      compare(talk.choosing, false);
+      compare(behind.taps, 0);
+      mouseClick(root, 350, 300);
+      compare(behind.taps, 1, "and with it closed the page takes a press again");
+      talk.choosing = true;
+      wait(60);
+      mouseClick(dialOf(talk, "june"));
+      compare([turned.count, talk.choosing, behind.taps], [1, false, 1], "what is on already only closes it");
+      behind.destroy();
+    }
+    // A bar under the page goes and it grows, with little said yet: June stays at its foot, her subtitles over the media keys.
+    function test_stays_at_the_foot_as_the_page_grows() {
+      root.automatic = false;
+      loader.anchors.fill = undefined;
+      loader.width = 320; loader.height = 640;
+      const whole = root.history;
+      root.history = whole.slice(-2);
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report();
+      tryCompare(talk, "first", 0);
+      tryVerify(() => at().end > 0 && at().y === at().end);
+      verify(at().stageH < at().pageH - 60, "a tall page, with lines above her");
+      for (const height of [586, 640, 586, 640, 694]) { loader.height = height; wait(30); compare(at().y, at().end, height); }
+      root.history = whole;
+      loader.anchors.fill = root;
+    }
     // Two resting places, June live and the list, with the media keys in one place throughout.
     function test_live_and_history() {
       root.automatic = false;

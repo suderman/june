@@ -60,3 +60,12 @@ test("a manifest's measures are checked", () => {
 	base.clankers.states.idle.disc = [0.5, 0.83, 0.23];
 	assert.throws(() => parseManifest(base, { base: true }), /disc must be 5 numbers/);
 });
+
+test("a state nobody has painted yet shows the painted idle, not a plain drawing beside painted ones", () => {
+	const painted = { url: "idle.png", glass: [0, 0, 1, 1, 0, 0, 0, 1] }, plain = { url: "working.svg", glass: null };
+	const sets = { harnesses: { claude: { idle: painted, working: plain }, opencode: { idle: { url: "opencode.svg", glass: null }, working: plain }, generic: { idle: painted, working: plain } } };
+	assert.deepEqual([clankerArt(sets, "claude", "working").url, clankerArt(sets, "claude", "working").mood], ["idle.png", "working"]);
+	assert.equal(clankerArt(sets, "opencode", "working").url, "working.svg", "a set with nothing painted keeps its own");
+	sets.harnesses.claude.working = { url: "working.png", glass: painted.glass };
+	assert.equal(clankerArt(sets, "claude", "working").url, "working.png");
+});

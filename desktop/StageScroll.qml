@@ -417,6 +417,8 @@ FocusScope {
   function press() { if (air) air.press(); else if (holding || talking) pause(); else begin(spot, "playing"); }
   // The day's messages, to go to one: there, or on the tape while it holds a line.
   readonly property var moments: !choosing ? [] : air ? Talk.moments(t, spot).filter(m => t.beats[m.at].radio && t.beats[m.at].unit).map(m => Object.assign(m, { who: "", text: Radio.titleOf(t.beats[m.at].radio) })) : Talk.moments(t, spot)
+  /** Close the list and turn to CHANNEL. Closing it does away with the row that was pressed, so the row itself cannot do both. */
+  function turnTo(channel) { choosing = false; if (!channel.on) talk.channel(channel.id); }
   function pick(i) {
     choosing = false;
     if (!holding) { landOn(i); return; }
@@ -590,6 +592,8 @@ FocusScope {
       boundsBehavior: Flickable.StopAtBounds
       clip: true
       interactive: !snapping
+      // Under the open list nothing takes a click: a TapHandler still hears one that the list's own area took.
+      enabled: !talk.choosing
       // How much of the list shows once the sheet is where it is going. Its last line rests on the sheet at `last`, and at
       // `end` June has the whole page. Nothing rests between the two.
       readonly property real rest: body.height - (sheet.rising ? sheet.held : sheet.goal)
@@ -702,7 +706,9 @@ FocusScope {
         for (let i = 0; i < rows.count; i++) { const r = rows.itemAt(i); if (r && r.visible && !r.noted && Math.min(r.y + r.height, y + room) - Math.max(r.y, y) >= Math.min(r.height, room) / 2) { topmost = talk.t.beats[talk.first + i]?.id ?? ""; return; } }
         topmost = "";
       }
-      onContentHeightChanged: Qt.callLater(look)
+      // As the page grows, with a bar under it gone, the view holds itself to the height the talk had a moment before, and
+      // June would stand that much too low, her subtitles on the keys.
+      onContentHeightChanged: { Qt.callLater(look); if (talk.atFoot && !handled && !snapping && !slide.running && contentY !== end) go(end); }
       Column {
         id: column
         x: talk.gutter
@@ -833,6 +839,7 @@ FocusScope {
   Stage {
     id: june
     parent: talk.band ? sheetPlace : foot
+    enabled: !talk.choosing
     onSounded: (name, answer) => talk.effect(name, answer)
     anchors.fill: parent
     // Out of sight she stands still, whatever is said.
@@ -952,7 +959,7 @@ FocusScope {
           StageGlyph { x: 10; anchors.verticalCenter: parent.verticalCenter; span: 15; kind: dial.modelData.id === "off" ? "stop" : "live"; ink: dial.modelData.lit ? "#ff2d2d" : Theme.surfaceMuted }
           Text { x: 36; y: 5; width: parent.width - x - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: dial.modelData.name; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.surfaceInk }
           Text { x: 36; y: 24; width: parent.width - x - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: dial.modelData.note; font.family: Theme.caption; font.weight: Font.Medium; font.pixelSize: 12; color: Theme.surfaceMuted }
-          function press() { talk.choosing = false; if (!modelData.on) talk.channel(modelData.id); }
+          function press() { talk.turnTo(modelData); }
           Accessible.role: Accessible.Button; Accessible.name: modelData.name + ", " + modelData.note
           Accessible.onPressAction: press()
           HoverHandler { id: dialOver; cursorShape: Qt.PointingHandCursor }
