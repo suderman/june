@@ -4,6 +4,7 @@ import { test } from "node:test";
 import * as Acts from "../desktop/clanker-acts.mjs";
 import * as Direct from "../desktop/direct.mjs";
 import * as Floor from "../desktop/floor.mjs";
+import { BUMPS } from "../desktop/radio.mjs";
 import * as Sounds from "../desktop/sounds.mjs";
 
 test("the setting starts on answers, and only everything lets June and the clankers sound by themselves", () => {
@@ -18,10 +19,14 @@ test("on clicks only the user's own presses sound", () => {
 	assert.deepEqual(Sounds.EFFECTS.concat(Sounds.VOICE).filter((name) => Sounds.may("clicks", true, name)).sort(), ["poke", "send"]);
 });
 
+test("every bumper of the radio has its sting, and no file is left over", () => {
+	assert.deepEqual(readdirSync(new URL("../desktop/sounds/radio/", import.meta.url)).sort(), [...Object.keys(BUMPS), "rimshot"].map((name) => `${name}.ogg`).sort());
+});
+
 test("every sound has its file, and falls within the step or errand it belongs to", () => {
 	const used = new Set(["poke", "send", "slide"]), known = (name, where) => { assert.ok(Sounds.EFFECTS.includes(name) || Sounds.VOICE.includes(name), `${name} in ${where}`); used.add(name); };
 	for (const file of Sounds.EFFECTS.flatMap(Sounds.filesOf)) assert.ok(existsSync(new URL(`../desktop/sounds/${file}.wav`, import.meta.url)), file);
-	assert.deepEqual(readdirSync(new URL("../desktop/sounds/", import.meta.url)).filter((file) => !file.startsWith("tape-")).sort(), Sounds.EFFECTS.flatMap(Sounds.filesOf).map((name) => `${name}.wav`).sort(), "and no file is left over");
+	assert.deepEqual(readdirSync(new URL("../desktop/sounds/", import.meta.url)).filter((file) => !file.startsWith("tape-") && file !== "radio").sort(), Sounds.EFFECTS.flatMap(Sounds.filesOf).map((name) => `${name}.wav`).sort(), "and no file is left over");
 	for (const name of Object.keys({ ...Direct.GAGS, ...Direct.FIDGETS, ...Direct.REACTIONS, ...Direct.POKES, ...Direct.WALKS })) Direct.stepsOf(name).forEach((step, i, all) => {
 		for (const roll of [0, 0.99]) for (const [sound, at] of Sounds.ofStep(name, i, step.mark, step, all[i - 1], roll)) { known(sound, name); assert.ok(at >= 0 && at < step.s + (step.hidden ?? 0), `${sound} at ${at} of ${name} ${i}`); }
 	});
