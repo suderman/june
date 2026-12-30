@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Placeholder clankers for the comic (Jon, 2026-12-11): spherical one-eyed floating robots, Wheatley's form, drawn as
 // SVG until real art replaces them, as June's own placeholders were. Every clanker shares one shape and one canvas;
-// a harness changes only its colours (shared/harnesses.mjs), and the gray generic one stands in for any harness whose
-// art is missing. Each state is one of CLANKER_STATES in desktop/clankers.mjs; the art carries no lettering, so a
+// a harness changes only its colours (shared/harnesses.mjs). Each harness June can start has its own; the gray generic
+// one stands in for any other, such as a retired or a new one. Each state is one of CLANKER_STATES in desktop/clankers.mjs; the art carries no lettering, so a
 // client may mirror it to face June, and draws the state's marks itself.
 //
 //   node art/clankers.mjs            write templates/avatar/clankers/ and the manifest's `clankers`
@@ -10,7 +10,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HARNESSES } from "../shared/harnesses.mjs";
+import { HARNESSES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 import { CLANKER_STATES, GENERIC } from "../desktop/clankers.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -200,7 +200,7 @@ export function geometry(state) {
 
 async function main() {
 	const dir = join(root, "templates/avatar/clankers");
-	const sets = { [GENERIC.name]: GENERIC.colours, ...Object.fromEntries(Object.entries(HARNESSES).map(([name, h]) => [name, { eye: h.colours.eye, band: h.colours.band }])) };
+	const sets = { [GENERIC.name]: GENERIC.colours, ...Object.fromEntries(LAUNCHABLE_HARNESSES.map((name) => [name, { eye: HARNESSES[name].colours.eye, band: HARNESSES[name].colours.band }])) };
 	const states = {};
 	for (const state of Object.keys(CLANKER_STATES)) states[state] = geometry(state);
 	const harnesses = {};
