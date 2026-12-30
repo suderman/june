@@ -45,7 +45,7 @@ export function parseCommand(text: string): { name: string; args: string } | und
 }
 
 export type Request =
-	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended" | "own"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean; /** With `local`: this device can speak as someone other than June, so clankers read their own reports. */ cast?: boolean; /** With `local`: these lines in order, in place of ITEM, "ID#N" for one part of a reply in several. The acknowledgement has those that can be `said`, and each text the `next` one, to be made in time. */ items?: string[]; /** This listener asks for what arrives itself, with ITEMS and `arrived`; nothing is read to it unasked. */ own?: boolean }
+	| { op: "speech"; requestId: string; mode: "quiet" | "manual" | "auto" | "all" | "pause" | "resume" | "ended" | "own"; item?: string; restore?: boolean; ticket?: string; /** Send the words to speak on this device, not kit's audio. */ local?: boolean; /** With `item` and `cast`: ITEM is none of June's but these words, an agent's reply on its task or terminal, read in its clanker's voice. CLANKER is its slug. */ read?: { text: string; harness: string; clanker?: string }; /** ITEM arrived while the app was closed: MODE decides whether it is filtered, and nothing else is listened for. */ arrived?: boolean; /** False leaves patter out of automatic speech. Play still reads it. */ patter?: boolean; /** With `local`: this device can speak as someone other than June, so clankers read their own reports. */ cast?: boolean; /** With `local`: these lines in order, in place of ITEM, "ID#N" for one part of a reply in several. The acknowledgement has those that can be `said`, and each text the `next` one, to be made in time. */ items?: string[]; /** This listener asks for what arrives itself, with ITEMS and `arrived`; nothing is read to it unasked. */ own?: boolean }
 	/** The phone app's screen closed (or came back) while she speaks there: she finishes, and new replies are notified again. */
 	| { op: "away"; requestId: string; away: boolean }
 	/**
@@ -199,9 +199,10 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
- * the speech request's `cast`), `radio` (that request: Workshop Radio), `radio-more` (its `more`).
+ * the speech request's `cast`), `radio` (that request: Workshop Radio), `radio-more` (its `more`), `read` (the speech request's
+ * `read`).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more", "read"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 

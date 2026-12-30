@@ -43,6 +43,16 @@ export function speechEligible(item: ViewItem): item is Extract<ViewItem, { kind
 	return item.kind === "patter" || (item.kind === "assistant" && !item.streaming && !item.private && !item.error && !/^\s*QUIET\.?\s*$/i.test(item.text));
 }
 
+/** How many parts wait to be said: of June's replies, and of an agent's that is read on request, which is read whole. */
+const WAITING = 12, READING = 140;
+
+/** Where the first part of WORDS ends: at its last whole sentence that fits, or its last whole word, or 0 without either. */
+function partEnd(words: string): number {
+	if (words.length <= 240) return words.length;
+	const fits = words.slice(0, 241), end = [...fits.matchAll(/[.!?]["”)]?(?= )/g)].at(-1);
+	return end ? end.index + end[0].length : fits.lastIndexOf(" ");
+}
+
 /** How long queued words wait while nothing is heard, in ms. */
 const EXPIRY = 90_000;
 
@@ -61,6 +71,8 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			const items = new Map<string, { text: string; parts?: string[]; from?: ViewItem }>();
 			/** Workshop Radio's lines, which are said only when asked for and give way to June's own. */
 			const radio = new Map<string, { text: string; parts?: undefined; from?: ViewItem }>();
+			/** An agent's reply, sent with the request to read it. */
+			let read: { item: string; text: string; from: ViewItem } | undefined;
 			const queue: { item: string; text: string; shown?: string; voices?: string[]; until: number }[] = [];
 			let high = 0;
 			let generation = "";
@@ -170,8 +182,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				let words = spoken(text, filter) && spoken(items.has(item) || radio.has(item) ? parts?.[0] ?? text : parts?.[Number(part)] ?? "", false);
 				if (!words || (from && !(cast && as?.length))) return false;
 				while (words && queue.length < 40) {
-					const fits = words.slice(0, 241), ends = [...fits.matchAll(/[.!?]["”)]?(?= )/g)].at(-1);
-					const end = words.length <= 240 ? words.length : ends ? ends.index + ends[0].length : fits.lastIndexOf(" ");
+					const end = partEnd(words);
 					if (end <= 0) { words = words.slice(240); continue; }
 					const shown = words.slice(0, end), text = say(shown);
 					queue.push({ item, text, ...(text !== shown ? { shown } : {}), ...(as ? { voices: as } : {}), until: Date.now() + EXPIRY });
@@ -181,7 +192,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			}
 			/** What is said of ITEM and in whose voices, or none when nothing of it may be, or nobody can. */
 			function heard(item: string, filter: boolean) {
-				const { text = "", from } = items.get(item) ?? {};
+				const { text = "", from } = (read?.item === item ? read : items.get(item)) ?? {};
 				const as = from && voices(from), words = say(spoken(text, filter));
 				return !words || (from && !(cast && as?.length)) ? undefined : { words, as };
 			}
@@ -191,12 +202,16 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				const { as } = found;
 				let { words } = found;
 				const until = Date.now() + EXPIRY;
+				const reading = read?.item === item, most = reading ? READING : WAITING;
+				// What is read on request leaves June's own replies their places behind it.
+				let waiting = queue.filter((job) => (job.item === read?.item) === reading).length;
 				// Reserve a place for fresh replies even behind a truncated long answer.
-				if (queue.length === 12) queue.pop();
-				while (words && queue.length < 12) {
-					const end = words.length <= 240 ? words.length : words.lastIndexOf(" ", 240);
+				if (waiting === most) { queue.pop(); waiting--; }
+				while (words && waiting < most) {
+					const end = reading ? partEnd(words) : words.length <= 240 ? words.length : words.lastIndexOf(" ", 240);
 					if (end <= 0) { words = words.slice(240); continue; }
 					queue.push({ item, text: words.slice(0, end), ...(as ? { voices: as } : {}), until });
+					waiting++;
 					words = words.slice(end).trimStart();
 				}
 				void next();
@@ -294,6 +309,10 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						local = req.local === true;
 						cast = local && req.cast === true;
 						patter = req.patter !== false;
+						read = req.item && typeof req.read?.text === "string" ? {
+							item: req.item, text: req.read.text,
+							from: { kind: "worker", id: req.item, text: "", harness: String(req.read.harness ?? ""), ...(req.read.clanker ? { clanker: String(req.read.clanker) } : {}), title: "", signal: "" },
+						} : undefined;
 						lines = local && req.items !== undefined;
 						let replaced: string | undefined;
 						// The radio has one listener of its own (src/radio.ts), so its lines take June's voice from no other screen.

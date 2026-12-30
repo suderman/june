@@ -46,9 +46,12 @@ ShellRoot {
   // the per-window serial in our own process's title, never the task or terminal title.
   property var frames: ({})
   property int frameSerial: 0
+  /** The task or terminal window with the keyboard, for its Read aloud. */
+  property var focusedFrame: null
   Component { id: frameComponent; FrameWindow { } }
   function forgetFrame(frame) {
     if (frames[frame.identity] === frame) delete frames[frame.identity];
+    if (focusedFrame === frame) focusedFrame = null;
     frame.destroy();
   }
   function openFrame(key, view = "task") {
@@ -1291,7 +1294,7 @@ ShellRoot {
   Speech {
     id: speech
     link: connection
-    listening: root.linked && (stripWindow.focused || radio.wanted || (live.shown && (live.inputShown || root.spokeAt > 0)))
+    listening: root.linked && (stripWindow.focused || root.focusedFrame !== null || speech.reading || radio.wanted || (live.shown && (live.inputShown || root.spokeAt > 0)))
     items: root.past ? root.past.items : root.view.items
     staged: root.stageInWindow || root.stageInMini || radio.wanted
     // With the radio on the window's living comic, or none in sight, nobody there asks for what June says.

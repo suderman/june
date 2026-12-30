@@ -1665,7 +1665,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                         r, open, s.optString("who"), s.optString("agent"), colours,
                         clamp = if (i == 0 && r.optString("kind") == "you") (if (promptOpen) -1 else fold?.optInt("words") ?: 0) else 0,
                         onPrompt = { promptOpen = !promptOpen },
-                        copyText = if (i == lastFinalIndex) lastFinal else "",
+                        copyText = if (i == lastFinalIndex) lastFinal else "", session = sessionKey,
                     )
                 }
                 if (foldHidden > 0 && middleOpen && i == foldTo - 1) item(key = "refold|$sessionKey") {
@@ -1829,7 +1829,7 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String, hidden: 
  * going, with its latest note.
  */
 @Composable
-private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harness: String, colours: Colours, clamp: Int = 0, onPrompt: () -> Unit = {}, copyText: String = "") {
+private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harness: String, colours: Colours, clamp: Int = 0, onPrompt: () -> Unit = {}, copyText: String = "", session: String = "") {
     val p = LocalPalette.current
     val context = LocalContext.current
     val kind = row.optString("kind")
@@ -1877,7 +1877,12 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
                 QuotableSelection { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
                 MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
             }
-            if (copyText.isNotEmpty()) PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
+            if (copyText.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
+                aloud(LocalReader.current, session, copyText, harness, if (who == harness) "" else who)?.let {
+                    PressTab(if (it.gesture.action == "Play") "read aloud" else it.gesture.action.lowercase(), it.press, small = true)
+                }
+            }
         }
         return
     }

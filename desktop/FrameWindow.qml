@@ -17,6 +17,8 @@ FloatingWindow {
   color: Theme.paper
   visible: true
   onVisibleChanged: if (!visible) shell.forgetFrame(frame)
+  readonly property bool focused: visible && contentItem.Window.active
+  onFocusedChanged: if (focused) shell.focusedFrame = frame; else if (shell.focusedFrame === frame) shell.focusedFrame = null
 
   // Quickshell creates the native window asynchronously. Its Wayland role exists
   // by the first animation tick, before Hyprland records the initial class.

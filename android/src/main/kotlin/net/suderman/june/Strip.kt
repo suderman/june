@@ -1828,6 +1828,20 @@ internal fun rememberArt(link: Link, decisions: Decisions, avatar: Avatar): Int 
     return art
 }
 
+/** An agent's last reply read aloud: what its button does now, and doing it. */
+internal class Aloud(val gesture: SpeechGesture, val press: () -> Unit)
+
+/** Whose speech reads the agents' replies on a task's page. */
+internal val LocalReader = androidx.compose.runtime.staticCompositionLocalOf<Link?> { null }
+
+/** For TEXT, from the session KEY of CLANKER, "" without one. Null where nobody here can say it: June never does. */
+internal fun aloud(link: Link?, key: String, text: String, harness: String, clanker: String): Aloud? {
+    val voice = link?.speech ?: return null
+    if (!voice.reads || text.isBlank() || link.voice.cast?.let { VoiceSync.of(it, clanker, harness) } == null) return null
+    val gesture = voice.gesture("said:$key:${text.hashCode()}", true)
+    return Aloud(gesture) { voice.read(gesture, text, harness, clanker) }
+}
+
 internal fun speechGesture(link: Link, id: String, bubble: Boolean = true): SpeechGesture? {
     val voice = link.speech
     if (!voice.supported || link.status !is LinkStatus.Linked) return null

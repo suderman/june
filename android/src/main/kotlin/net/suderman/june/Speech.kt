@@ -263,6 +263,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
     var castSupported by mutableStateOf(false)
     /** The daemon says several lines in order (its `lines`). */
     var linesSupported by mutableStateOf(false)
+    /** The daemon says an agent's reply it is sent (its `read`). */
+    var readSupported by mutableStateOf(false)
+    /** An agent's last reply can be read aloud here, in its clanker's voice, which is always this phone's own. */
+    val reads get() = readSupported && castSupported && localReady && !background && !programme
     /** The living comic can have its lines said, always by this phone's own voice. */
     val stages get() = linesSupported && castSupported && localReady && !background
     /** This phone speaks as others than June too. For replies that come while the app is closed, only she does. */
@@ -315,6 +319,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private val pocket = Pocket(context)
     private val attention by lazy { Attention(context.resources.openRawResource(R.raw.attention).use { it.readBytes() }) }
     private var generation = ""
+    /** The agent's reply last asked for: its item, and its words and whose they are. */
+    private var reading: Pair<String, JSONObject>? = null
     /** The living comic while it is in sight, and whether what arrives is its own to ask for. */
     private var stage: Lines? = null
     private var own = false
@@ -431,6 +437,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         supported = false
         castSupported = false
         linesSupported = false
+        readSupported = false
     }
 
     private fun cancel() {
@@ -509,6 +516,12 @@ class Speech(context: Context, private val background: Boolean = false, private 
         hold()
     }
 
+    /** Read agent reply ITEM, TEXT, in CLANKER's voice or its HARNESS's, or do to it what GESTURE, its button's, says. */
+    internal fun read(gesture: SpeechGesture, text: String, harness: String, clanker: String) {
+        if (!gesture.active) reading = gesture.item to JSONObject().put("text", text).put("harness", harness).put("clanker", clanker)
+        replay(gesture)
+    }
+
     /** Pause what is heard, or go on with it. */
     internal fun hold() {
         val ticket = pauseTicket
@@ -566,7 +579,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         news = staged && arrived
         line = ""
         turn = ""
-        words = local || stage != null && stages || (background && localReady && item?.contains("#w") == true)
+        words = local || stage != null && stages || (background && localReady && item?.contains("#w") == true) || item != null && item == reading?.first
         val cast = words && castSupported
         playing = item ?: ""
         state = if (item == null && lines == null) "idle" else "loading"
@@ -576,7 +589,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         val asked = item != null || lines != null
         if (asked) busy = true
         Log.i(TAG, "speech: choose mode=${next.wire} item=${item ?: "-"} lines=${lines?.size ?: 0} restore=$restore arrived=$arrived local=$words cast=$cast own=$own bg=$background")
-        if (!send(next.request(item, restore, words, arrived, patter, cast, lines, own), generation)) cancel()
+        if (!send(next.request(item, restore, words, arrived, patter, cast, lines, own).put("read", reading?.takeIf { it.first == item }?.second), generation)) cancel()
         else if (!asked) rest(how)
     }
 

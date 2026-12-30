@@ -642,6 +642,7 @@ export function helpSections(surface, column, sheet) {
 					["i / a / r", "reply (Enter sends)"],
 					["+", "attach files; writing, C-o files, C-i newest picture, C-v paste, Bksp takes one off"],
 					["y / c", "copy the last reply / this row"],
+					["Y", "read the last reply aloud, or pause it"],
 				], reading ? [] : [["e / t", "editor / terminal"]]),
 			},
 		];

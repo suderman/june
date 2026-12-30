@@ -389,6 +389,37 @@ test("pause holds only its ticket, resume keeps the queue and restores the playb
 	s.close();
 });
 
+test("an agent's reply is read whole on request, in its clanker's voice, with June's next reply after it", () => {
+	const voices = (item: ViewItem) => item.kind === "worker" ? [item.clanker ?? item.harness, "default"] : undefined;
+	const text = Array.from({ length: 200 }, (_, i) => `Step ${i} is **done** and checked.`).join(" ");
+	const run = (more: object, words: object = { text, harness: "claude", clanker: "biggs" }) => {
+		const out: Speech[] = [];
+		const s = speechHub(async () => "AAAA", undefined, voices).session(collect(out));
+		s.control({ op: "speech", mode: "auto", requestId: "r", item: "said:kit/t1", read: words as never, local: true, cast: true, ...more });
+		const at = () => out.findLast(r => r.state !== "ack")!;
+		return { s, at, next: () => {
+			const last = at();
+			if (last.state !== "text") return undefined;
+			s.control({ op: "speech", mode: "ended", requestId: "e", ticket: last.ticket });
+			return last;
+		} };
+	};
+	const { at, s, next } = run({});
+	s.observe(put(june("5", "All of it landed.")));
+	const said: Speech[] = [];
+	for (let part; (part = next());) said.push(part);
+	assert.equal(at().state, "idle");
+	assert.equal(said.slice(0, -1).map(p => p.text).join(" "), text.replaceAll("**", ""), "all of it, in order");
+	assert.ok(said.length > 13 && said.every(p => p.text!.length <= 240 && p.text!.endsWith(".")), "in whole sentences");
+	assert.ok(said.slice(0, -1).every(p => p.voices!.join() === "biggs,default"));
+	assert.deepEqual([said.at(-1)!.text, said.at(-1)!.voices], ["All of it landed.", undefined], "June in her own voice");
+
+	assert.deepEqual(run({}, { text: "Fine.", harness: "codex" }).at().voices, ["codex", "default"], "a session of no clanker's");
+	assert.equal(run({ cast: undefined }).at().state, "unavailable", "June never says it for them");
+	s.control({ op: "speech", mode: "manual", requestId: "again", item: "said:kit/t1", local: true, cast: true });
+	assert.equal(at().state, "unavailable", "nothing is kept once something else is asked for");
+});
+
 test("clankers read their own reports, in turn before June's answer, only where a device can speak as them", () => {
 	const worker = (id: string, text: string, clanker = "ada"): ViewItem => ({ kind: "worker", id, text, title: "", signal: "DONE", harness: "claude", clanker });
 	const mine: ViewItem = { kind: "user", id: "20", source: "gui", text: "My words" };

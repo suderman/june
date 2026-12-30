@@ -539,6 +539,12 @@ internal fun TerminalPage(
                     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
                     android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
                 }
+                // And heard, for when he is not looking at the phone.
+                here?.worker?.let { worker -> aloud(link, target.key, said, worker.optString("agent"), worker.optString("rosterAgent")) }?.let {
+                    val action = it.gesture.action
+                    BarIcon(when (action) { "Pause" -> PauseIcon; "Stop" -> StopSquareIcon; else -> PlayIcon },
+                        if (action == "Play") "Read the last reply aloud" else "$action reading", ink, onClick = it.press)
+                }
                 if (context is FrameActivity) BarIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
                 else TerminalWindowButton(target, state, ink)
                 if (context !is FrameActivity && attached && !closing) BarIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }

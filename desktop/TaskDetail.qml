@@ -401,6 +401,16 @@ Item {
     replyCopiedTimer.restart();
     return true;
   }
+  // The last reply read aloud, in its clanker's own voice. Another reply has another key, so its button starts afresh.
+  readonly property var voice: threads?.voice ?? null
+  readonly property bool replyReads: lastFinal !== "" && voice !== null && voice.reads === true && voice.active && voice.local && voice.cast
+  readonly property string replyItem: "said:" + (thread?.key ?? "") + ":" + Qt.md5(lastFinal)
+  readonly property string replyVerb: replyReads ? voice.verb(replyItem) : ""
+  function hearReply() {
+    if (!replyReads) return false;
+    voice.read(replyItem, { text: lastFinal, harness: thread?.agent ?? "", clanker: thread && thread.who !== thread.agent ? thread.who : "" });
+    return true;
+  }
   Timer { id: replyCopiedTimer; interval: 1500; onTriggered: page.replyCopied = page.quoteCopied = false }
   // The Task view's rows: the heading's text, then each section (folded ones keep their children out), and the
   // checklist items among them, which the keyboard steps through. Sections start folded (Jon, 2026-12-14); the ones the
@@ -1303,6 +1313,7 @@ Item {
     if (t === "t" && page.terminalLink !== "") { page.follow(page.terminalLink); return true; }
     if (t === "u" && !page.busy && page.undo !== null) { page.send(page.undo); return true; }
     if (t === "y" && page.copyReply()) return true;
+    if (t === "Y" && page.hearReply()) return true;
     if (t === "c" && page.detail) {
       let out = page.stopWords();
       if (out === "") {
@@ -2660,6 +2671,12 @@ Item {
               small: true; kind: "secondary"
               text: page.quoteCopied ? "copied" : "copy quote"
               onClicked: page.copyReply(true)
+            }
+            PressTab {
+              visible: page.replyReads
+              small: true; kind: "secondary"
+              text: ({ play: "read aloud", stop: "stop", pause: "pause", resume: "resume" })[page.replyVerb] ?? ""
+              onClicked: page.hearReply()
             }
           }
           Words {

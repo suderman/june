@@ -159,7 +159,8 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		staged = lines !== undefined;
 		turn = "";
 		line = { item: "", part: -1 };
-		words = near || engine === "pocket";
+		// An agent's reply is read in its clanker's voice, which only this computer's own can be.
+		words = near || engine === "pocket" || (item?.startsWith("said:") === true && pocket?.configured() === true);
 		mode = next === "quiet" ? "manual" : next;
 		const requestId = randomUUID();
 		const notify = generation || next !== "quiet";

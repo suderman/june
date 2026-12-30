@@ -721,7 +721,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     // Each change is a step of the history, which back undoes (Acts.kt).
     val acts = LocalActs.current
     val change = { to: String, what: JSONObject, undo: JSONObject? -> if (acts != null) acts.edit(to, what, undo) else { link.editTask(to, what, undo); Unit } }
-    CompositionLocalProvider(LocalTaskMedia provides media, LocalUriHandler provides open) { TaskSheet(
+    CompositionLocalProvider(LocalTaskMedia provides media, LocalReader provides link, LocalUriHandler provides open) { TaskSheet(
         d = d, page = page, pageNote = pageNote, gone = link.task(key) == null, colours = colours,
         agents = dispatch?.optJSONArray("agents").strings().ifEmpty { listOf("pi", "claude") },
         clankers = recruits(link.agents, dispatch?.optJSONArray("hosts").strings() ?: emptyList()),

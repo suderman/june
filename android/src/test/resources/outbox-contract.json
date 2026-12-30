@@ -791,7 +791,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     },
     {
@@ -829,7 +830,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": true,
    "outcome": {
@@ -896,7 +898,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     },
     {
@@ -934,7 +937,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": true,
    "outcome": {
@@ -979,7 +983,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     },
     {
@@ -1022,7 +1027,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": true,
    "outcome": {
@@ -1084,7 +1090,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     },
     {
@@ -1123,7 +1130,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": true,
    "outcome": {
@@ -1177,7 +1185,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     }
    ],
@@ -1211,7 +1220,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": true,
    "outcome": {
@@ -1275,7 +1285,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     }
    ],
@@ -1308,7 +1319,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": false,
    "outcome": {
@@ -1358,7 +1370,8 @@
       "lines",
       "notice",
       "radio",
-      "radio-more"
+      "radio-more",
+      "read"
      ]
     },
     {
@@ -1396,7 +1409,8 @@
     "lines",
     "notice",
     "radio",
-    "radio-more"
+    "radio-more",
+    "read"
    ],
    "sent": true,
    "outcome": {

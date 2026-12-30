@@ -23,6 +23,13 @@ Item {
   property bool staged: false
   property bool news: false
   property bool able: false
+  // An agent's last reply can be read aloud, in its clanker's voice (read()). While one is, nothing else in focus ends it.
+  property bool reads: false
+  property bool reading: false
+  function hold() { reading = String(status.playing ?? "").startsWith("said:"); }
+  // Later, since what listens depends on it, and the status on what listens.
+  onStatusChanged: Qt.callLater(hold)
+  property var asked: null
   readonly property bool lines: active && local && able
   property int asks: 0
   signal sounded(var sound)
@@ -47,8 +54,19 @@ Item {
   function act(action, item, version = status.version, ticket = undefined) {
     if (active && helper.running) helper.write(JSON.stringify({ action, item, version, ticket }) + "\n");
   }
+  /** What a press on ITEM's button does now: "play", "stop", "pause" or "resume". */
+  function verb(item) {
+    if (status.playing !== item) return "play";
+    return !status.pauseTicket ? "stop" : status.state === "paused" ? "resume" : "pause";
+  }
+  /** Read ITEM ("said:" and whose), or stop, pause or go on with it. WORDS is { text, harness, clanker }. */
+  function read(item, words) {
+    const next = verb(item);
+    if (next === "play") asked = { item: item, read: words };
+    act(next, item, status.version, status.pauseTicket);
+  }
   function receive(reply) {
-    if (reply.type === "hello") { supported = (reply.features ?? []).includes("speech"); able = (reply.features ?? []).includes("lines"); }
+    if (reply.type === "hello") { supported = (reply.features ?? []).includes("speech"); able = (reply.features ?? []).includes("lines"); reads = (reply.features ?? []).includes("read"); }
     if (reply.type === "voice") cast = Object.keys(reply.cast ?? {}).some(who => who !== "user");
     if (active && helper.running && reply.type === "speech") helper.write(JSON.stringify({ reply }) + "\n");
   }
@@ -67,7 +85,7 @@ Item {
       onRead: line => {
         if (!voice.active || !line) return;
         const message = JSON.parse(line);
-        if (message.req) voice.link.send(message.req);
+        if (message.req) voice.link.send(voice.asked && message.req.item === voice.asked.item ? Object.assign({ read: voice.asked.read }, message.req) : message.req);
         else if (message.sound) voice.sounded(message.sound);
         else if (message.sample) voice.sampled(message.sample.id, message.sample.pcm ?? "");
         else {

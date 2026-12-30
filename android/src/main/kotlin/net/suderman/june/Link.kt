@@ -1173,6 +1173,7 @@ class Link(private val context: Context) {
                             voice.supported = (0 until features.length()).any { features.optString(it) == "voice" }
                             speech.castSupported = (0 until features.length()).any { features.optString(it) == "cast" }
                             voice.castSupported = speech.castSupported
+                            speech.readSupported = (0 until features.length()).any { features.optString(it) == "read" }
                             speech.linesSupported = (0 until features.length()).any { features.optString(it) == "lines" }
                             Workshop.linked(context, this@Link, (0 until features.length()).any { features.optString(it) == "radio" })
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }

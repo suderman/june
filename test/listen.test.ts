@@ -230,6 +230,12 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	await voice.receive({ type: "speech", generation: sent.at(-1)!.requestId, state: "text", ticket: "no", text: "words" });
 	assert.equal(read("workers"), "", "kit's voice never starts the local one");
 
+	// An agent's reply is the one thing it says there: only this computer's own voice has a clanker's.
+	await voice.action("play", "said:kit/t1");
+	assert.deepEqual([sent.at(-1)!.item, sent.at(-1)!.local, sent.at(-1)!.cast], ["said:kit/t1", true, true]);
+	await voice.action("stop");
+	assert.equal(sent.at(-1)!.local, undefined);
+
 	await voice.action("auto");
 	await voice.action("pocket");
 	assert.deepEqual([state.engine, state.mode, sent.at(-1)!.mode, sent.at(-1)!.local, sent.at(-1)!.item], ["pocket", "auto", "auto", true, undefined]);
