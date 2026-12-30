@@ -6,6 +6,37 @@ Her daemon runs on one always-on host. Each other machine that runs agents conne
 
 @@html:<img src="docs/images/june-at-her-desk.webp" alt="Illustration of June in her headset and rose blouse at a lamp-lit desk beside a rainy window." />@@
 
+* June, live
+On desktop and Android you talk to June herself, in her room. She says her replies with subtitles, and aloud if you choose. The light in the room and the view from its window follow the time of day. A clanker is a coding agent with a name, and the ones at work fly past behind her.
+
+On a wide desktop she sits between the floor, which shows who is working, and the desk, which shows what is written down. In this made-up example one agent needs permission to run a command, another has a question, and Fern's chart is ready for review.
+
+@@html:<a href="docs/images/june-live-desktop.webp">@@ @@html:<img src="docs/images/june-live-desktop.webp" alt="June's desktop window in three columns. The floor on the left lists three things that need the user: Claude wants permission to run a build, Reed asks about label wording, and Fern's growth chart is ready for review. In the middle June beams with her hands clasped, in her room at dusk beside a round orange robot with a clipboard, over the subtitle: Fern finished the growth chart. The desk on the right shows the agenda: two tasks for review, one overdue, and the days ahead." />@@ @@html:</a>@@
+
+When nobody needs her, June finds something to do. She throws paper planes, eats noodles, knits or inspects things with a magnifying glass, and the clankers drop what they carry. Click or tap her or a clanker to see what happens.
+
+@@html:<a href="docs/images/june-live-idle.webp">@@ @@html:<img src="docs/images/june-live-idle.webp" width="640" alt="Animation of June alone in the kitchen. She slurps noodles with full cheeks, notices she is being watched and blushes, while a blue robot bumbles about behind her." />@@ @@html:</a>@@
+
+Pull the page down to read back. The chat holds what you, June and the clankers said, by day, with a search over all of it. Press the time beside a line and June plays the conversation again from there, in the light of that hour. The media keys pause, skip and go back to live.
+
+@@html:<a href="docs/images/june-chat.webp">@@ @@html:<img src="docs/images/june-chat.webp" width="560" alt="The chat page. A week of days runs along the top. Below are messages between the user and June, reports from the clankers Reed and Fern in zigzag balloons, and June's last line drawn as a comic panel. Media keys and a search field are at the foot." />@@ @@html:</a>@@
+
+The phone has the same two pages. Long-press a message there to answer it, copy it or replay from it.
+
+@@html:<a href="docs/images/june-android.webp">@@ @@html:<img src="docs/images/june-android.webp" width="560" alt="Two Android screens side by side. On the left June looks startled and says: Oh! The hose has stopped dripping. On the right is the chat from earlier in the day." />@@ @@html:</a>@@
+
+The live view is a trial, and each device has its own switch. Turn on *living comic (trial)* in June's settings on the desktop or the phone. Without it the conversation is a comic strip, or plain text with the console style.
+
+June's drawings in these pictures are private and are not in this repository. It has simpler ones in =templates/avatar=.
+
+* More to try
+- *Talk to her.* Press the microphone [[https://github.com/suderman/june/blob/main/docs/usage.org#speak-to-june-at-the-computer][on the computer]] or [[https://github.com/suderman/june/blob/main/docs/usage.org#talk-to-june-on-the-phone][on the phone]]. Your speech becomes words on that device, and the sound does not leave it.
+- *Hear her.* The speaker menu beside the composer sets [[https://github.com/suderman/june/blob/main/docs/usage.org#spoken-replies][spoken replies]] for each output: only when you press play, every reply with sensitive ones left out, or everything. She can use a voice made [[https://github.com/suderman/june/blob/main/docs/usage.org#a-voice-on-this-computer][on the computer]] or [[https://github.com/suderman/june/blob/main/docs/usage.org#a-voice-on-the-phone][on the phone]].
+- *Listen to the work.* [[https://github.com/suderman/june/blob/main/docs/usage.org#workshop-radio][Workshop Radio]] has June and the clankers tell you what is going on, like a programme. Choose it in the list behind *Live*.
+- *Let her suggest.* The pencil in an empty message box offers things to say next, to June or to an agent.
+- *Keep her over your other windows.* On Hyprland, bind a key to =june-desktop cycle= and she comes up small at the foot of the screen, ready to write to.
+- *Check the machines.* [[https://github.com/suderman/june/blob/main/docs/usage.org#capacity][Capacity]], on the floor, shows accounts, hosts and services. Tasks and terminals can open in [[https://github.com/suderman/june/blob/main/docs/usage.org#separate-windows][separate windows]].
+
 * Built on
 - [[https://github.com/earendil-works/pi/tree/main/packages/durable][Pi Durable]]: the harness June runs in. Her conversation, tasks, tools, and compaction are durable, so a restart resumes work rather than losing or repeating it. [[https://github.com/earendil-works/pi/tree/main/packages/ai][pi-ai]] talks to the models and [[https://github.com/earendil-works/pi/tree/main/packages/tui][pi-tui]] draws the terminal client.
 - [[https://github.com/earendil-works/pi/tree/main/packages/coding-agent][Pi Coding Agent]], Claude Code, Codex and Antigravity: the agents the dispatcher starts for AUTO tasks, selected by =AGENT=. A clanker is one of these with a name, a card and a memory of its own. June reads her providers from Pi's =models.json=.
@@ -13,24 +44,7 @@ Her daemon runs on one always-on host. Each other machine that runs agents conne
 - [[https://orgmode.org][Org]] in [[https://www.gnu.org/software/emacs/][Emacs]]: where tasks, projects, calendars, and June's own files live. Task states and dates are set by Org itself, through Emacs in batch.
 - [[https://github.com/BurntSushi/ripgrep][ripgrep]]: how June searches Org.
 
-* Comic view
-On desktop, June's comic sits between the floor, which shows who is working, and the desk, which shows what is written down. In this fictional example, one agent needs permission to run a command, another asks a question, and the growth chart is ready for review. The desk shows the week's agenda from Org.
-
-@@html:<a href="docs/images/june-desktop-coordination.webp">@@ @@html:<img src="docs/images/june-desktop-coordination.webp" alt="June's light desktop window in three columns. The floor lists three things that need the user: Claude wants permission to run a build, Reed asks about label wording, and Fern's growth chart is ready for review. In the center comic, June says Fern finished the chart. The desk's agenda shows an overdue task, today's tasks and the days ahead." />@@ @@html:</a>@@
-
 * Getting started
-On desktop and Android, *Floor → Capacity* lists services alongside accounts and hosts. Read the status and age together. A ping checks reachability, a sync job reports its last exit, and an accepted notification still has to reach the phone. Stale and offline readings show as unknown. On-demand workers can be idle.
-
-Hosts reads the daemon’s =/etc/nixos/hosts= directories except =sim= and =iso=. Tailnet shows Tailscale presence or when a host was last seen. Offline does not tell you whether a machine is powered off. Uptime comes from system readings on reporting runners. A dash means no current reading. Only the separate runner cards open host details.
-
-On Android and Hyprland, use the outward arrow in a terminal or task header to open a separate window. On a task sheet, the arrow sits just left of the handle and the × just right. The project and copyable task number sit at opposite ends. Use the arrow again to switch back to that window. The arrow appears once a session link or Org ID identifies the view. Closing the window leaves the program or task running. On Android, the separate windows block screen capture and use numbered or lettered badges in Recents. With the updated JuneTerminal module, Hyprland sees both kinds of separate window as =june-frame= and the main window as =june=. On desktop, each open terminal view counts toward the four streams allowed per device.
-
-Choose [[file:docs/usage.org::*Workshop Radio][Workshop Radio]] under *Live* to watch June and the clankers report on their work. To listen while you chat, choose *Workshop Radio* in the speech menu beside the composer. The radio starts only when you turn it on.
-
-For [[file:docs/usage.org::*Spoken replies][optional spoken replies]], hover over a comic bubble on desktop or long-press it on Android. Press *Play reply*, then use the same button to pause and resume. Use =/voice play= in a local terminal. Play includes sensitive content. Choose *Manual*, *Automatic · filtered* or *Automatic · read everything* beside the composer for the current output. The paired =kit= runner synthesizes speech, or the desktop and phone can use a voice of their own: [[file:docs/usage.org::*A voice on this computer][on this computer]], [[file:docs/usage.org::*A voice on the phone][on the phone]]. Choose the recording June's voice copies in the desktop's settings, under *Her voice*. With that voice on an Android phone, June can also be its text-to-speech engine for other apps. On the phone you can [[file:docs/usage.org::*Talk to June on the phone][talk to her]] too: the phone turns your speech into words without the sound leaving it. Use the microphone button, or hold volume up while June is full screen and release to send. If holding power calls June, hold it once to record and again to send while June is full screen.
-
-In Android chat, terminal and task replies, long-press *+* or tap *+* then *screenshot* to attach the newest gallery image. Tap *screenshot* again for the next one. While June works, her Stop button sits beside her status at the top of chat. Send stays in place.
-
 June is packaged for Nix, with a Home Manager module for the daemon and clients. [[file:docs/development.org][docs/development.org]] covers installing and deploying her.
 
 #+begin_src sh
