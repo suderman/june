@@ -838,6 +838,7 @@ FocusScope {
       heard: talk.holding || talk.air !== null && talk.talking ? talk.heard : 0
       onDown: if (talk.sounds !== "off") clicks.item?.key()
       onChoose: talk.choosing = !talk.choosing
+      onSwap: talk.turnTo({ id: talk.air !== null ? "june" : "radio", on: false })
       onPress: talk.press()
       onSeek: by => talk.seekBy(by)
       onNewest: talk.newest()

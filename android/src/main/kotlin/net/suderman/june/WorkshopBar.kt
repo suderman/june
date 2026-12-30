@@ -40,10 +40,9 @@ internal fun channels(context: Context, done: () -> Unit): List<Tuned> {
     val away = now.device.ifEmpty { "another device" }
     fun one(name: String, note: String, on: Boolean = false, lit: Boolean = false, turn: () -> Unit) = Tuned(name, note, on, lit) { done(); turn() }
     return listOfNotNull(
-        one("June, live", "Your chat with her", !airs, !airs) { Workshop.chat() },
+        one("June, live", if (airs && now.wanted) "Your chat with her, and the radio off" else "Your chat with her", !airs, !airs) { if (airs) Workshop.swap(context) },
         one("Workshop Radio", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On $away, to follow along" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
         if (now.on && !now.mine) one("Listen here", "It moves from $away") { Workshop.start(context, watch = true) } else null,
-        if (now.wanted) one("Turn the radio off", "What was said stays in its list") { Workshop.off() } else null,
     )
 }
 
@@ -52,7 +51,7 @@ internal fun ChannelRow(one: Tuned, palette: Style.Palette) = Row(
     Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (one.on) palette.chipFill else Color.Transparent).clickable(role = Role.Button, onClick = one.turn).padding(horizontal = 8.dp, vertical = 9.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
-    Box(Modifier.width(44.dp)) { Transport(if (one.name.startsWith("Turn")) "stop" else "live", if (one.lit) Color(0xFFFF2D2D) else palette.muted, 16.dp) }
+    Box(Modifier.width(44.dp)) { Transport("live", if (one.lit) Color(0xFFFF2D2D) else palette.muted, 16.dp) }
     Column {
         Text(one.name, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.surfaceInk), maxLines = 1)
         Text(one.note, style = TextStyle(fontFamily = Style.caption, fontSize = 13.sp, color = palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -128,6 +128,8 @@ internal object Workshop : Lines {
     /** Another device goes on with it, and this one shows what is said. */
     fun watch(context: Context) { if (now.on) watching = true else start(context, true) }
     fun chat() { watching = false }
+    /** From June, live, to the radio, and back, which ends it here. One that plays elsewhere goes on there. */
+    fun swap(context: Context) { if (!watching || !now.on) watch(context) else if (now.wanted || starting) off() else chat() }
     fun press() { if (now.mine) step("press") }
     fun play() { if (now.mine && now.paused) step("press") }
     fun pause() { if (now.mine && !now.paused) step("press") }

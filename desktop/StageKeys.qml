@@ -38,6 +38,8 @@ Item {
   signal down()
   signal press()
   signal choose()
+  // The counter held down: from June, live, to the radio, and back.
+  signal swap()
   signal seek(var by)
   signal newest()
   signal fold()
@@ -50,7 +52,7 @@ Item {
     x: 8; y: 13; width: 98; height: 36; radius: 5
     color: counterOver.hovered ? "#d9393342" : "#d91b1820"
     HoverHandler { id: counterOver; enabled: keys.opens; cursorShape: Qt.PointingHandCursor }
-    TapHandler { enabled: keys.opens; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: keys.choose() }
+    TapHandler { enabled: keys.opens; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: keys.choose(); onLongPressed: if (keys.turns) keys.swap() }
     property var hintPress: keys.opens ? () => keys.choose() : null
     StageGlyph { visible: keys.opens; span: 11; anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } kind: keys.choosing ? "down" : "up"; ink: "#b9b0c4" }
     StageGlyph {

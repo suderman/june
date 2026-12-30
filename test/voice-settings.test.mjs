@@ -309,6 +309,13 @@ Item {
       wait(60);
       mouseClick(dialOf(talk, "june"));
       compare([turned.count, talk.choosing, behind.taps], [1, false, 1], "what is on already only closes it");
+      // Held down, the counter goes there without the list.
+      const box = talk.keyBoxes().time, at = root.mapFromItem(null, box[0] + 20, box[1] + 18);
+      mousePress(root, at.x, at.y); wait(1000); mouseRelease(root, at.x, at.y);
+      compare([turned.count, turned.signalArguments[1][0], talk.choosing, behind.taps], [2, "radio", false, 1]);
+      mouseClick(root, at.x, at.y);
+      compare([turned.count, talk.choosing], [2, true], "and a short press still opens it");
+      talk.choosing = false;
       behind.destroy();
     }
     // A bar under the page goes and it grows, with little said yet: June stays at its foot, her subtitles over the media keys.

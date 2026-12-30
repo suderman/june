@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -245,6 +246,7 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
     val live = doing == "live"
     // Live, the counter opens too where there is something else to turn to.
     val opens = !live || turns
+    val hold = androidx.compose.ui.platform.LocalHapticFeedback.current
     BoxWithConstraints(modifier.fillMaxWidth().height(DeckHeight)) {
         // On the air June has no need to be folded away, and that key's place is for asking to be told more. With the phone on
         // its side there is no such place, and it has the last key's, but while that one has something to go back to.
@@ -258,7 +260,7 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
             val shape = RoundedCornerShape(5.dp)
             Box { list(); Row(
                 Modifier.width(status).height(38.dp).clip(shape).background(Color(0xD91B1820))
-                    .clickable(enabled = opens, onClickLabel = if (live) "What else is on" else "The day's messages", role = if (opens) Role.Button else null) { act("list") }
+                    .combinedClickable(enabled = opens, onClickLabel = if (live) "What else is on" else "The day's messages", role = if (opens) Role.Button else null, onLongClickLabel = if (!turns) null else if (airs) "June, live" else "Workshop Radio", onLongClick = if (turns) ({ hold.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); act("swap") }) else null) { act("list") }
                     .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> if (airs) "Workshop Radio, on the air" else "June, live"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),

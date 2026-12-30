@@ -1318,6 +1318,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
 
     /** What a key of the deck does, wherever the reader is. */
     fun press(what: String) {
+        if (what == "swap") return Workshop.swap(context)
         if (airs) return when (what) {
             "list" -> { scope.launch { moments = decisions.callOrNull("living.moments", screen, spot)?.takeIf { it != "null" }?.let(::JSONObject) ?: JSONObject().put("day", "").put("list", JSONArray()) }; Unit }
             // The last key goes back to where the programme was, and folding her away only leaves the list for her.
