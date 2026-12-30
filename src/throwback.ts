@@ -6,8 +6,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Immich, photoText, UUID_V4 } from "./immich.ts";
 
-/** A photo: ID in the library, COUNT how many there are of that day. */
-export type Photo = { id: string; people: string[]; place?: string; count: number };
+/** A photo by its ID in the library. */
+export type Photo = { id: string; people: string[]; place?: string };
 export type Then = { year: number; text?: string; photo?: Photo };
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -49,11 +49,11 @@ export async function photoOf(immich: Immich, year: number, at: Date, get: typeo
 		return [{ favourite: a.isFavorite === true, photo: { id: a.id.toLowerCase(), people, ...(place ? { place } : {}) } as Photo }];
 	});
 	const best = good.sort((a, b) => worth(b) - worth(a) || (a.photo.id < b.photo.id ? -1 : 1))[0];
-	return best && { ...best.photo, count: good.length };
+	return best?.photo;
 }
 
-/** Which years come first: last year, then the round ones, then the rest from the latest. */
-const order = (years: number) => (years === 1 ? 0 : years % 10 === 0 ? 1 : years % 5 === 0 ? 2 : 3);
+/** Which years come first: last year, then those the journal tells of, then the round ones, then the rest from the latest. */
+const order = (then: Then, year: number) => { const years = year - then.year; return years === 1 ? 0 : then.text ? 1 : years % 10 === 0 ? 2 : years % 5 === 0 ? 3 : 4; };
 /**
  * This day in the years before, looked up once a day; JOURNAL is its folder. A photo is given out by `picture` only when it
  * is one of those that were found, or KNOWN from what was on the air.
@@ -68,7 +68,7 @@ export function createThrowbacks({ journal, immich, warn, fetch: get = fetch, ba
 			for (let i = 0; i < years.length; i += 5) for (const [year, photo] of await Promise.all(years.slice(i, i + 5).map(async (y) => [y, await photoOf(immich!, y, now, get)] as const))) if (photo) { photos.set(year, photo); seen.add(photo.id); }
 		} catch (error) { warn(error as Error); }
 		return [...new Set([...words.keys(), ...photos.keys()])].map((year): Then => ({ year, ...(words.has(year) ? { text: words.get(year)! } : {}), ...(photos.has(year) ? { photo: photos.get(year)! } : {}) }))
-			.sort((a, b) => order(now.getFullYear() - a.year) - order(now.getFullYear() - b.year) || b.year - a.year);
+			.sort((a, b) => order(a, now.getFullYear()) - order(b, now.getFullYear()) || b.year - a.year);
 	};
 	return {
 		/** Looked up again every few hours, as a year may have been written meanwhile. */

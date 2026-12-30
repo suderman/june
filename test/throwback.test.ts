@@ -29,7 +29,7 @@ test("this day in earlier years comes from the journal's pages and the library, 
 	put(2025, PAGE); put(2023, "* Day\n\nRain.\n"); put(2026, "* Day\n\nToday.\n"); put(2021, "* Day\n** Evidence\nNothing.\n");
 	assert.equal(wordsOf(PAGE), "I took Dot and Fern sledding at the big hill. The flu went round the house. I built the shelf with Moss.");
 	const asked: any[] = [], warned: Error[] = [], back = createThrowbacks({ journal: tmp.dir, immich, warn: (e) => warned.push(e), fetch: library({ 2025: [asset(1)], 2016: [asset(2)] }, asked), back: 12 });
-	assert.deepEqual((await back.then(NOW)).map((x) => [x.year, x.text?.slice(0, 6), x.photo?.id]), [[2025, "I took", id(1)], [2016, undefined, id(2)], [2023, "Rain.", undefined]]);
+	assert.deepEqual((await back.then(NOW)).map((x) => [x.year, x.text?.slice(0, 6), x.photo?.id]), [[2025, "I took", id(1)], [2023, "Rain.", undefined], [2016, undefined, id(2)]]);
 	await back.then(NOW + 60_000);
 	assert.equal(asked.length, 12, "once a day");
 	assert.deepEqual(asked[0][1].filter.takenAt, { gte: new Date(2025, 9, 14).toISOString(), lt: new Date(2025, 9, 15).toISOString() });
@@ -45,29 +45,38 @@ test("this day in earlier years comes from the journal's pages and the library, 
 test("the photo is one a camera took, with someone in it if there is one, and never a hidden or binned one", async () => {
 	const pick = async (...items: object[]) => photoOf(immich, 2025, AT, library({ 2025: items }));
 	const dot = { people: [{ name: "Dot Hill" }, { name: "" }, { name: "Gone", isHidden: true }], exifInfo: { city: "Fernside" } };
-	assert.deepEqual(await pick(asset(1), asset(2, dot), asset(3, { exifInfo: { make: "Pixel", city: "Elm" } })), { id: id(2), people: ["Dot Hill"], place: "Fernside", count: 3 });
+	assert.deepEqual(await pick(asset(1), asset(2, dot), asset(3, { exifInfo: { make: "Pixel", city: "Elm" } })), { id: id(2), people: ["Dot Hill"], place: "Fernside" });
 	assert.equal((await pick(asset(2, dot), asset(1, { isFavorite: true })))!.id, id(1));
 	assert.equal(await pick(asset(1, { originalFileName: "Screenshot_2025.png" }), asset(2, { visibility: "locked" }), asset(3, { visibility: "archive" }), asset(4, { isTrashed: true }), asset(5, { exifInfo: {} }), { id: "x" }), undefined);
 	assert.equal(await photoOf(immich, 2025, new Date(2024, 1, 29), async () => { throw new Error("asked"); }), undefined, "no such day that year");
 });
 
 test("a throwback is told from the journal unless that is off the air, without what is, and the photo unless photos are", async () => {
-	const then: Then[] = [{ year: 2025, text: wordsOf(PAGE), photo: { id: id(1), people: ["Dot Hill", "Fern Hill"], place: "Fernside", count: 22 } }];
+	const then: Then[] = [{ year: 2025, text: wordsOf(PAGE), photo: { id: id(1), people: ["Dot Hill", "Fern Hill"], place: "Fernside" } }];
 	const [c] = cards(then);
-	assert.deepEqual(c!.facts, ["One year ago today, in 2025, it was a Tuesday.", "One of the 22 photos from that day, taken in Fernside, is on the screen, with Dot and Fern in it."]);
+	assert.deepEqual(c!.facts, ["On the screen is a photo from one year ago today, in 2025, taken in Fernside, with Dot and Fern in it."]);
 	assert.equal(c!.message, "I took Dot and Fern sledding at the big hill. I built the shelf with Moss.");
 	assert.deepEqual([c!.show, bumpOf(c!, NOW)!.name], [{ look: "photo", photo: id(1), what: "October 14, 2025" }, "Throwback"]);
 	assert.equal(cards(then, rulesOf("* Off the air\n- =journal/=\n"))[0]!.message, undefined);
 	assert.equal(lifeOf({ ...none, then })[0]!.message, undefined, "nor without a RADIO.org");
 	assert.equal(cards(then, rulesOf("* Off the air\n- Photos\n"))[0]!.show!.look, "note");
 	assert.deepEqual(cards(then, rulesOf("* Off the air\n- Photos\n- =journal/=\n")), []);
+	assert.match(cards(then, rulesOf("* Off the air\n- Money\n"))[0]!.message!, /The flu went round/, "health is kept off only for who wants that");
+	// What is only for two stays between them, and a photo with nobody and nowhere to name is not brought up.
+	const day = "We built the shelf. The kids went sledding. She kissed me by the tub. We locked the door. Moss came for supper. Sam was feverish all day. Then we slept.";
+	assert.equal(cards([{ year: 2025, text: day }])[0]!.message, "We built the shelf. Then we slept.");
+	assert.deepEqual(cards([{ year: 2006, photo: { id: id(2), people: [] } }]), []);
+	assert.deepEqual(lifeMore(cards([{ year: 2016, photo: { id: id(2), people: ["Dot"] } }])[0]!.key, { ...none, then: [{ year: 2016, photo: { id: id(2), people: ["Dot"] } }], rules: OPEN }).facts, []);
 	const desk = new Desk([], true); desk.scan([], NOW, cards(then)); assert.equal(desk.take(), undefined, "it is no news");
 	assert.ok(desk.deck(NOW).some((x) => x.key === c!.key)); desk.tell(c!, NOW); assert.ok(!desk.deck(NOW).some((x) => x.key === c!.key));
 	assert.match(lifeMore(c!.key, { ...none, then, rules: OPEN }).message!, /sledding/);
 	const say = async (line: string) => { let seen = "", how = ""; const ask: Ask = async (_, s, w) => { how = s; seen = w; return line; }; return { ...(await new Writer({ ask, names: () => [], rules: () => OPEN }).write(c!)), seen, how }; };
 	const good = await say("One year ago today you took Dot and Fern sledding at the big hill, and there they are.");
+	assert.deepEqual(good.card.show, c!.show, "the photo is still with it once it may be said");
 	assert.match(good.lines[0]!.text, /there they are/); assert.match(good.seen, /"throwback"/); assert.match(good.seen, /from their journal/); assert.ok(!good.seen.includes(id(1)));
-	for (const bad of ["I took Dot and Fern sledding, my best day.", "One year ago today Wren came sledding with Alex.", "One year ago today everybody had the flu."]) assert.match((await say(bad)).lines[0]!.text, /^One year ago today, in 2025, it was a Tuesday/, bad);
+	assert.doesNotMatch(good.how, /ill or well/);
+	let told = ""; await new Writer({ ask: async (_, s) => { told = s; return ""; }, names: () => [], rules: () => rulesOf("* Off the air\n- Money\n") }).write(c!); assert.match(told, /ill or well, may be told/);
+	for (const bad of ["I took Dot and Fern sledding, my best day.", "One year ago today Wren came sledding with Alex.", "One year ago today everybody had the flu."]) assert.match((await say(bad)).lines[0]!.text, /^On the screen is a photo from one year ago today/, bad);
 });
 
 test("the photo has the stage while it is told, and no card is made of it", () => {

@@ -18,6 +18,8 @@ export type Rules = {
 	/** Diaries with other people's names in them, by file, and what to call a day that has any. */
 	bookings: ReadonlyMap<string, string>;
 };
+/** What a journal has of two people that is for nobody else to hear. */
+export const INTIMATE = /\b(sex\w*|intima\w+|naked|nude|lingerie|arous\w+|horny|(?:make|making|made) love|libido|do not disturb|lock(?:ed|ing)? (?:the )?(?:bedroom )?door|bedroom|in bed|(?:hot |bath)?tub|bath|shower(?:ed|ing)?|kiss\w*|cuddl\w*|flirt\w*|romantic\w*|argu(?:ed|ing|ments?)|quarrel\w*|divorc\w*|cried|crying)\b/i;
 /** Words that ask for, or announce, what lets somebody in. The answer to them often says nothing of what it is. */
 export const CREDENTIAL = /\b(pass ?(?:words?|codes?|phrases?|keys?)|pwd|codes?|pins?|otp|combos?|combinations?|credentials?|log ?ins?|wi-?fi|(?:network|recovery|private|api) keys?|secrets?)\b/i;
 export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map() };
@@ -108,7 +110,7 @@ export const kept = (file: string, tags: readonly string[], r: Rules) => (r.mone
 // What turns up in any project's titles and reports, and what people write of to each other, which is wider.
 const HEALTH = /\b(blood pressure|heart rate|sleep score|body weight|calories?|medications?|prescriptions?|diagnos(is|ed)|therap(y|ist)|pregnan\w+)\b|\b(my|your|their|his|her) weight\b|\bweigh(s|ed)? (in|about|\d)|\d ?(kg|kilos?|lbs?|pounds)\b/i;
 const MONEY = /\b(divorce|salary|payslips?|paycheques?|paychecks?|mortgage|overdrawn|overdraft|chequing|savings account|credit card|net worth|tax (returns?|slips?|owing)|bank (balance|account|statement)s?)\b|\d ?(dollars|bucks)\b|[$€£] ?\d/i;
-const HEALTH_SAID = /\b(cancer|tumou?rs?|biops\w+|surg(ery|eries|ical|eon)|hospital\w*|doctors?|psychiatr\w+|psycholog\w+|counsell\w+|dos(e|es|age)|medic(al|ine|ines|ation)|pills?|tablets?|symptoms?|sick|ill|illness|fever|flu|covid|infect\w+|ambulance|blood|mri|x-?rays?|ultrasound|miscarr\w+|anxiety|depress\w+|rehab|diabet\w+|vaccin\w+|injur\w+|test results?|chemo\w*|funeral|died)\b/i;
+const HEALTH_SAID = /\b(cancer|tumou?rs?|biops\w+|surg(ery|eries|ical|eon)|hospital\w*|doctors?|psychiatr\w+|psycholog\w+|counsell\w+|dos(e|es|age)|medic(al|ine|ines|ation)|pills?|tablets?|symptoms?|sick|ill|illness|unwell|fever\w*|flu|gastro\w*|vomit\w*|throw(?:ing|s)? up|threw up|nause\w+|migraines?|headaches?|cough\w*|sore throat|strep|rash(?:es)?|stomach (?:bug|ache)|covid|infect\w+|ambulance|blood|mri|x-?rays?|ultrasound|miscarr\w+|anxiety|depress\w+|rehab|diabet\w+|vaccin\w+|injur\w+|test results?|chemo\w*|funeral|died)\b/i;
 const MONEY_SAID = /\b(cheques?|e-?transfers?|ow(e|es|ed|ing)|loans?|debts?|rent|invoic\w+|refund\w*|payments?|pay|pays|paying|paid|bills|billed|billing|dollars?|cash|bank\w*|credit|deposit\w*|wages?|mortgag\w+|salar\w+|bonus|tax|taxes|lawyers?|custody|afford)\b/i;
 /** Whether TEXT touches on what R keeps off the air; WIDE for what is written to the listener. */
 export const touches = (said: string, r: Rules, wide = false) => {

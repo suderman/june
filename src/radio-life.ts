@@ -8,7 +8,7 @@ import type { Agenda, AgendaEntry, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import type { Missed } from "./catchup.ts";
 import { ago, ailing, type Card, cap, clock, count, type Job, type Headline, literal, low, named, type Show } from "./radio-desk.ts";
-import { banned, CREDENTIAL, diary, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
+import { banned, CREDENTIAL, diary, INTIMATE, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
 import { gistOf } from "./radio-script.ts";
 import type { Then } from "./throwback.ts";
 import type { Waiting } from "./recall.ts";
@@ -205,16 +205,18 @@ function catchUps(l: Lives, all = false): Card[] {
 		...(rest > 0 ? [`Another ${count(rest)} came from newsletters and machines.`] : []),
 	], { show: { look: "list", rows: post.slice(0, 3).map((m) => { const who = caller(m.from, rules); return { when: who, what: gistOf(m.subject, rules) || "An email" }; }), ...(post.length > 3 ? { more: post.length - 3 } : {}) }, ...(text ? { message: text } : {}) })];
 }
+/** TEXT without what is only for two, and what stands beside that. */
+const open = (text: string) => { const parts = text.split(/(?<=[.!?])\s+/), shut = parts.map((p) => INTIMATE.test(p)); return parts.filter((_, i) => !shut[i] && !shut[i - 1] && !shut[i + 1]).join(" "); };
 /** This day in an earlier year, from the listener's journal unless that is kept off the air, and a photo of theirs unless those are. */
 function throwbacks({ then = [], now, rules = STRICT }: Lives): Card[] {
 	const today = new Date(now), pages = !kept("journal/day.org", [], rules), photos = !banned("photos", rules);
 	return then.flatMap(({ year, text, photo: p }) => {
-		const words = pages && text ? gistOf(text, rules) : "", photo = photos ? p : undefined, years = today.getFullYear() - year;
-		if (words === "" && !photo) return [];
+		const words = pages && text ? gistOf(open(text), rules) : "", photo = photos ? p : undefined, years = today.getFullYear() - year;
 		const who = (photo?.people ?? []).map((n) => caller(n, rules)).filter((n) => n !== "Somebody").map((n) => n.split(" ")[0]!), when = `${cap(count(years, "year"))} ago today`, place = photo?.place && !telling(photo.place, rules) ? photo.place : undefined;
+		// Of a photo she has not seen there is nothing to say but who and where.
+		if (words === "" && who.length === 0 && place === undefined) return [];
 		return [base(`then:${year}:${dayOf(now)}`, now, when, [
-			`${when}, in ${year}, it was a ${new Date(year, today.getMonth(), today.getDate(), 12).toLocaleDateString("en-CA", { weekday: "long" })}.`,
-			...(photo ? [`${photo.count === 1 ? "A photo from that day" : `One of the ${count(photo.count)} photos from that day`}${place ? `, taken in ${place},` : ""} is on the screen${who.length > 0 ? `, with ${named(who, 4)} in it` : ""}.`] : []),
+			photo ? `On the screen is a photo from ${low(when)}, in ${year}${place ? `, taken in ${place}` : ""}${who.length > 0 ? `, with ${named(who, 4)} in it` : ""}.` : `${when}, in ${year}, as your journal has it.`,
 		], { ...(photo ? { show: { look: "photo" as const, photo: photo.id, what: `${today.toLocaleDateString("en-CA", { month: "long", day: "numeric" })}, ${year}` } } : { show: { look: "note" as const, what: when, when: String(year) } }), ...(words ? { message: words } : {}) })];
 	});
 }
@@ -280,7 +282,8 @@ export function lifeMore(key: string, l: Lives): Partial<Card> {
 	}
 	if (kind === "then") {
 		const card = throwbacks(l).find((c) => c.key === key);
-		return card ? { ...own, title: card.title, facts: card.facts, ...(card.message ? { message: card.message } : {}) } : { facts: [] };
+		// Of the photo all was said.
+		return card?.message ? { ...own, title: card.title, facts: card.facts, message: card.message } : { facts: [] };
 	}
 	if (kind === "chat" || kind === "mail") {
 		const thread = key.split(":").slice(0, 3).join(":"), card = catchUps(l, true).find((c) => c.key.startsWith(`${thread}:`));
