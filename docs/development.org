@@ -82,7 +82,7 @@ Set =programs.june.source= to an absolute checkout path. Each wrapper uses the f
 
 Use =none= to select the package explicitly. The wrappers also fall back to the package if the selected checkout lacks dependencies, required scripts or shared data. See =nix/source.nix= for the checks. Qt, Quickshell, Emacs, hc, fonts and fallback art come from Nix.
 
-Batch commands use the selection on their next call. Long-running services load code at startup. A running desktop can also reload QML on a pull. Its IPC commands must target the same source as the running instance.
+Batch commands use the selection on their next call. Long-running services load code at startup. A running desktop can also reload QML on a pull. It does not notice a pull that changes only =.mjs= files, and keeps the old rules until a QML file changes or it restarts. Its IPC commands must target the same source as the running instance.
 
 ** Deploy a checkout
 Run the checks before publishing. On each affected host, run =git pull --ff-only= in the checkout. Run =nix develop -c npm ci= on a new checkout and after dependency changes.

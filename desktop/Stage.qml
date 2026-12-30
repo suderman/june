@@ -25,7 +25,7 @@ Item {
   property var moves: ({})
   property var acts: ({})
   property string sheets: ""
-  // What answers a poke in her rooms, and who comes to their windows (rooms.mjs), as cels.json lists them.
+  // What answers a poke in her rooms, and who comes to their windows (rooms.mjs), as cels.json lists them. A running desktop takes a change to an .mjs file only along with one to a QML file.
   property var nooks: ({})
   property var marksArt: ({})
   property var scenery: ({ rooms: [], plates: [], props: [] })
