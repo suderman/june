@@ -80,18 +80,32 @@ Item {
       rotation: at[2] * 180 / Math.PI
       // Its drawing faces one way; it goes both.
       readonly property bool turned: art !== null && (art.facing === "left") === (at[3] > 0)
-      ClankerLight { under: true; anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; opacity: 0.8 }
+      ClankerLight { visible: !puppet.able; under: true; anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; opacity: 0.8 }
       Item {
-        anchors.fill: parent
+        // Room for its arms and what flies off it, which would be cut where the drawing ends.
+        id: room
+        readonly property real past: puppet.able ? one.width * 0.45 : 0
+        x: -past; y: -past; width: one.width + 2 * past; height: width
+        // In pieces, where the set has them.
+        ClankerPuppet {
+          id: puppet
+          visible: able
+          readonly property real side: kit && one.art ? one.width * one.art.body[3] / kit.body[3] : 0
+          anchors.centerIn: parent; width: side; height: side
+          clankers: floor.clankers; harness: one.who ? one.who.harness : ""
+          mood: Floor.during(one.modelData.shows, floor.t) || "idle"; act: Floor.during(one.modelData.acts ?? [], floor.t)
+          mirror: one.turned; time: floor.t + 0.01; restless: 4
+        }
         Image {
           id: drawn
-          anchors.fill: parent
-          source: one.art ? one.art.url : ""
+          anchors.fill: parent; anchors.margins: room.past
+          visible: !puppet.able
+          source: one.art && !puppet.able ? one.art.url : ""
           sourceSize.width: Math.ceil(one.modelData.size * floor.tall / (one.art ? one.art.body[3] : 1) * 1.5)
           mirror: one.turned
           asynchronous: true; mipmap: true; retainWhileLoading: true
         }
-        ClankerLight { anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; visible: drawn.status === Image.Ready }
+        ClankerLight { anchors.fill: parent; art: one.art; mirror: one.turned; time: floor.t + one.index * 5; visible: !puppet.able && drawn.status === Image.Ready }
         // As far back as the room, and in its light.
         layer.enabled: true
         layer.effect: MultiEffect { autoPaddingEnabled: false; blurEnabled: true; blur: 0.1; blurMax: 24; brightness: -0.12 - 0.2 * floor.dusk; saturation: -0.12 - 0.15 * floor.dusk }

@@ -173,6 +173,11 @@ export type Clankers = {
 	small?: Record<string, string>;
 	/** Per harness whose small one turns, how many drawings it takes from side to side and from its side to the viewer (clankers.mjs clankerTurn). */
 	turns?: Record<string, [number, number]>;
+	/**
+	 * The clankers in pieces, which move (clanker-acts.mjs), painted to the idle drawing's measures: each piece's [x, y, w, h] in fractions
+	 * of that drawing. `claude/body` is `clankers/claude/body.webp`, one harness's own body, top or lens; `parts/...` are everyone's.
+	 */
+	puppet?: { boxes: Record<string, [number, number, number, number]> };
 };
 
 /**
@@ -421,6 +426,11 @@ function clankerErrors(data: unknown): string[] {
 	if (c.small !== undefined && (!record(c.small) || !Object.values(c.small).every((f) => typeof f === "string" && /^[\w./-]+$/.test(f) && !f.startsWith("/") && !f.split("/").includes(".."))))
 		errors.push("clankers small must be a path inside the set for each harness");
 	if (c.turns !== undefined && (!record(c.turns) || !Object.values(c.turns).every((n) => Array.isArray(n) && n.length === 2 && n.every(positiveInt)))) errors.push("clankers turns must be two numbers of drawings for each harness");
+	if (c.puppet !== undefined) {
+		const boxes = record(c.puppet) && record(c.puppet.boxes) ? c.puppet.boxes : null;
+		if (!boxes || !Object.entries(boxes).every(([k, b]) => /^[a-z-]+\/[a-z-]+$/.test(k) && Array.isArray(b) && b.length === 4 && b.every(fraction) && b[2]! > 0 && b[3]! > 0)) errors.push("clankers puppet boxes must be [x, y, w, h] fractions for each harness/piece or parts/piece");
+		else if (Object.keys(boxes).some((k) => k.endsWith("/body")) && !record(c.states?.idle)) errors.push("clankers puppet needs the idle state's measures");
+	}
 	if (!record(c.harnesses)) return [...errors, "clankers harnesses must be an object"];
 	for (const [harness, set] of Object.entries(c.harnesses as Clankers["harnesses"])) {
 		if (!record(set)) {

@@ -123,7 +123,7 @@ internal object Habits {
 
 /** What is live in a clanker's drawing, as desktop/ClankerLight.qml: its eye, and the light it hovers on. SPEC is living.mjs `lit`. */
 internal class ClankerLight(spec: JSONObject) {
-    private val mood: String = spec.getString("mood")
+    var mood: String = spec.getString("mood")
     private val bare = if (spec.getString("state") == "sheepish") 1f else 0f
     private val light = Style.color(spec.getString("light"))
     private val glass = spec.optJSONArray("glass")?.let { list -> FloatArray(list.length()) { list.getDouble(it).toFloat() } }

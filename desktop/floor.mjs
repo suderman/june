@@ -22,6 +22,8 @@ export function onFloor(agents, current) {
 
 /** What they drop besides paper, as SVG paths a hundred across about its middle. */
 export const SHAPES = {
+	spark: "M8 -50 L-26 6 L-4 6 L-14 50 L28 -10 L4 -10 L22 -50 Z",
+	drop: "M0 -48 C10 -22 30 -4 30 18 C30 36 16 48 0 48 C-16 48 -30 36 -30 18 C-30 -4 -10 -22 0 -48 Z",
 	bolt: "M-50 0 L-25 -43 L25 -43 L50 0 L25 43 L-25 43 Z M-18 0 A18 18 0 1 0 18 0 A18 18 0 1 0 -18 0 Z",
 	star: "M0 -50 L13 -16 L48 -15 L20 6 L30 40 L0 20 L-30 40 L-20 6 L-48 -15 L-13 -16 Z",
 	puff: "M-46 14 C-56 -8 -36 -22 -26 -18 C-22 -42 12 -46 18 -26 C40 -36 58 -10 42 4 C54 24 28 38 14 28 C2 44 -24 42 -26 26 C-36 32 -46 26 -46 14 Z",
@@ -70,8 +72,8 @@ function falling(kind, seconds, from, gone, x, y, vx, vy, spin, flutter) {
 	};
 }
 const hover = (t, seed) => 0.006 * Math.sin(t * 5.2 + seed * 6) + 0.004 * Math.sin(t * 8.7 + seed);
-/** A clanker: its track (across, down, tilt, 1 facing right or -1), the state it shows from each time, and what it says. */
-const robot = (who, size, at, seconds, shows, sounds) => ({ who, size, track: track(seconds, at), shows, sounds: sounds || [] });
+/** A clanker: its track (across, down, tilt, 1 facing right or -1), the state it shows from each time, what it says, and what its arms do from each time (clanker-acts.mjs ACTS), "" for what suits its state. */
+const robot = (who, size, at, seconds, shows, sounds, acts) => ({ who, size, track: track(seconds, at), shows, sounds: sounds || [], acts: acts || [] });
 /** Which way it faces: the way it is going. */
 const facing = (keys, t) => { const d = along(keys, t + 0.12) - along(keys, t - 0.02); return d < -0.002 ? -1 : 1; };
 
@@ -83,7 +85,7 @@ export const ERRANDS = {
 	// There and gone, in a hurry.
 	cross(roll) {
 		const seconds = 3.6 + roll * 1.6, y = 0.42 + roll * 0.16, keys = [[0, -0.2], [seconds * 0.35, 0.3], [seconds * 0.5, 0.36], [seconds, 1.2]];
-		return { seconds, crash: null, props: [], actors: [robot(0, 0.17 + roll * 0.05, (t) => [along(keys, t), y + hover(t, roll), 0.16 * clamp((along(keys, t + 0.05) - along(keys, t - 0.05)) * 9, -1, 1), 1], seconds, [[0, "idle"]])] };
+		return { seconds, crash: null, props: [], actors: [robot(0, 0.17 + roll * 0.05, (t) => [along(keys, t), y + hover(t, roll), 0.16 * clamp((along(keys, t + 0.05) - along(keys, t - 0.05)) * 9, -1, 1), 1], seconds, [[0, "idle"]], [], [[0, ["dash", "soar", "stream"][Math.floor(roll * 2.99)]]])] };
 	},
 	// Checking its list, stopping to read it, and away.
 	checklist(roll) {
@@ -93,7 +95,7 @@ export const ERRANDS = {
 	// Halfway there it forgets what for, goes back, and comes again with its list.
 	forgot(roll) {
 		const seconds = 8.6, keys = [[0, -0.2], [1.6, 0.34], [2.7, 0.35], [4.3, -0.22], [5.3, -0.22], [seconds, 1.22]];
-		return { seconds, crash: null, props: [], actors: [robot(0, 0.19, (t) => [along(keys, t), 0.47 + hover(t, roll), t > 1.6 && t < 2.7 ? 0.14 * Math.sin((t - 1.6) * 9) : 0.12, facing(keys, t)], seconds, [[0, "idle"], [1.7, "sheepish"], [4.4, "reporting"]], [[1.9, "BLIP?"]])] };
+		return { seconds, crash: null, props: [], actors: [robot(0, 0.19, (t) => [along(keys, t), 0.47 + hover(t, roll), t > 1.6 && t < 2.7 ? 0.14 * Math.sin((t - 1.6) * 9) : 0.12, facing(keys, t)], seconds, [[0, "idle"], [1.7, "sheepish"], [4.4, "reporting"]], [[1.9, "BLIP?"]], [[0, "dash"], [1.6, "puzzled"], [2.8, ""]])] };
 	},
 	// A stack of paper carried much too fast, shedding sheets all the way.
 	papers(roll) {
@@ -106,41 +108,41 @@ export const ERRANDS = {
 		const seconds = 6.6, hit = 1.7, x = 0.24 + roll * 0.07, keys = [[0, -0.2], [hit * 0.6, x - 0.2], [hit, x], [hit + 0.5, x - 0.12], [3.9, x - 0.1], [seconds, 1.2]], y = 0.44, props = [];
 		for (let i = 0; i < 4; i++) props.push(falling("bolt", seconds, hit, 4.8, x + 0.03, y - 0.04, 0.16 * Math.cos(i * 2.1 + 1), -0.35 - i * 0.06, 9 - i * 5, false));
 		for (let i = 0; i < 3; i++) { const a = i * 2.1; props.push({ kind: "star", size: 0.032, track: track(seconds, (t) => { const s = t - hit, on = s > 0.1 && s < 2; return [along(keys, t) + 0.055 * Math.cos(s * 4 + a), y - 0.13 + 0.018 * Math.sin(s * 4 + a) + 0.05 * clamp(s * 2, 0, 1), s, on ? 1 : 0]; }) }); }
-		return { seconds, crash: hit, props, actors: [robot(0, 0.2, (t) => { const s = t - hit; return [along(keys, t), y + hover(t, roll) + (s > 0 && s < 2.2 ? 0.05 * ease(clamp(s * 2, 0, 1)) * (1 - ease(clamp((s - 1.6) / 0.6, 0, 1))) : 0), s < 0 ? 0.2 : s < 2.1 ? -0.5 * Math.exp(-s * 1.6) * Math.cos(s * 9) + 0.14 * Math.sin(s * 5) : 0.12, 1]; }, seconds, [[0, "idle"], [hit, "dizzy"], [hit + 2.1, "sheepish"], [seconds - 1.6, "idle"]], [[hit, "CLONK"], [hit + 2.3, "whrrr…"]])] };
+		return { seconds, crash: hit, props, actors: [robot(0, 0.2, (t) => { const s = t - hit; return [along(keys, t), y + hover(t, roll) + (s > 0 && s < 2.2 ? 0.05 * ease(clamp(s * 2, 0, 1)) * (1 - ease(clamp((s - 1.6) / 0.6, 0, 1))) : 0), s < 0 ? 0.2 : s < 2.1 ? -0.5 * Math.exp(-s * 1.6) * Math.cos(s * 9) + 0.14 * Math.sin(s * 5) : 0.12, 1]; }, seconds, [[0, "idle"], [hit, "dizzy"], [hit + 2.1, "sheepish"], [seconds - 1.6, "idle"]], [[hit, "CLONK"], [hit + 2.3, "whrrr…"]], [[0, "soar"], [hit, "wrecked"], [4.6, "limp"]])] };
 	},
 	// Going so fast it goes head over heels, and takes a bow for it.
 	tumble(roll) {
 		const seconds = 6, keys = [[0, -0.2], [1.1, 0.06], [2.1, 0.22], [4, 0.23], [seconds, 1.2]], y = 0.46;
-		return { seconds, crash: null, props: [], actors: [robot(0, 0.19, (t) => { const s = clamp((t - 1.1) / 1, 0, 1); return [along(keys, t), y + hover(t, roll) - 0.17 * Math.sin(s * Math.PI), s > 0 && s < 1 ? ease(s) * 2 * Math.PI : t > 2.1 && t < 4 ? 0.1 * Math.sin((t - 2.1) * 8) : 0.1, 1]; }, seconds, [[0, "idle"], [1.1, "dizzy"], [2.15, "proud"], [4.1, "idle"]], [[2.3, "DING!"]])] };
+		return { seconds, crash: null, props: [], actors: [robot(0, 0.19, (t) => { const s = clamp((t - 1.1) / 1, 0, 1); return [along(keys, t), y + hover(t, roll) - 0.17 * Math.sin(s * Math.PI), s > 0 && s < 1 ? ease(s) * 2 * Math.PI : t > 2.1 && t < 4 ? 0.1 * Math.sin((t - 2.1) * 8) : 0.1, 1]; }, seconds, [[0, "idle"], [1.1, "dizzy"], [2.15, "proud"], [4.1, "idle"]], [[2.3, "DING!"]], [[0, "dash"], [1.1, "tossed"], [2.1, "flex"], [4.1, "dash"]])] };
 	},
 	// Up from behind the desk, a good look at the two of you, and down again when it is noticed.
 	peek(roll) {
 		const seconds = 5.4, x = 0.14 + roll * 0.14, up = [[0, 1.2], [0.9, 0.62], [3.6, 0.6], [4, 0.56], [4.9, 1.2]];
-		return { seconds, crash: null, props: [], actors: [robot(0, 0.24, (t) => [x, along(up, t) + hover(t, roll) * 0.6, t > 1 && t < 3.6 ? 0.16 * Math.sin((t - 1) * 2.4) : 0, 1], seconds, [[0, "idle"], [3.5, "sheepish"]], [[1.2, "BLIP?"]])] };
+		return { seconds, crash: null, props: [], actors: [robot(0, 0.24, (t) => [x, along(up, t) + hover(t, roll) * 0.6, t > 1 && t < 3.6 ? 0.16 * Math.sin((t - 1) * 2.4) : 0, 1], seconds, [[0, "idle"], [3.5, "sheepish"]], [[1.2, "BLIP?"]], [[1.1, "wave"], [3.5, ""]])] };
 	},
 	// Coffee for June. The mug gets most of the way.
 	mug(roll) {
 		const seconds = 7.4, drop = 2.5, keys = [[0, -0.2], [2.3, 0.22], [3.4, 0.2], [5, 0.2], [seconds, -0.25]], y = 0.46, held = (t) => [along(keys, t) + 0.065, y + 0.02 + hover(t, roll), 0.3 * Math.sin(t * 7) * clamp(t / 2, 0, 1), 1];
 		const fall = falling("mug", seconds, drop, 5.6, held(drop)[0], held(drop)[1], 0.05, -0.28, 7, false), n = Math.floor(drop * RATE);
 		for (let i = 0; i <= n; i++) { const v = held(i / RATE); for (let k = 0; k < 4; k++) fall.track[i * 4 + k] = v[k]; }
-		return { seconds, crash: 3.4, props: [fall], actors: [robot(0, 0.2, (t) => [along(keys, t), y + hover(t, roll) + (t > drop && t < 3.4 ? 0.06 * Math.sin((t - drop) / 0.9 * Math.PI) : 0), t < drop ? 0.1 * Math.sin(t * 7) : t < 3.4 ? 0.3 : 0, facing(keys, t)], seconds, [[0, "idle"], [drop + 0.9, "sheepish"]], [[0.8, "beep"], [3.4, "CLONK"], [4.4, "whrrr…"]])] };
+		return { seconds, crash: 3.4, props: [fall], actors: [robot(0, 0.2, (t) => [along(keys, t), y + hover(t, roll) + (t > drop && t < 3.4 ? 0.06 * Math.sin((t - drop) / 0.9 * Math.PI) : 0), t < drop ? 0.1 * Math.sin(t * 7) : t < 3.4 ? 0.3 : 0, facing(keys, t)], seconds, [[0, "idle"], [drop + 0.9, "sheepish"]], [[0.8, "beep"], [3.4, "CLONK"], [4.4, "whrrr…"]], [[0, "carry"], [drop, "flail"], [3.4, ""]])] };
 	},
 	// Two in a hurry, in opposite directions, at the same height.
 	collide(roll) {
 		const seconds = 6.6, hit = 1.8, x = 0.25 + roll * 0.06, y = 0.45, props = [];
 		for (let i = 0; i < 7; i++) { const a = i * 0.9 + 0.3; props.push(i < 5 ? falling("paper", seconds, hit, 4.6 + i * 0.1, x + 0.01 * i, y, 0.17 * Math.cos(a), -0.45 - 0.1 * Math.sin(a), 0, true) : falling("bolt", seconds, hit, 4.4, x, y, 0.2 * Math.cos(a * 2), -0.4, 8, false)); }
 		const one = (side, seed) => { const keys = side < 0 ? [[0, -0.2], [hit, x - 0.055], [hit + 0.45, x - 0.17], [3.9, x - 0.16], [seconds, 1.2]] : [[0, 1.2], [hit, x + 0.055], [hit + 0.45, x + 0.19], [4.2, x + 0.17], [seconds, -0.25]]; return (t) => { const s = t - hit; return [along(keys, t), y + hover(t, seed) + (t > 3.9 ? side * 0.09 * ease(clamp((t - 3.9) / 0.8, 0, 1)) : 0), s < 0 ? -side * 0.18 : s < 1.8 ? side * 0.6 * Math.exp(-s * 1.8) * Math.cos(s * 9) : 0, s > 1.9 || s < 0 ? -side : -side]; }; };
-		return { seconds, crash: hit, pair: true, props, actors: [robot(0, 0.19, one(-1, roll), seconds, [[0, "reporting"], [hit, "dizzy"], [hit + 1.8, "sheepish"], [5, "idle"]], [[hit, "CLONK"]]), robot(1, 0.2, one(1, roll + 0.4), seconds, [[0, "idle"], [hit, "dizzy"], [hit + 1.9, "idle"]], [[hit + 1.9, "BEEP"]])] };
+		return { seconds, crash: hit, pair: true, props, actors: [robot(0, 0.19, one(-1, roll), seconds, [[0, "reporting"], [hit, "dizzy"], [hit + 1.8, "sheepish"], [5, "idle"]], [[hit, "CLONK"]], [[0, "dash"], [hit, "wrecked"], [5, "limp"]]), robot(1, 0.2, one(1, roll + 0.4), seconds, [[0, "idle"], [hit, "dizzy"], [hit + 1.9, "idle"]], [[hit + 1.9, "BEEP"]], [[0, "soar"], [hit, "wrecked"], [5.2, "dash"]])] };
 	},
 	// One after the other, and the last cannot keep up.
 	convoy(roll) {
 		const seconds = 6, run = (late, wobble) => { const keys = [[late, -0.2], [late + 1.8, 0.35], [late + 4, 1.2]]; return (t) => [along(keys, t), 0.44 + late * 0.03 + hover(t, late + roll) + wobble * 0.02 * Math.sin(t * 11), 0.14 + wobble * 0.16 * Math.sin(t * 9), 1]; };
-		return { seconds, crash: null, pair: true, props: [], actors: [robot(0, 0.18, run(0, 0), seconds, [[0, "reporting"]]), robot(1, 0.17, run(0.9, 1), seconds, [[0, "idle"]], [[2.6, "whrrr…"]])] };
+		return { seconds, crash: null, pair: true, props: [], actors: [robot(0, 0.18, run(0, 0), seconds, [[0, "reporting"]], [], [[0, "dash"]]), robot(1, 0.17, run(0.9, 1), seconds, [[0, "idle"]], [[2.6, "whrrr…"]], [[0, "stream"]])] };
 	},
 	// Something done, and nobody more pleased about it.
 	victory(roll) {
 		const seconds = 5.2, keys = [[0, -0.2], [1.2, 0.2], [3.6, 0.28], [seconds, 1.2]];
-		return { seconds, crash: null, props: [], actors: [robot(0, 0.2, (t) => [along(keys, t), 0.46 - (t > 1.2 && t < 3.6 ? 0.05 * Math.abs(Math.sin((t - 1.2) * 5.2)) : 0) + hover(t, roll), t > 1.2 && t < 3.6 ? 0.16 * Math.sin((t - 1.2) * 5.2) : 0.12, 1], seconds, [[0, "idle"], [1.1, "proud"], [3.7, "idle"]], [[1.4, "DING!"]])] };
+		return { seconds, crash: null, props: [], actors: [robot(0, 0.2, (t) => [along(keys, t), 0.46 - (t > 1.2 && t < 3.6 ? 0.05 * Math.abs(Math.sin((t - 1.2) * 5.2)) : 0) + hover(t, roll), t > 1.2 && t < 3.6 ? 0.16 * Math.sin((t - 1.2) * 5.2) : 0.12, 1], seconds, [[0, "idle"], [1.1, "proud"], [3.7, "idle"]], [[1.4, "DING!"]], [[0, "soar"], [1.1, "pump"], [3.9, "soar"]])] };
 	},
 };
 /** The same errand going the other way. */
@@ -240,7 +242,7 @@ export function struck(e, which, t, x, y, room, roll) {
 	for (let i = 0; i < 5; i++) props.push(falling("bolt", seconds, hit, hit + 2, from, low - 0.02, (i - 2) * 0.1 / wide, -0.7 - 0.25 * next(), 12 - i * 6, false));
 	for (let i = 0; i < 4; i++) { const a = (i - 1.5) * 0.7, reach = 0.13 + 0.04 * next(); props.push({ kind: "puff", size: 0.07 + 0.03 * next(), track: track(seconds, (c) => { const b = c - hit, o = 1 - Math.exp(-4 * Math.max(0, b)); return [from + Math.sin(a) * reach * o / wide, low - Math.cos(a) * reach * o, a + b * 0.4, b < 0 ? 0 : clamp((1.1 - b) / 0.6, 0, 1)]; }) }); }
 	for (let i = 0; i < 3; i++) props.push({ kind: "star", size: 0.03, track: track(seconds, (c) => { const b = c - hit, a = b * 4 + i * whole / 3, p = sample(out, c); return [p[0] + 0.05 * Math.cos(a) / wide, p[1] - bulk * deep * 0.55 + 0.014 * Math.sin(a), b, b > 0.3 && b < 3.4 ? 1 : 0]; }) });
-	const thrown = { who: was.who, size: was.size, hits, track: out, sounds, shows: was.shows.filter((one) => one[0] <= t).concat([[t, "dizzy"], [hit + rise + 0.9, "sheepish"]]) };
+	const thrown = { who: was.who, size: was.size, hits, track: out, sounds, shows: was.shows.filter((one) => one[0] <= t).concat([[t, "dizzy"], [hit + rise + 0.9, "sheepish"]]), acts: (was.acts || []).filter((one) => one[0] <= t).concat([[t, "tossed"], [hit, "wrecked"], [hit + rise + 0.9, "limp"]]) };
 	return Object.assign({}, e, { name: "struck", seconds, crash: hit, props, actors: e.actors.map((a, i) => (i === which ? Object.assign({}, a, thrown) : a)) });
 }
 /** Where (X, Y) of a stage W by H is on the floor behind June, sized by BACK (stage.mjs layout), which is as near as her VIEW { faceX, faceY, face, zoom } has the room, and what is in view of it (struck). */

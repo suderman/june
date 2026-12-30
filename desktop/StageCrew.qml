@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Shapes
 import "clankers.mjs" as Clankers
+import "clanker-acts.mjs" as Acts
 
 Item {
   id: crew
@@ -18,6 +19,10 @@ Item {
   property real time: 0
   property real offX: 0
   property real offY: 0
+  /** A poke at it, the Nth in a row (clanker-acts.mjs). */
+  function poke(n) { puppet.once(Acts.pokedAct(n)); }
+  readonly property bool moving: puppet.able
+  signal sounded(string name)
   readonly property var art: beat ? Clankers.clankerArt(clankers, beat.harness, Clankers.clankerState(beat.signal)) : null
   readonly property var body: art ? art.body : [0, 0, 1, 1]
   readonly property bool turned: art !== null && art.facing === "left"
@@ -36,25 +41,38 @@ Item {
     id: flyer
     x: crew.reach + crew.offX; y: crew.rotor + crew.offY
     width: crew.size; height: crew.bodyH
-    ClankerLight { under: true; visible: drawn.status === Image.Ready; art: crew.art; mirror: crew.turned; time: crew.time; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
+    // In pieces, it moves; the pieces are painted to the idle drawing's measures.
+    ClankerPuppet {
+      id: puppet
+      readonly property real side: kit ? crew.size / kit.body[2] : 0
+      visible: able
+      clankers: crew.staged ? crew.clankers : null; harness: crew.beat ? crew.beat.harness : ""
+      mood: crew.art ? crew.art.mood : "idle"
+      mirror: crew.turned; talking: crew.noisy; time: crew.time; level: crew.glow
+      width: side; height: side
+      x: kit ? -(crew.turned ? 1 - kit.body[0] - kit.body[2] : kit.body[0]) * side : 0; y: kit ? -kit.body[1] * side : 0
+      onHeard: name => { if (!crew.noisy) crew.sounded(name); }
+    }
+    ClankerLight { visible: !puppet.able && drawn.status === Image.Ready; under: true; art: crew.art; mirror: crew.turned; time: crew.time; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
     Image {
       id: drawn
       x: -(crew.turned ? 1 - crew.body[0] - crew.body[2] : crew.body[0]) * crew.unit
       y: -crew.body[1] * height
       width: crew.unit; height: crew.unit * (crew.art ? crew.art.size[1] / crew.art.size[0] : 1)
-      source: crew.art ? crew.art.url : ""
+      visible: !puppet.able
+      source: crew.art && !puppet.able ? crew.art.url : ""
       sourceSize.width: Math.ceil(width * 1.5)
       mirror: crew.turned
       asynchronous: true
       mipmap: true
     }
-    ClankerLight { art: crew.art; mirror: crew.turned; time: crew.time; level: crew.glow; visible: drawn.status === Image.Ready; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
+    ClankerLight { art: crew.art; mirror: crew.turned; time: crew.time; level: crew.glow; visible: !puppet.able && drawn.status === Image.Ready; x: drawn.x; y: drawn.y; width: drawn.width; height: drawn.height }
     // Art without the measures for a live eye.
     Shape {
       x: crew.eye.x - crew.reach - width / 2; y: crew.eye.y - crew.rotor - height / 2
       width: crew.size * 0.62; height: width
       opacity: crew.glow * 0.62
-      visible: opacity > 0.02 && crew.art !== null && crew.art.glass === null
+      visible: !puppet.able && opacity > 0.02 && crew.art !== null && crew.art.glass === null
       ShapePath {
         strokeColor: "transparent"
         fillGradient: RadialGradient {
@@ -68,8 +86,8 @@ Item {
     }
     // Its noise, lettered low by its body like a comic's.
     Text {
-      visible: crew.noisy && crew.art !== null
-      text: crew.art ? crew.art.sound : ""
+      visible: crew.art !== null && text !== ""
+      text: puppet.says || (crew.noisy && crew.art ? crew.art.sound : "")
       x: crew.size / 2 - width / 2; y: crew.bodyH - height * 0.62
       rotation: -5
       font.family: Theme.robot; font.bold: true; font.pixelSize: Math.max(18, Math.min(44, crew.size * 0.3))

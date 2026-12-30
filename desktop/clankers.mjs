@@ -63,6 +63,8 @@ export function readClankers(manifest, base) {
 		out.turns = {};
 		for (const name of Object.keys(out.small)) out.turns[name] = c.turns?.[name] ?? null;
 	}
+	// The same ones in pieces, to move (clanker-acts.mjs).
+	if (c.puppet && typeof c.puppet.boxes === "object" && c.puppet.boxes !== null && c.states?.idle?.glass) out.puppet = { base: base + "clankers/", boxes: c.puppet.boxes, facing, glass: c.states.idle.glass, disc: c.states.idle.disc ?? null, body: c.states.idle.body };
 	return out;
 }
 
@@ -78,6 +80,7 @@ export function mergeClankers(sets) {
 		out.small = Object.assign({}, out.small ?? {}, set.small);
 		out.turns = Object.assign({}, out.turns ?? {}, set.turns ?? {});
 	}
+	for (const set of present.slice().reverse()) if (set.puppet) out.puppet = set.puppet;
 	return out;
 }
 
@@ -138,6 +141,24 @@ export function clankerArt(clankers, harness, state) {
 		}
 	}
 	return null;
+}
+
+/**
+ * A harness's clanker in pieces (clanker-acts.mjs `assembled`): `pieces`, each with its url and its box in fractions of the drawing, the
+ * generic one's body for a harness without its own; and what clanker-life.mjs lights on its body. Null where no set has them, and its
+ * still pictures do.
+ */
+export function clankerPuppet(clankers, harness) {
+	const p = clankers && clankers.puppet;
+	if (!p) return null;
+	const name = [harnessName(harness), GENERIC.name].find((one) => p.boxes[one + "/body"]);
+	if (!name) return null;
+	const pieces = {};
+	for (const key of Object.keys(p.boxes)) {
+		const at = key.split("/");
+		if (at[0] === "parts" || at[0] === name) pieces[at[1]] = { url: p.base + key + ".webp", box: p.boxes[key] };
+	}
+	return { harness: name, pieces, facing: p.facing, glass: p.glass, disc: p.disc, body: p.body, light: clankerLight(name) };
 }
 
 /** A harness's colours for a clanker's name tag and console prefix: its own, else gray. */
