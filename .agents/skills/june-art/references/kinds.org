@@ -1,0 +1,26 @@
+* Every kind of art, and how it is made
+Read this first when you do not know which runbook a piece belongs to. All of it lives in the avatar library, =~/org/june/avatar=, outside this repository, with =manifest.json= as its index. All generation runs on kit through =june-art run= ([[file:runner.org][runner.org]]).
+
+| Kind | In the library | Made with | Read |
+|------+----------------+-----------+------|
+| June's poses | =poses/=, sources in =source/= | =character=, then =alpha-toonout=, =colours=, =ingest= | [[file:tall-pose.org][tall-pose.org]], [[file:generation.org][generation.org]], [[file:transparency.org][transparency.org]], [[file:colour-run.org][colour-run.org]], [[file:ingestion.org][ingestion.org]] |
+| A crown or foot cut by the frame | the same pose, replaced | =crown-repair= | =lessons/character.org=, =lessons/outpaint.org= |
+| A flaw inside a finished picture | the same pose, replaced | =masked-repair= | =lessons/outpaint.org= |
+| Everything that moves her | =cels/= | =inbetween= and the scripts of =june-animation= | the =june-animation= skill |
+| Clankers in the live view | =clankers/KIND/= | =object= or =object-ref=, then layers | =lessons/character.org= |
+| Clankers on boards and rails | =clankers/KIND/simple-*.webp= | =examples/simple-clankers.py=, no model | below |
+| Rooms, window views, props | =rooms/=, =plates/=, =cutaways/=, =props/= | see the inventory | [[file:ingestion.org][ingestion.org]] |
+| Manga backdrops and face marks | =backgrounds/=, =marks/= | see the inventory | [[file:ingestion.org][ingestion.org]] |
+
+** Replacing a pose undoes its moving parts
+A pose drawn again at another size has no blink, mouth or movements until they are made again, and one that looks different at the same size keeps parts that no longer fit. After replacing a still, go to =june-animation= and redo its parts, or take its entries out of =cels.json=.
+
+** Clankers small enough for a board
+A painted clanker shrunk to 30 px turns to mud. Jon, 2026-12-29: "a little too detailed given how small they have to shrink in the UI", and of the drawn set: "i like your UI-variant for the clanker design". So these are vector drawings of the same five characters: one thick outline, a big eye, flat colour, the maker's mark, and nothing else. They come in three moods, with and without arms, facing each way; the mark is turned back so that it always reads.
+
+#+begin_src sh
+python3 -I examples/simple-clankers.py svg
+nix shell nixpkgs#librsvg nixpkgs#libwebp -c bash -c 'for f in svg/*/*.svg; do rsvg-convert -w 256 -h 256 "$f" -o "${f%.svg}.png" && cwebp -quiet -lossless "${f%.svg}.png" -o "${f%.svg}.webp"; done'
+#+end_src
+
+Look at them at 22, 32, 44 and 62 px, on light and dark, before anything else. Then copy the WebP files beside the painted ones in =clankers/KIND/= and set =clankers.small.KIND= in =manifest.json= to =clankers/KIND/simple=. The painted set stays as =small-*.webp=; pointing the manifest back at =clankers/KIND/small= undoes it.

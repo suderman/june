@@ -1,6 +1,6 @@
 ---
 name: june-art
-description: Reproduce, extend, troubleshoot and ingest June's canonical anime artwork with the existing ComfyUI Anima Ref Adapter v2 and ToonOut pipeline. Use for June character assets, production reference sheets, transparency, face measurements, art provenance and comic-renderer previews. Preserve approved identity and require Jon's approval before production promotion or expanding batches.
+description: Reproduce, extend, troubleshoot and ingest June's canonical anime artwork with the existing ComfyUI Anima Ref Adapter v2 and ToonOut pipeline. For June in motion (movements between poses, blinks, mouths) use june-animation, ~/src/suderman/june/.agents/skills/june-animation/SKILL.md. Use this one for June character assets, production reference sheets, transparency, face measurements, art provenance and comic-renderer previews. Preserve approved identity and require Jon's approval before production promotion or expanding batches.
 ---
 
 # June art
@@ -21,6 +21,8 @@ All bundled paths below are relative to this skill directory. External paths in 
 
 | Task | Read next |
 |---|---|
+| See every kind of art there is and how each is made | `references/kinds.org` |
+| Make her move: movements between poses, acts, mouths, blinks | `~/src/suderman/june/.agents/skills/june-animation/SKILL.md`, a skill of its own |
 | Reproduce seed 4002 or generate a named pose | `references/generation.org` |
 | Extract or audit alpha | `references/transparency.org` |
 | Measure, stage, ingest, promote or inspect manifest | `references/ingestion.org` |
@@ -45,7 +47,7 @@ Preferred alpha: saved `June - Production alpha ToonOut.json`. Preserve RGB, nat
 - Normalize a new pose's colours in staging before Jon reviews it (`references/colour-run.org`, "One new pose"), and promote the recoloured source, never the raw cut-out.
 - Obtain review before promotion. Use a new staging set first; inspect the destination manifest and files before production writes. Never overwrite unrelated art.
 - Keep the original canonical sheet highest authority. Palette is approved; turnaround is a working reference with marked angle/pose limits. Outfit-and-props sheet and five props are approved working references; its mug handle protrusion and illustrative keyboard layout are not canon. Check the project for later decisions.
-- No automatic LoRA training, model changes, renderer fixes, pose library, chibis or animation. Reference sheets are production aids, not runtime poses.
+- No automatic LoRA training, model changes, renderer fixes, pose library or chibis. Animation has its own skill and its own permission (`june-animation`). Reference sheets are production aids, not runtime poses.
 
 ## Read-only helpers and cold start
 

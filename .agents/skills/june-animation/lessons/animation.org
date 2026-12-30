@@ -1,4 +1,4 @@
-* Lessons for the drawings between two poses
+* Lessons for June in motion
 ** Status
 Works. The =inbetween= pipeline (Wan 2.2 14B image to video, first and last frame, four steps) draws June moving from one finished pose to another in about 30 s on kit, and keeps her likeness, clothes and line art. Of the first 115 movements from =idle-attentive= on 2026-12-29, six needed a second try.
 
@@ -37,3 +37,15 @@ Drawing a mouth by code fails where a pen, a hand or a frown is near her lips. O
 
 ** Write a cel's boxes for the size the index names
 Ten poses' files are smaller than the =size= in =manifest.json=. Their cels were written for the file's own size, the app left them out as not belonging, and those ten never blinked. Compare =size= in =cels.json= with the manifest for every pose.
+
+** Paint her blinks too
+Lids drawn by code cut into her fringe and flicker on it. On 2026-12-29 every blink was painted again from a close-up ("She slowly closes both eyes completely, keeps them shut for a moment, and opens them again"), and 86 of 90 were better. Take the shut frame from the middle of the time her eyes are closed, and the half-shut one by how far the change has gone toward it, not by how much green is left: her olive eyes were missed that way. Lay in only what changed around each eye and nothing far above it, or a brow is cut in two.
+
+** A map is not a picture
+=motion.png= holds weights in its colours. The colour fix of 2026-12-29 ran over every picture beside a pose and turned the waist of 79 maps to its new shade, so her belt followed her head and swayed as hair. Keep such files out of any colour or size pass, and compare them with =motion-map.py= after one.
+
+** Look at more than the first picture
+The dissolve between two rooms was filmed and passed, and Jon then saw a window with nothing in it: the view was gone after every change of room, which a look at her alone did not show. After a change of scene look at each part of the picture, and at the second and third change, not only the first.
+
+** Two directions of the same figure
+A movement plays backward for the way home, so a drawing that only works forward (steam, a page that lands) shows there. Clankers and other things that travel need a picture for each way they face, with any mark on them turned back to read.

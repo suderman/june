@@ -1,0 +1,100 @@
+---
+name: june-animation
+description: Make June move from her finished drawings, with free local models on kit. Covers the drawings between two poses, things she does within a pose (sipping, typing, stretching), mouths that speak, blinks, swaying hair, and how to review them, put them in her library and film the result. Use when adding a pose that has to move like the others, drawing or redrawing any of these, or when June blinks, speaks or changes pose badly. For drawing the poses themselves use june-art.
+---
+
+# June animation
+
+This is the runbook. June is a set of finished stills. Everything that moves is an extra drawing made from a still, kept beside it and listed in one index. No still is ever altered, so any of it can be taken away again. First worked out on 2026-12-29.
+
+Keep this file true. When a job teaches you something, put it in `lessons/animation.org` with its evidence. When a step changes, change it here in the same commit, and commit any script you had to fix.
+
+## Before you start
+
+1. Read `lessons/animation.org`, all of it. It is short and most of it was learned by spoiling drawings.
+2. A new pose comes first through `june-art` (character, cut-out, face box, colours, ingest). This skill starts from what `manifest.json` lists.
+3. Work on **kit**. Generation there is free and local. Never use a paid API or cloud node.
+4. Permission. Jon asked for this kind of art and for it to go in as it is reviewed: "generate art on kit is free for me, so dont feel the need to ration generations", "The more animations and art, the better", "Put all the new art in and animate it". That covers new movements, acts, mouths and blinks for poses he has approved. It does not cover changing a still, a new pose, or training a model.
+5. Keep her modest, herself, and a goof: "She's pretty and nice to look at, but she's also a goof and never taking herself too serious".
+
+## What the app plays
+
+All in the avatar library (`~/org/june/avatar`, synced to every host; the phone fetches from the daemon). The index is `cels/cels.json`.
+
+| Part | Files | Index | Made by |
+|---|---|---|---|
+| Movement between two poses | `cels/moves/A--B-HASH.webp`, 10 drawings | `moves.A.B` | `all.py`, `act.py` |
+| Something she does within a pose | `cels/acts/A-SEED-HASH.webp`, 16 drawings | `acts.A[]` | `all.py`, `act.py` |
+| Mouth, 4 openings | `cels/A/mouth-{small,teeth,mid,wide}.png` | `A.mouth` | `talk.py`, `lips.py` |
+| Blink, 2 lids | `cels/A/eyes-{half,shut}.png` | `A.eyes` | `talk.py`, `lids.py` |
+| Head, hair and breath | `cels/A/motion.png` | none, found by name | `motion-map.py` |
+
+- `desktop/moves.mjs` picks the way between poses: the drawn movement, the same one backward, or by way of `idle-attentive`. So draw `idle-attentive` to every pose first, then direct ways between poses that follow each other in a routine (`desktop/direct.mjs`).
+- A pose's parts are used only while `size` in the index equals `size` in `manifest.json`. A wrong size fails silently: she just never blinks or speaks.
+- Nothing new is needed in the apps for new drawings. The desktops notice the index by themselves.
+- Taking `moves` or `acts` out of `cels.json` takes them all away.
+
+## Models
+
+The `inbetween` pipeline (`art/pipelines/inbetween`): Wan 2.2 14B image to video, given a first and a last picture, four steps with the lightx2v LoRAs. About 38 GB under `/mnt/data/scratch/models/comfyui/`, from https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged (`split_files/`). That folder is not backed up; download again if it is gone.
+
+| File | SHA256 |
+|---|---|
+| `unet/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors` | 6122e79d55e0f235698d11d657f3b196c5273c830da00b2b013c5a048d5e6a42 |
+| `unet/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors` | 5471a457b6ac404202a5fbe6c11595a3d5641fc766b00f38763f72303fffc21e |
+| `text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors` | c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68 |
+| `vae/wan_2.1_vae.safetensors` | 2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b |
+| `loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors` | d176c808d6fc461999b68e321efcb7501b20b8c3797523ed0df14f7d1deff11e |
+| `loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors` | 024f21de095bc8fad9809ded3e9e49a2e170dcf27075da8145ba7d60d8aab7f9 |
+
+The graph ends in ToonOut, which cuts her out of every picture. ComfyUI is the docker service on `http://127.0.0.1:8188` (`june-art`, `references/environment.org`). It holds about 36 GB of memory while the model is loaded; `all.py` waits when less than 5 GB is free. A movement takes about 30 s on the RTX 4070 Ti SUPER.
+
+## Set up a work folder
+
+Outside Git and `~/org`, one per job:
+
+```sh
+S=~/src/suderman/june/.agents/skills/june-animation/scripts
+W=~/.local/state/org-work/june/YYYY-MM-DD-slug
+bash $S/setup.sh $W && cd $W && export PATH=$PWD/env/bin:$PATH
+```
+
+It builds a Python with numpy, scipy, Pillow and OpenCV, adds ImageMagick, ffmpeg and node, and starts an art run in `run2/` (`BUDGET=300`, `GROUP_LIMIT=60` unless set). Every script below is run from this folder. A drawing's label is `FROM--TO-SEED`; a label is never drawn twice, so a second try is a new seed.
+
+**One queue at a time.** The runner refuses a job while ComfyUI is busy, so put lists one after another, never side by side. To stop after the current drawing, `touch stop`; remove the file to go on.
+
+## Movements and acts
+
+1. **List them** as JSON rows. `[from, to, seed]` takes its words from `directions.py`, where every pose has one sentence for getting into it. `[from, to, seed, "She ..."]` brings its own. The same pose twice is an act: say one small action that ends where it began. `list-acts.py` writes the 86 made on the first day, as examples.
+2. **Draw**: `bash $S/draw-lists.sh moves acts` in the background. One line per drawing in `moves.log`.
+3. **Make sheets**: `bash $S/pack-all.sh`. It takes the model's frames only for where things are, bends the finished stills to fit, and picks 10 (or 16) drawings by how much changes. `out/` holds movements, `acts/` acts.
+4. **Look at every one**: `python3 $S/sheet-moves.py look.jpg LABEL...` (ten or so to a picture), `sheet-acts.py`, and `zoom-act.py OUT LABEL 3 7` for a doubtful one. Write good labels in `ok.txt` and bad ones in `drop.txt`.
+5. **Put them in**: `python3 $S/promote.py` says what it would do, `promote.py go` does it. Files first, named by content; the index last, whole, with the one before kept in `index/`. Files it replaces move to `orphans/`.
+
+Refuse a drawing for: smeared or doubled eyes, a third hand or a cut one, a hand that comes back detached, a prop that changes shape, blotches on skin or blouse, smoke or steam the model invented, another woman's face, legs that do not belong. One bad drawing in ten spoils it. Of the first 115 movements six needed a second seed.
+
+## Mouths and blinks
+
+Both come from a close-up of her face, 768 px square, drawn from the still back to itself.
+
+1. **Draw**: `python3 $S/talk.py talk 1 POSE...` and `python3 $S/talk.py blink 50 POSE...`. `lids.py` reads seed 50, so keep it for blinks.
+2. **Cut**: `python3 $S/lips.py POSE[:SEED]...` and `python3 $S/lids.py POSE...` (six at a time with `xargs -P6` and `OMP_NUM_THREADS=1`).
+3. **Look**: `python3 $S/sheet-faces.py lips look.jpg POSE...`, and `lids`.
+4. **Put in**: `python3 $S/faces-live.py mouth POSE...`, and `eyes`. What was there goes to `orphans/`, the index before to `index/`.
+
+Refuse a mouth with a grey patch or a warped jaw, one whose four openings look alike, and a blink that never closes, breaks a brow or leaves a stray mark. Without a mouth she takes up another pose of the same feeling to speak in, so none is better than a bad one. If the index has her mouth in the wrong place, put the right spot in `MOUTH` in `talk.py`.
+
+A new pose also needs `python3 $S/motion-map.py POSE`, copied to `cels/POSE/motion.png`.
+
+## See her move
+
+Stills on a sheet do not show a jump. Before calling a batch done, play it in the real stage: a private compositor with the checkout's own `desktop/`, invented conversation and the library's art, never Jon's desktop, and film it (`june-art`, `references/preview.org`). Look through the film frame by frame where she sets off and where she lands. Then watch `journalctl --user -u june-desktop` for a minute after new art goes in: a missing file shows there. For the phone, use an emulator, one at a time, closed afterwards.
+
+Show Jon a short H.264 MP4 and a picture of the best and the worst, by full path.
+
+## Checks before you finish
+
+- `size` in `cels.json` equals the manifest's for every pose with parts.
+- Every file the index names exists.
+- The run's `status` shows no still changed since the run began.
+- The Org task says what went in, what was refused and what is still wanted.

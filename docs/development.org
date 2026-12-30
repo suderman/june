@@ -41,12 +41,12 @@ For a delegated development/review loop, use June's =development-review= skill a
 * The two skill directories
 The two directories differ in what ships. =skills/= is part of June: the Nix package copies it, =programs.june= installs it to =~/.config/june/skills=, and every install needs it, because June's task handling relies on those skills. =~/.agents/skills.json= lists each one with two paths, the checkout first and the installed copy second.
 
-=.agents/skills/= is tooling for working on this repository and does not ship. =june-art= there depends on one personal setup: a GPU host, Org art records, and a canon sheet. Pi finds it from inside the checkout. Its entry in =skills.json= has the checkout path alone, which links it for agents working elsewhere on hosts that have the checkout.
+=.agents/skills/= is tooling for working on this repository and does not ship. =june-art= and =june-animation= there depend on one personal setup: a GPU host, Org art records, and a canon sheet. Pi finds them from inside the checkout. An entry in =skills.json= has the checkout path alone, which links one for agents working elsewhere on hosts that have the checkout.
 
 Put a skill in =skills/= when a June install needs it, and in =.agents/skills/= when only work on this repository does.
 
 * Art tooling
-=nix run .#art -- run= drives ComfyUI with a budget, a ledger, and checks on each graph. =nix run .#art -- colours= applies colour fixes to a set of poses. Both are described in =.agents/skills/june-art=, along with the runbooks and the lessons from earlier runs. Finished art lives outside the repository.
+=nix run .#art -- run= drives ComfyUI with a budget, a ledger, and checks on each graph. =nix run .#art -- colours= applies colour fixes to a set of poses. Both are described in =.agents/skills/june-art=, along with the runbooks and the lessons from earlier runs. Everything that moves her, from a blink to the drawings between two poses, has its own runbook and scripts in =.agents/skills/june-animation=. Finished art lives outside the repository.
 
 * Deployment
 The flake exports =packages.<system>.default= and a Home Manager module, =homeModules.default=. Logs go to stdout and stderr as =level event key=value= lines with secrets redacted.

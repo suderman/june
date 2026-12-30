@@ -253,7 +253,7 @@ FocusScope {
   property real saidSoFar: 0
   property real heard: 0
   // The line has to be made first: worth showing once that takes longer than a breath.
-  readonly property bool loading: telling && aloud && !voice.playing && saidSoFar === 0 && up.at < 1 && t.play.on === "playing"
+  readonly property bool loading: telling && aloud && !voice.playing && saidSoFar === 0 && up.at < 1 && t.play?.on === "playing"
   property bool late: false
   onLoadingChanged: { late = false; if (loading) lateness.restart(); else lateness.stop(); }
   Timer { id: lateness; interval: 300; onTriggered: talk.late = true }
