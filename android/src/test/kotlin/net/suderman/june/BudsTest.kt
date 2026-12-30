@@ -9,6 +9,8 @@ import org.junit.rules.Timeout
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.util.concurrent.LinkedBlockingQueue
@@ -21,9 +23,11 @@ class BudsTest {
 
     private class Pipe : Channel {
         val fromBuds = PipedOutputStream()
-        val toBuds = PipedInputStream(65536)
+        private val written = LinkedBlockingQueue<Int>()
+        /** What was written to the buds, whichever thread wrote it: a piped stream fails once the last one to write has ended. */
+        val toBuds = object : InputStream() { override fun read() = written.poll(5, TimeUnit.SECONDS) ?: -1 }
         override val input = PipedInputStream(fromBuds, 65536)
-        override val output = PipedOutputStream(toBuds)
+        override val output = object : OutputStream() { override fun write(b: Int) { written += b and 0xff } }
         @Volatile var closed = false
         override fun close() { closed = true; fromBuds.close(); input.close(); output.close() }
     }
