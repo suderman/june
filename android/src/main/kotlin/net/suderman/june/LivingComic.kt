@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -1413,7 +1414,12 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
             if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble(), acting.where.ifEmpty { "study" })?.let(::JSONObject) else null
         }
-        LaunchedEffect(Unit) { if (!Pow.known) decisions.callOrNull("living.pow")?.let { Pow.learn(JSONObject(it)) } }
+        val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        LaunchedEffect(Unit) {
+            if (Pow.known) return@LaunchedEffect
+            val picture = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { app.assets.open("pow.webp").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull() }
+            if (picture != null) decisions.callOrNull("living.pow")?.let { Pow.learn(JSONObject(it), picture.asImageBitmap()) }
+        }
         LaunchedEffect(Unit) { if (!Habits.known) decisions.callOrNull("living.habits")?.let { Habits.learn(JSONObject(it)) } }
         LaunchedEffect(Unit) { if (!Rig.known) decisions.callOrNull("living.rig")?.let { Rig.learn(JSONObject(it)) } }
         // The clankers truly at work, on errands behind her; a replay has the room to itself.

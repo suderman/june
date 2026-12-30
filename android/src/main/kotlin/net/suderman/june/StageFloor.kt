@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -38,6 +39,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -233,39 +235,26 @@ internal class Sign(spec: JSONObject) {
     val parts = spec.getJSONArray("parts").let { list -> List(list.length()) { Part(list.getJSONObject(it)) } }
 }
 
-/** The cartoon burst where a poke lands (desktop/marks.mjs POW, desktop/StagePow.qml). */
+/** The pen flicks where a poke lands (desktop/marks.mjs POW, desktop/StagePow.qml), painted in assets/pow.webp: a row a way, a drawing a column. */
 internal object Pow {
-    private const val PARTS = 5
-    private var star = Path()
-    private var core = Path()
-    private var inks = emptyList<Color>()
-    private var dashes = FloatArray(0)
-    private var looks = FloatArray(0)
-    private var rate = 60f
-    val known get() = looks.isNotEmpty()
-    fun learn(spec: JSONObject) {
-        star = PathParser().parsePathString(spec.getString("star")).toPath(); core = PathParser().parsePathString(spec.getString("core")).toPath()
-        inks = spec.getJSONArray("inks").let { list -> List(list.length()) { Style.color(list.getString(it)) } }
-        dashes = spec.getJSONArray("dashes").let { list -> FloatArray(list.length()) { list.getDouble(it).toFloat() } }
-        rate = spec.getDouble("rate").toFloat()
-        looks = spec.getJSONArray("looks").let { list -> FloatArray(list.length() * PARTS) { list.getJSONArray(it / PARTS).getDouble(it % PARTS).toFloat() } }
+    private var drawings: ImageBitmap? = null
+    private var rate = 12f
+    private var frames = 0
+    private var ways = 1
+    private var side = 0
+    val known get() = drawings != null
+    fun learn(spec: JSONObject, picture: ImageBitmap) {
+        rate = spec.getDouble("rate").toFloat(); frames = spec.getInt("frames"); ways = spec.getInt("ways"); side = spec.getInt("side"); drawings = picture
     }
     /** How wide it is over a FACE that size in dp, for the Nth poke in a row (marks.mjs powSize). */
-    fun size(face: Float, n: Int) = (face * 0.6f).coerceIn(56f, 130f) * (1 + 0.12f * n.coerceAtMost(3))
-    /** Draw it with its middle at AT and SIDE wide, T seconds after it landed; false once it is over. */
-    fun DrawScope.pow(at: Offset, side: Float, n: Int, t: Float): Boolean {
-        val i = (t * rate).toInt().coerceAtLeast(0) * PARTS
-        if (i + PARTS > looks.size) return false
-        val alpha = looks[i + 2]
-        withTransform({ translate(at.x, at.y); scale(side / 100, side / 100, Offset.Zero) }) {
-            for (angle in dashes) withTransform({ rotate(angle, Offset.Zero) }) {
-                val from = Offset(looks[i + 3], 0f); val to = Offset(max(looks[i + 3], looks[i + 4]), 0f)
-                drawLine(Color(0xFF1A171E), from, to, 8.6f, StrokeCap.Round, alpha = alpha); drawLine(Color(0xFFFFFCF3), from, to, 5.4f, StrokeCap.Round, alpha = alpha)
-            }
-            withTransform({ rotate(looks[i + 1], Offset.Zero); scale(looks[i], looks[i], Offset.Zero); translate(-50f, -50f) }) {
-                drawPath(star, inks[n.coerceIn(0, inks.size - 1)], alpha); drawPath(star, Color(0xFF1A171E), alpha, Stroke(4f, join = StrokeJoin.Round)); drawPath(core, Color(0xFFFFFCF3), alpha)
-            }
-        }
+    fun size(face: Float, n: Int) = (face * 1.15f).coerceIn(110f, 250f) * (1 + 0.1f * n.coerceAtMost(3))
+    /** Draw it with its middle at AT and WIDE across, T seconds after it landed; false once it is over. */
+    fun DrawScope.pow(at: Offset, wide: Float, n: Int, t: Float): Boolean {
+        val picture = drawings ?: return false
+        val frame = (t * rate).toInt().coerceAtLeast(0)
+        if (frame >= frames) return false
+        val across = wide.roundToInt()
+        drawImage(picture, IntOffset(frame * side, n.coerceAtLeast(0) % ways * side), IntSize(side, side), IntOffset((at.x - wide / 2).roundToInt(), (at.y - wide / 2).roundToInt()), IntSize(across, across), filterQuality = FilterQuality.Medium)
         return true
     }
 }

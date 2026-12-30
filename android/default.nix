@@ -100,6 +100,7 @@
       export ANDROID_USER_HOME="$TMPDIR/android-user"
       install -Dm644 ${decisions} src/main/assets/june.js
       install -Dm644 -t src/main/assets/sounds ${../desktop/sounds}/*.wav
+      install -Dm644 ${../desktop/pow.webp} src/main/assets/pow.webp
       mkdir -p src/main/assets && cp -r ${avatar} src/main/assets/avatar && chmod -R u+w src/main/assets/avatar
       install -Dm644 "${fonts}/ShantellSans[BNCE,INFM,SPAC,wght].ttf" src/main/res/font/shantell_sans.ttf
       install -Dm644 ${fonts}/DelaGothicOne-Regular.ttf src/main/res/font/dela_gothic_one.ttf

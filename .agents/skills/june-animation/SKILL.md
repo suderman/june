@@ -94,6 +94,10 @@ Refuse a mouth with a grey patch or a warped jaw, one whose four openings look a
 
 A new pose also needs `python3 $S/motion-map.py POSE`, copied to `cels/POSE/motion.png`.
 
+## The poke
+
+The pen flicks where a poke lands are painted by `scripts/poke.py OUT.webp` (numpy, OpenCV and Pillow, a few seconds, no GPU) into `desktop/pow.webp`: three ways it lands, seven drawings each, twelve a second. Keep `POW` in `desktop/marks.mjs` in step with the sheet's size. Jon turned down a coloured star with an outline: it looked like clip art and like an explosion.
+
 ## See her move
 
 Stills on a sheet do not show a jump. Before calling a batch done, play it in the real stage: a private compositor with the checkout's own `desktop/`, invented conversation and the library's art, never Jon's desktop, and film it (`june-art`, `references/preview.org`). Look through the film frame by frame where she sets off and where she lands. Then watch `journalctl --user -u june-desktop` for a minute after new art goes in: a missing file shows there. For the phone, use an emulator, one at a time, closed afterwards.

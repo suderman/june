@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as Direct from "../desktop/direct.mjs";
 import * as Marks from "../desktop/marks.mjs";
@@ -40,13 +41,15 @@ test("June answers a mishap differently each time, and only with drawings she ha
 	assert.equal(Direct.reactionOf({}, [], 0.5), "");
 });
 
-test("a poke's burst pops up at once, flies apart and is gone when it says", () => {
-	assert.match(Marks.POW.star, /^M[-\d. LZ]+$/);
-	assert.ok(Marks.powAt(0.1).scale > Marks.powAt(0).scale && Marks.powAt(0.1).scale > 1, "with a little too much spring");
-	assert.ok(Marks.powAt(Marks.POW.s).alpha < 0.01);
-	for (let t = 0; t <= Marks.POW.s; t += 0.02) { const l = Marks.powAt(t); assert.ok(l.scale > 0 && l.far >= l.near && l.alpha >= 0 && l.alpha <= 1, `at ${t}`); }
+test("a poke's drawings play through once, each on the sheet, and then it is gone", () => {
+	const { rate, frames, ways, side } = Marks.POW, sheet = readFileSync(new URL("../desktop/pow.webp", import.meta.url));
+	assert.equal(sheet.toString("latin1", 12, 16), "VP8X", "with its transparency");
+	assert.deepEqual([sheet.readUIntLE(24, 3) + 1, sheet.readUIntLE(27, 3) + 1], [frames * side, ways * side]);
+	assert.deepEqual(Array.from({ length: frames }, (_, i) => Marks.powAt((i + 0.5) / rate)), Array.from({ length: frames }, (_, i) => i));
+	assert.equal(Marks.powAt(frames / rate), -1);
+	assert.equal(Marks.powAt(-0.1), -1);
 	assert.ok(Marks.powSize(200, 2) > Marks.powSize(200, 0), "each in a row is bigger");
-	assert.ok(Marks.powSize(20, 0) >= 56 && Marks.powSize(900, 9) <= 130 * 1.36 + 1e-9);
+	assert.ok(Marks.powSize(20, 0) >= 110 && Marks.powSize(900, 9) <= 250 * 1.3 + 1e-9);
 });
 
 test("she sleeps in a bigger cloud than she thinks in, and it is always whole", () => {

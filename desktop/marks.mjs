@@ -39,21 +39,12 @@ export function signPlace(frame, w, name) {
 }
 
 // ---- A poke, where it landed (Jon, 2026-12-29) ----
-// A jagged star, uneven as a drawn one is: POINTS of them, out to FAR and in to NEAR on a hundred by a hundred.
-function jagged(points, far, near) {
-	const out = [];
-	for (let i = 0; i < points * 2; i++) {
-		const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? near : far * (1 - 0.16 * ((i * 7) % 5) / 4);
-		out.push(`${(50 + Math.cos(a) * r).toFixed(1)} ${(50 + Math.sin(a) * r).toFixed(1)}`);
-	}
-	return "M" + out.join(" L") + " Z";
-}
-/** The burst: how long it lasts, its star and the white inside, its colour by how often she has been poked, and the angles its dashes fly at. */
-export const POW = { s: 0.6, star: jagged(9, 47, 25), core: jagged(9, 25, 14), inks: ["#ffc93a", "#ff9a3c", "#f2557a"], dashes: [12, 64, 115, 158, 211, 262, 318] };
-/** How wide it is over a FACE that size, for the Nth poke in a row. */
-export const powSize = (face, n) => Math.max(56, Math.min(130, face * 0.6)) * (1 + 0.12 * Math.min(n, 3));
-/** Its look T seconds after it landed: the star's scale, turn in degrees and strength, and each dash's near and far end from the middle, in hundredths of its width. */
-export function powAt(t) {
-	const k = Math.max(0, Math.min(1, t / POW.s)), pop = Math.min(1, t / 0.1), gone = Math.max(0, (k - 0.55) / 0.45), fly = 1 - (1 - k) * (1 - k) * (1 - k);
-	return { scale: (0.3 + 0.9 * pop - 0.2 * Math.max(0, Math.min(1, (t - 0.1) / 0.1))) * (1 - 0.35 * gone), turn: -14 + 20 * fly, alpha: 1 - gone * gone, near: 34 + 54 * fly, far: 48 + 54 * fly - 12 * k };
-}
+/**
+ * Pen flicks off the fingertip, painted and not drawn from shapes: desktop/pow.webp, a row for each way it lands and a drawing a column, SIDE pixels
+ * square with the finger in the middle, RATE a second (scripts/poke.py in the june-animation skill paints it).
+ */
+export const POW = { rate: 12, frames: 7, ways: 3, side: 384 };
+/** How wide a drawing is over a FACE that size, for the Nth poke in a row. */
+export const powSize = (face, n) => Math.max(110, Math.min(250, face * 1.15)) * (1 + 0.1 * Math.min(n, 3));
+/** Which drawing shows T seconds after it landed; -1 before and once it is over. */
+export const powAt = (t) => (t >= 0 && t < POW.frames / POW.rate ? Math.floor(t * POW.rate) : -1);

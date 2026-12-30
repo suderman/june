@@ -343,8 +343,8 @@ export function living(art) {
 		kit,
 		/** What a clanker in STATE does next, WAIT seconds from now: NAME, or `poked:N`, the Nth in a row, or as it likes. */
 		perform(state, name, talking, done, roll, wait) { return acts.perform(state, name.startsWith("poked:") ? acts.pokedAct(Number(name.slice(6))) : name || acts.nextAct(state, talking, done, roll), wait); },
-		/** The burst where a poke lands (marks.mjs POW), its look sampled sixty times a second, which Pow (StageFloor.kt) plays by itself. */
-		pow() { return Object.assign({ rate: 60, looks: Array.from({ length: Math.ceil(marks.POW.s * 60) + 1 }, (_, i) => { const l = marks.powAt(i / 60); return [l.scale, l.turn, l.alpha, l.near, l.far]; }) }, marks.POW); },
+		/** How the drawings of a poke are laid out and played (marks.mjs POW), which Pow (StageFloor.kt) plays by itself. */
+		pow() { return marks.POW; },
 		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
 		onFloor(agents, current) { return floor.onFloor(agents, current); },
 		/** The next errand on the floor behind her, for CREW as onFloor has it: its tracks, the drawings and shapes it takes, and the wait after it. */
