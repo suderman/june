@@ -363,7 +363,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val onDays = juneLens == "days" || link.past != null || reading
     // Answering marked messages (Flags.kt) keeps the compose bar with what is being read, in the search's place.
     val answering = reading && Flags.answering
-    val searches = onDays && !answering
+    // Workshop Radio's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
+    val onAir = StyleChoice.living && !StyleChoice.console && Workshop.airs && link.past == null
+    val dated = onDays && !onAir
+    val searches = dated && !answering
     LaunchedEffect(reading) { Flags.answering = false }
     // The row of what is being answered opens and closes, rather than being there at once.
     val chips = remember { androidx.compose.animation.core.MutableTransitionState(Flags.list.isNotEmpty()) }
@@ -406,7 +409,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     fun juneToChat() { juneQuery = ""; juneFilter = ""; juneLens = ""; link.backToToday(); living.live() }
     // Days, chosen again: the search put away and back to today, or already there in the living comic, the month.
     fun juneToDays() {
-        val month = reading && link.past == null && !juneFocused
+        val month = reading && !onAir && link.past == null && !juneFocused
         if (onDays) { juneQuery = ""; juneFilter = ""; link.backToToday() }
         juneLens = "days"
         if (month) juneAsk++
@@ -712,7 +715,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             val you = presence?.optBoolean("you") == true
                             val shownDay = link.past?.date ?: dayAt.ifEmpty { link.today }
                             val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
-                            ListeningOr(palette) { mod -> if (onDays) Text(
+                            ListeningOr(palette) { mod -> if (dated) Text(
                                 (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
                                 style = palette.type.meta.copy(color = palette.accent), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = mod,
                             ) else Text(
@@ -739,7 +742,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                     // Scrolling the living comic turns the lens alone here: there is no rail for the week to replace, and June would lose the room.
-                    if ((juneLens == "days" || link.past != null) && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
+                    if (dated && (juneLens == "days" || link.past != null) && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
                         JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter, dayAt) { date ->
                             if (juneSearching) juneFilter = if (juneFilter == date) "" else date
                             else juneDay(date)
@@ -758,7 +761,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         // In days, the day on show and how much was said on it.
                         val shownDay = link.past?.date ?: dayAt.ifEmpty { link.today }
                         val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
-                        ListeningOr(palette, drop = 4.dp) { mod -> if (onDays) Text(
+                        ListeningOr(palette, drop = 4.dp) { mod -> if (dated) Text(
                             (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
                             style = palette.type.meta.copy(color = palette.accent), maxLines = 1, modifier = mod,
                         ) else Text(
@@ -785,7 +788,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                 }
-                LensPages(JuneLenses, if (onDays) "days" else "chat", juneSwipe, Modifier.fillMaxWidth()) { shown, layer ->
+                LensPages(JuneLenses, if (dated) "days" else "chat", juneSwipe, Modifier.fillMaxWidth()) { shown, layer ->
                     Box(layer.fillMaxWidth()) {
                         // The month takes the strip's room while it shows, so it fits above the keyboard.
                         if (shown == "days" && (juneSearching || !juneFocused)) Box(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
@@ -865,7 +868,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         } else if (ready != null && avatar != null) {
                             if (StyleChoice.living) Box(Modifier.weight(1f).fillMaxWidth()) {
                                 // The finds lie over the scroll, which keeps its place under them.
-                                val covered = juneSearching && (onDays || reading) || onDays && juneFocused
+                                val covered = !onAir && (juneSearching && (onDays || reading) || onDays && juneFocused)
                                 LivingComic(link, ready, avatar, palette, living, hMargin, covered, Modifier.fillMaxSize())
                                 if (covered) {
                                     // As wide as the scroll itself, which reaches past this place on both sides.
@@ -996,7 +999,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             if (summoned != answered) {
                 answered = summoned
                 // From the days lens, back to the chat first: the field to type in is its compose bar.
-                if (onDays || reading) { juneToChat(); kotlinx.coroutines.delay(100) }
+                if (!onAir && (onDays || reading)) { juneToChat(); kotlinx.coroutines.delay(100) }
                 runCatching { words.requestFocus() }
                 keyboard?.show()
             }
@@ -1045,11 +1048,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             ComposeBar(
                 // Cleared with the draft, not a frame after it: the page may turn from the bar in between.
                 value = if (field.text == Outbox.draft) field else androidx.compose.ui.text.input.TextFieldValue(Outbox.draft, androidx.compose.ui.text.TextRange(Outbox.draft.length)),
-                onValueChange = { if (!Outbox.echo(it.text)) {
-                    // Words begun to her are the user turning to her: the radio waits (Workshop.kt).
-                    if (Outbox.draft.isBlank() && it.text.isNotBlank()) Workshop.give()
-                    field = it; Outbox.draft = it.text
-                } },
+                onValueChange = { if (!Outbox.echo(it.text)) { field = it; Outbox.draft = it.text } },
                 placeholder = if (showing != null) "about this screen..." else if (Flags.list.size > 1) "answer all ${Flags.list.size}..." else if (Flags.list.isNotEmpty()) "answer ${Flags.list[0].name.replace("Me", "it")}..." else "to june...",
                 palette = palette,
                 canSend = canSend,
@@ -1099,7 +1098,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val juneField = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(juneAsk) { if (juneAsk > 0) { kotlinx.coroutines.delay(300); runCatching { juneField.requestFocus() }; keyboard?.show() } }
         val juneBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
-            if (!searches && !(reading && !answering && dictation.stage == Dictating.Stage.Idle)) chatComposeBar(mod, framed)
+            if (onAir || !searches && !(reading && !answering && dictation.stage == Dictating.Stage.Idle)) chatComposeBar(mod, framed)
             else {
                 val frame = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(23.dp)
                 DeskField(

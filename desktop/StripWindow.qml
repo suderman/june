@@ -39,7 +39,9 @@ FloatingWindow {
   // The bottom bar searches rather than talks: in June's days, and in the living comic wherever it is not live.
   // Answering marked messages keeps the compose bar with what is being read (shell.qml flags).
   readonly property bool answering: shell.livingShown && living.reading && shell.answering && shell.flags.length > 0
-  readonly property bool searchBar: !answering && (masthead.onDays || (shell.livingShown && living.reading))
+  readonly property bool searchBar: !answering && !onAir && (masthead.onDays || (shell.livingShown && living.reading))
+  // Workshop Radio's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
+  readonly property bool onAir: shell.livingShown && living.air !== null
   onAnsweringChanged: if (answering && visible && !normalMode) Qt.callLater(() => composer.focusInput())
   // True only while this window is both shown and the compositor's active window (Window.active can stay true while hidden).
   readonly property bool focused: visible && column.Window.active
@@ -124,7 +126,7 @@ FloatingWindow {
   }
   function enterInsert() {
     // Typing is talking to her: from the days lens, back to chat (Jon, 2026-12-11).
-    if (masthead.onDays && !win.answering) masthead.toChat();
+    if (masthead.onDays && !win.answering && !win.onAir) masthead.toChat();
     if (win.searchBar) living.landOnNewest();
     if (!win.layout.columns && win.tab !== "chat") win.shell.windowTab = "chat";
     normalMode = false;
@@ -327,6 +329,8 @@ FloatingWindow {
     if (res.action === "helpScroll") { keyOverlay.scrollHelp(res.delta); return; }
     // On the desk, / goes to its find field too.
     if (res.action === "search" && (win.activeColumn === "projects" || win.activeColumn === "agents")) { win.focusFind(win.activeColumn); return; }
+    // Searching her chat from the radio's list goes to the chat; the radio goes on.
+    if ((res.action === "search" || res.action === "calendar") && win.onAir) win.shell.radio.chat();
     // What was said, in the living comic, is searched where it stands; the month is in her days.
     if (res.action === "search" && win.shell.livingShown && !masthead.chosen) { living.readBack(); Qt.callLater(win.carryToFind); return; }
     if (res.action === "search" || res.action === "calendar") { masthead.openBrowse(); return; }
@@ -546,7 +550,7 @@ FloatingWindow {
       browser: win.shell
       reading: win.shell.livingShown && living.reading
       at: living.at
-      radio: living.visible && living.air !== null
+      radio: win.onAir
       showDays: win.layout.columns || win.tab === "chat"
       finding: juneFind.browsing && win.searchBar
       onFindWanted: win.openJuneFind()
@@ -556,7 +560,7 @@ FloatingWindow {
     // Her rail, over the chat: promised, watching, next look; it opens her page.
     JuneRail {
       id: juneRail
-      visible: win.shell.linked && (win.layout.columns || win.tab === "chat") && !masthead.onDays
+      visible: win.shell.linked && (win.layout.columns || win.tab === "chat") && !masthead.dated
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right
@@ -571,7 +575,7 @@ FloatingWindow {
     // Her days lens's rail in its place: a week, the day on show marked.
     JuneDays {
       id: juneDays
-      visible: masthead.onDays && (win.layout.columns || win.tab === "chat")
+      visible: masthead.dated && (win.layout.columns || win.tab === "chat")
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right

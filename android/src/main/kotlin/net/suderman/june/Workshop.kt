@@ -126,11 +126,13 @@ internal object Workshop : Lines {
         step("tune")
     }
     /** The radio is one programme and plays on one device: picked here, it moves here from wherever it was. */
-    fun watch(context: Context) { if (now.mine) watching = true else start(context, true) }
+    fun watch(context: Context) { if (now.mine || starting) watching = true else start(context, true) }
     /** It has the stage here. */
     val airs get() = watching && now.on && (now.mine || now.wanted)
-    /** From June, live, to the radio, and back, which ends it. */
-    fun swap(context: Context) { if (airs || starting) off() else watch(context) }
+    /** June, live, in its place: it goes on, with its keys in the small bar over the compose bar. */
+    fun chat() { watching = false }
+    /** From June, live, to the radio, and back. */
+    fun swap(context: Context) { if (airs || starting && watching) chat() else watch(context) }
     fun press() { if (now.mine) step("press") }
     fun play() { if (now.mine && now.paused) step("press") }
     fun pause() { if (now.mine && !now.paused) step("press") }
@@ -152,7 +154,7 @@ internal object Workshop : Lines {
     /** The first story of today again. */
     fun first() = step("first", java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
     fun off() { watching = false; step("off") }
-    /** The user speaks or writes to June: it waits until it is asked for again, and her chat is up. */
+    /** The user speaks to June or sends her a message: it waits until it is asked for again, and her chat is up. Writing one does not stop it (Jon, 2026-12-30). */
     fun give() {
         watching = false
         if (now.wanted || starting) step("give")

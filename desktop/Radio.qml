@@ -97,7 +97,7 @@ Item {
   function pass() { carry(Rules.pass(s, Date.now())); }
   function replay(id) { carry(Rules.replay(s, id, Date.now())); }
   function off() { watching = false; if (taking) { taking = false; return; } carry(Rules.off(s, Date.now())); }
-  /** The user speaks or writes to June: it waits for them to ask for it again, and her chat is up. */
+  /** The user speaks to June or sends her a message: it waits for them to ask for it again, and her chat is up. Writing one does not stop it (Jon, 2026-12-30). */
   function give() { taking = false; if (s.wanted) carry(Rules.give(s, Date.now())); chat(); }
   function voiceless() { shell.say(speech.status.ready === false ? "no sound output here for the radio" : "this computer has no voice of its own for the radio"); }
   Timer { id: takeBy; interval: 8000; onTriggered: if (radio.taking) { radio.taking = false; radio.watching = false; radio.voiceless(); } }
@@ -135,9 +135,6 @@ Item {
     }
   }
   Connections { target: radio.shell; function onSubmitted() { radio.give(); } }
-  // Words begun to June are the user turning to her, before they are sent.
-  readonly property bool writes: shell.draft.trim() !== ""
-  onWritesChanged: if (writes) give()
   // A voice being tried in the settings has the helper to itself.
   readonly property bool tries: shell.juneVoice.busy === "trying" || shell.juneVoice.playing
   onTriesChanged: hold("sample", tries)

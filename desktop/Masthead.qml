@@ -41,6 +41,8 @@ Item {
   property string at: ""
   readonly property bool chosen: daysLens || (browser?.past ?? null) !== null
   readonly property bool onDays: daysShown && (chosen || reading)
+  // The list has days to pick from; the radio's has none.
+  readonly property bool dated: onDays && !radio
   // From the list back to June live.
   signal liveWanted()
   onDaysLensChanged: if (!daysLens && reading) liveWanted()
@@ -66,6 +68,7 @@ Item {
   function pickLens(id) {
     if (id === "chat") toChat();
     // Again: the search put away and back to today, or already there in the living comic, the month.
+    else if (reading && radio) return;
     else if (reading && (browser?.past ?? null) === null && !finding) openBrowse();
     else if (onDays) { findDone(); browser.backToToday(); daysLens = true; }
     else daysLens = true;
@@ -123,7 +126,7 @@ Item {
     spacing: 6
     Text {
       id: dot
-      visible: masthead.linked && masthead.working && !masthead.onDays
+      visible: masthead.linked && masthead.working && !masthead.dated
       text: "●"
       font.pixelSize: Theme.type.meta.size
       color: Theme.tone("AUTO")
@@ -146,9 +149,9 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       width: Math.min(implicitWidth, Math.max(0, line.width - (dot.visible ? dot.width + line.spacing : 0)))
       elide: Text.ElideRight
-      text: masthead.onDays && masthead.radio ? "Workshop Radio" : masthead.onDays ? (masthead.current !== masthead.browser.today ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
+      text: masthead.dated ? (masthead.current !== masthead.browser.today ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
-      color: masthead.onDays ? Theme.accent : masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
+      color: masthead.dated ? Theme.accent : masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
       MouseArea {
         anchors.fill: parent
         anchors.margins: -4

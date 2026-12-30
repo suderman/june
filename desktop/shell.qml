@@ -1094,8 +1094,8 @@ ShellRoot {
   function showRadio() { toWindow(); toStage(); }
   /** Whatever page her window is on, today's living comic. */
   function toStage() { windowTerminalOpen = false; windowEditorOpen = false; pageOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
-  /** The two channels swapped, as a long press on the living comic's corner does; from another page her window goes to the radio. The keys stay where they are. */
-  function swapRadio() { if (airing && stageInWindow) workshop.off(); else { toStage(); workshop.watch(); } }
+  /** The two channels swapped, as a long press on the living comic's corner does; from another page her window goes to the radio, and under her chat the radio goes on. The keys stay where they are. */
+  function swapRadio() { if (airing && stageInWindow) workshop.chat(); else { toStage(); workshop.watch(); } }
   /** A picture, file or piece of code from her small window wants more room than she has there. */
   function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
   // Another window was clicked: she lets go of the keyboard first, since going at once would hand it to the window used before.
