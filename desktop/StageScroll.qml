@@ -466,7 +466,7 @@ FocusScope {
   /** One of the effects. But for a message going, each is of something seen, so none is heard while her face is covered. Her voice has the floor to itself, but for a slide, which is part of what she says and stays under it. */
   function effect(name, answer) {
     const speaking = voice.beat !== "" && voice.seconds() > 0;
-    if (!Sounds.may(sounds, answer) || !insight || hushed || (speaking && name !== "slide")) return;
+    if (!Sounds.may(sounds, answer, name) || !insight || hushed || (speaking && name !== "slide")) return;
     if (name !== "send" && (!june.visible || under(june, june.view.faceX, june.view.faceY))) return;
     if (!clicks.item?.effect(name, speaking ? 0.5 : 1)) return;
     effected = name;

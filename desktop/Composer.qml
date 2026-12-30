@@ -11,6 +11,7 @@ import QtQuick.Shapes
 import Qt.labs.folderlistmodel
 import "keys.mjs" as KeyNav
 import "flags.mjs" as Flags
+import "sounds.mjs" as Sounds
 
 Rectangle {
   id: composer
@@ -18,6 +19,9 @@ Rectangle {
   property var voice: null
   // Workshop Radio (Radio.qml), where this bar can turn it on.
   property var radio: null
+  // How much sounds in the living comic (shell.qml livingSounds), for the speaker's menu: null where she is not shown so.
+  property var sounds: null
+  signal soundsPicked(string level)
   property var send: (text, followUp) => true
   property var stop: () => {}
   property alias text: input.text
@@ -431,6 +435,19 @@ Rectangle {
       ButtonGroup { buttons: [kitVoice, localVoice] }
       MenuItem { id: kitVoice; visible: composer.voice?.status.local === true; height: visible ? implicitHeight : 0; text: "Voice · kit"; checkable: true; checked: composer.voice?.status.engine !== "pocket"; onTriggered: composer.voice.act("kit", undefined, speechMenu.version) }
       MenuItem { id: localVoice; visible: kitVoice.visible; height: visible ? implicitHeight : 0; text: "Voice · this computer"; checkable: true; checked: composer.voice?.status.engine === "pocket"; onTriggered: composer.voice.act("pocket", undefined, speechMenu.version) }
+      MenuSeparator { visible: composer.sounds !== null; height: visible ? implicitHeight : 0 }
+      ButtonGroup { id: soundGroup }
+      component SoundItem: MenuItem {
+        required property string level
+        ButtonGroup.group: soundGroup
+        visible: composer.sounds !== null; height: visible ? implicitHeight : 0
+        text: "Sounds · " + Sounds.NAMES[level]; checkable: true; checked: composer.sounds === level
+        onTriggered: composer.soundsPicked(level)
+      }
+      SoundItem { level: "off" }
+      SoundItem { level: "clicks" }
+      SoundItem { level: "answers" }
+      SoundItem { level: "everything" }
       MenuSeparator { visible: radioItem.visible; height: visible ? implicitHeight : 0 }
       MenuItem { id: radioItem; visible: composer.radio?.able === true; height: visible ? implicitHeight : 0; text: composer.radio?.mine ? "Turn Workshop Radio off" : composer.radio?.on ? "Workshop Radio · listen here" : "Workshop Radio"; onTriggered: if (composer.radio.mine) composer.radio.off(); else composer.radio.start(false) }
       Connections {

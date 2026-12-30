@@ -807,6 +807,8 @@ FloatingWindow {
     Composer {
       voice: win.shell.voice
       radio: win.shell.radio
+      sounds: win.shell.livingShown ? win.shell.livingSounds : null
+      onSoundsPicked: level => win.shell.setLivingSounds(level)
       id: composer
       visible: (win.layout.columns || win.tab === "chat") && !win.searchBar
       normalMode: win.normalMode

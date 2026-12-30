@@ -2540,7 +2540,7 @@ test("Qt recalls earlier replies with Up in an empty reply box and Down back to 
 	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -2612,7 +2612,7 @@ test("Qt offers a suggestion over an empty reply box: its arrow or Ctrl+Enter se
 	const dir = await mkdtemp(join(tmpdir(), "june-suggest-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);

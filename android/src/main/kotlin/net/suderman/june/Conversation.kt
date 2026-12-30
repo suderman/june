@@ -101,8 +101,8 @@ object StyleChoice {
     /** The living comic in the strip's place, a trial: off unless turned on in Settings. */
     var living by mutableStateOf(false)
         private set
-    /** How much sounds in it (desktop/sounds.mjs LEVELS): nothing, what comes of something the user does, or June's idling and the clankers too. */
-    val Sounds = listOf("off", "answers", "everything")
+    /** How much sounds in it (desktop/sounds.mjs LEVELS): nothing, only the user's own presses, what comes of something the user does, or June's idling and the clankers too. */
+    val Sounds = listOf("off", "clicks", "answers", "everything")
     var sounds by mutableStateOf("answers")
         private set
     private var loaded = false

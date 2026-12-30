@@ -9,8 +9,13 @@ import * as Sounds from "../desktop/sounds.mjs";
 test("the setting starts on answers, and only everything lets June and the clankers sound by themselves", () => {
 	assert.equal(Sounds.levelOf(undefined), "answers");
 	assert.equal(Sounds.levelOf("loud"), "answers");
-	assert.deepEqual(Sounds.LEVELS.map((level) => [Sounds.may(level, true), Sounds.may(level, false)]), [[false, false], [true, false], [true, true]]);
-	assert.deepEqual(["off", "answers", "everything"].map(Sounds.nextLevel), ["answers", "everything", "off"]);
+	assert.deepEqual(Sounds.LEVELS.map((level) => [Sounds.may(level, true, "giggle"), Sounds.may(level, false, "keys")]), [[false, false], [false, false], [true, false], [true, true]]);
+	assert.deepEqual(Sounds.LEVELS.map(Sounds.nextLevel), ["clicks", "answers", "everything", "off"]);
+	assert.deepEqual(Object.keys(Sounds.NAMES), Sounds.LEVELS);
+});
+
+test("on clicks only the user's own presses sound", () => {
+	assert.deepEqual(Sounds.EFFECTS.concat(Sounds.VOICE).filter((name) => Sounds.may("clicks", true, name)).sort(), ["poke", "send"]);
 });
 
 test("every sound has its file, and falls within the step or errand it belongs to", () => {

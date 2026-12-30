@@ -59,7 +59,7 @@ Flow {
     on: device.shell?.livingComic ?? false
     onClicked: device.shell.setLivingComic(!device.shell.livingComic)
   }
-  // Pressed through: off, what comes of something you do, and June's idling and the clankers too.
+  // Pressed through (sounds.mjs LEVELS); the speaker's menu in the compose bar has them all too.
   Pill {
     visible: device.shell?.livingShown ?? false
     text: "sounds: " + (device.shell?.livingSounds ?? "off")

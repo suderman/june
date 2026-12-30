@@ -695,7 +695,8 @@ private val SpeechOffIcon by lazy {
 private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
     val voice = link.speech
     val version = voice.outputVersion
-    val opens = voice.canSave || voice.localReady || voice.masked || Workshop.able
+    val comic = StyleChoice.living && !StyleChoice.console
+    val opens = voice.canSave || voice.localReady || voice.masked || Workshop.able || comic
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     // Android names Bluetooth headphones only to an app allowed "Nearby devices". Not asked for in the assistant sheet, which
@@ -756,6 +757,14 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
                 for ((label, here) in listOf("Voice · kit" to false, "Voice · this phone" to true)) androidx.compose.material3.DropdownMenuItem(
                     leadingIcon = room, text = { androidx.compose.material3.Text(label + if (here == voice.local) " ✓" else "") },
                     onClick = { open = false; voice.speakHere(here, version) },
+                )
+            }
+            // The living comic's (desktop/sounds.mjs NAMES).
+            if (comic) {
+                androidx.compose.material3.HorizontalDivider()
+                for ((level, label) in listOf("off" to "off", "clicks" to "only my clicks", "answers" to "her reactions too", "everything" to "everything")) androidx.compose.material3.DropdownMenuItem(
+                    leadingIcon = room, text = { androidx.compose.material3.Text("Sounds · $label" + if (level == StyleChoice.sounds) " ✓" else "") },
+                    onClick = { open = false; StyleChoice.sound(context, level) },
                 )
             }
         }

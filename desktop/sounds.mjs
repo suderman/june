@@ -2,15 +2,19 @@
 // beside this one in sounds/, made with Stable Audio on Mirli and each chosen by Jon's ear (2026-12-29). Playing them is
 // StageClicks.qml's and Tape.kt's. A sound is only ever an extra: nothing waits for one.
 
-/** How much sounds, by the setting: nothing; what comes of something the user does; or June's idling and the clankers too. */
-export const LEVELS = ["off", "answers", "everything"];
+/** How much sounds, by the setting: nothing; only the user's own presses (Jon, 2026-12-29); what comes of something the user does; or June's idling and the clankers too. */
+export const LEVELS = ["off", "clicks", "answers", "everything"];
+/** The levels as the speaker's menu names them; the phone's are in ComposeBar.kt. */
+export const NAMES = { off: "off", clicks: "only my clicks", answers: "her reactions too", everything: "everything" };
 export const LEVEL = "answers";
 export const levelOf = (value) => (LEVELS.indexOf(value) >= 0 ? value : LEVEL);
 /** The setting after this one. */
 export const nextLevel = (level) => LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.length];
 
-/** Whether a sound may play at LEVEL: ANSWER says it comes of something the user did. */
-export const may = (level, answer) => level === "everything" || (level === "answers" && answer === true);
+// The sounds of a press itself. The media keys' and the tape's are no effects, and play at every level but off.
+const PRESSES = ["poke", "send"];
+/** Whether sound NAME may play at LEVEL: ANSWER says it comes of something the user did. The phone has its own copy (Tape.kt). */
+export const may = (level, answer, name) => level === "everything" || (level === "answers" && answer === true) || (level === "clicks" && PRESSES.indexOf(name) >= 0);
 
 /** Every effect there is a file for. */
 export const EFFECTS = ["beep", "blanket", "blip", "bolts", "bulb", "clap", "clink", "clonk", "crunch", "ding", "dizzy", "doze", "duck", "duster", "files", "game", "gum", "hammer", "headset", "horn", "hover", "kettle", "keys", "mug", "neat", "needles", "over", "page", "palm", "papers", "pen", "pencil", "plane", "poke", "puzzled", "rotor", "send", "shades", "sip", "sleeve", "slide", "sneeze", "sparkle", "startle", "steps", "tumble", "twirl", "whrr", "wrench", "zap"];

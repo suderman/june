@@ -173,7 +173,7 @@ internal class Clicks(private val context: android.content.Context) {
     /** One of the effects, none of them but a message going heard while she is covered; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. Whether it is heard. */
     fun effect(name: String, answer: Boolean, volume: Float = 1f): Boolean {
         if (name != "send" && under()) return false
-        if (StyleChoice.sounds != "everything" && !(StyleChoice.sounds == "answers" && answer)) return false
+        if (when (StyleChoice.sounds) { "everything" -> false; "answers" -> !answer; "clicks" -> name != "poke" && name != "send"; else -> true }) return false
         if (manager.mode != android.media.AudioManager.MODE_NORMAL || Dictation.recording) return false
         if (notices.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return false
         if (!answer && manager.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return false
