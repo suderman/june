@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Reply, Request } from "./protocol.ts";
-import { boxesOf, type Card, type CardKind, cap, deeper, Desk, doing, further, type Job, jobOf, onAir } from "./radio-desk.ts";
+import { boxesOf, type Card, type CardKind, cap, deeper, Desk, doing, further, type Job, jobOf, onAir, urgency } from "./radio-desk.ts";
 import { type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
 import type { Waiting } from "./recall.ts";
@@ -168,23 +168,27 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		return out;
 	}
 	/** Who was waiting when that was last asked, and since when the programme is on. */
-	let waits: { at: number; since: number; list: readonly Waiting[]; asking?: true } = { at: 0, since: 0, list: [] };
+	let waits: { at: number; got: number; since: number; list: readonly Waiting[]; asking?: true } = { at: 0, got: 0, since: 0, list: [] };
 	/** Asks again now and then, and holds nothing up. */
 	function mail() {
 		if (!sources.waiting || waits.asking || now() - waits.at < WAITS_MS) return;
 		waits.asking = true;
-		sources.waiting().then((list) => { waits.list = list; }, (error) => log.warn("radio_waiting_failed", { error: (error as Error).message.slice(0, 200) }))
+		sources.waiting().then((list) => { Object.assign(waits, { list, got: now() }); }, (error) => log.warn("radio_waiting_failed", { error: error instanceof SyntaxError ? "not JSON" : (error as Error).message.slice(0, 200) }))
 			.finally(() => { delete waits.asking; waits.at = now(); if (on && !paused) void stir(); });
 	}
 	type Around = { agenda: Agenda; agents: Agents; jobs: Job[] };
-	const lives = (around: Around): Lives => ({ ...around, waiting: waits.list, since: waits.since, now: now() });
+	const lives = (around: Around): Lives => ({ ...around, // By then they may have had their answer.
+		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now() });
 	let scans: Promise<unknown> = Promise.resolve();
 	/** One at a time, or an older look could undo a newer. */
 	const scan = () => (scans = scans.then(look, look)) as Promise<Around>;
 	async function look(): Promise<Around> {
 		const agenda = await sources.agenda(), seen = await jobs(agenda);
 		const around = { agenda, agents: await sources.agents(), jobs: seen }, life = lives(around);
-		desk.scan(seen, now(), lifeOf(life), nextUp(life));
+		let own: Card[] = [], next: string | undefined;
+		// The work goes on without them.
+		try { own = lifeOf(life); next = nextUp(life); } catch (error) { log.warn("radio_life_failed", { error: (error as Error).name }); }
+		desk.scan(seen, now(), own, next);
 		mail();
 		return around;
 	}
@@ -202,6 +206,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	const waiting = () => new Set(queue.map((i) => i.radio.story).filter((s) => s !== saying()));
 	/** Where a story can go in without breaking one: after the rest of any already begun, and after any question. */
 	const boundary = () => queue.findLastIndex((q) => q.radio.kind === "question" || q.radio.kind === "more" || history.some((h) => h.radio.story === q.radio.story)) + 1;
+	/** The same for news that presses as much as WEIGHT: not before what presses more, or as much and came first. */
+	const place = (weight: number) => Math.max(boundary(), queue.findLastIndex((q) => { const held = cards.get(q.radio.story); return held !== undefined && urgency(held) > 0 && urgency(held) >= weight; }) + 1);
 	/** Where what is being dug up goes: after June's word that it is coming, and any question. */
 	const dugAt = () => queue.findLastIndex((q) => q.radio.kind === "question" || q.radio.story === digging!.story) + 1;
 	/** What may be said next: until that is there, nothing past it. */
@@ -339,8 +345,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 				if (mine.signal.aborted) continue;
 				if (written.lines.length === 0) { desk.tell(card, now()); asked = true; continue; }
 				signed = false;
-				const lines = storyOf(written.card, written.lines);
-				if (news) queue.splice(boundary(), 0, ...lines);
+				const where = place(urgency(card)), lines = storyOf(written.card, written.lines);
+				if (news) queue.splice(where, 0, ...lines);
 				else queue.push(...lines);
 				tell();
 				asked = true;
@@ -410,7 +416,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		on = true;
 		if (!again) {
 			desk = new Desk(desk.told, back);
-			waits = { at: 0, since: now(), list: [] };
+			waits = { at: 0, got: 0, since: now(), list: [] };
 			signed = false;
 			unwatch = sources.watch(() => void stir());
 			// Visits come round again with time, and a host's load has no change to tell of.

@@ -44,6 +44,8 @@ const URGENCY: Partial<Record<CardKind, number>> = { question: 3, finish: 2, sta
 export const urgency = (card: Card) => card.weight ?? URGENCY[card.kind] ?? 0;
 
 const WORDS = "no one two three four five six seven eight nine ten eleven twelve".split(" ");
+/** TEXT as a pattern for just that, in a Unicode one too. */
+export const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 export const cap = (text: string) => text.slice(0, 1).toUpperCase() + text.slice(1);
 export const low = (text: string) => text.slice(0, 1).toLowerCase() + text.slice(1);
 export function count(n: number, thing = "", many = `${thing}s`): string {
@@ -234,6 +236,8 @@ export const further = (key: string, around: Around): string[] => key === "openi
 	? around.jobs.filter((j) => j.state === "WORK").slice(0, 5).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}${j.boxes.length > 0 ? `, with ${count(ticked(j))} of ${count(j.boxes.length)} steps done` : ""}.`)
 	: (LOOKS[key]?.more?.(around) ?? []);
 
+/** The conversation a message's story is of. */
+const threadOf = (key: string) => (key.startsWith("life:msg:") ? key.split(":").slice(0, 3).join(":") : undefined);
 /** What is on the boards, what is news, and what has been told already: TOLD, by card, when. */
 export class Desk {
 	jobs?: Map<string, Job>;
@@ -278,7 +282,12 @@ export class Desk {
 		return news;
 	}
 	#fresh(key: string, now: number, ms: number) { return now - (this.told.get(key) ?? 0) > ms; }
-	#due(card: Card, now: number) { return card.every === undefined ? !this.told.has(card.key) : this.#fresh(card.key, now, card.every); }
+	#due(card: Card, now: number) {
+		const thread = threadOf(card.key);
+		// One who writes line after line is not told of at each.
+		if (thread && !this.#fresh(thread, now, card.key.endsWith(":late") ? DAY / 2 : 60 * MINUTE)) return false;
+		return card.every === undefined ? !this.told.has(card.key) : this.#fresh(card.key, now, card.every);
+	}
 	/** What to talk about while nothing is happening, best first: a visit, two stories, one of the listener's own life, a look around, and again. */
 	deck(now: number): Card[] {
 		const jobs = [...(this.jobs?.values() ?? [])], seen = new Set<string>();
@@ -296,6 +305,8 @@ export class Desk {
 	}
 	tell(told: Card, now: number): void {
 		this.told.set(told.key, now);
+		const thread = threadOf(told.key);
+		if (thread) this.told.set(thread, now);
 		// It has just named them.
 		if (told.kind === "opening") for (const job of [...(this.jobs?.values() ?? [])].filter((j) => j.state === "WORK").slice(0, 2)) this.told.set(`visit:${job.key}`, now - 5 * MINUTE);
 		if (told.kind === "start" || told.kind === "tick") this.told.set(`visit:${told.task}`, now);
@@ -305,7 +316,7 @@ export class Desk {
 	}
 	/** The listener asked about TASK and has just had it at length. */
 	dwelt(task: string, now: number): void { this.told.set(`visit:${task}`, now); }
-	untell(key: string): void { this.told.delete(key); }
+	untell(key: string): void { this.told.delete(key); this.told.delete(threadOf(key) ?? key); }
 	/** CARD was let go before it was heard. A question is news again until it is answered; the rest comes round by itself. */
 	again(card: Card): void { if (card.kind === "question" && card.task !== undefined && this.jobs?.get(card.task)?.state === "ASK") this.news.set(card.task, card); }
 	/** How long to rest after a story, in ms: brisk after news, a breath longer as a lull goes on. More than this sounds like dead air (Jon, 2026-12-29). */

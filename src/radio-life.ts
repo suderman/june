@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import type { Agenda, AgendaEntry, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
-import { ago, type Card, cap, clock, count, type Job, low } from "./radio-desk.ts";
+import { ago, type Card, cap, clock, count, type Job, literal, low } from "./radio-desk.ts";
 import type { Waiting } from "./recall.ts";
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
@@ -25,9 +25,11 @@ function on(date: string, { agenda }: Lives): Entry[] {
 	const out = new Map<string, Entry>();
 	for (const e of agenda.days.find((d) => d.date === date)?.entries ?? []) {
 		const task = agenda.tasks[e.task];
-		if (!task || !mine(task) || e.type.startsWith("past-") || !(task.state === undefined || chore(task))) continue;
+		if (!task || !mine(task) || e.type.startsWith("past-") || e.type.startsWith("upcoming-") || !(task.state === undefined || chore(task))) continue;
 		const key = `${task.title}|${e.at ?? ""}`;
-		if (!out.has(key)) out.set(key, { task, date, due: e.type === "deadline", ...(e.at !== undefined ? { at: e.at } : {}) });
+		const held = out.get(key);
+		// Their own entry says what it is, where a feed's copy of it may only be counted.
+		if (!held || (booking(held.task) && !booking(task))) out.set(key, { task, date, due: e.type === "deadline", ...(e.at !== undefined ? { at: e.at } : {}) });
 	}
 	return [...out.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
@@ -52,7 +54,7 @@ function lines(entries: readonly Entry[], most: number): string[] {
 	return [
 		...named.slice(0, most).map(line),
 		...(named.length > most ? [`And ${count(named.length - most, "more thing")} after that.`] : []),
-		...(booked.length > 0 ? [`${cap(count(booked.length, "booking"))} in the ${place(booked[0]!.task)} diary${booked[0]!.at === undefined ? "" : `, the first at ${clock(booked[0]!.at)}`}.`] : []),
+		...[...new Set(booked.map((e) => place(e.task)))].map((name) => { const those = booked.filter((e) => place(e.task) === name), first = those.find((e) => e.at !== undefined); return `${cap(count(those.length, "booking"))} in the ${name} diary${first ? `, the first at ${clock(first.at!)}` : ""}.`; }),
 	];
 }
 
@@ -66,24 +68,25 @@ function calendar(l: Lives): Card[] {
 		out.push(base(`soon:${e.task.key}:${e.at}`, now, titled(e.task), [`Coming up in about ${count(left, "minute")}, at ${clock(e.at)}: ${titled(e.task)}.`, listed(e.task)], { weight: 2.5 }));
 	}
 	const soon = (e: Entry) => out.some((c) => c.key === `life:soon:${e.task.key}:${e.at}`);
-	const rest = on(today, l).filter((e) => (e.at === undefined || e.at > now) && !soon(e));
+	const rest = on(today, l).filter((e) => !chore(e.task) && (e.at === undefined || e.at > now) && !soon(e));
 	if (rest.length > 0) out.push(base(`today:${today}`, now, "The rest of today", ["Still to come for you today.", ...lines(rest, 4)], { every: 4 * HOUR }));
-	const next = on(tomorrow, l);
+	const next = on(tomorrow, l).filter((e) => !chore(e.task) && !soon(e));
 	// Before the afternoon is out, tomorrow is far away.
 	if (next.length > 0 && new Date(now).getHours() >= 15) out.push(base(`tomorrow:${tomorrow}`, now, "Tomorrow", ["On for you tomorrow.", ...lines(next, 4)], { every: 4 * HOUR }));
-	const later = [2, 3, 4, 5, 6].map((n) => after(today, n)).flatMap((d) => on(d, l).filter((e) => !booking(e.task)).map((e) => ({ d, e })));
-	if (later.length > 0) out.push(base(`week:${today}`, now, "Later this week", ["Further ahead for you.", ...later.slice(0, 4).map(({ d, e }) => `On ${weekday(d)}: ${titled(e.task)}${whose(e.task)}.`)]));
+	const later = [2, 3, 4, 5, 6].map((n) => after(today, n)).flatMap((d) => on(d, l).filter((e) => !booking(e.task)).map((e) => ({ d, e }))).filter(({ e }, i, all) => all.findIndex((x) => x.e.task.key === e.task.key) === i);
+	if (later.length > 0) out.push(base("week", now, "Later this week", ["Further ahead for you.", ...later.slice(0, 4).map(({ d, e }) => `On ${weekday(d)}: ${titled(e.task)}${whose(e.task)}.`)], { every: 20 * HOUR }));
 	return out;
 }
 
 function duties(l: Lives): Card[] {
 	const { agenda, now } = l, today = dayOf(now), out: Card[] = [];
 	for (const [date, when] of [[today, "today"], [after(today, 1), "tomorrow"]] as const) for (const e of on(date, l)) {
-		if (!chore(e.task)) continue;
+		// What is about to begin is told as that.
+		if (!chore(e.task) || (e.at !== undefined && e.at >= now && e.at - now <= HOUR)) continue;
 		out.push(base(`duty:${e.task.key}:${date}:${when}`, now, titled(e.task), [`${e.due ? "Due" : "Down for you to do"} ${when}${e.at === undefined ? "" : `, at ${clock(e.at)}`}: ${titled(e.task)}.`, listed(e.task)]));
 	}
 	const late = overdue(agenda);
-	if (late.length > 0) out.push(base(`late:${today}`, now, "What has slipped", [`${cap(count(late.length, "thing"))} on your lists ${late.length === 1 ? "is" : "are"} past ${late.length === 1 ? "its" : "their"} day.`, slipped(late[0]!, now)]));
+	if (late.length > 0) out.push(base("late", now, "What has slipped", [`${cap(count(late.length, "thing"))} on your lists ${late.length === 1 ? "is" : "are"} past ${late.length === 1 ? "its" : "their"} day.`, slipped(late[0]!, now)], { every: 20 * HOUR }));
 	return out;
 }
 type Late = { task: Task; date: string };
@@ -92,7 +95,10 @@ function overdue(agenda: Agenda): Late[] {
 	const seen = new Set<string>();
 	return agenda.overdue.flatMap((e: AgendaEntry) => { const task = agenda.tasks[e.task]; return task && e.date !== undefined && mine(task) && chore(task) && !seen.has(task.key) && seen.add(task.key) ? [{ task, date: e.date }] : []; }).sort((a, b) => b.date.localeCompare(a.date));
 }
-const slipped = ({ task, date }: Late, now: number) => `${titled(task)}, which was for ${ago(noon(date), now)}.`;
+function slipped({ task, date }: Late, now: number): string {
+	const days = Math.round((noon(dayOf(now)) - noon(date)) / DAY);
+	return `${titled(task)}, which was for ${days <= 1 ? "yesterday" : `${count(days, "day")} ago`}.`;
+}
 
 const SOURCES: Record<string, string> = { slack: "on Slack", telegram: "on Telegram", bluebubbles: "by text", gmessages: "by text", email: "by email" };
 const flat = (text: string, most: number) => { const one = text.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim(); return one.length > most ? `${one.slice(0, most)}…` : one; };
@@ -101,21 +107,23 @@ const COMMON = new Set("june notes calendar family house work todo events inbox 
 function kin(text: string, { jobs, agenda }: Lives): Job | undefined {
 	return jobs.find((j) => {
 		const name = agenda.tasks[j.key]?.project ?? "";
-		return j.state === "WORK" && name.length >= 4 && !COMMON.has(name.toLowerCase()) && new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[^\p{L}\p{N} ]/gu, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text);
+		return j.state === "WORK" && name.length >= 4 && !COMMON.has(name.toLowerCase()) && new RegExp(`(?<![\\p{L}\\p{N}])${literal(name)}(?![\\p{L}\\p{N}])`, "iu").test(text);
 	});
 }
 const wrote = (w: Waiting, most: number) => {
-	const theirs = (w.context ?? []).filter((c) => !c.from_me && !c.reaction && c.text).map((c) => c.text);
+	const others = (w.context ?? []).filter((c) => !c.from_me && !c.reaction && c.text), own = others.filter((c) => c.sender === w.sender);
+	// Of several people, only the one who waits; under another spelling of the name, only the newest.
+	const theirs = (own.length > 0 ? own : others.slice(-1)).map((c) => c.text);
 	return flat((theirs.length > 0 ? theirs.slice(-Math.min(2, Math.max(1, w.unanswered))) : [w.text]).join(" "), most);
 };
 /** A message's story, by a name that says nothing of whose it is. */
-const letter = (w: Waiting) => `msg:${createHash("sha256").update(JSON.stringify([w.source, w.conversation, w.timestamp])).digest("hex").slice(0, 16)}`;
+const letter = (w: Waiting) => `msg:${createHash("sha256").update(JSON.stringify([w.source, w.conversation])).digest("hex").slice(0, 16)}:${Date.parse(w.timestamp)}`;
 function messages(l: Lives): Card[] {
 	const { now } = l;
 	return l.waiting.flatMap((w) => {
-		const at = Date.parse(w.timestamp), email = w.source === "email", sender = flat(w.sender || w.conversation, 60).replace(/\s*<[^>]*>|"/g, "");
+		const at = Date.parse(w.timestamp), email = w.source === "email", sender = flat(w.sender || (email ? "" : w.conversation), 60).replace(/\s*<[^>]*>|"/g, "");
 		// A number alone is somebody unknown, and a short one a shop.
-		const from = /\p{L}/u.test(sender) ? sender : sender.replace(/\D/g, "").length >= 7 ? "Somebody who is not in your contacts" : "";
+		const from = email && (sender === "" || sender.includes("@")) ? "Somebody" : /\p{L}/u.test(sender) ? sender : sender.replace(/\D/g, "").length >= 7 ? "Somebody who is not in your contacts" : "";
 		if (!Number.isFinite(at) || from === "") return [];
 		const late = now - at > DAY, text = wrote(w, 1500), job = kin(`${w.conversation} ${text}`, l);
 		return [base(`${letter(w)}${late ? ":late" : ""}`, now, `${from}, ${SOURCES[w.source] ?? "in a message"}`, [
@@ -128,35 +136,36 @@ function messages(l: Lives): Card[] {
 }
 
 const PROVIDERS: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT", google: "Antigravity" };
-type Level = { name: string; spends: string; stale?: true; weekly?: number; hours?: number; five?: number; fiveHours?: number };
+type Level = { name: string; stale?: true; weekly?: number; hours?: number; five?: number; fiveHours?: number };
 /** Each provider account once, whichever harness spends it. */
-function levels(agents: Agents): Level[] {
+function levels(agents: Agents): [string, Level][] {
 	const out = new Map<string, Level>();
 	for (const { accounts } of agents.accounts ?? []) for (const a of accounts) {
 		const spends = a.spends ?? a.account;
 		if (out.has(spends)) continue;
-		const { weekly, hours, five, fiveHours } = a;
-		out.set(spends, { name: `the ${a.label ? `${a.label} ` : ""}${PROVIDERS[spends.split(" ")[0]!] ?? "model"} account${a.label ? "" : ` ${/\d+$/.exec(a.account)?.[0] ?? ""}`.trimEnd()}`, spends, ...(a.stale ? { stale: true as const } : {}), ...(weekly !== undefined ? { weekly } : {}), ...(hours !== undefined ? { hours } : {}), ...(five !== undefined ? { five } : {}), ...(fiveHours !== undefined ? { fiveHours } : {}) });
+		const { five, fiveHours } = a, weekly = a.weeklyUnread ? undefined : a.weekly, hours = a.resetUnknown ? undefined : a.hours;
+		out.set(spends, { name: `the ${a.label ? `${a.label} ` : ""}${PROVIDERS[spends.split(" ")[0]!] ?? "model"} account${a.label ? "" : ` ${/\d+$/.exec(a.account)?.[0] ?? ""}`.trimEnd()}`, ...(a.stale ? { stale: true as const } : {}), ...(weekly !== undefined ? { weekly } : {}), ...(hours !== undefined ? { hours } : {}), ...(five !== undefined ? { five } : {}), ...(fiveHours !== undefined ? { fiveHours } : {}) });
 	}
-	return [...out.values()].filter((a) => !a.stale);
+	return [...out].filter(([, a]) => !a.stale);
 }
 const within = (hours: number) => (hours < 1.5 ? "about an hour" : hours < 36 ? `about ${count(Math.round(hours), "hour")}` : `about ${count(Math.round(hours / 24), "day")}`);
 /** An allowance nearly gone, or that will be before it is given again at the rate it has gone so far. */
-function short(left: number | undefined, hours: number | undefined, span: number): { left: number; hours: number; out?: number } | undefined {
-	if (left === undefined || hours === undefined || hours <= 0) return undefined;
+function short(left: number | undefined, hours: number | undefined, span: number): { left: number; hours?: number; out?: number } | undefined {
+	if (left === undefined || (hours !== undefined && hours <= 0)) return undefined;
+	if (hours === undefined) return left <= 10 ? { left } : undefined;
 	const gone = span - hours, rate = gone > 0 ? (100 - left) / gone : 0, out = rate > 0 ? left / rate : Infinity;
 	// Early on, a rate says little.
 	const runs = gone >= span * 0.2 && left <= 50 && out < hours * 0.8;
-	return left <= 10 || runs ? { left, hours, ...(left > 0 && runs ? { out } : {}) } : undefined;
+	return (left <= 10 && out < hours) || runs ? { left, hours, ...(left > 0 && runs ? { out } : {}) } : undefined;
 }
 function quota(l: Lives): Card[] {
-	return levels(l.agents).flatMap((a) => {
+	return levels(l.agents).flatMap(([spends, a]) => {
 		const week = short(a.weekly, a.hours, 168), five = week ? undefined : short(a.five, a.fiveHours, 5), s = week ?? five;
 		// Five hours that end within the hour are soon over.
-		if (!s || (five && s.hours < 1)) return [];
-		return [base(`quota:${a.spends}:${week ? "week" : "five"}${s.left <= 10 ? ":low" : ""}`, l.now, "An account running low", [
+		if (!s || (five && (s.hours ?? 0) < 1)) return [];
+		return [base(`quota:${spends}:${week ? "week" : "five"}${s.left <= 10 ? ":low" : ""}`, l.now, "An account running low", [
 			`${cap(a.name)} has ${s.left <= 0 ? "nothing" : `${count(Math.round(s.left))} percent`} left of its ${week ? "week" : "five hours"}.`,
-			`It fills up again in ${within(s.hours)}.`,
+			...(s.hours !== undefined ? [`It fills up again in ${within(s.hours)}.`] : []),
 			...(s.out !== undefined ? [`At this rate it runs dry in ${within(s.out)}.`] : []),
 		], { weight: 1, every: week ? DAY : 5 * HOUR })];
 	});
@@ -167,21 +176,21 @@ export const lifeOf = (l: Lives): Card[] => [...calendar(l), ...messages(l), ...
 /** What is next for the listener today, for the opening. */
 export function nextUp(l: Lives): string | undefined {
 	const e = on(dayOf(l.now), l).find((x) => x.at !== undefined && x.at > l.now && !booking(x.task));
-	return e && `Next on your calendar, at ${clock(e.at!)}: ${titled(e.task)}.`;
+	// Within the hour it is a story of its own.
+	return e && e.at! - l.now > HOUR ? `Next on your calendar, at ${clock(e.at!)}: ${titled(e.task)}.` : undefined;
 }
 /** More of the human story KEY for a listener who asks, as things stand now; no facts when there is none. */
 export function lifeMore(key: string, l: Lives): Partial<Card> {
-	const kind = key.split(":")[1], today = dayOf(l.now), own = { own: true as const };
+	const kind = key.split(":")[1], today = dayOf(l.now), day = kind === "tomorrow" || (kind === "duty" && key.endsWith(":tomorrow")) ? after(today, 1) : today, own = { own: true as const };
 	if (kind === "msg") {
 		const all = messages(l), card = all.find((c) => c.key === key || c.key === `${key}:late`), others = all.filter((c) => c !== card);
 		const w = l.waiting.find((x) => key.startsWith(`life:${letter(x)}`));
 		if (!card || !w) return { facts: [] };
 		return { ...own, title: card.title, facts: [...card.facts, ...(w.unanswered > 1 ? [`${cap(count(w.unanswered, "message"))} from them have had no answer.`] : []), ...(others.length > 0 ? [`Also waiting: ${others.slice(0, 3).map((c) => c.title).join("; ")}.`] : [])], message: [...(w.source === "email" ? [`Subject: ${flat(w.conversation, 120)}.`] : []), wrote(w, 1500)].join(" ") };
 	}
-	const facts = kind === "quota" ? levels(l.agents).filter((a) => a.weekly !== undefined).slice(0, 6).map((a) => `${cap(a.name)} has ${count(Math.round(a.weekly!))} percent of its week left${a.hours === undefined ? "" : `, and ${within(a.hours)} to go`}.`)
+	const facts = kind === "quota" ? levels(l.agents).map(([, a]) => a).filter((a) => a.weekly !== undefined).slice(0, 6).map((a) => `${cap(a.name)} has ${count(Math.round(a.weekly!))} percent of its week left${a.hours === undefined ? "" : `, and ${within(a.hours)} to go`}.`)
 		: kind === "late" ? overdue(l.agenda).slice(1, 6).map((o) => slipped(o, l.now))
 		: kind === "week" ? [2, 3, 4, 5, 6].map((n) => after(today, n)).flatMap((d) => on(d, l).filter((e) => !booking(e.task)).map((e) => `On ${weekday(d)}${e.at === undefined ? "" : `, at ${clock(e.at)}`}: ${titled(e.task)}${whose(e.task)}.`)).slice(0, 8)
-		: kind === "tomorrow" ? lines(on(after(today, 1), l), 9)
-		: lines(on(today, l).filter((e) => e.at === undefined || e.at > l.now), 9);
+		: lines(on(day, l).filter((e) => e.at === undefined || e.at > l.now), 9);
 	return { ...own, facts };
 }
