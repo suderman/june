@@ -1404,6 +1404,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         LaunchedEffect(Unit) { if (!Pow.known) decisions.callOrNull("living.pow")?.let { Pow.learn(JSONObject(it)) } }
         LaunchedEffect(Unit) { if (!Habits.known) decisions.callOrNull("living.habits")?.let { Habits.learn(JSONObject(it)) } }
+        LaunchedEffect(Unit) { if (!Rig.known) decisions.callOrNull("living.rig")?.let { Rig.learn(JSONObject(it)) } }
         // The clankers truly at work, on errands behind her; a replay has the room to itself.
         LaunchedEffect(Unit) { link.wantBoards() }
         val floorCrew by produceState("[]", link.agents, link.agentsCurrent, link.past, band, screen) {

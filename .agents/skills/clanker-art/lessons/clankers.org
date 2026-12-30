@@ -25,3 +25,6 @@ On an errand its mood changes in the middle of a crash. The player began the cra
 
 ** One name in the phone's shared rules
 =android/js/living.mjs= is one object. A second =act= quietly replaced the one that plays back what was said, and five phone tests failed. Search it before naming anything.
+
+** Try the phone from a cold start
+The phone's first trial had a clanker beside June before any errand began, which taught it the joints. The next began with an errand and crashed. Run the emulator twice, once each way, and look in =logcat= for =FATAL=.

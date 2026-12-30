@@ -86,7 +86,7 @@ private class Errand(val spec: JSONObject, was: Errand? = null) {
         private val plays = spec.optJSONArray("plays")?.let { l -> List(l.length()) { l.getJSONArray(it).let { p -> p.getDouble(0).toFloat() to Act(p.getJSONObject(1)) } } }.orEmpty()
         private var playing: Int = was?.playing?.coerceAtMost(plays.size - 1) ?: -1
         val puppet: Puppet = was?.puppet ?: Puppet()
-        fun play(time: Float) { while (playing + 1 < plays.size && plays[playing + 1].first <= time) { playing++; puppet.begin(plays[playing].second, plays[playing].first) } }
+        fun play(time: Float) { while (kit?.ready == true && playing + 1 < plays.size && plays[playing + 1].first <= time) { playing++; puppet.begin(plays[playing].second, plays[playing].first) } }
     }
     class Prop(spec: JSONObject, rate: Float) {
         val track = Track(spec.getJSONArray("track"), rate)
