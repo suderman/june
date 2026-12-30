@@ -12,10 +12,10 @@ class StagePullTest {
         for (live in listOf(true, false)) {
             val sign = if (live) 1f else -1f
             pull.start(live, 0)
-            val moved = pull.move(sign * 120, 0, true)!!
+            val moved = pull.move(sign * 80, 0, true)!!
             assertTrue(sign * moved in 1f..60f)
             assertTrue(pull.stopFling)
-            assertNull(pull.move(sign * 48, -50, true))
+            assertNull(pull.move(sign * 48, -40, true))
             assertEquals(0f, pull.move(sign * 300, -60, true))
         }
     }

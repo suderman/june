@@ -1238,7 +1238,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         } }
     }
     // The page's two resting places, and what a hand on it does (Reader).
-    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) reader.touch() else if (it is androidx.compose.foundation.interaction.DragInteraction.Stop || it is androidx.compose.foundation.interaction.DragInteraction.Cancel) reader.release() } }
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) reader.touch(list.canScrollForward) else if (it is androidx.compose.foundation.interaction.DragInteraction.Stop || it is androidx.compose.foundation.interaction.DragInteraction.Cancel) reader.release() } }
     // Turned to another programme, she is live there.
     LaunchedEffect(airs) {
         val said = hold.list.takeIf { !airs }
@@ -1264,7 +1264,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         snapshotFlow { listOf(reader.top, list.isScrollInProgress, reader.rest, list.canScrollForward, reader.hand, reader.held, reader.placing) }.collectLatest {
             // Between a finger's lift and its throw the page stands still for an instant. That is not yet its end.
             if (!list.isScrollInProgress) delay(48)
-            if (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape)) scope.launch { reader.snap(moving) }
+            if (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying)) scope.launch { reader.snap(moving) }
         }
     }
     // A replay brings each line it says into sight over the sheet, until the reader scrolls.
@@ -1508,7 +1508,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
         val floats = LocalAfloat.current
         if (afloat) Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, modifier.onGloballyPositioned { seen = true })
-        else if (landscape) BesideHer(list, ids, reader, past == null, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        else if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
         else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
@@ -1564,7 +1564,8 @@ internal class LivingHold {
 
 /**
  * Where the reader is on the living comic's page. It rests in two places: on June live, whose item fills the page, and in the
- * list, whose last line rests on the sheet (`rest` px down). Only a fresh pull from either resting place crosses over.
+ * list, whose last line rests on the sheet (`rest` px down). Only a fresh pull from either resting place crosses over. On its
+ * side the page shows both, and the list's end is live with nothing to pull against (Jon, 2026-12-30).
  */
 private class Reader(private val list: androidx.compose.foundation.lazy.LazyListState, reading: Boolean) {
     var atFoot by mutableStateOf(!reading)
@@ -1587,6 +1588,7 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     /** The finger is still down. */
     var held by mutableStateOf(false)
         private set
+    private var far = false
     var placing by mutableIntStateOf(0)
         private set
 
@@ -1594,17 +1596,20 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     val top: Int get() = list.layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.key == "stage" }?.offset ?: Int.MAX_VALUE
 
     fun release() { held = false }
-    fun touch() { hand = true; held = true; following = false }
+    /** MORE of the list lies below where the finger came down. */
+    fun touch(more: Boolean) { hand = true; held = true; far = more; following = false }
     fun live() { atFoot = true; raised = false; cursor = "" }
     fun leave() { atFoot = false; raised = false; cursor = "" }
     fun land(id: String) { atFoot = false; cursor = id }
     fun begin() { atFoot = false; raised = true; following = true }
 
-    /** A throw can reach the newest line, never switch to live. */
-    fun settle(top: Int, scrolling: Boolean, more: Boolean, landscape: Boolean): Boolean {
+    /** Upright a throw can reach the newest line, never switch to live. */
+    fun settle(top: Int, scrolling: Boolean, more: Boolean, landscape: Boolean, past: Boolean, band: Boolean): Boolean {
         if (placing > 0) return false
         if (hand && scrolling && !atFoot) cursor = ""
         if (landscape && hand && scrolling && more && atFoot) atFoot = false
+        // A replay is not left by a throw from further up: that stops on the newest line.
+        else if (landscape && hand && !more && !atFoot && !past && !(band && far)) { hand = false; asked = "live"; return false }
         // A fling can keep running against the edge for seconds. Spring back as soon as it hits.
         if (held || scrolling && !(hand && !landscape && !atFoot && top < rest)) return false
         hand = false
@@ -1629,6 +1634,9 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
 /** Whether her sheet, UP dp high, is at the top of a page TALL dp high, where letting go of it goes live. */
 internal fun tops(up: Float, tall: Float) = up > tall - 16f
 
+/** Pulled this many times `give`, the page goes over (StageScroll.qml resistance). */
+internal const val PULLS = 5f
+
 /** One finger stroke. Positive deltas pull live June down, negative ones pull the newest chat up. */
 internal class StagePull(private val give: Float) {
     private var live = false
@@ -1652,7 +1660,7 @@ internal class StagePull(private val give: Float) {
         val sign = if (live) 1f else -1f
         val before = pulled
         pulled = (before + sign * by).coerceAtLeast(0f)
-        if (pulled >= give * 7) { crossed = true; return null }
+        if (pulled >= give * PULLS) { crossed = true; return null }
         val back = if (live) 0f else (by - before).coerceAtLeast(0f)
         if (back > 0f) ready = false
         return sign * (stretch(pulled, give) - stretch(before, give)) + back
@@ -1662,17 +1670,16 @@ internal class StagePull(private val give: Float) {
 }
 
 @Composable
-private fun Modifier.stageScroll(reader: Reader, list: androidx.compose.foundation.lazy.LazyListState, present: Boolean, beside: Boolean, leave: () -> Unit): Modifier {
+private fun Modifier.stageScroll(reader: Reader, present: Boolean, leave: () -> Unit): Modifier {
     if (!present) return this
     val give = with(LocalDensity.current) { 24.dp.toPx() }
-    val pull = remember(reader, give, beside) { StagePull(give) }
+    val pull = remember(reader, give) { StagePull(give) }
     val leaveNow by androidx.compose.runtime.rememberUpdatedState(leave)
-    // In landscape June is already beside the list. Only the list's own bottom marks the boundary.
-    fun gap() = if (!beside) reader.top - reader.rest else if (list.canScrollForward) Int.MAX_VALUE else 0
+    fun gap() = reader.top - reader.rest
     val holds = remember(pull) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
-                if (reader.placing > 0 || beside && reader.atFoot) return Offset.Zero
+                if (reader.placing > 0) return Offset.Zero
                 val direct = source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput
                 val moves = pull.move(available.y, gap(), direct) ?: run {
                     if (reader.atFoot) leaveNow() else reader.asked = "live"
@@ -1687,7 +1694,7 @@ private fun Modifier.stageScroll(reader: Reader, list: androidx.compose.foundati
     return pointerInput(pull) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            pull.start(reader.atFoot && !beside, if (beside && reader.atFoot) Int.MAX_VALUE else gap())
+            pull.start(reader.atFoot, gap())
         }
     }.nestedScroll(holds)
 }
@@ -1742,7 +1749,7 @@ private fun Page(
                 kotlinx.coroutines.withTimeoutOrNull(3000) { snapshotFlow { today && reader.atFoot }.first { it } }
             } finally { reader.rising = false }
         }
-        LazyColumn(Modifier.fillMaxSize().stageScroll(reader, list, present, false, snap), state = list) {
+        LazyColumn(Modifier.fillMaxSize().stageScroll(reader, present, snap), state = list) {
             item(key = "bar") { Box(Modifier.height(top.dp)) }
             items(ids, key = { it }) { id -> Box(Modifier.padding(horizontal = bleed)) { line(id, width - 2 * bleed.value) } }
             // June's place, live: the whole page.
@@ -1799,7 +1806,7 @@ private fun Page(
 /** The page on its side: June and her keys beside the list (Jon, 2026-12-28: it works well there). */
 @Composable
 private fun BesideHer(
-    list: androidx.compose.foundation.lazy.LazyListState, ids: List<String>, reader: Reader, present: Boolean, standing: suspend (Float, Float) -> JSONObject?, june: @Composable (JSONObject?, Modifier) -> Unit, deck: @Composable (Modifier) -> Unit,
+    list: androidx.compose.foundation.lazy.LazyListState, ids: List<String>, reader: Reader, standing: suspend (Float, Float) -> JSONObject?, june: @Composable (JSONObject?, Modifier) -> Unit, deck: @Composable (Modifier) -> Unit,
     line: @Composable (String, Float) -> Unit, now: @Composable (Modifier) -> Unit, keys: List<Any?>, modifier: Modifier,
 ) {
     BoxWithConstraints(modifier) {
@@ -1816,7 +1823,7 @@ private fun BesideHer(
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    LazyColumn(Modifier.fillMaxSize().stageScroll(reader, list, present, true) {}.onSizeChanged { if (reader.atFoot) list.requestScrollToItem(ids.size + 1) }, state = list) {
+                    LazyColumn(Modifier.fillMaxSize().onSizeChanged { if (reader.atFoot) list.requestScrollToItem(ids.size + 1) }, state = list) {
                         item(key = "bar") { Box(Modifier.height(1.dp)) }
                         items(ids, key = { it }) { id -> line(id, chatW) }
                         item(key = "stage") { Box(Modifier.fillMaxWidth().height(1.dp)) }

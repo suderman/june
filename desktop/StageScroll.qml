@@ -622,9 +622,12 @@ FocusScope {
       readonly property real rest: body.height - (sheet.rising ? sheet.held : sheet.goal)
       readonly property real last: Math.max(0, foot.y - rest)
       readonly property real end: foot.y + foot.height - body.height
-      // A wheel must turn two notches in one gesture. Fingers must pull the page itself, before the coast.
       readonly property real give: 24
-      readonly property real resistance: give * 7
+      // The page holds on only where going over changes what is on show. In a tall window what was last said stands above
+      // June already, and there it scrolls straight through (Jon, 2026-12-30).
+      readonly property bool holds: body.height - foot.height < talk.head + 40
+      // Held, a wheel must turn two notches, each soon after the last. Fingers must pull the page itself, before the coast.
+      readonly property real resistance: give * 5
       property bool fingers: false
       property real angle: 0
       property bool fromLast: false
@@ -640,8 +643,10 @@ FocusScope {
       function glide(y) { const to = Math.max(0, y); if (talk.motion === "still") { go(to); return; } stop(); slide.way(contentY, to); }
       // Over to June or the list. What is left of the gesture that did it goes no further: the next one scrolls.
       property bool snapping: false
-      function snap(y, bounce = false) {
-        snapping = true;
+      // Only springing back to where it rested, which a new turn of the wheel takes over from.
+      property bool springs: false
+      function snap(y, bounce = false, back = false) {
+        snapping = true; springs = back;
         momentum.coast.stop();
         if (bounce) {
           go(last + give);
@@ -667,11 +672,15 @@ FocusScope {
         blocking: false
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
+          if (view.springs && view.snapping && !hand.running) { ease.stop(); view.stop(); view.snapping = false; }
           view.fingers = event.phase !== Qt.NoScrollPhase || event.pixelDelta.y !== 0;
           const by = event.angleDelta.y;
           if (!hand.running || view.fingers || by * view.angle < 0) view.angle = 0;
-          if (!view.fingers) view.angle += by;
+          // What is left of a turn that went over, or bounced, counts for nothing.
+          if (view.snapping) view.angle = 0; else if (!view.fingers) view.angle += by;
           hand.restart();
+          // A first notch waits for its second before the page springs back.
+          hand.interval = view.holds && !view.fingers && !view.snapping && (talk.atFoot ? by > 0 : view.fromLast && by < 0) ? 450 : 200;
         }
       }
       // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
@@ -687,19 +696,19 @@ FocusScope {
       onLastChanged: follow()
       function home() {
         if (handled || snapping || slide.running) return;
-        if (talk.atFoot) snap(end); else if (contentY > last) snap(last);
+        if (talk.atFoot) snap(end, false, true); else if (contentY > last) snap(last, false, true);
       }
       function follow() {
         // On its way over to June or the list, it is not placed there: it glides.
         if (handled || snapping || slide.running) return;
-        if (talk.atFoot) { if (end - contentY > 1 && end - contentY < resistance + 1) Qt.callLater(home); else if (contentY !== end) go(end); }
+        if (talk.atFoot) { if (end - contentY > 1 && end - contentY < give * 7 + 1) Qt.callLater(home); else if (contentY !== end) go(end); }
         else if (contentY > last + 1) Qt.callLater(home);
         else if (talk.opening || contentY > last) go(last);
       }
       // A hand is on the page, or its glide has not run out: then the page places nothing itself.
       readonly property bool handled: !snapping && (moving || momentum.coast.running || hand.running || sweep.pressed)
       onHandledChanged: {
-        if (handled) fromLast = contentY >= last - 1;
+        if (handled) fromLast = contentY >= last - 4;
         else follow();
       }
       Timer { id: hand; interval: 200 }
@@ -714,22 +723,23 @@ FocusScope {
         Qt.callLater(look);
         const d = Math.max(0, talk.atFoot ? end - contentY : contentY - last);
         const shown = !talk.atFoot && !fromLast ? Math.min(give, d) : d;
-        if (!catches.running && !snapping) slack = handled && !slide.running ? (talk.atFoot ? -1 : 1) * (d - stretch(shown)) : 0;
+        if (!catches.running && !snapping) slack = holds && handled && !slide.running ? (talk.atFoot ? -1 : 1) * (d - stretch(shown)) : 0;
         // Nor is the page shifting as the bars around it change with June live or the list.
         if (ours || talk.going || slide.running || !handled || Math.abs(contentY - placed) <= 1) return;
         placed = -1e9;
         talk.opening = false;
         if (!talk.atFoot) {
           talk.cursor = ""; talk.following = false;
-          if (contentY < last - 1) fromLast = false;
+          if (contentY < last - 4) fromLast = false;
         }
         if (!dragging) cross(d);
       }
       // A phased wheel starts Glide on ScrollEnd just before Qt releases the drag. Count the pull up to release only.
       function cross(d, released = false) {
         if (d <= give) return;
-        // Even a long throw through chat ends on the newest line. Only a fresh pull there goes live.
-        if (!talk.atFoot && !fromLast) { snap(last, true); return; }
+        // Even a long throw through chat ends on the newest line, and one through a replay in any window. Only a fresh pull there goes live.
+        if (!talk.atFoot && !fromLast && (holds || talk.band)) { snap(last, true); return; }
+        if (!holds) { if (talk.atFoot) talk.leave(); else talk.reachLive(); return; }
         if (!released && (momentum.coast.running || (fingers && flicking))) {
           snap(talk.atFoot ? end : last);
           return;
@@ -739,7 +749,9 @@ FocusScope {
         } else if ((talk.atFoot ? angle : -angle) < 240) return;
         if (talk.atFoot) talk.leave(); else talk.reachLive();
       }
-      onMovementStarted: slide.stop()
+      onMovementStarted: if (!snapping) slide.stop()
+      // A drag let go with some speed has the page gone over before Qt throws it. That throw is spent.
+      onFlickingChanged: if (flicking && snapping) cancelFlick()
       // Leaving, she gets under way gently, for the page around her changes as she goes (Jon, 2026-12-29), flies out a
       // little too far, and the list settles. A frame that takes long holds a slide up rather than skipping some of it.
       FrameAnimation {

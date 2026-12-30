@@ -385,10 +385,10 @@ Item {
         mouseRelease(root, 8, 330 + by);
         tryVerify(() => !view.snapping && !view.handled && talk.atFoot === live && Math.abs(view.contentY - (live ? view.end : view.last)) < 1);
       }
-      drag(140, true);
-      drag(250, false);
-      drag(-140, false);
-      drag(-250, true);
+      drag(100, true);
+      drag(170, false);
+      drag(-100, false);
+      drag(-170, true);
     }
     function test_stop_at_newest() {
       loader.active = true;
@@ -406,8 +406,50 @@ Item {
       wheel(-120);
       tryVerify(() => !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1);
       verify(!talk.atFoot && Math.abs(view.contentY - view.last) < 1, "one notch springs back to chat");
-      wheel(-120); wait(50); wheel(-120);
-      tryVerify(() => talk.atFoot && view.contentY === view.end, 3000, "a new scroll from the bottom goes live");
+      wheel(-120);
+      tryVerify(() => view.snapping && view.contentY < view.last + 30);
+      wheel(-120); wait(100); wheel(-120);
+      tryVerify(() => talk.atFoot && !view.snapping && !view.handled, 3000, "a scroll that comes as it springs back counts in full");
+      wait(300); wheel(360);
+      tryVerify(() => !talk.atFoot && !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1, 3000);
+      wheel(-120); wait(300); wheel(-120);
+      tryVerify(() => talk.atFoot && view.contentY === view.end, 3000, "a new scroll from the bottom goes live, and an unhurried one does");
+      wait(900);
+      wheel(120); wait(300); wheel(120);
+      tryVerify(() => !talk.atFoot && Math.abs(view.contentY - view.last) < 1, 3000, "and back the same way");
+    }
+    // In a tall window what was said stands above June, so nothing holds the page and one scroll goes through (Jon, 2026-12-30).
+    function test_tall_scrolls_through() {
+      loader.anchors.fill = undefined;
+      loader.width = 320; loader.height = 700;
+      loader.active = true;
+      const talk = loader.item, view = findChild(talk, "stageView");
+      tryCompare(talk, "first", 0);
+      tryVerify(() => view.end > 0 && view.contentY === view.end && !view.snapping);
+      verify(!view.holds);
+      // Over the list above her, clear of the sheet a replay raises.
+      const turn = by => mouseWheel(root, 150, 100, 0, by);
+      const rests = (live, what) => tryVerify(() => !view.snapping && !view.handled && talk.atFoot === live && Math.abs(view.contentY - (live ? view.end : view.last)) < 1, 3000, what);
+      turn(120); rests(false, "one notch up");
+      wait(300); turn(-120); rests(true, "one notch down");
+      wait(300); turn(120); rests(false, "up again");
+      wait(300); view.go(view.last - 200);
+      for (let i = 0; i < 5; i++) { turn(-240); wait(40); }
+      rests(true, "a long scroll down goes through");
+      // A hand has the page itself, with none of its way lost.
+      const lag = [];
+      mousePress(root, 8, 330);
+      for (let i = 1; i <= 6; i++) { mouseMove(root, 8, 330 + i * 10, 15); lag.push(view.slack); }
+      compare(lag.filter(v => v !== 0).length, 0);
+      mouseRelease(root, 8, 390);
+      rests(false, "a short pull");
+      // A replay is still not left by a throw from further up.
+      talk.replayAt(80);
+      tryVerify(() => talk.report().band && !view.snapping && !view.handled);
+      view.go(view.last - 200); wait(300);
+      for (let i = 0; i < 5; i++) { turn(-240); wait(40); }
+      tryVerify(() => !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1, 3000);
+      verify(talk.report().band && !talk.atFoot);
     }
     // Turned to from the radio, the list is at its newest line, though the rows of older ones are made meanwhile.
     function test_the_list_at_once() {
@@ -489,7 +531,7 @@ Item {
       tryVerify(() => words() !== "", 3000);
       compare(words(), "And this one is the third of them, up after it.", "and it plays on from there");
     }
-    function cleanup() { loader.active = false; }
+    function cleanup() { loader.active = false; loader.anchors.fill = root; }
   }
 }
 `);
