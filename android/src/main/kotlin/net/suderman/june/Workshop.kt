@@ -47,10 +47,10 @@ internal class OnAir(raw: JSONObject) {
     /** To be told more, which has not come yet. */
     val asked = about.optBoolean("asked")
     /**
-     * Whether the headphones' media button KEY asks for more. Two taps on an earbud are their "next"; while the programme is
-     * heard they mean "tell me more", and at any other time what they always did.
+     * Whether the headphones' media button KEY asks for more. Three taps on an earbud are their "previous"; while the programme
+     * is heard they mean "tell me more", and at any other time what they always did. Two are "next" and skip, as everywhere.
      */
-    fun asks(key: Int) = key == android.view.KeyEvent.KEYCODE_MEDIA_NEXT && on && mine && !paused && !held
+    fun asks(key: Int) = key == android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS && on && mine && !paused && !held
 }
 
 /**

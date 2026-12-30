@@ -48,7 +48,7 @@ class Airing : Service() {
         super.onCreate()
         session = MediaSession(this, "Workshop Radio").apply {
             setCallback(object : MediaSession.Callback() {
-                // A headset's own button, and no key on a screen: those come as what they ask for, and the next story stays theirs.
+                // A headset's own button, and no key on a screen: those come as what they ask for, and Again stays theirs.
                 override fun onMediaButtonEvent(intent: Intent): Boolean {
                     val key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return super.onMediaButtonEvent(intent)
                     if (!Workshop.tells || !Workshop.now.asks(key.keyCode)) return super.onMediaButtonEvent(intent)

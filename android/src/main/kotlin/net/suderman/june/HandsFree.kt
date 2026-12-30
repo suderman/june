@@ -136,7 +136,7 @@ internal object HandsFree {
         manager.registerAudioDeviceCallback(devices, main)
     }
 
-    /** A tap, passed on as the button the buds would press without June. In an exchange it is hers, on the radio two ask for more, and in a call it is nobody's: there it could hang up. */
+    /** A tap, passed on as the button the buds would press without June. In an exchange it is hers, on the radio three ask for more, and in a call it is nobody's: there it could hang up. */
     private fun press(manager: AudioManager, exchange: Talking, key: Int) {
         Log.i(TAG, "hands-free: ${KeyEvent.keyCodeToString(key)}, ${exchange.stage}")
         if (exchange.stage != Talking.Stage.Idle) { if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) exchange.earbudTap(); return }
