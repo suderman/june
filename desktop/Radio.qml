@@ -3,7 +3,7 @@
 // (`watching`), shows June's chat, or nothing of June is on the screen at all. It never opens the microphone, and gives way
 // to June's own voice, to the user speaking or writing, and to the sound going to another output.
 import QtQuick
-import QtMultimedia
+import Quickshell
 import "sounds.mjs" as Sounds
 import "radio.mjs" as Rules
 
@@ -44,7 +44,7 @@ Item {
       else if (t.resume) { if (teller.beat !== "") teller.resume(); else tell(s.line.id, [s.line.id]); }
       else if (t.send) shell.send(Object.assign({ op: "radio", requestId: shell.rid() }, t.send));
       else if (t.say) tell(t.say, t.lines);
-      else if (t.sting !== undefined) { if (t.sting === "" || !Sounds.music(shell.livingSounds)) sting.stop(); else { sting.stop(); sting.source = Qt.resolvedUrl("sounds/radio/" + t.sting + ".ogg"); sting.play(); stings++; } }
+      else if (t.sting !== undefined) { const plays = t.sting !== "" && Sounds.music(shell.livingSounds); speech.sting(plays ? Quickshell.shellPath("sounds/radio/" + t.sting + ".ogg") : ""); if (plays) stings++; }
       else if (t.read !== undefined) { reading.interval = t.read; reading.restart(); }
     }
     const wake = next.todo.find(t => t.wake !== undefined);
@@ -60,13 +60,18 @@ Item {
     if (teller.coming[0] !== id) { teller.stop(); teller.open(id, lines, false); }
     teller.say(id);
   }
-  // Its jingles, to the same output as anything else of this computer's.
+  // How many jingles were played. They go with its voice, on the same stream (Speech.qml).
   property int stings: 0
-  MediaPlayer { id: sting; audioOutput: AudioOutput {} }
   Timer { id: waking; onTriggered: radio.carry(Rules.tick(radio.s, Date.now())) }
   Timer { id: reading; onTriggered: radio.carry(Rules.ended(radio.s, Date.now())) }
   // The helper keeps a held player five minutes, and then lets go of the output's setting with it.
-  Timer { interval: 240000; running: radio.s.phase === "paused"; onTriggered: { teller.stop(); radio.carry(Rules.dropped(radio.s, "", Date.now())); } }
+  Timer { interval: 240000; running: radio.s.phase === "paused"; onTriggered: { radio.parked = true; teller.stop(); radio.carry(Rules.dropped(radio.s, "", Date.now())); } }
+  // Its stream in the volume control goes with that, and is back when the radio goes on.
+  property bool parked: false
+  readonly property bool held: s.paused
+  onHeldChanged: if (!held) parked = false
+  readonly property bool airsHere: s.wanted && !parked
+  onAirsHereChanged: speech.airs = airsHere
 
   // ---- What the user does ----
   function start(watch) {

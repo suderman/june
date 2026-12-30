@@ -115,7 +115,7 @@ in
         scheme) exec qs -p "$config" ipc call june scheme "''${2:-system}" ;;
         tab) exec qs -p "$config" ipc call june tab "''${2:-chat}" ;;
         *)
-          echo "usage: june-desktop [cycle|toggle|open|close|mini|talk|elsewhere|window|refresh|radio on/watch/chat/pause/skip/back/off|light HOUR|live on/off|look comic/console|quiet on/off|scheme system/dark/light|tab terminal/floor/june/desk/editor]" >&2
+          echo "usage: june-desktop [cycle|toggle|open|close|mini|talk|elsewhere|window|refresh|radio on/watch/float/chat/pause/skip/back/off|light HOUR|live on/off|look comic/console|quiet on/off|scheme system/dark/light|tab terminal/floor/june/desk/editor]" >&2
           exit 2
           ;;
       esac

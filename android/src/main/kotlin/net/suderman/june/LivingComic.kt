@@ -886,6 +886,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         Canvas(Modifier.fillMaxSize()) { acting.tick; with(Pow) { pows.removeAll { !pow(Offset(it[0], it[1]), Pow.size(face / density, it[3].toInt()) * density, it[3].toInt(), acting.time - it[2]) } } }
         val slot = place.getJSONObject("slot")
         val airs = scene.optBoolean("airs")
+        val foot = LocalFoot.current
         // The headlines along the top, where there is the room.
         val head = if (airs && slot.getDouble("y") >= 160 && Workshop.now.headlines != "[]") CrawlHeight else 0f
         if (files.length() > 0 && fresh && june && !airs) Shown(
@@ -924,13 +925,15 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         if (airs) Pop(Workshop.now.pop, Workshop.now.tone, moving, Offset(faceX, faceY), face, head)
         val words = if (airs && Workshop.now.bumper != null) "" else if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
         if (airs) Bumper(Workshop.now.bumper, moving, head, Modifier.fillMaxSize())
+        // Its picture in a window over the other apps (Afloat.kt), where the desktop has the same key.
+        LocalAfloat.current?.let { if (airs && !it.on) FloatKey(Modifier.align(Alignment.TopEnd).padding(top = head.dp + 2.dp, end = 4.dp), it.enter) }
         if (head > 0) Crawl(Workshop.now.headlines, Workshop.now.tone, moving, awake && !Workshop.now.paused, Modifier.align(Alignment.TopCenter).fillMaxWidth().height(head.dp))
         if (words.isNotEmpty() || working.isNotEmpty() && !(airs && Workshop.now.bumper != null)) {
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((place.getDouble("size") + slot.getDouble("h") + 12).dp + DeckHeight)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((place.getDouble("size") + slot.getDouble("h") + 12).dp + foot)
                     .background(Brush.verticalGradient(0f to Dusk.copy(alpha = 0f), 0.4f to Dusk.copy(alpha = if (sliding) 0.66f else 0.35f), 1f to Dusk.copy(alpha = if (sliding) 0.88f else 0.65f))),
             )
-            val at = Modifier.align(Alignment.BottomCenter).padding(bottom = DeckHeight + 4.dp).widthIn(max = slot.getDouble("w").dp)
+            val at = Modifier.align(Alignment.BottomCenter).padding(bottom = foot + 4.dp).widthIn(max = slot.getDouble("w").dp)
             if (words.isNotEmpty()) {
                 val style = when (scene.optString("who")) {
                     "clanker" -> TextStyle(fontFamily = Style.robot, fontSize = (size * 1.28f).sp, color = Style.color(scene.getJSONObject("crew").getString("subtitle")))
@@ -1089,9 +1092,10 @@ private fun Clanker(crew: JSONObject, size: Float, noisy: Boolean, avatar: Avata
  * place at its foot. In landscape she stands beside the list instead. HOLD tells the bars around it which of the two shows
  * and takes what they ask; the page reaches BLEED past its place on either side, and COVERED says a search lies over it.
  * Where this phone has a voice of its own, lines are heard and news waits for a reader who is elsewhere; without one a replay is read.
+ * AFLOAT it is only her picture, in the small window over other apps (Afloat.kt).
  */
 @Composable
-internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, hold: LivingHold, bleed: androidx.compose.ui.unit.Dp, covered: Boolean, modifier: Modifier = Modifier) {
+internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palette, hold: LivingHold, bleed: androidx.compose.ui.unit.Dp, covered: Boolean, modifier: Modifier = Modifier, afloat: Boolean = false) {
     val stamp = link.pictureStamp
     val base = link.attachedPath
     val attachments = remember(avatar, stamp, base, link.keepPictures, link.mediaPath) { stamp?.let { avatar.attachments(it, base, link.keepPictures, link.mediaPath) } }
@@ -1453,8 +1457,9 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         // The moment the room shows: when the line of a replay was said (Jon, 2026-12-28), noon of a day opened alone, or now.
         val moment = if (band) scene?.optLong("said") ?: minute
             else past?.let { runCatching { java.time.LocalDate.parse(it.date).atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull() } ?: (minute / 60_000 * 60_000)
+        val foot = LocalFoot.current
         val standing: suspend (Float, Float) -> JSONObject? = { w, h ->
-            if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, DeckHeight.value.toDouble(), minute.toDouble(), acting.where.ifEmpty { "study" })?.let(::JSONObject) else null
+            if (art > 0 && screen > 0) decisions.callOrNull("living.stand", screen, w.toDouble(), h.toDouble(), moment.toDouble(), sky, palette.neon, foot.value.toDouble(), minute.toDouble(), acting.where.ifEmpty { "study" })?.let(::JSONObject) else null
         }
         val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
         LaunchedEffect(Unit) {
@@ -1498,8 +1503,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
         }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
-        if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        val floats = LocalAfloat.current
+        if (afloat) Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, modifier.onGloballyPositioned { seen = true })
+        else if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }

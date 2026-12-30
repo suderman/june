@@ -2639,5 +2639,6 @@ test("native windows follow the session across moves, never an address or title"
 	for (const unstable of ["kit/t1", "file::*Work", "id:", undefined]) assert.equal(frameIdentity(unstable), "");
 	assert.equal(findJuneToplevel([{ pid: 42, className: "june-frame" }], 42, "june"), null);
 	assert.equal(findJuneToplevel([{ pid: 42, appId: "june-frame" }], 42, "june"), null);
+	assert.equal(findJuneToplevel([{ pid: 42, className: "june-pip" }, { pid: 42, className: "june", title: "June" }], 42, "june").className, "june", "nor is the radio's small picture");
 	assert.equal(findJuneToplevel([{ pid: 42, title: "June · Task 1234 · 1" }], 42, "june"), null);
 });

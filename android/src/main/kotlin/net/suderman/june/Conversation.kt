@@ -81,6 +81,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 
 /**
@@ -598,7 +599,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val boards = !fromSheet && ready != null && (boardsAvailable || hadBoards)
     boardsShown[0] = boards
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
-    val landscape = !fromSheet && isCompactLandscape(cfg.screenWidthDp, cfg.screenHeightDp)
+    // In the small window over other apps (Afloat.kt) the page waits as it was, under the picture.
+    val afloat = LocalAfloat.current?.on == true
+    val was = remember { intArrayOf(0, 0, 0) }
+    if (!afloat) was[0] = if (!fromSheet && isCompactLandscape(cfg.screenWidthDp, cfg.screenHeightDp)) 1 else 0
+    val landscape = was[0] == 1
     val taskbarSpace by androidx.compose.animation.core.animateDpAsState(
         if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarHeight else 0.dp,
         androidx.compose.animation.core.tween(120), label = "Taskbar",
@@ -646,7 +651,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             }
         } else pages.launch { pager.animateScrollToPage(first + page) }
     }
-    Box(Modifier.fillMaxSize().sheetOrigin(taskbar).navigationBarsPadding()) {
+    if (afloat && ready != null && avatar != null) androidx.compose.runtime.CompositionLocalProvider(LocalLandscape provides false, LocalFoot provides 10.dp) {
+        LivingComic(link, ready, avatar, palette, living, 0.dp, false, Modifier.zIndex(1f).fillMaxSize(), afloat = true)
+    }
+    val waits = Modifier.layout { measurable, constraints ->
+        if (!afloat) { was[1] = constraints.maxWidth; was[2] = constraints.maxHeight }
+        val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(was[1], was[2]))
+        layout(constraints.maxWidth, constraints.maxHeight) { if (!afloat) placeable.place(0, 0) }
+    }
+    Box(waits.fillMaxSize().sheetOrigin(taskbar).navigationBarsPadding()) {
         if (boards && landscape) {
             val needs = link.agents?.optJSONArray("needs")?.length() ?: 0
             Box(Modifier.align(Alignment.CenterStart).fillMaxHeight()) {
@@ -869,7 +882,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             if (StyleChoice.living) Box(Modifier.weight(1f).fillMaxWidth()) {
                                 // The finds lie over the scroll, which keeps its place under them.
                                 val covered = !onAir && (juneSearching && (onDays || reading) || onDays && juneFocused)
-                                LivingComic(link, ready, avatar, palette, living, hMargin, covered, Modifier.fillMaxSize())
+                                if (!afloat) LivingComic(link, ready, avatar, palette, living, hMargin, covered, Modifier.fillMaxSize())
                                 if (covered) {
                                     // As wide as the scroll itself, which reaches past this place on both sides.
                                     Box(Modifier.fillMaxSize().drawBehind { drawRect(palette.page, Offset(-hMargin.toPx(), 0f), size.copy(width = size.width + 2 * hMargin.toPx())) }) { finds(Modifier.fillMaxSize()) }

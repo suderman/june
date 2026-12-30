@@ -29,10 +29,14 @@
 class FrameAppId : public QObject {
   Q_OBJECT
   QML_ELEMENT
+  Q_PROPERTY(QString appId MEMBER m_appId)
 
 public:
   using QObject::QObject;
   Q_INVOKABLE void applyTo(QWindow* window);
+
+private:
+  QString m_appId = QStringLiteral("june-frame");
 };
 
 class TerminalScreen : public QQuickPaintedItem {

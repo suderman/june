@@ -142,11 +142,12 @@ internal fun StageSlides(
 private fun HeldUp(name: String, w: Float, h: Float, lettering: Float, head: Float, tone: JSONObject?, placed: (JSONObject) -> Unit, card: @Composable (Float) -> Unit) {
     val her = minOf(150f, minOf(w, h) * 0.25f).coerceAtLeast(76f)
     // Where the stage is too low for them both, as with the phone on its side, she leaves it to the card.
-    val low = h - DeckHeight.value - lettering * 3.1f - 24 - head - her * 0.72f < 130
+    val foot = LocalFoot.current
+    val low = h - foot.value - lettering * 3.1f - 24 - head - her * 0.72f < 130
     LaunchedEffect(w, h, head, low) { placed(if (low) JSONObject() else JSONObject().put("corner", JSONObject().put("x", w - her - 14.0).put("y", 14.0 + head).put("w", her.toDouble()).put("h", her * 1.08))) }
     val colours = remember(tone?.toString()) { Livery(tone) }
     Canvas(Modifier.fillMaxSize()) { ground(colours, density) }
-    Box(Modifier.fillMaxSize().padding(top = (if (low) 10 + head else 14 + head + her * 0.72f).dp, bottom = DeckHeight + (lettering * 3.1f + 10).dp).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(top = (if (low) 10 + head else 14 + head + her * 0.72f).dp, bottom = foot + (lettering * 3.1f + 10).dp).semantics { contentDescription = name }, contentAlignment = Alignment.Center) {
         // On a short stage, with the keyboard up or files waiting, the whole card is smaller rather than cut off.
         Box(Modifier.layout { measurable, room ->
             val it = measurable.measure(room.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))

@@ -1268,5 +1268,5 @@ void FrameAppId::applyTo(QWindow* window) {
   if (!window) return;
   auto* wayland = dynamic_cast<QtWaylandClient::QWaylandWindow *>(window->handle());
   if (wayland && wayland->shellSurface())
-    wayland->shellSurface()->setAppId(QStringLiteral("june-frame"));
+    wayland->shellSurface()->setAppId(m_appId);
 }

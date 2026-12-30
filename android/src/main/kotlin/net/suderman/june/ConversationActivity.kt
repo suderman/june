@@ -49,6 +49,9 @@ class ConversationActivity : ComponentActivity() {
 
     private lateinit var link: Link
     private var locked by mutableStateOf(false)
+    private val afloat by lazy {
+        if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) Afloat(::float) { moveTaskToBack(false) } else null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,7 +107,9 @@ class ConversationActivity : ComponentActivity() {
                             if (locked) {
                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Unlock to talk to June", style = MaterialTheme.typography.headlineSmall) }
                             } else {
-                                androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav) {
+                                androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav, LocalAfloat provides afloat) {
+                                    // Off, or on another device: there is no picture to show over other apps.
+                                    androidx.compose.runtime.LaunchedEffect(afloat?.on, Workshop.airs) { afloat?.let { if (it.on && !Workshop.airs) it.leave() } }
                                     Sheet(
                                         link, settings = { startActivity(android.content.Intent(this@ConversationActivity, MainActivity::class.java)) },
                                         header = Modifier.swipeHandle(swipe, allowed, act),
@@ -119,12 +124,38 @@ class ConversationActivity : ComponentActivity() {
         }
     }
 
+    private fun float(from: androidx.compose.ui.geometry.Rect): Boolean {
+        // As wide as the picture is, and as high as the window will be.
+        val high = from.width * 9 / 16
+        val top = from.top + (from.height - high) / 2
+        val params = android.app.PictureInPictureParams.Builder().setAspectRatio(android.util.Rational(16, 9)).setSeamlessResizeEnabled(false)
+            .setSourceRectHint(android.graphics.Rect(from.left.toInt(), top.toInt(), from.right.toInt(), (top + high).toInt())).build()
+        val went = runCatching { enterPictureInPictureMode(params) }.onFailure { Log.w(TAG, "no picture-in-picture: $it") }.getOrDefault(false)
+        if (!went) Toast.makeText(this, "Android has picture-in-picture turned off for June", Toast.LENGTH_LONG).show()
+        return went
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        afloat?.on = isInPictureInPictureMode
+    }
+
     internal var volume: VolumeTalk? = null
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         volume?.dispatch(event) { window.decorView.dispatchKeyEvent(it) } == true || super.dispatchKeyEvent(event)
 
     private var asked = false
+
+    private fun unlocked() {
+        if (!locked) return
+        locked = false
+        Speaking.back(link)
+        link.open()
+    }
+
+    // The small window (Afloat.kt) never has focus to ask with: it learns of an unlock from Android, and is June again.
+    private val unlock = object : android.content.BroadcastReceiver() { override fun onReceive(context: android.content.Context, intent: Intent) = unlocked() }
 
     // Asked only once this screen has focus over the lock screen: a request made earlier is cancelled when Android
     // marks the lock screen as covered by it.
@@ -136,9 +167,7 @@ class ConversationActivity : ComponentActivity() {
         getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
                     Log.i(TAG, "unlocked into the conversation")
-                    locked = false
-                    Speaking.back(link)
-                    link.open()
+                    unlocked()
                 }
 
                 override fun onDismissCancelled() {
@@ -190,6 +219,7 @@ class ConversationActivity : ComponentActivity() {
         Notices.seen(this)
         super.onStart()
         Keep.restore(this)
+        registerReceiver(unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT))
         locked = getSystemService(KeyguardManager::class.java).isDeviceLocked
         if (locked) {
             asked = false
@@ -207,6 +237,7 @@ class ConversationActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        unregisterReceiver(unlock)
         Outbox.flush()
         // Turning the phone makes the screen again and leaves nothing.
         if (!isChangingConfigurations) Dictation.left()

@@ -367,6 +367,22 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	assert.equal(read("asked"), "mine now\nhers\n", "made once");
 	assert.deepEqual(told.map(s => Object.keys(s)[0]), ["lines", "words", "track", "clock", "over", "words", "track", "clock", "over"]);
 	assert.deepEqual([told[0], told[1], told[4]], [{ lines: ["1", "2"], ask: 5 }, { words: { item: "1", part: 0, text: "Mine now" } }, { over: { item: "1" } }]);
+	// A line of the radio plays into the radio's own stream, and without one straight to the output.
+	const radioLine = async (item: string) => {
+		await hear({ state: "loading", item });
+		voice.go(item);
+		await hear({ state: "text", ticket: item, text: "aired" });
+		await until(() => ended().at(-1) === item);
+		return read("players").trim().split("\n").at(-1)!.split(" ")[1];
+	};
+	voice.radio(true);
+	assert.equal(await radioLine("r1"), "81");
+	script("pw-loopback", `fs.writeFileSync(file + "bus", /node.name = (\\S+)/.exec(process.argv.join(" "))[1]); setInterval(() => {}, 1000);`);
+	script("pw-link", `try { console.log(fs.readFileSync(file + "bus", "utf8") + ":input_MONO"); } catch {}`);
+	assert.equal(await radioLine("r2"), read("bus"));
+	assert.match(read("bus"), /^june-radio-/);
+	assert.equal(await radioLine("3"), "81", "June's own words are not the radio's");
+	voice.radio(false);
 	// The reader skips on: silent while the place is not known, then from there in a new player, or on past the rest of the part.
 	told.length = 0;
 	writeFileSync(file("heard"), "");
@@ -436,4 +452,76 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	assert.equal(state.local, true, "the menu still offers the way back");
 	await play("eight");
 	assert.equal(state.state, "unavailable");
+});
+
+test("Workshop Radio is one stream while it is on: its lines and jingles play into it, and June's own words do not", async t => {
+	const tmp = await tempDir();
+	const { PATH: path, HOME: home, XDG_STATE_HOME: states } = process.env;
+	process.env.HOME = process.env.PATH = tmp.dir;
+	delete process.env.XDG_STATE_HOME;
+	t.after(() => { process.env.PATH = path; process.env.HOME = home; if (states !== undefined) process.env.XDG_STATE_HOME = states; return tmp.cleanup(); });
+	const file = (name: string) => join(tmp.dir, name);
+	const read = (name: string) => { try { return readFileSync(file(name), "utf8"); } catch { return ""; } };
+	const script = (name: string, body: string) => writeFileSync(file(name),
+		`#!${process.execPath}\nconst fs = require("node:fs"), file = process.env.HOME + "/";\n${body}`, { mode: 0o700 });
+	script("pactl", `
+		const route = () => fs.readFileSync(file + "route", "utf8");
+		if (process.argv[2] === "subscribe") ${watching}
+		else if (process.argv[2] === "get-default-sink") console.log(route());
+		else console.log(JSON.stringify(${JSON.stringify([first, second])}));`);
+	const noted = `fs.appendFileSync(file + "run", JSON.stringify([process.pid, process.argv[1].split("/").pop(), ...process.argv.slice(2)]) + "\\n");`;
+	script("pw-loopback", `${noted} fs.writeFileSync(file + "bus", /node.name = (\\S+)/.exec(process.argv.join(" "))[1]); setInterval(() => {}, 1000);`);
+	script("pw-link", `try { console.log(fs.readFileSync(file + "bus", "utf8") + ":input_MONO"); } catch {}`);
+	script("pw-play", `${noted} process.stdin.resume(); if (process.argv.at(-1) === "-") process.stdin.on("end", () => process.exit()); else setInterval(() => {}, 1000);`);
+	const select = (name: string) => writeFileSync(file("route"), name);
+	select("a");
+	const sent: Extract<Request, { op: "speech" }>[] = [];
+	let state = { version: "", ready: false, mode: "", state: "" };
+	const voice = listener("desktop", r => sent.push(r), s => { state = s; }, "machine");
+	t.after(() => voice.close());
+	const all = (what: string) => read("run").split("\n").filter(Boolean).map(l => JSON.parse(l) as [number, ...string[]]).filter(r => r[1] === what);
+	const on = (r?: [number, ...string[]]) => r !== undefined && existsSync("/proc/" + r[0]);
+	const target = (r?: [number, ...string[]]) => r![r!.indexOf("--target") + 1];
+	const speak = async (item: string) => {
+		const had = all("pw-play").length;
+		await voice.action("play", item);
+		const generation = sent.at(-1)!.requestId;
+		await voice.receive({ type: "speech", generation, state: "loading", item });
+		await voice.receive({ type: "speech", generation, state: "audio", ticket: item, pcm: "AAAA" });
+		await until(() => all("pw-play").length > had);
+		return all("pw-play").at(-1);
+	};
+	await watched(voice, tmp.dir);
+	await until(() => state.ready);
+
+	await voice.sting("early.ogg");
+	assert.deepEqual(all("pw-loopback"), [], "no stream with the radio off");
+	voice.radio(true);
+	await until(() => read("bus") !== "");
+	const [bus] = all("pw-loopback"), name = read("bus");
+	assert.match(bus!.join(" "), /media.class = Audio\/Sink\/Internal/);
+	assert.match(bus!.join(" "), /application.name = June .*media.name = "Workshop Radio" target.object = 81 /);
+
+	// A jingle goes into it, one at a time.
+	await voice.sting("one.ogg");
+	await until(() => all("pw-play").length === 1);
+	await voice.sting("two.ogg");
+	await until(() => all("pw-play").length === 2 && !on(all("pw-play")[0]));
+	assert.deepEqual([target(all("pw-play")[1]), all("pw-play")[1]!.at(-1), on(all("pw-play")[1])], [name, "two.ogg", true]);
+	await voice.sting("");
+	await until(() => !on(all("pw-play")[1]));
+
+	// Her own words are a stream of their own, straight to the output.
+	const hers = await speak("7");
+	assert.equal(target(hers), "81");
+	assert.match(hers!.join(" "), /application.name = June media.name = "June's voice"/);
+
+	// On another output it is made again there, and off it is gone.
+	select("b");
+	await until(() => all("pw-loopback").length === 2 && !on(bus));
+	assert.match(all("pw-loopback")[1]!.join(" "), /target.object = 82 /);
+	voice.radio(false);
+	await until(() => !on(all("pw-loopback")[1]));
+	await voice.sting("late.ogg");
+	assert.ok(!read("run").includes("late.ogg") && !read("run").includes("early.ogg"));
 });

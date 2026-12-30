@@ -20,6 +20,8 @@ const SECOND = 48000;
 const PIECE = 3840, REST = 7200;
 /** How long after a player is started its sound is heard, in ms. Measured on a private PipeWire: 28 to 35. */
 const STARTS = 30;
+/** The players stay on the output they were started on, and never go over to another by themselves. */
+const PINNED = "node.dont-reconnect = true node.dont-fallback = true node.dont-move = true";
 /** Words being made or made, to be played when their turn comes. */
 type Made = { key: string; pieces: Buffer[]; done: boolean; failed: boolean; changed: () => void };
 /**
@@ -127,6 +129,45 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		}, paused ? 300_000 : 33_000);
 	}
 	let player: ChildProcess | undefined;
+	// Workshop Radio is one stream in the volume control for as long as it is on (`airs`), where its lines and jingles would
+	// each be one of their own, too short to turn down. They play into BUS, which plays on the output they were checked for.
+	let airs = false, jingle = 0;
+	let bus: { serial: string; name: string; child: ChildProcess; ready: Promise<boolean> } | undefined;
+	let stinger: ChildProcess | undefined;
+	/** The radio's stream on the output in use, made if need be. Undefined with the radio off, or without an output. */
+	function onAir() {
+		if (bus && (!airs || bus.serial !== route?.serial)) { bus.child.kill(); bus = undefined; }
+		if (!airs || !route || bus) return bus;
+		const name = "june-radio-" + randomUUID().slice(0, 8), serial = route.serial;
+		// "Internal" keeps it from being offered as an output.
+		const child = spawn("pw-loopback", ["-c", "1", "-m", "[ MONO ]",
+			"--capture-props", `{ media.class = Audio/Sink/Internal node.name = ${name} }`,
+			"--playback-props", `{ node.name = ${name}-out application.name = June application.id = june media.name = "Workshop Radio" target.object = ${serial} ${PINNED} }`],
+			{ stdio: "ignore" });
+		let gone = false;
+		const lost = () => { gone = true; if (bus?.child === child) bus = undefined; };
+		child.on("error", lost).on("close", lost);
+		const ready = (async () => {
+			for (let tries = 0; tries < 40 && !gone; tries++) {
+				try { if ((await run("pw-link", ["-i"], { env: environment(), timeout: 1500 })).stdout.includes(name + ":")) return !gone; } catch { /* Not up yet, or no such program */ }
+				await new Promise(free => setTimeout(free, 50));
+			}
+			return false;
+		})();
+		return bus = { serial, name, child, ready };
+	}
+	/** The radio is on here, or no longer is. */
+	function radio(on: boolean) { airs = on; if (!on) sting(""); onAir(); }
+	/** Play the jingle at PATH on the radio's stream, in place of any other; "" for none. */
+	async function sting(path: string) {
+		const turn = ++jingle;
+		stinger?.kill("SIGKILL");
+		stinger = undefined;
+		const on = path ? onAir() : undefined;
+		if (!on || !await on.ready || turn !== jingle || bus !== on) return;
+		stinger = spawn("pw-play", ["--target", on.name, "--properties", `{ media.class = Stream/Output/Audio/Internal ${PINNED} }`, path], { stdio: "ignore" });
+		stinger.on("error", () => {});
+	}
 	let watch: ChildProcess | undefined;
 	let checking = 0;
 	let settle: NodeJS.Timeout | undefined;
@@ -181,6 +222,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		route = next;
 		version = randomUUID();
 		choose("quiet");
+		onAir();
 		if (!next?.key) return;
 		let saved: string;
 		try { saved = readFileSync(join(dir, next.key), "utf8"); } catch { return; }
@@ -197,6 +239,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		watch?.kill();
 		watch = undefined;
 		route = undefined;
+		onAir();
 		choose("quiet");
 		pocket?.rest();
 	}
@@ -495,9 +538,13 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		if (current !== generation || route !== target || state !== "loading" || !wanted()) return;
 		update(now);
 		if (target !== route) return;
+		// A line of the radio goes into its stream, or without one straight to the output as anything else does.
+		const on = line && /^r\d+$/.test(line.item) ? onAir() : undefined;
+		const through = on && await on.ready && bus === on;
+		if (current !== generation || route !== target || state !== "loading" || !wanted()) return;
 		state = "audio";
-		const child = player = spawn("pw-play", ["--target", target.serial, "--properties",
-			"{ node.dont-reconnect = true node.dont-fallback = true node.dont-move = true }",
+		const child = player = spawn("pw-play", ["--target", through ? on.name : target.serial, "--properties",
+			through ? `{ media.class = Stream/Output/Audio/Internal ${PINNED} }` : `{ application.name = June media.name = "June's voice" ${PINNED} }`,
 			"--raw", "--rate", "24000", "--channels", "1", "--format", "s16", "--media-role", "Communication", "-"],
 			{ stdio: ["pipe", "ignore", "ignore"] });
 		arm();
@@ -516,18 +563,20 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		});
 		return child.stdin!;
 	}
-	return { start, stop, action, stage, say, go, skip, receive, sample, close() { stop(); pocket?.close(); } };
+	return { start, stop, action, stage, say, go, skip, receive, sample, radio, sting, close() { radio(false); stop(); pocket?.close(); } };
 }
 
 if (process.argv[2] === "--desktop-speech" && process.argv[1]?.endsWith("/listen.ts")) {
 	const write = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
 	const voice = listener("desktop", req => write({ req }), state => write({ state }), undefined, undefined, sound => write({ sound }));
 	createInterface({ input: process.stdin }).on("line", line => {
-		const { listening, reply, action, item, version, ticket, sample, stage, say, go, skip } = JSON.parse(line);
+		const { listening, reply, action, item, version, ticket, sample, stage, say, go, skip, radio, sting } = JSON.parse(line);
 		// The helper outlives a loss of focus when it holds a loaded voice, so the desktop says when to listen.
 		if (listening !== undefined) listening ? voice.start() : voice.stop();
 		else if (reply) void voice.receive(reply);
 		else if (stage !== undefined) voice.stage(stage.on, stage.news);
+		else if (radio !== undefined) voice.radio(radio);
+		else if (sting !== undefined) void voice.sting(sting);
 		else if (say) void voice.say(say.items, say.arrived, say.ask).catch(voice.stop);
 		else if (go !== undefined) voice.go(go);
 		else if (skip) voice.skip(skip);

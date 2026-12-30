@@ -128,6 +128,7 @@ internal fun Bumper(on: JSONObject?, moving: Boolean, head: Float, modifier: Mod
     if (way.value <= 0f || way.value >= 2f) return
     val tone = remember(shown) { Livery(shown.optJSONObject("tone")) }
     val name = shown.optString("name")
+    val foot = LocalFoot.current
     val measurer = rememberTextMeasurer()
     Canvas(modifier.clipToBounds().semantics { contentDescription = name }) {
         val lean = size.height * 0.28f
@@ -144,7 +145,7 @@ internal fun Bumper(on: JSONObject?, moving: Boolean, head: Float, modifier: Mod
         drawPath(front, tone.ground)
         dots(Rect(max(0f, x + lean), 0f, min(size.width, x + span - lean), size.height).let { if (it.right <= it.left) Rect.Zero else it }, tone.deep.copy(alpha = 0.55f), 15 * density)
         if (land.value <= 0f) return@Canvas
-        val room = size.height - (head * density) - DeckHeight.toPx()
+        val room = size.height - (head * density) - foot.toPx()
         val grand = shown.optInt("ms") > 2000
         val big = max(22 * density, min(size.width * (if (name.length > 14) 0.085f else 0.115f), room * 0.2f))
         val words = lay(measurer, name, Style.display, big, (size.width * 0.86f).toInt(), lines = 2, align = TextAlign.Center, tight = 1.02f)

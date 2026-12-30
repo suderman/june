@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 
 /** The height of the living comic's media keys, which stand on the foot of the page. */
 internal val DeckHeight = 58.dp
+/** What June's stage leaves clear along its foot: the keys' place, or next to nothing where there are none (Afloat.kt). */
+internal val LocalFoot = androidx.compose.runtime.compositionLocalOf { DeckHeight }
 
 /** desktop/stage-tape.frag in Android's shading language: the picture rolls past twice, squiggling, torn and snowed under. */
 private const val TAPE = """
@@ -193,6 +195,10 @@ internal fun DrawScope.transport(kind: String, tone: Color) {
     fun bar(x: Float, w: Float) = drawRoundRect(tone, Offset(x, 5f), Size(w, 14f), CornerRadius(0.8f))
     fun arrow(from: Float, to: Float, top: Float = 5f) = drawPath(Path().apply { moveTo(from, top); lineTo(to, 12f); lineTo(from, 24f - top); close() }, tone)
     when (kind) {
+        "float" -> drawPath(Path().apply {
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            addRect(androidx.compose.ui.geometry.Rect(1.5f, 4f, 22.5f, 20f)); addRect(androidx.compose.ui.geometry.Rect(4f, 6.5f, 20f, 17.5f)); addRect(androidx.compose.ui.geometry.Rect(11f, 11f, 18.5f, 16f))
+        }, tone)
         "stop" -> drawRoundRect(tone, Offset(6f, 6f), Size(12f, 12f), CornerRadius(1.2f))
         "live" -> drawCircle(tone, 6.5f, Offset(12f, 12f))
         "play" -> arrow(7f, 20f, 4.5f)

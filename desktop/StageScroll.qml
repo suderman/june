@@ -55,6 +55,14 @@ FocusScope {
   // Workshop Radio (Radio.qml), when this is its page and not June's chat: `day` is then what was heard of it, `speaker`
   // its voice, and the keys are its own. It goes on by itself; the page only shows it.
   property var air: null
+  // Its picture alone in a window of its own (RadioWindow.qml): no list to pull down to, and the keys only under the pointer.
+  // `popped` asks for that from June's window, `docked` for the way back.
+  property bool floats: false
+  readonly property bool handy: !floats || over.hovered
+  HoverHandler { id: over; enabled: talk.floats }
+  signal popped()
+  signal docked()
+  signal shut()
   // What the counter offers to turn to: { id, name, note, on }.
   property var channels: []
   signal channel(string id)
@@ -602,7 +610,7 @@ FocusScope {
       contentHeight: Math.ceil(foot.y + foot.height)
       boundsBehavior: Flickable.StopAtBounds
       clip: true
-      interactive: !snapping
+      interactive: !snapping && !talk.floats
       // Under the open list nothing takes a click: a TapHandler still hears one that the list's own area took.
       enabled: !talk.choosing
       // How much of the list shows once the sheet is where it is going. Its last line rests on the sheet at `last`, and at
@@ -823,6 +831,7 @@ FocusScope {
     StageKeys {
       id: keys
       z: 3
+      visible: talk.handy
       width: body.width; height: implicitHeight
       anchors.bottom: parent.bottom
       tape: talk.atFoot ? "live" : tape.running ? tape.way < 0 ? "back" : "on" : talk.band && talk.t.play.on === "playing" ? "play" : "pause"
@@ -858,7 +867,7 @@ FocusScope {
     anchors.fill: parent
     // Out of sight she stands still, whatever is said.
     visible: !talk.resting && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
-    foot: keys.height
+    foot: talk.handy ? keys.height : 10
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
     files: talk.air ? talk.cut !== null && talk.line !== null ? [talk.cut.file.media ? Object.assign({ url: talk.media + talk.cut.file.media }, talk.cut.file) : talk.cut.file] : [] : beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
     pictures: talk.pictures
@@ -897,6 +906,34 @@ FocusScope {
     layer.effect: ShaderEffect { property real roll: tape.roll; property real way: tape.way; property size size: Qt.size(width, height); fragmentShader: "stage-tape.frag.qsb" }
   }
   StageTape { id: tape; parent: june.parent; anchors.fill: parent; z: 1 }
+
+  // ---- The radio's picture in a window of its own, and back ----
+  Row {
+    id: corner
+    objectName: "radioCorner"
+    visible: talk.air !== null && talk.atFoot && talk.handy && !talk.choosing
+    z: 4
+    spacing: 6
+    x: body.width - width - 10
+    y: june.head + 10
+    component Corner: Rectangle {
+      id: key
+      property string glyph: ""
+      property string label: ""
+      signal pressed()
+      property var hintPress: () => key.pressed()
+      width: 36; height: 32; radius: 5
+      color: cornerOver.hovered ? "#d9393342" : "#a01b1820"
+      StageGlyph { anchors.centerIn: parent; span: 19; kind: key.glyph; ink: "#fffdf6" }
+      HoverHandler { id: cornerOver; cursorShape: Qt.PointingHandCursor }
+      TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: key.pressed() }
+      Accessible.role: Accessible.Button
+      Accessible.name: label
+      Accessible.onPressAction: pressed()
+    }
+    Corner { glyph: talk.floats ? "dock" : "float"; label: talk.floats ? "Back to June's window" : "Picture in a window of its own"; onPressed: if (talk.floats) talk.docked(); else talk.popped() }
+    Corner { visible: talk.floats; glyph: "shut"; label: "Put the picture away; the radio goes on"; onPressed: talk.shut() }
+  }
 
   // ---- Back to now ----
   Item {

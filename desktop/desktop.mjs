@@ -107,7 +107,7 @@ export function frameIdentity(key) {
 
 /** Finds this June client's StripWindow among Hyprland toplevel snapshots, preferring exact PID match. */
 export function findJuneToplevel(toplevels, pid, appId) {
-	const list = (Array.isArray(toplevels) ? toplevels : []).filter((t) => t.appId !== "june-frame" && t.className !== "june-frame");
+	const list = (Array.isArray(toplevels) ? toplevels : []).filter((t) => !["june-frame", "june-pip"].some((c) => t.appId === c || t.className === c));
 	if (Number(pid) > 0) {
 		const byPid = list.filter((t) => Number(t.pid) === Number(pid) && !t.title?.startsWith("June · "));
 		if (byPid.length > 0) return byPid.find((t) => t.title === "June") ?? byPid[0];

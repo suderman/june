@@ -1096,6 +1096,14 @@ ShellRoot {
   function toStage() { windowTerminalOpen = false; windowEditorOpen = false; pageOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
   /** The two channels swapped, as a long press on the living comic's corner does; from another page her window goes to the radio, and under her chat the radio goes on. The keys stay where they are. */
   function swapRadio() { if (airing && stageInWindow) workshop.chat(); else { toStage(); workshop.watch(); } }
+  // The radio's picture in a small window of its own (RadioWindow.qml), with June, live, in hers: the radio goes on there as
+  // under her chat. Watching it in her window again, or its end, puts it away.
+  property bool radioFloats: false
+  function floatRadio() { if (!workshop.wanted || !livingShown) { root.say(workshop.wanted ? "the radio's picture needs the living comic" : "the radio is off"); return; } radioFloats = true; workshop.chat(); }
+  function dockRadio() { showRadio(); workshop.watch(); }
+  readonly property bool radioDocked: workshop.airs || !workshop.wanted || !livingShown
+  onRadioDockedChanged: if (radioDocked) radioFloats = false
+  LazyLoader { active: root.radioFloats; component: RadioWindow { shell: root; onDocked: root.dockRadio(); onShut: root.radioFloats = false } }
   /** A picture, file or piece of code from her small window wants more room than she has there. */
   function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
   // Another window was clicked: she lets go of the keyboard first, since going at once would hand it to the window used before.
@@ -1191,11 +1199,12 @@ ShellRoot {
     // Live June on, off, or flipped (anything else), as the window's toggle does.
     function live(state: string): void { root.liveEnabled = state === "on" ? true : state === "off" ? false : !root.liveEnabled; }
     // Workshop Radio, for a media key or a script: "on" to hear it, "watch" to see it in June's window, "chat" for June's
-    // chat in its place, "off", "skip", "back", "more" to be told more of what was just heard, and "pause", which pauses or goes on.
+    // chat in its place, "float" for its picture in a window of its own, "off", "skip", "back", "more" to be told more of what was just heard, and "pause", which pauses or goes on.
     function radio(what: string): void {
       if (what === "on") workshop.start(false);
       else if (what === "watch") { root.showRadio(); workshop.watch(); }
       else if (what === "chat") workshop.chat();
+      else if (what === "float") root.floatRadio();
       else if (what === "off") workshop.off();
       else if (what === "skip") workshop.skip();
       else if (what === "back") workshop.back();
