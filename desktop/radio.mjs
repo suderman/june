@@ -19,9 +19,13 @@ const SETTLE = 1200;
 /** Lines asked for with the one being said, so each is made while another is heard. */
 const READY = 11;
 const FAILS = 3;
+/** So soon after a story begins, "tell me more" may still mean the one before it, ms: the time a hand takes to an earbud, and on a screen that names the new one. */
+const GRACE = 4500, SEEN = 2000;
+/** One asked for this long ago is not asked for again once the connection is back, ms. */
+const ASKED = 60_000;
 
 export const isRadio = (id) => /^r\d+$/.test(String(id || ""));
-export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, todo: [] });
+export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, asked: null, todo: [] });
 const step = (s, more) => Object.assign({}, s, { todo: [] }, more);
 const add = (s, ...todo) => Object.assign({}, s, { todo: s.todo.concat(todo) });
 const say = (s, line, more) => {
@@ -36,7 +40,9 @@ export const replaying = (s) => s.line !== null && s.line !== undefined && s.pha
 function begin(s, line, cut, now) {
 	const heard = s.heard.filter((i) => i.id !== line.radio.again).concat([Object.assign({}, line, { at: now })]);
 	const next = s.next.slice(s.next.findIndex((i) => i.id === line.id) + 1);
-	return say(add(Object.assign({}, s, { heard, next, again: [], back: null }), { send: Object.assign({ action: "at", item: line.id }, cut ? { cut: true } : {}) }), line);
+	// The programme has gone on past what was asked for.
+	const asked = s.asked && (line.radio.story === s.asked.story || ["more", "question", "bridge"].indexOf(line.radio.kind) >= 0) ? s.asked : null;
+	return say(add(Object.assign({}, s, { heard, next, asked, again: [], back: null }), { send: Object.assign({ action: "at", item: line.id }, cut ? { cut: true } : {}) }), line);
 }
 /** What follows from how things stand. */
 function run(s, now) {
@@ -56,6 +62,8 @@ function run(s, now) {
 	return first ? begin(s, first, breaks && s.phase === "", now) : s;
 }
 
+/** What may go on in NEXT until June has heard what was ASKED: the rest of the story LINE is in, or nothing when the one before was meant. */
+const untold = (next, asked, line) => next.filter((i) => line && i.radio.story === line.radio.story && i.radio.story === asked.story);
 /** What the daemon says. */
 export function take(s, reply, now) {
 	const gone = {}, have = {};
@@ -68,23 +76,33 @@ export function take(s, reply, now) {
 	if (mine && s.mine && s.line && s.line.radio && !gone[s.line.id] && !heard.some((i) => i.id === s.line.id)) { const was = s.heard.find((i) => i.id === s.line.id); if (was) heard = heard.concat([was]); }
 	const done = {};
 	for (const i of heard) done[i.id] = true;
-	const next = (reply.next || []).filter((i) => !done[i.id] && !s.passed[i.radio.story]);
+	let next = (reply.next || []).filter((i) => !done[i.id] && !s.passed[i.radio.story]);
+	let asked = mine && s.mine ? s.asked : null;
+	const about = asked ? next.filter((i) => i.radio.of === asked.story) : [];
+	if (about.some((i) => !i.radio.ack)) asked = null;
+	else if (about.length > 0) asked = Object.assign({}, asked, { got: true });
+	// Nothing came of it there, as when that was on its way already.
+	else if (asked && !asked.got && reply.more === asked.id) asked = null;
+	// A reply from before it was heard of there: what it names next is not what comes.
+	else if (asked && !asked.got) next = untold(next, asked, s.line);
 	const passed = {};
 	for (const i of reply.next || []) if (s.passed[i.radio.story]) passed[i.radio.story] = true;
 	const lost = s.mine && !mine;
-	return run(step(s, { on: reply.on, mine, wanted: mine || (s.wanted && !lost && !reply.requestId), device: reply.device || "", paused: mine && s.mine ? s.paused : reply.paused, heard, next, passed, why: !reply.on || lost ? "" : s.why }), now);
+	return run(step(s, { on: reply.on, mine, wanted: mine || (s.wanted && !lost && !reply.requestId), device: reply.device || "", paused: mine && s.mine ? s.paused : reply.paused, heard, next, passed, asked, why: !reply.on || lost ? "" : s.why }), now);
 }
 export const tick = (s, now) => run(step(s), now);
 
 /** Hear it here, from where it is. */
 export const tune = (s) => step(s, { wanted: true, paused: false, why: "", holds: Object.assign({}, s.holds, { link: false }), todo: [{ send: { action: "on" } }] });
-export const off = (s, now) => run(step(s, { on: false, mine: false, wanted: false, paused: false, why: "", next: [], todo: [{ send: { action: "off" } }] }), now);
+export const off = (s, now) => run(step(s, { on: false, mine: false, wanted: false, paused: false, why: "", next: [], asked: null, todo: [{ send: { action: "off" } }] }), now);
+/** Whether what was asked for as the connection went is still wanted. */
+const again = (s, now) => s.asked !== null && now - s.asked.at < ASKED;
 /**
  * The connection is back. One that was heard here goes on if it is still this device's (`back`): meanwhile it may have been
  * moved to another or turned off, which only the daemon knows. One asked for and not yet got is asked for again.
  */
-export const linked = (s) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, todo: !s.wanted ? [{ send: { action: "get" } }] : !s.mine ? [{ send: { action: "on" } }]
-	: [{ send: Object.assign({ action: "on", back: true }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }, { send: { action: s.paused ? "pause" : "resume" } }] });
+export const linked = (s, now) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, asked: again(s, now) ? s.asked : null, todo: !s.wanted ? [{ send: { action: "get" } }] : !s.mine ? [{ send: { action: "on" } }]
+	: [{ send: Object.assign({ action: "on", back: true }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }, { send: { action: s.paused ? "pause" : "resume" } }].concat(again(s, now) ? [{ send: { action: "more", item: s.asked.id } }] : []) });
 
 /** The line in hand was heard to its end. */
 export function ended(s, now) {
@@ -134,7 +152,32 @@ export function skip(s, now) {
 	if (replaying(s)) return run(Object.assign(woken, { again: [], phase: "over" }), now);
 	const from = s.line && s.phase !== "" ? s.line.radio.story : s.next.length > 0 ? s.next[0].radio.story : 0;
 	const passed = Object.assign({}, s.passed, { [from]: true });
-	return run(add(Object.assign(woken, { passed, phase: "over", next: s.next.filter((i) => i.radio.story !== from) }), { send: { action: "skip" } }), now);
+	const asked = s.asked && s.line && s.line.radio.of === s.asked.story ? null : s.asked;
+	return run(add(Object.assign(woken, { passed, asked, phase: "over", next: s.next.filter((i) => i.radio.story !== from) }), { send: { action: "skip" } }), now);
+}
+/** More was asked for, and June has not begun on it. */
+export const coming = (s) => s.asked !== null && !s.asked.got || s.next.some((i) => i.radio.kind === "more" && i.radio.ack === true && i.radio.again === undefined);
+/** The line whose story the listener means by "tell me more", null for none. SEEN: asked on a screen. */
+export function meant(s, now, seen) {
+	const line = s.line || s.heard[s.heard.length - 1];
+	if (!s.on || !s.mine || !line) return null;
+	if (replaying(s) || line.radio.kind === "more") return line;
+	const from = s.heard.findIndex((i) => i.radio.story === line.radio.story), told = (i) => i.radio.kind !== "bridge" && i.radio.kind !== "signoff";
+	// Of having told everything there is no more to tell.
+	if (from < 0 || told(line) && !(now - s.heard[from].at < (seen ? SEEN : GRACE))) return line;
+	const before = s.heard.slice(0, from).filter(told);
+	return before.length > 0 ? before[before.length - 1] : line;
+}
+/**
+ * More of the story just heard, and then on. June says that she will before anything else begins, and what is left of the
+ * story under way is said first, unless it was the one before that was meant.
+ */
+export function more(s, now, seen) {
+	const line = s.asked || coming(s) ? null : meant(s, now, seen);
+	if (!line) return step(s);
+	const asked = { id: line.id, story: line.radio.story, at: now, got: false };
+	const woken = Object.assign(step(s), { next: untold(s.next, asked, s.line), asked, until: 0, paused: false, why: "" });
+	return run(add(s.paused ? add(woken, { send: { action: "resume" } }) : woken, { send: { action: "more", item: line.id } }), now);
 }
 /** Line ID again, and the rest of its story after it; then on from where it was. */
 export function replay(s, id, now) {
@@ -166,10 +209,10 @@ export function back(s, now) {
 export function about(s) {
 	const line = s.line || s.heard[s.heard.length - 1], radio = line ? line.radio : null;
 	const state = !s.on ? "off" : !s.mine ? "elsewhere" : s.paused ? "paused" : holding(s) ? "held" : replaying(s) ? "again" : s.phase === "over" && s.next.length === 0 || !line ? "wait" : "live";
-	return { state, title: s.on && radio ? titleOf(radio) : "", who: s.on && radio ? radio.who || "" : "", why: s.why, device: s.device };
+	return { state, title: s.on && radio ? titleOf(radio) : "", who: s.on && radio ? radio.who || "" : "", why: s.why, device: s.device, asked: coming(s) };
 }
 const KINDS = { opening: "What is on today", aside: "A look around", signoff: "All caught up", bridge: "" };
-export const titleOf = (radio) => radio.title || KINDS[radio.kind] || "Workshop Radio";
+export const titleOf = (radio) => radio.title || KINDS[radio.kind === "more" ? radio.look ? "aside" : "opening" : radio.kind] || "Workshop Radio";
 const STATES = { WORK: "at work", ASK: "has a question", LOOK: "ready to look at", DONE: "done", AUTO: "queued" };
 /**
  * The strip under whoever speaks, null for none: what this is about, whose work it is, and how far along. FACTS go beside
@@ -203,6 +246,8 @@ export function stands(s) {
 	if (!s.mine) return s.paused ? "paused" : "playing";
 	if (s.phase === "saying") return "playing";
 	if (s.phase === "paused" || s.phase === "held") return "paused";
+	// June has said that she will tell more, and is about to.
+	if (s.phase === "over" && s.asked && !s.paused) return "playing";
 	// Between two lines of one story the words stay up.
 	return s.phase === "over" && !s.rests && s.next.length > 0 && !s.paused ? "playing" : "done";
 }

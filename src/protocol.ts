@@ -62,9 +62,10 @@ export type Request =
 	 * Workshop Radio (src/radio.ts), a programme apart from the chat. `get` answers with what was heard lately, and with
 	 * every line as it is heard on this connection. `on` listens here, taking it over from another device where it was,
 	 * and ITEM is the line under way here when the connection was lost. The listener says when each line begins with `at`,
-	 * CUT when that broke into the one before, and may `skip` the story, `pause`, `resume` and turn it `off`.
+	 * CUT when that broke into the one before, may `skip` the story, `pause`, `resume` and turn it `off`,
+	 * and with `more` asks to be told more of the story that line ITEM was in (the `radio-more` feature).
 	 */
-	| { op: "radio"; requestId: string; action: "get" | "on" | "at" | "skip" | "pause" | "resume" | "off"; item?: string; cut?: boolean; back?: boolean }
+	| { op: "radio"; requestId: string; action: "get" | "on" | "at" | "skip" | "more" | "pause" | "resume" | "off"; item?: string; cut?: boolean; back?: boolean }
 	/** `detail` asks for the complete view; it is the connection's until a `detail` request changes it. */
 	/** `client: "app"` (or legacy `"apk"`) marks the phone app's own view, so a reply it already shows is not also pushed to the phone. */
 	| { op: "attach"; requestId: string; detail?: boolean; client?: string }
@@ -198,9 +199,9 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
- * the speech request's `cast`), `radio` (that request: Workshop Radio).
+ * the speech request's `cast`), `radio` (that request: Workshop Radio), `radio-more` (its `more`).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 
@@ -234,9 +235,9 @@ export type Reply =
 	/**
 	 * Workshop Radio's state, and in ITEMS the lines that began since the last reply, oldest first (with `reset`, all that
 	 * are kept to show). AT is the newest, and GONE those said again from the beginning. The listener (`mine`) also has NEXT,
-	 * all that is ready to be said, which is nobody's history until it is.
+	 * all that is ready to be said, which is nobody's history until it is, and as MORE the line it last asked about.
 	 */
-	| { type: "radio"; requestId?: string; on: boolean; mine: boolean; paused: boolean; device?: string; at?: string; reset?: true; items: RadioItem[]; gone?: string[]; next?: RadioItem[] }
+	| { type: "radio"; requestId?: string; on: boolean; mine: boolean; paused: boolean; device?: string; at?: string; more?: string; reset?: true; items: RadioItem[]; gone?: string[]; next?: RadioItem[] }
 	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string; /** Not June: the recordings to speak TEXT with, first choice first. */ voices?: string[]; /** TEXT as it is spelled on screen, where it is said from another spelling. */ shown?: string; /** More of the same line follows. */ more?: boolean; /** What will be asked for after TEXT. */ next?: { text: string; voices?: string[] }; /** Those of the lines asked for that will be said. */ said?: string[] }
 	/**
 	 * `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it.

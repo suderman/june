@@ -1,6 +1,6 @@
 // The living comic's transport symbols, in the hand of the Org state keys (StateKey.qml): the same play and pause on the
 // same 24-unit square, so WORK and HOLD look alike everywhere. "back" and "on" are two plays, "first" and "newest" the same
-// against a bar at the far end, and "live" is the record light.
+// against a bar at the far end, "live" is the record light, and "more" a balloon that asks for more to be said.
 import QtQuick
 import QtQuick.Shapes
 
@@ -18,6 +18,7 @@ Item {
     on: "M 1.5 5 L 12 12 L 1.5 19 Z M 12 5 L 22.5 12 L 12 19 Z",
     first: "M 1.5 5 H 4.5 V 19 H 1.5 Z M 13.5 5 L 5 12 L 13.5 19 Z M 22.5 5 L 13.5 12 L 22.5 19 Z",
     newest: "M 19.5 5 H 22.5 V 19 H 19.5 Z M 10.5 5 L 19 12 L 10.5 19 Z M 1.5 5 L 10.5 12 L 1.5 19 Z",
+    more: "M 2.5 3 H 21.5 V 17 H 12.5 L 7 22 V 17 H 2.5 Z M 10.75 5.75 V 8.75 H 7.75 V 11.25 H 10.75 V 14.25 H 13.25 V 11.25 H 16.25 V 8.75 H 13.25 V 5.75 Z",
     stop: "M 6 6 H 18 V 18 H 6 Z",
     flag: "M 5 3 H 7.5 V 21.5 H 5 Z M 9 4 H 21 L 17.5 8.75 L 21 13.5 H 9 Z",
     up: "M 5 15.5 L 12 8.5 L 19 15.5", down: "M 5 8.5 L 12 15.5 L 19 8.5"

@@ -1183,7 +1183,7 @@ ShellRoot {
     // Live June on, off, or flipped (anything else), as the window's toggle does.
     function live(state: string): void { root.liveEnabled = state === "on" ? true : state === "off" ? false : !root.liveEnabled; }
     // Workshop Radio, for a media key or a script: "on" to hear it, "watch" to see it in June's window, "chat" for June's
-    // chat in its place, "off", "skip", "back", and "pause", which pauses or goes on.
+    // chat in its place, "off", "skip", "back", "more" to be told more of what was just heard, and "pause", which pauses or goes on.
     function radio(what: string): void {
       if (what === "on") workshop.start(false);
       else if (what === "watch") { root.showRadio(); workshop.watch(); }
@@ -1191,6 +1191,7 @@ ShellRoot {
       else if (what === "off") workshop.off();
       else if (what === "skip") workshop.skip();
       else if (what === "back") workshop.back();
+      else if (what === "more") workshop.more();
       else if (what === "pause") workshop.press();
     }
     // Do not disturb on or off (mako's mode when mako runs); anything else flips it.

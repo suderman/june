@@ -12,6 +12,8 @@ Item {
   property var s: Rules.start()
   // The daemon makes the programme. Whether this computer can say it is known only once its speech helper listens.
   property bool able: false
+  // It can tell more of a story when asked, which an older daemon cannot.
+  property bool deepens: false
   property bool watching: false
   // The living comic of June's own chat has a voice too, and lets go of what it asked for itself.
   property bool chatSpeaks: false
@@ -23,6 +25,9 @@ Item {
   readonly property string reason: Rules.reason(s)
   readonly property var line: s.line
   readonly property bool playing: s.phase === "saying"
+  // There is something to hear more of, and what was asked for has not come yet.
+  readonly property bool tells: deepens && mine && line !== null
+  readonly property bool asked: Rules.coming(s)
   // Counted up as a line begins, for whoever shows it: the same line may be said twice.
   property int turn: 0
   signal changed()
@@ -71,6 +76,8 @@ Item {
   function chat() { watching = false; }
   function press() { if (mine) carry(Rules.press(s, Date.now())); else start(false); }
   function skip() { carry(Rules.skip(s, Date.now())); }
+  /** "Tell me more": of the story just heard, and then on. SEEN: asked on the screen, which names the story. */
+  function more(seen) { if (tells) carry(Rules.more(s, Date.now(), seen === true)); }
   function back() { carry(Rules.back(s, Date.now())); }
   function pass() { carry(Rules.pass(s, Date.now())); }
   function replay(id) { carry(Rules.replay(s, id, Date.now())); }
@@ -85,7 +92,7 @@ Item {
 
   // ---- What happens around it ----
   function receive(reply) {
-    if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); if (able) carry(Rules.linked(s)); return; }
+    if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); deepens = (reply.features ?? []).includes("radio-more"); if (able) carry(Rules.linked(s, Date.now())); return; }
     if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.on && !s.wanted) watching = false; }
   }
   function hold(why, on) { carry(Rules.hold(s, why, on, Date.now())); }
@@ -158,5 +165,5 @@ Item {
     function stop() {}
     function chime() {}
   }
-  function report() { return { able: able, on: s.on, mine: s.mine, wanted: s.wanted, watching: watching, paused: s.paused, phase: s.phase, line: s.line?.id ?? "", text: s.line?.text ?? "", next: s.next.map(i => i.id), heard: s.heard.map(i => i.id), holds: s.holds, reason: reason, about: about, sounding: teller.playing, at: teller.seconds(), lag: teller.lag, turn: turn, coming: teller.coming, status: speech.status }; }
+  function report() { return { able: able, tells: tells, asked: s.asked, on: s.on, mine: s.mine, wanted: s.wanted, watching: watching, paused: s.paused, phase: s.phase, line: s.line?.id ?? "", text: s.line?.text ?? "", next: s.next.map(i => i.id), heard: s.heard.map(i => i.id), holds: s.holds, reason: reason, about: about, sounding: teller.playing, at: teller.seconds(), lag: teller.lag, turn: turn, coming: teller.coming, status: speech.status }; }
 }

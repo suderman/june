@@ -19,6 +19,9 @@ export type Card = {
 	who?: string;
 	harness?: string;
 	report?: string;
+	/** For a story asked for: steps that are done, and those still to do. */
+	did?: string[];
+	ahead?: string[];
 	/** The task's board key, and its state; ASK for a LOOK with a question. */
 	task?: string;
 	state?: string;
@@ -146,10 +149,31 @@ export function visit(job: Job, now: number): Card {
 	]);
 }
 
+const STANDS: Record<string, string> = { WORK: "It is being worked on right now.", ASK: "It is waiting for your answer to a question.", DONE: "It is finished and closed.", AUTO: "It is queued, and has not started.", HOLD: "It is on hold." };
+/**
+ * What there is to tell of JOB beyond a story of it, as things stand NOW: how it stands, what DOES says of its session, and
+ * the lines of its checklist, a few at a time. TOLD holds those that were told, and takes these. Empty when there is no more.
+ */
+export function deeper(job: Job, told: Set<string>, does: string[], now: number): Pick<Card, "facts" | "did" | "ahead"> {
+	const fresh = job.boxes.filter((b) => !told.has(b.words)), did = fresh.filter((b) => b.done).slice(-4), ahead = fresh.filter((b) => !b.done).slice(0, 3);
+	if (did.length + ahead.length === 0 && (does.length === 0 || told.size > 0)) return { facts: [] };
+	for (const b of [...did, ...ahead]) told.add(b.words);
+	told.add("");
+	return {
+		facts: [
+			job.state === "LOOK" ? `The clanker finished ${ago(job.report?.at ?? now, now)}, and it is yours to look at.` : (job.state === "AUTO" && ticked(job) > 0 ? "It is queued to be taken up again." : STANDS[job.state] ?? "Nobody is on it right now."),
+			...(job.boxes.length > 0 ? [`${cap(count(ticked(job)))} of ${count(job.boxes.length)} steps are done.`] : []),
+			...does,
+		],
+		did: did.map((b) => b.words), ahead: ahead.map((b) => b.words),
+	};
+}
+
 export type Around = { agenda: Agenda; agents: Agents; jobs: readonly Job[]; sky?: Sky; now: number };
 const WEATHER: Record<string, string> = { "clear-night": "a clear night", cloudy: "cloudy", fog: "foggy", hail: "hailing", lightning: "stormy", "lightning-rainy": "stormy", partlycloudy: "partly cloudy", pouring: "pouring", rainy: "raining", snowy: "snowing", "snowy-rainy": "sleeting", sunny: "sunny", windy: "windy", "windy-variant": "windy" };
 // A look round the workshop, for a lull. Each is one fixed thing to read, made only when its turn comes.
-const LOOKS: Record<string, { about: string; look(a: Around): string[] }> = {
+// MORE is what it tells to a listener who asks.
+const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a: Around): string[] }> = {
 	capacity: {
 		about: "how busy the machines are",
 		look({ agents }) {
@@ -162,6 +186,7 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[] }> = {
 				...(total > 0 ? [`It has ${count(Math.round(memTotal - mem), "gig")} of memory free, out of ${count(total)}.`] : []),
 			];
 		},
+		more: ({ agents }) => agents.hosts.filter((h) => h.ok && h.load?.cpu !== undefined).sort((a, b) => b.load!.cpu! - a.load!.cpu!).slice(0, 4).map((h) => `${cap(h.host)} is at ${count(Math.round(h.load!.cpu!))} percent.`),
 	},
 	weather: {
 		about: "the weather outside",
@@ -177,6 +202,7 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[] }> = {
 			const waiting = jobs.filter((j) => j.state === "AUTO");
 			return waiting.length === 0 ? ["Nothing is queued up behind the jobs that are running."] : [`${cap(count(waiting.length, "job is", "jobs are"))} queued.`, `First in line: ${waiting[0]!.title}.`];
 		},
+		more: ({ jobs }) => jobs.filter((j) => j.state === "AUTO").slice(1, 5).map((j) => `Also waiting: ${j.title}${j.who ? `, for ${j.who}` : ""}.`),
 	},
 	plan: {
 		about: "what is still planned for today",
@@ -194,8 +220,13 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[] }> = {
 			const midnight = new Date(now).setHours(0, 0, 0, 0);
 			return [`${cap(count(jobs.filter((j) => (j.report?.at ?? 0) >= midnight).length, "job has", "jobs have"))} reported in since midnight.`, `It is ${oclock(now)}.`];
 		},
+		more: ({ jobs, now }) => jobs.filter((j) => (j.report?.at ?? 0) >= new Date(now).setHours(0, 0, 0, 0)).sort((a, b) => b.report!.at - a.report!.at).slice(0, 4).map((j) => `${j.who ?? "One of the crew"} reported ${ago(j.report!.at, now)}, on the job to ${low(j.title)}.`),
 	},
 };
+/** What there is to tell beyond a story that was about no one job: a look around by its KEY, or the opening's work under way. */
+export const further = (key: string, around: Around): string[] => key === "opening"
+	? around.jobs.filter((j) => j.state === "WORK").slice(0, 5).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}${j.boxes.length > 0 ? `, with ${count(ticked(j))} of ${count(j.boxes.length)} steps done` : ""}.`)
+	: (LOOKS[key]?.more?.(around) ?? []);
 
 /** What is on the boards, what is news, and what has been told already: TOLD, by card, when. */
 export class Desk {
@@ -258,6 +289,8 @@ export class Desk {
 		// Reports older than the two days they can be told in need no remembering.
 		for (const [key, at] of this.told) if (now - at > 4 * DAY) this.told.delete(key);
 	}
+	/** The listener asked about TASK and has just had it at length. */
+	dwelt(task: string, now: number): void { this.told.set(`visit:${task}`, now); }
 	untell(key: string): void { this.told.delete(key); }
 	/** CARD was let go before it was heard. A question is news again until it is answered; the rest comes round by itself. */
 	again(card: Card): void { if (card.kind === "question" && card.task !== undefined && this.jobs?.get(card.task)?.state === "ASK") this.news.set(card.task, card); }

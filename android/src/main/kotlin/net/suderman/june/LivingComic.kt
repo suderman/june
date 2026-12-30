@@ -852,7 +852,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
         val third = scene.optJSONObject("third")
         // On a stage too low for all of it above the words, as with the phone on its side, one line says what it is about.
         val low = slot.getDouble("y") < 112
-        if (airs && !sliding && third != null) StageCaption(third, palette, low, Modifier.padding(start = if (low) 8.dp else 14.dp, top = if (low) 8.dp else 14.dp).widthIn(max = if (low) 190.dp else 184.dp))
+        if (airs && !sliding && third != null) StageCaption(third, palette, low, Workshop.now.asked, Modifier.padding(start = if (low) 8.dp else 14.dp, top = if (low) 8.dp else 14.dp).widthIn(max = if (low) 190.dp else 184.dp))
         val words = if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
         if (words.isNotEmpty() || working.isNotEmpty()) {
             Box(
@@ -1248,6 +1248,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             // The last key goes back to where the programme was, and folding her away only leaves the list for her.
             "now", "fold" -> if (reader.atFoot) { wind(1); Workshop.skip() } else toNow()
             "press" -> Workshop.press()
+            "tell" -> Workshop.more(seen = true)
             else -> { wind(if (what == "after") 1 else -1); act(what) }
         }
         when (what) {
@@ -1362,7 +1363,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             Deck(
                 if (reader.atFoot && past == null) "live" else if (tape.way != 0) (if (tape.way < 0) "back" else "on") else if (band && scene?.optString("on") == "playing") "play" else "pause",
                 (if (holding) tape.clock(scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) else null) ?: at?.optString("at").orEmpty().ifEmpty { scene?.optString("time").orEmpty() },
-                airs = airs, mine = Workshop.now.mine, again = airs && Workshop.now.again, held = airs && Workshop.now.paused, turns = Workshop.able && past == null,
+                airs = airs, mine = Workshop.now.mine, again = airs && Workshop.now.again, held = airs && Workshop.now.paused, tells = Workshop.tells, asked = Workshop.now.asked, turns = Workshop.able && past == null,
                 before = (if (airs) Workshop.now.any else if (reader.atFoot) scene != null else if (holding) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
                 waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (holding || airs) stage.share else 0f }, p = palette, modifier = mod,
                 talking = if (airs) (if (Workshop.now.mine) (if (Workshop.now.paused) "paused" else "playing") else "") else if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, if (past == null) channels(context) { moments = null } else emptyList(), { moments = null }) { m -> pick(m) } } }, act = { press(it) },

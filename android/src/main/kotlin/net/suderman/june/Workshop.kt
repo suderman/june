@@ -44,6 +44,13 @@ internal class OnAir(raw: JSONObject) {
     val title: String = about.optString("title")
     val who: String = about.optString("who")
     val device: String = about.optString("device")
+    /** To be told more, which has not come yet. */
+    val asked = about.optBoolean("asked")
+    /**
+     * Whether the headphones' media button KEY asks for more. Two taps on an earbud are their "next"; while the programme is
+     * heard they mean "tell me more", and at any other time what they always did.
+     */
+    fun asks(key: Int) = key == android.view.KeyEvent.KEYCODE_MEDIA_NEXT && on && mine && !paused && !held
 }
 
 /**
@@ -65,6 +72,9 @@ internal object Workshop : Lines {
     /** The living comic shows it, in place of June's own chat. */
     var watching by mutableStateOf(false)
         private set
+    /** It can tell more of a story when asked, which an older daemon cannot. */
+    private var deepens by mutableStateOf(false)
+    val tells get() = deepens && now.on && now.mine && now.line.isNotEmpty()
     /** Counts the times a line begins: the same one may be said twice. */
     var turn by mutableIntStateOf(0)
         private set
@@ -116,6 +126,16 @@ internal object Workshop : Lines {
     fun play() { if (now.mine && now.paused) step("press") }
     fun pause() { if (now.mine && !now.paused) step("press") }
     fun skip() = step("skip")
+    /** "Tell me more": of the story just heard, and then on. SEEN: asked on a screen that names the story. */
+    fun more(seen: Boolean = false) { if (tells) step("more", seen) }
+    /** The headphones pressed KEY. True if it asked for more, with the sound of a key going down for a hand that sees none. */
+    fun tapped(key: Int): Boolean {
+        if (!tells || !now.asks(key)) return false
+        Log.i(TAG, "radio: more, by the headphones")
+        if (StyleChoice.sounds != "off") runCatching { context!!.assets.open("sounds/tape-key.wav").use { it.readBytes() } }.onSuccess { speech?.ring(it) }
+        more()
+        return true
+    }
     fun back() = step("back")
     /** The words were read: on to the next. */
     fun pass() { if (now.mine) step("pass") }
@@ -190,6 +210,7 @@ internal object Workshop : Lines {
                 speech.supported = "speech" in features
                 speech.castSupported = "cast" in features
                 speech.linesSupported = "lines" in features
+                deepens = "radio-more" in features
                 if ("radio" !in features) { say(context!!, "June has no radio yet"); off(); shut() }
             }
             "view" -> if (!linked) {

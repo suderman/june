@@ -15,6 +15,7 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.IBinder
 import android.util.Log
+import android.view.KeyEvent
 
 /**
  * Keeps Workshop Radio (Workshop.kt) going with June's screens closed, and is its face there: a media notification and session,
@@ -47,12 +48,19 @@ class Airing : Service() {
         super.onCreate()
         session = MediaSession(this, "Workshop Radio").apply {
             setCallback(object : MediaSession.Callback() {
+                // A headset's own button, and no key on a screen: those come as what they ask for, and the next story stays theirs.
+                override fun onMediaButtonEvent(intent: Intent): Boolean {
+                    val key = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return super.onMediaButtonEvent(intent)
+                    if (!Workshop.tells || !Workshop.now.asks(key.keyCode)) return super.onMediaButtonEvent(intent)
+                    if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) Workshop.tapped(key.keyCode)
+                    return true
+                }
                 override fun onPlay() = Workshop.play()
                 override fun onPause() = Workshop.pause()
                 override fun onSkipToNext() = Workshop.skip()
                 override fun onSkipToPrevious() = Workshop.back()
                 override fun onStop() = Workshop.off()
-                override fun onCustomAction(action: String, extras: android.os.Bundle?) { if (action == "off") Workshop.off() }
+                override fun onCustomAction(action: String, extras: android.os.Bundle?) { when (action) { "more" -> Workshop.more(); "off" -> Workshop.off() } }
             })
             setSessionActivity(open())
             isActive = true
@@ -67,6 +75,7 @@ class Airing : Service() {
             "press" -> Workshop.press()
             "skip" -> Workshop.skip()
             "back" -> Workshop.back()
+            "more" -> Workshop.more()
             "off" -> Workshop.off()
         }
         if (!wanted) end()
@@ -98,12 +107,13 @@ class Airing : Service() {
         val now = Workshop.now
         // Holding for June's own words or a call is no pause: a press then would mean nothing.
         val playing = !now.paused
-        val next = "$playing ${line()}"
+        val next = "$playing ${Workshop.tells} ${line()}"
         if (next == shown) return
         shown = next
         session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Workshop Radio").putString(MediaMetadata.METADATA_KEY_ARTIST, line()).putLong(MediaMetadata.METADATA_KEY_DURATION, -1).build())
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP)
+            .apply { if (Workshop.tells) addCustomAction(PlaybackState.CustomAction.Builder("more", "Tell me more", R.drawable.radio_more).build()) }
             .addCustomAction(PlaybackState.CustomAction.Builder("off", "Turn off", android.R.drawable.ic_menu_close_clear_cancel).build())
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f).build())
         getSystemService(NotificationManager::class.java).notify(NOTICE, notice())
@@ -130,6 +140,7 @@ class Airing : Service() {
             .addAction(key("back", "Again", android.R.drawable.ic_media_previous))
             .addAction(if (paused) key("press", "Play", android.R.drawable.ic_media_play) else key("press", "Pause", android.R.drawable.ic_media_pause))
             .addAction(key("skip", "Next story", android.R.drawable.ic_media_next))
+            .apply { if (Workshop.tells) addAction(key("more", "Tell me more", R.drawable.radio_more)) }
             .addAction(key("off", "Turn off", android.R.drawable.ic_menu_close_clear_cancel))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
     }

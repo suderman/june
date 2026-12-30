@@ -26,6 +26,11 @@ Item {
   property bool mine: true
   // One of its stories is being said again, and the last key goes back to where it was.
   property bool again: false
+  // The listener can ask to be told more of what they just heard, and has. June has no need to be folded away then, so
+  // that key's place is this one's.
+  property bool tells: false
+  property bool asked: false
+  readonly property bool asks: airs && live
   // Live, the counter opens too: there is something else to turn to.
   property bool turns: false
   readonly property bool opens: !live || turns
@@ -36,6 +41,7 @@ Item {
   signal seek(var by)
   signal newest()
   signal fold()
+  signal more()
   readonly property real across: Math.max(38, Math.min(46, (width - status.width - tuck.width - 24) / 5))
   implicitHeight: 58
   readonly property var parts: ({ time: status, first: first, back: back, press: go, on: on, newest: last, fold: tuck })
@@ -77,6 +83,6 @@ Item {
     StageKey { id: on; onDown: keys.down(); width: keys.across; glyph: "on"; label: keys.airs ? "The next story" : "The exchange after"; enabled: keys.airs ? keys.mine : !keys.live; onClicked: keys.seek(1) }
     StageKey { id: last; onDown: keys.down(); width: keys.across; glyph: "newest"; count: keys.waiting; label: keys.airs ? "Back to the programme" : keys.waiting > 0 ? keys.waiting + " new from June. Go to the first" : "To live"; enabled: !keys.live || keys.waiting > 0 || keys.again; onClicked: keys.newest() }
   }
-  StageKey { id: tuck; onDown: keys.down(); width: 42; anchors { right: parent.right; rightMargin: 6 } y: 10; glyph: keys.open || keys.live ? "down" : "up"; label: keys.open ? "Fold June away" : "Bring June up"; enabled: !keys.live; onClicked: keys.fold() }
+  StageKey { id: tuck; onDown: keys.down(); width: 42; anchors { right: parent.right; rightMargin: 6 } y: 10; glyph: keys.asks ? "more" : keys.open || keys.live ? "down" : "up"; label: keys.asks ? (keys.asked ? "More on that is coming" : "Tell me more") : keys.open ? "Fold June away" : "Bring June up"; enabled: keys.asks ? keys.tells && !keys.asked : !keys.live; onClicked: if (keys.asks) keys.more(); else keys.fold() }
   Rectangle { anchors.bottom: parent.bottom; width: parent.width * keys.heard; height: 3; color: Theme.accent }
 }

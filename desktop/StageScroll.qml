@@ -818,6 +818,7 @@ FocusScope {
       blinks: june.visible && talk.motion !== "still" && !(talk.air?.s.paused ?? false)
       airs: talk.air !== null; mine: talk.air?.mine ?? true; turns: talk.channels.length > 0 && !talk.past
       again: talk.air !== null && talk.air.mine && Radio.replaying(talk.air.s)
+      tells: talk.air?.tells ?? false; asked: talk.air?.asked ?? false
       playing: talk.air ? talk.air.mine && !talk.air.s.paused : (talk.holding || talk.talking) && talk.t.play.on === "playing"
       talking: talk.talking
       choosing: talk.choosing
@@ -832,6 +833,7 @@ FocusScope {
       onSeek: by => talk.seekBy(by)
       onNewest: talk.newest()
       onFold: talk.fold()
+      onMore: talk.air?.more(true)
     }
   }
 
@@ -850,6 +852,7 @@ FocusScope {
     pictures: talk.pictures
     slides: talk.slides; slide: talk.slide
     covering: talk.covering
+    wantsMore: talk.air?.asked ?? false
     onOpen: item => { if (item.ticket) talk.link(item.ticket.task); else talk.preview(item); }
     onSkip: talk.skip()
     // Only some of them fit: the rest are with her words in the list.

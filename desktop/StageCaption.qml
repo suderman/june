@@ -9,7 +9,9 @@ Rectangle {
   property real most: 300
   signal open()
   readonly property bool goes: card !== null && (card.task ?? "") !== ""
-  readonly property string under: card === null ? "" : [card.who, card.state, card.steps && card.steps.all > 1 ? card.steps.done + " of " + card.steps.all : ""].filter(w => w !== "").join(" · ")
+  // More was asked for, and has not come yet.
+  property bool asked: false
+  readonly property string under: card === null ? "" : asked ? "More is coming" : [card.who, card.state, card.steps && card.steps.all > 1 ? card.steps.done + " of " + card.steps.all : ""].filter(w => w !== "").join(" · ")
   width: Math.min(most, Math.max(title.implicitWidth, below.implicitWidth) + 24)
   height: title.height + (below.visible ? below.height + 1 : 0) + 14
   color: Theme.captionFill

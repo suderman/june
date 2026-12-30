@@ -68,7 +68,7 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
     val now = Workshop.now
     if (!now.on && !now.wanted || shows && Workshop.watching && now.on) return
     val context = androidx.compose.ui.platform.LocalContext.current
-    val line = now.reason.ifEmpty { when (now.state) { "paused" -> "Paused"; "wait" -> "The next story is on its way"; else -> now.who.ifEmpty { "June" } } }
+    val line = now.reason.ifEmpty { if (now.asked) "More on that is coming" else when (now.state) { "paused" -> "Paused"; "wait" -> "The next story is on its way"; else -> now.who.ifEmpty { "June" } } }
     val shape = RoundedCornerShape(6.dp)
     Row(modifier.fillMaxWidth().height(54.dp).background(palette.surface, shape).border(if (palette.neon) 1.dp else 2.dp, palette.line, shape).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Transport("live", if (now.phase == "saying") Color(0xFFFF2D2D) else palette.muted, 16.dp)
@@ -79,19 +79,20 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
         if (now.wanted && !now.mine) DeckKey("stop", "Turn the radio off", 44.dp, palette) { Workshop.off() }
         else if (now.mine) {
             DeckKey(if (now.paused) "play" else "pause", if (now.paused) "Go on with the radio" else "Pause the radio", 44.dp, palette, tone = palette.keyTone(if (now.paused) "WORK" else "HOLD")) { Workshop.press() }
+            if (Workshop.tells) DeckKey("more", "Tell me more", 44.dp, palette, !now.asked) { Workshop.more(seen = true) }
             DeckKey("on", "The next story", 44.dp, palette) { Workshop.skip() }
             DeckKey("stop", "Turn the radio off", 44.dp, palette) { Workshop.off() }
         } else Text("Listen here", Modifier.clip(shape).clickable(role = Role.Button) { Workshop.start(context, watch = false) }.padding(horizontal = 12.dp, vertical = 14.dp), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.surfaceInk), maxLines = 1)
     }
 }
 
-/** What is being covered, whose work it is and how far along, in the corner of the stage as a panel's narration has it (desktop/StageCaption.qml). A press opens the job. */
+/** What is being covered, whose work it is and how far along, in the corner of the stage as a panel's narration has it (desktop/StageCaption.qml). A press opens the job. ASKED: more was asked for, and has not come yet. */
 @Composable
-internal fun StageCaption(card: JSONObject, palette: Style.Palette, brief: Boolean, modifier: Modifier) {
+internal fun StageCaption(card: JSONObject, palette: Style.Palette, brief: Boolean, asked: Boolean, modifier: Modifier) {
     val open = androidx.compose.ui.platform.LocalUriHandler.current
     val task = card.optString("task")
     val steps = card.optJSONObject("steps")?.takeIf { it.optInt("all") > 1 }
-    val under = listOfNotNull(card.optString("who"), card.optString("state"), steps?.let { "${it.optInt("done")} of ${it.optInt("all")}" }).filter { it.isNotEmpty() }.joinToString(" · ")
+    val under = if (asked) "More is coming" else listOfNotNull(card.optString("who"), card.optString("state"), steps?.let { "${it.optInt("done")} of ${it.optInt("all")}" }).filter { it.isNotEmpty() }.joinToString(" · ")
     val shape = RoundedCornerShape(2.dp)
     val neon = palette.neon
     val ink = if (neon) Color(0xFFFFECB3) else Color(0xFF1B1A1F)

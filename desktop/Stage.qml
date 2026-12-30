@@ -55,6 +55,8 @@ Item {
   readonly property bool sliding: slide >= 0 && slides[slide] !== undefined && slides[slide].file >= 0
   // What Workshop Radio is covering (radio.mjs third), null for nothing.
   property var covering: null
+  // The listener asked to be told more of it.
+  property bool wantsMore: false
   signal open(var item)
   signal rest()
   /** The words up have been read: on to the next. */
@@ -701,6 +703,7 @@ Item {
     readonly property var now: stage.covering
     onNowChanged: if (now !== null) last = now
     card: stage.sliding ? null : now
+    asked: stage.wantsMore
     onOpen: stage.open({ ticket: now })
   }
 

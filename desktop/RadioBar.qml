@@ -10,7 +10,7 @@ Item {
   signal watch()
   readonly property var about: radio.about
   readonly property string line: radio.reason !== "" ? radio.reason
-    : about.state === "paused" ? "Paused" : about.state === "wait" ? "The next story is on its way" : about.who !== "" ? about.who : "June"
+    : about.asked ? "More on that is coming" : about.state === "paused" ? "Paused" : about.state === "wait" ? "The next story is on its way" : about.who !== "" ? about.who : "June"
   implicitHeight: 46
   Accessible.role: Accessible.Grouping
   Accessible.name: "Workshop Radio, " + line + (about.title !== "" ? ", " + about.title : "")
@@ -32,6 +32,7 @@ Item {
     PressTab { visible: bar.radio.on && !bar.radio.mine; anchors.verticalCenter: parent.verticalCenter; small: true; text: "Listen here"; onClicked: bar.radio.start(false); property var hintPress: () => bar.radio.start(false); Accessible.role: Accessible.Button; Accessible.name: "Listen to Workshop Radio here"; Accessible.onPressAction: bar.radio.start(false) }
     Item { width: 6; height: 1 }
     StageKey { size: 32; visible: bar.radio.mine; glyph: bar.radio.s.paused ? "play" : "pause"; tone: Theme.keyTone(bar.radio.s.paused ? "WORK" : "HOLD"); label: bar.radio.s.paused ? "Go on with the radio" : "Pause the radio"; onClicked: bar.radio.press() }
+    StageKey { objectName: "radioMore"; size: 32; visible: bar.radio.tells; enabled: !bar.radio.asked; glyph: "more"; label: "Tell me more"; onClicked: bar.radio.more(true) }
     StageKey { size: 32; visible: bar.radio.mine; glyph: "on"; label: "The next story"; onClicked: bar.radio.skip() }
     StageKey { size: 32; visible: bar.radio.mine; glyph: "stop"; label: "Turn the radio off"; onClicked: bar.radio.off() }
   }

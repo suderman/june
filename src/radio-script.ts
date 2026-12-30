@@ -69,6 +69,11 @@ Back over at the long bench, Moss is most of the way through the clock repair. T
 The oven's at two hundred degrees and nobody's put anything in it. Very confident of them.
 Reply with the line only.`;
 
+const DEEP = () => `${JUNE_ON_AIR()}The listener has just heard about this and asked to be told more. "Already said" is what they heard: do not say it again. Explain what this is and how it stands now, from the facts, from what is done and from what is still to do: what the steps were for, how one led to the next, and what is left. Put it in plain words as she would to a friend who leaned in, never reading out the title or a list. Nothing still to do has happened yet. She has already said that she will go into it, so start with the thing itself, and never speak of a card, a list or facts. Two or three short paragraphs, each on a line of its own, each one to three sentences and under 260 characters. The manner, from another workshop:
+So it's a clock, right, and the trouble was never the clock. It was the case. Moss had the back off it first, then every screw in a saucer, in order.
+What's left is the little hand, and then somebody has to sit there and listen to it tick.
+Reply with the paragraphs only.`;
+
 const NUMBERS = new Map<string, number>([
 	..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ").map((w, n): [string, number] => [w, n]),
 	["thirty", 30], ["forty", 40], ["fifty", 50], ["sixty", 60], ["seventy", 70], ["eighty", 80], ["ninety", 90], ["dozen", 12], ["hundred", 100], ["thousand", 1000],
@@ -90,12 +95,14 @@ export function numbers(text: string): Set<number> {
 const CLAIMS = "pass fail fix broke crash finish complete ship deploy install approv reject merg publish push delet releas cancel solv resolv repair sort succe".split(" ");
 /** Ways to say it is over, or why it was so, that need those very words on the card. */
 const OVER = /\b(it|that|everything|all) works\b|\bworks (now|again|fine|perfectly|well)\b|\b(is|are|goes|gone|went|now|it's|they're) live\b|\b(it's|that's|all|is) done\b|\bturns out\b|\bcauses? (was|is)\b/;
+/** Ways to say that nothing is left, which a step still to do gives the lie. */
+const NOTHING = /\b(no|not a|not one|nothing|none|neither)\b[^.!?,;]{0,30}\b(left|remain\w*|to go|to do|outstanding)\b|\b(all|every)( of)?( the| its| \w+)? steps?\b/;
 const DENIED = /\b(no|not|nothing|never|none|nobody|without|cannot)\b|n't\b/;
 /** Why June may not say TEXT about CARD, or "" if she may. NAMES are every clanker's. */
 export function unsupported(text: string, card: Card, names: readonly string[], most = 340): string {
 	if (text.length <= 5 || text.length > most) return "length";
 	const settled = card.state === "LOOK" ? "finished" : card.state === "DONE" ? "finished complete" : "";
-	const known = [card.title, ...card.facts, card.report ?? "", card.who ?? "", settled].join(" "), lower = known.toLowerCase();
+	const known = [card.title, ...card.facts, ...(card.did ?? []), ...(card.ahead ?? []), card.report ?? "", card.who ?? "", settled].join(" "), lower = known.toLowerCase();
 	const have = numbers(known);
 	// "One" and "no" are mostly not numbers.
 	const loose = [...numbers(text)].filter((n) => n > 1 && !have.has(n));
@@ -104,8 +111,8 @@ export function unsupported(text: string, card: Card, names: readonly string[], 
 	// Some clankers are named after ordinary words, so only a capital makes one a name.
 	const word = (name: string, flags = "") => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[^\p{L}\p{N} ]/gu, "\\$&")}(?![\\p{L}\\p{N}])`, `u${flags}`);
 	for (const name of names) if (word(name).test(text) && !word(name, "i").test(known)) return `name ${name}`;
-	// A title says what is to be done, which is not that it was.
-	const title = card.title.toLowerCase(), told = [...card.facts, card.report ?? "", settled].join(". ").toLowerCase();
+	// A title says what is to be done, which is not that it was, and so does a step that is still to do.
+	const title = [card.title, ...(card.ahead ?? [])].join(". ").toLowerCase(), told = [...card.facts, ...(card.did ?? []), card.report ?? "", settled].join(". ").toLowerCase();
 	const said = text.toLowerCase().match(/[a-z]+/g) ?? [], sentences = told.split(/[.!?;]\s*/);
 	for (const stem of CLAIMS) {
 		const words = said.filter((w) => w.startsWith(stem));
@@ -114,6 +121,7 @@ export function unsupported(text: string, card: Card, names: readonly string[], 
 		if (where.length === 0 && !(title.includes(stem) && words.every((w) => !w.endsWith("ed") && w !== "broke" && w !== "broken"))) return `claim ${stem}`;
 		if (where.length > 0 && where.every((s) => DENIED.test(s)) && !DENIED.test(text.toLowerCase())) return `claim ${stem}`;
 	}
+	if (card.ahead?.length && NOTHING.test(text.toLowerCase())) return "claim nothing left";
 	const over = OVER.exec(text.toLowerCase())?.[0];
 	if (over && !told.includes(over) && !(settled && over.endsWith("done"))) return "claim over";
 	// A capital within a sentence is a name, of someone or something the card does not know of.
@@ -182,6 +190,23 @@ export class Writer {
 		const said = lines.map((l) => ({ ...l, text: sayable(l.text) })).filter((l) => l.text !== "");
 		this.#last = [...this.#last, ...said.filter((l) => l.who === "june").map((l) => l.text)].slice(-12);
 		return { card, lines: said };
+	}
+	/** More about CARD for a listener who asked, HEARD being what they had of it; none when there is no more that may be said. */
+	async deepen(raw: Card, heard: readonly string[], signal?: AbortSignal): Promise<Said[]> {
+		const clean = (lines: readonly string[] = []) => lines.map((l) => short(sayable(l), 200)).filter((l) => l !== "");
+		const { report: _, ...rest } = raw, report = sayable(raw.report ?? "");
+		const card = { ...rest, title: short(sayable(raw.title), 140), facts: clean(raw.facts), did: clean(raw.did), ahead: clean(raw.ahead), ...(report ? { report } : {}) };
+		// Without anything new, or with a title that may not be said, there is nothing to go into.
+		if ((raw.title !== "" && card.title === "") || card.facts.length === 0 || (raw.task !== undefined && card.did.length + card.ahead.length === 0 && raw.did!.length + raw.ahead!.length > 0)) return [];
+		// Or the count of steps would not add up.
+		if (card.ahead.length === 0 && raw.ahead?.length) card.ahead = ["Something that is not for the air."];
+		const told = { card: { job: card.title, clanker: card.who ?? "one of the crew, name not known", facts: card.facts, done: card.did, "still to do": card.ahead }, "already said": heard, "recent lines": this.#last.slice(-4) };
+		const written = (await this.#model("presenter", DEEP(), told, 9000, signal)).split(/\n+/).flatMap((p) => this.#checked(p, card) ?? []).slice(0, 3);
+		const list = (words: string, steps: string[]) => (steps.length > 0 ? [`${words} ${steps.map(stop).join(" ")}`] : []);
+		const lines = written.length > 0 ? written : [card.facts.map(stop).join(" "), ...list("Done so far.", card.did), ...list("Still to come.", card.ahead)];
+		const said = lines.map((text) => ({ who: "june" as const, text: sayable(text) })).filter((l) => l.text !== "");
+		this.#last = [...this.#last, ...said.map((l) => l.text)].slice(-12);
+		return said;
 	}
 	/** The presenter's lines, or none. Whoever writes the lead-in has not seen the report, so it cannot give it away. */
 	async #present(card: Card, signal?: AbortSignal): Promise<Said[] | undefined> {

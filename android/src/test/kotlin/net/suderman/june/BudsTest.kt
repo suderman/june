@@ -173,4 +173,15 @@ class BudsTest {
         assertTrue(old.all { it.closed })
         assertEquals(Buds.State.Ready, buds.state)
     }
+
+    @Test fun `two taps ask the radio for more only while it is heard here`() {
+        val heard = mapOf("on" to true, "mine" to true, "paused" to false, "held" to false)
+        fun asks(key: Int, vararg but: Pair<String, Boolean>) = OnAir(org.json.JSONObject(heard + but)).asks(key)
+        val two = Assistant.Message(0x0109, Assistant.bytes("0a030b0616")).key!!
+        assertTrue(asks(two))
+        assertFalse("one tap still holds it", asks(Assistant.Message(0x0109, Assistant.bytes("0a030b0613")).key!!))
+        assertFalse("and three go back", asks(Assistant.Message(0x0109, Assistant.bytes("0a030b0615")).key!!))
+        for (off in listOf("on" to false, "mine" to false, "paused" to true, "held" to true)) assertFalse("$off", asks(two, off))
+        assertFalse(OnAir(org.json.JSONObject()).asks(two))
+    }
 }

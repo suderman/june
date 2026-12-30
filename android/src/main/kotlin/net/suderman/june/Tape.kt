@@ -164,6 +164,9 @@ internal class Clicks(private val context: android.content.Context) {
 
 internal val LocalClicks = androidx.compose.runtime.staticCompositionLocalOf<Clicks?> { null }
 
+private val BALLOON = floatArrayOf(2.5f, 3f, 21.5f, 3f, 21.5f, 17f, 12.5f, 17f, 7f, 22f, 7f, 17f, 2.5f, 17f)
+private val PLUS = floatArrayOf(10.75f, 5.75f, 10.75f, 8.75f, 7.75f, 8.75f, 7.75f, 11.25f, 10.75f, 11.25f, 10.75f, 14.25f, 13.25f, 14.25f, 13.25f, 11.25f, 16.25f, 11.25f, 16.25f, 8.75f, 13.25f, 8.75f, 13.25f, 5.75f)
+
 /** The transport's symbols on the state keys' 24-unit square (StateKey.kt), as desktop/StageGlyph.qml has them. */
 internal fun DrawScope.transport(kind: String, tone: Color) {
     fun bar(x: Float, w: Float) = drawRoundRect(tone, Offset(x, 5f), Size(w, 14f), CornerRadius(0.8f))
@@ -176,6 +179,10 @@ internal fun DrawScope.transport(kind: String, tone: Color) {
         "back" -> { arrow(12f, 1.5f); arrow(22.5f, 12f) }
         "on" -> { arrow(1.5f, 12f); arrow(12f, 22.5f) }
         "first" -> { bar(1.5f, 3f); arrow(13.5f, 5f); arrow(22.5f, 13.5f) }
+        "more" -> drawPath(Path().apply {
+            fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+            for (line in listOf(BALLOON, PLUS)) { moveTo(line[0], line[1]); for (i in 2 until line.size step 2) lineTo(line[i], line[i + 1]); close() }
+        }, tone)
         "newest" -> { bar(19.5f, 3f); arrow(10.5f, 19f); arrow(1.5f, 10.5f) }
         else -> {
             val (tip, end) = if (kind == "up") 8.5f to 15.5f else 15.5f to 8.5f
@@ -214,12 +221,14 @@ internal fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, e
  * 2026-12-28). On the left is the tape's counter, a light for live, or the time it stands at, which opens the day's messages to choose another (LIST draws them). It is not drawn as a key. DOING is what the tape does: live, pause, play, back or on. TALKING is "playing" or "paused" while June says something live, which the play key then holds. ACT takes "day", "before", "press", "after", "now", "fold" and "list".
  */
 @Composable
-internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, talking: String = "", airs: Boolean = false, mine: Boolean = true, again: Boolean = false, held: Boolean = false, turns: Boolean = false, list: @Composable () -> Unit = {}, act: (String) -> Unit) {
+internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, talking: String = "", airs: Boolean = false, mine: Boolean = true, again: Boolean = false, held: Boolean = false, tells: Boolean = false, asked: Boolean = false, turns: Boolean = false, list: @Composable () -> Unit = {}, act: (String) -> Unit) {
     val live = doing == "live"
     // Live, the counter opens too where there is something else to turn to.
     val opens = !live || turns
     BoxWithConstraints(modifier.fillMaxWidth().height(DeckHeight)) {
-        val tuck = if (folds) 46.dp else 0.dp
+        // On the air June has no need to be folded away, and that key's place is for asking to be told more.
+        val asks = airs && live
+        val tuck = if (folds || asks) 46.dp else 0.dp
         val status = (maxWidth - tuck - 218.dp).coerceIn(34.dp, 98.dp)
         val across = ((maxWidth - status - tuck - 14.dp) / 5).coerceIn(38.dp, 50.dp)
         Row(Modifier.fillMaxSize().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -246,7 +255,8 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
             DeckKey("on", if (airs) "The next story" else "The exchange after", across, p, if (airs) mine else !live) { act("after") }
             DeckKey("newest", if (airs) "Back to the programme" else if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0 || again, count = waiting) { act("now") }
             Box(Modifier.weight(1f))
-            if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
+            if (asks) DeckKey("more", if (asked) "More on that is coming" else "Tell me more", tuck, p, tells && !asked) { act("tell") }
+            else if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = share() }.background(p.accent))
     }
