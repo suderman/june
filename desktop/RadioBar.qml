@@ -10,7 +10,7 @@ Item {
   signal watch()
   readonly property var about: radio.about
   readonly property string line: radio.reason !== "" ? radio.reason
-    : about.asked ? "More on that is coming" : about.state === "paused" ? "Paused" : about.state === "wait" ? "The next story is on its way" : about.who !== "" ? about.who : "June"
+    : about.asked ? "More on that is coming" : about.state === "paused" ? "Paused" : about.state === "quiet" ? "All caught up" : about.state === "wait" ? "The next story is on its way" : about.who !== "" ? about.who : "June"
   implicitHeight: 46
   Accessible.role: Accessible.Grouping
   Accessible.name: "Workshop Radio, " + line + (about.title !== "" ? ", " + about.title : "")

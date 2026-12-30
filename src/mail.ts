@@ -19,6 +19,8 @@ export type Mail = {
 	who?: string;
 	/** In the user's address book. */
 	contact?: boolean;
+	/** When it was sent, in ms. */
+	at?: number;
 };
 
 export type Sorted = { people: Mail[]; automated: Mail[]; bulk: number };
@@ -46,7 +48,7 @@ function headers(files: readonly string[]): string {
 	return "";
 }
 
-type Shown = { id: string; filename: string[]; headers: Record<string, string> };
+type Shown = { id: string; timestamp?: number; filename: string[]; headers: Record<string, string> };
 
 /** The message in notmuch's nested thread output; messages outside the query appear as null. */
 function find(tree: unknown, id: string): Shown | undefined {
@@ -111,6 +113,7 @@ export function createMail(options: { config: Config["mail"]; log: Logger; run?:
 				subject: clean(message.headers.Subject ?? "(no subject)", 120),
 				...(person?.who ? { who: clean(person.who, 100) } : {}),
 				...(book.has(address) ? { contact: true } : {}),
+				...(typeof message.timestamp === "number" ? { at: message.timestamp * 1000 } : {}),
 			};
 			// Someone the user keeps track of by name is a person, whatever their address looks like; a bare saved
 			// address, as many businesses are, is not.

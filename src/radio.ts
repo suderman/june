@@ -8,13 +8,15 @@ import { dirname } from "node:path";
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Reply, Request } from "./protocol.ts";
-import { boxesOf, type Card, type Bump, bumpOf, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, urgency } from "./radio-desk.ts";
+import type { Missed } from "./catchup.ts";
+import { boxesOf, type Card, type Bump, bumpOf, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, ago, urgency, welcome } from "./radio-desk.ts";
 import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
+import { approval, reportsOf } from "./radio-notes.ts";
 import type { Rules } from "./radio-rules.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
 import type { Waiting } from "./recall.ts";
 import type { Logger } from "./runtime.ts";
-import type { Sky } from "./situation.ts";
+import type { Ahead, Sky } from "./situation.ts";
 import type { Step } from "./thread.ts";
 import type { ViewItem } from "./transcript.ts";
 
@@ -58,8 +60,14 @@ const KEPT = 300, SHOWN = 120, NOTED = 14;
 const LOST_MS = 10 * 60_000;
 /** After a pause this long what was written before it is stale: the hour, who is doing what, and what has just come in. */
 const STALE_MS = 5 * 60_000;
+/** Turned off after this long on pause it was given up, as a phone does by itself, not ended: its place is kept, for so long. */
+const GIVEN_UP_MS = 10 * 60_000, PLACE_MS = 12 * 60 * 60_000;
 /** How often it is asked who waits to hear from the user: Recall gathers messages every quarter of an hour. */
 const WAITS_MS = 5 * 60_000;
+/** How often chats and mail are looked through for what they have missed. */
+const MISSED_MS = 10 * 60_000;
+/** She says that all has been told no more often than this: after that only the picture does. */
+const SIGNS_MS = 45 * 60_000;
 /** June's own conversation is told anew what was on when the user writes to her, and at most this often otherwise. */
 const NOTE_MS = 30 * 60_000;
 /** Stories written ahead of the one being said. */
@@ -72,6 +80,9 @@ const DONE = ["And that's the lot for now. I'll pipe up when something moves.", 
 const MORE = ["Right, more on that one.", "You want the long version. Fair enough.", "Oh, you're listening. More on that, then."];
 const MORE_LAST = ["Back to that last one, then.", "Hang on, you want more on the last one. Right."];
 const NO_MORE = ["And that's all I've got on that one, honestly.", "That's the lot on that one. If there's more, nobody's written it down."];
+/** For when only the notes have more to tell, and when they turn out not to. */
+const READING = ["Give me a minute on that one. I'll go and read up on it.", "Hang on, I'll go and dig out the notes on that."];
+const NOTHING = ["No, I've been through the notes on that one, and there's nothing more in them."];
 const NOT_NOW = ["No, I can't get at the details just now. Never mind."];
 
 const FACES: Record<RadioAbout["kind"], string[]> = {
@@ -91,6 +102,10 @@ export type RadioSources = {
 	sky(): Sky | undefined;
 	/** Who waits to hear from the user, which takes a moment to find out; not there without Recall. */
 	waiting?(): Promise<readonly Waiting[]>;
+	/** What the weather and the sun are to do. */
+	ahead?(): Ahead;
+	/** Chats and mail they have not kept up with, which takes a moment too. */
+	missed?(): Promise<Missed>;
 	/** The clankers by folder. */
 	names(): ReadonlyMap<string, string>;
 };
@@ -103,8 +118,11 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	let history: RadioItem[] = [];
 	let queue: RadioItem[] = [];
 	let desk = new Desk();
-	/** Who had it on when the daemon last stopped, and when that was. */
-	let before: { device: string; at: number; paused: boolean } | undefined;
+	/**
+	 * Who had it on when the daemon last stopped, and when that was. With SINCE its place is kept as well, that being when it
+	 * was last heard: LINE is the one it stood in, and REST what was left of its story.
+	 */
+	let before: { device: string; at: number; paused: boolean; since?: number; line?: string; rest?: RadioItem[] } | undefined;
 	try {
 		const kept = JSON.parse(readFileSync(file, "utf8")) as { last: number; story: number; history: RadioItem[]; told: [string, number][]; on?: typeof before };
 		before = kept.on;
@@ -120,15 +138,23 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	const cards = new Map<number, Card>();
 	/** Aborts the story being written when the programme ends. */
 	let writing: AbortController | undefined;
-	let signed = false;
+	let signed = false, signedAt = 0;
+	/** Nothing is left to tell for now. */
+	let dry = false;
 	/** What the listener asked to hear more of: the story made for it, the one it is about, and an end to the writing. */
 	let digging: { story: number; of: number; stop: AbortController } | undefined;
 	/** The line that was last asked about. */
 	let wanted: string | undefined;
 	/** What was told of each task or look to a listener who asked. */
 	const dug = new Map<string, Set<string>>();
-	/** The same with the story that has not begun: until it does, none of that was told. */
-	let owed: { story: number; key: string; told: Set<string> } | undefined;
+	/** The same with the stories that have not begun: until they do, none of that was told. */
+	const owed = new Map<number, { key: string; told: Set<string> }>();
+	/** The jobs whose notes are being read for a listener who asked, by task: for the story STORY, which tells more of OF. */
+	const diving = new Map<string, { story: number; of: number; stop: AbortController }>();
+	/** What the notes of a task had to say. */
+	const found = new Map<string, string[]>();
+	/** The listener came back, having been away since then, and has not been told how things are. */
+	let back: number | undefined, greeting: Promise<void> | undefined, digs: Promise<void> = Promise.resolve();
 	/** Since when nothing of it is heard. */
 	let still: number | undefined;
 	/** Stories told that were not news. */
@@ -140,11 +166,11 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	function save(had?: typeof before) {
 		try {
 			mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-			writeFileSync(`${file}.new`, JSON.stringify({ last, story, history, told: [...desk.told], ...(had ? { on: had } : on && device !== undefined ? { on: { device, at: now(), paused } } : {}) }), { mode: 0o600 });
+			writeFileSync(`${file}.new`, JSON.stringify({ last, story, history, told: [...desk.told], ...(had ? { on: had } : on && device !== undefined ? { on: spot() } : {}) }), { mode: 0o600 });
 			renameSync(`${file}.new`, file);
 		} catch (error) { log.warn("radio_not_kept", { error: (error as Error).message }); }
 	}
-	const state = (to: Listener): Omit<RadioReply, "items"> => ({ type: "radio" as const, on, mine: to === listener, paused, ...(on && device !== undefined ? { device } : {}), ...(on && at !== undefined ? { at } : {}), ...(on ? { headlines } : {}), ...(to === listener ? { next: ready(), ...(wanted !== undefined ? { more: wanted } : {}) } : {}) });
+	const state = (to: Listener): Omit<RadioReply, "items"> => ({ type: "radio" as const, on, mine: to === listener, paused, ...(on && device !== undefined ? { device } : {}), ...(on && at !== undefined ? { at } : {}), ...(on ? { headlines } : {}), ...(on && dry ? { dry: true as const } : {}), ...(to === listener ? { next: ready(), ...(wanted !== undefined ? { more: wanted } : {}) } : {}) });
 	const tell = (items: RadioItem[] = [], gone: string[] = []) => { for (const to of watching) to.send({ ...state(to), items, ...(gone.length > 0 ? { gone } : {}) }); };
 
 	const item = (said: Said, about: RadioAbout): RadioItem => {
@@ -154,6 +180,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		return { kind: "assistant", id, text: said.text, streaming: false, answers: "", expression: faces[Math.floor(random() * faces.length)]!, radio: about };
 	};
 	function storyOf(card: Card, lines: Said[]): RadioItem[] {
+		dry = false;
 		const n = ++story, { title, facts, who, clanker, harness, task, state: is, done, steps } = card;
 		const about: RadioAbout = { story: n, kind: card.kind, title, facts: facts.slice(0, 3), ...(who ? { who } : {}), ...(clanker ? { clanker } : {}), ...(harness ? { harness } : {}), ...(task ? { task } : {}), ...(is ? { state: is } : {}), ...(steps ? { done: done ?? 0, steps } : {}), ...(card.kind === "aside" ? { look: card.key } : {}), ...(card.show ? { show: card.show } : {}) };
 		cards.set(n, card);
@@ -191,9 +218,19 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		sources.waiting().then((list) => { Object.assign(waits, { list, got: now() }); }, (error) => log.warn("radio_waiting_failed", { error: error instanceof SyntaxError ? "not JSON" : (error as Error).message.slice(0, 200) }))
 			.finally(() => { delete waits.asking; waits.at = now(); if (on && !paused) void stir(); });
 	}
+	/** What went on in chats and mail without them, as that was last looked through. */
+	const missed: { at: number; got?: Missed; asking?: true } = { at: 0 };
+	function catchUp() {
+		if (!sources.missed || missed.asking || now() - missed.at < MISSED_MS) return;
+		missed.asking = true;
+		sources.missed().then((got) => { missed.got = got; }, (error) => { delete missed.got; log.warn("radio_missed_failed", { error: (error as Error).name }); })
+			.finally(() => { delete missed.asking; missed.at = now(); if (on && !paused) void stir(); });
+	}
+	/** What a look around is told from. */
+	const outside = (around: Around) => { const sky = sources.sky(), ahead = sources.ahead?.(); return { ...around, now: now(), ...(sky ? { sky } : {}), ...(ahead ? { ahead } : {}) }; };
 	type Around = { agenda: Agenda; agents: Agents; jobs: Job[] };
 	const lives = (around: Around): Lives => ({ ...around, // By then they may have had their answer.
-		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), ...(rules ? { rules: rules() } : {}) });
+		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), told: desk.told, ...(missed.got && now() - missed.at < 3 * MISSED_MS ? { missed: missed.got } : {}), ...(rules ? { rules: rules() } : {}) });
 	let scans: Promise<unknown> = Promise.resolve();
 	/** One at a time, or an older look could undo a newer. */
 	const scan = () => (scans = scans.then(look, look)) as Promise<Around>;
@@ -203,16 +240,35 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		let own: Card[] = [], next: string | undefined, soon: Headline[] = [];
 		// The work goes on without them.
 		try { own = lifeOf(life); next = nextUp(life); soon = comingUp(life); } catch (error) { log.warn("radio_life_failed", { error: (error as Error).name }); }
-		desk.scan(seen, now(), own, next);
+		desk.scan(seen, now(), own, next, back !== undefined);
 		const news = writer.headlines([...crawl(seen, now()), ...soon]);
 		if (JSON.stringify(news) !== JSON.stringify(headlines)) { headlines = news; if (on) tell(); }
 		mail();
+		catchUp();
 		return around;
 	}
-	/** CARD with what can only be read when its turn comes. */
-	async function closer(card: Card, around: Around): Promise<Card> {
-		const sky = sources.sky();
-		if (card.kind === "aside") return desk.look(card, { ...around, now: now(), ...(sky ? { sky } : {}) });
+	const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+	/** Whether the listener has had REPORT read to them, or is about to. */
+	const known = (report: string) => { const said = letters(writer.reads(report)); return said !== "" && [...history, ...queue].some((i) => i.kind === "worker" && letters(i.text) === said); };
+	/** A finished job's CARD with what its clanker reported, which a word of the listener's that they are content may since have covered. None when that would only be the same again. */
+	async function reported(card: Card, around: Around): Promise<Card | undefined> {
+		if (card.report === undefined) return card;
+		let told = card;
+		if (card.state === "DONE" && approval(card.report)) {
+			const task = around.agenda.tasks[card.task ?? ""], page = task ? await sources.page(task).catch(() => "") : "";
+			const last = reportsOf(page).find((r) => r.at <= card.at + 60_000 && !approval(r.text)), { report: _, ...bare } = card;
+			told = { ...bare, nod: true, ...(last ? { report: last.text, facts: [`The clanker finished ${ago(last.at, now())}.`] } : {}) };
+		}
+		if (told.report !== undefined && !known(told.report)) return told;
+		// Nothing new was said of it, but that it is over is news once.
+		if (card.weight === undefined && card.kind !== "finish") return undefined;
+		const { report: _, ...bare } = told;
+		return card.state === "DONE" ? { ...bare, kind: "tick", facts: [told.nod ? `You gave it the nod ${ago(card.at, now())}, so it is closed.` : "It is closed now."] } : undefined;
+	}
+	/** CARD with what can only be read when its turn comes, none when nothing of it is left to tell. */
+	async function closer(card: Card, around: Around): Promise<Card | undefined> {
+		if (card.kind === "finish" || card.kind === "recap") return reported(card, around);
+		if (card.kind === "aside") return desk.look(card, outside(around));
 		if (card.kind !== "visit") return card;
 		const worker = around.agents.workers.find((w) => w.taskKey === card.task);
 		return worker ? { ...card, facts: [...card.facts, ...doing(await sources.steps(worker).catch(() => []))] } : card;
@@ -261,11 +317,31 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 			tell();
 		}
 	}
+	/** The listener is back after a long time: once the story they left is over they hear how long that was and what came of the work, then any question, and then the news. */
+	function greet(around: Around): Promise<void> {
+		if (back === undefined) return greeting ?? Promise.resolve();
+		const since = back, mine = (writing = new AbortController());
+		back = undefined;
+		// After a short one there is no more to say than the news.
+		if (now() - since < GIVEN_UP_MS) return Promise.resolve();
+		return (greeting = (async () => {
+			const next = nextUp(lives(around)), asked: Card[] = [];
+			const hello = await writer.write(welcome(around.jobs, now() - since, now(), next), mine.signal);
+			// What they had asked for as they left is told first.
+			await digs;
+			if (!on || mine.signal.aborted) return;
+			queue.splice(boundary(), 0, ...storyOf(hello.card, hello.lines));
+			for (let card = desk.take(true); card; card = desk.take(true)) asked.push(card);
+			for (const card of asked) queue.splice(place(3), 0, ...storyOf(card, (await writer.write(card)).lines));
+			signed = false;
+			tell();
+		})().catch((error) => { log.warn("radio_greeting_failed", { error: (error as Error).message }); }).finally(() => { greeting = undefined; }));
+	}
 	/** The boards changed, or it is time to look. */
 	async function stir() {
 		try {
 			if (!on || paused || !listener) return;
-			await scan();
+			await greet(await scan());
 			await questions();
 		} catch (error) { log.warn("radio_look_failed", { error: (error as Error).message }); }
 		void fill();
@@ -278,7 +354,9 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		if (!from) return;
 		const { story: of, rest: _, cut: __, again: ___, ack: ____, facts: _____, bump: ______, after: _______, ...about } = from.radio;
 		// Asked again, as after a lost connection, while it is on its way.
-		if (digging && (digging.of === of || digging.story === of) || queue.some((q) => q.radio.of === of)) return;
+		if (digging && (digging.of === of || digging.story === of) || queue.some((q) => q.radio.of === of) || [...diving.values()].some((d) => d.of === of || d.story === of)
+			// Or it waits to be told, whichever story of that job it was asked of.
+			|| from.radio.task !== undefined && queue.some((q) => q.radio.kind === "more" && q.radio.task === from.radio.task && !history.some((h) => h.radio.story === q.radio.story && !h.radio.ack))) return;
 		undig();
 		const mine = (digging = { story: ++story, of, stop: new AbortController() }), last = of !== saying();
 		const says = last ? MORE_LAST : MORE, radio: RadioAbout = { ...about, facts: [], story: mine.story, of, kind: "more" };
@@ -288,10 +366,10 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		// After the rest of that story and any question, before one it broke into.
 		else queue.splice(queue.findLastIndex((q) => q.radio.kind === "question" || q.radio.story === of) + 1, 0, ack);
 		tell();
-		void dig(from, radio, mine);
+		digs = dig(from, radio, mine);
 	}
 	async function dig(from: RadioItem, shown: RadioAbout, mine: NonNullable<typeof digging>) {
-		let lines: Said[] = [], none = NO_MORE;
+		let lines: Said[] = [], none = NO_MORE, dive: ((promised: boolean) => void) | undefined;
 		const { task, look } = from.radio, key = task ?? look ?? (from.radio.kind === "opening" ? "opening" : "");
 		try {
 			// As things stand now, which may be past what was heard.
@@ -303,22 +381,66 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 			const job = around.jobs.find((j) => j.key === task);
 			if (job) {
 				const worker = around.agents.workers.find((w) => w.taskKey === job.key), page = around.agenda.tasks[job.key]!;
-				const [does, text] = await Promise.all([job.state === "WORK" && worker ? sources.steps(worker).then(doing, () => []) : [], job.state === "WORK" ? "" : sources.page(page)]);
+				const [does, text] = await Promise.all([job.live && worker ? sources.steps(worker).then(doing, () => []) : [], job.state === "WORK" && !writer.studies ? "" : job.state === "WORK" ? sources.page(page).catch(() => "") : sources.page(page)]);
 				const seen = job.state === "WORK" ? job : { ...job, boxes: boxesOf(text) }, done = seen.boxes.filter((b) => b.done).length;
 				card = { ...card, title: job.title, task: job.key, state: job.state, ...(job.who ? { who: job.who } : {}), ...(report ? { report } : {}), ...deeper(seen, told, does, now()) };
 				shown = { ...shown, state: job.state, ...(seen.boxes.length > 0 ? { done, steps: seen.boxes.length } : {}) };
+				// What the notes had and is not told yet comes before any more of the checklist.
+				const had = dug.get(key), left = (found.get(key) ?? []).filter((f) => !had?.has(f)).slice(0, 4);
+				if (left.length > 0) {
+					lines = await writer.dive(card, left, heard.map((i) => i.text), mine.stop.signal);
+					told.clear(); for (const f of left) told.add(f);
+				} else if (!found.has(key) && digging === mine && text !== "" && writer.studies) dive = plunge(key, card, text, shown, mine);
 			} else if (key.startsWith("life:")) { if (!told.has("")) card = { ...card, ...lifeMore(key, lives(around)) }; told.add("");
-			} else if (task === undefined && !told.has("")) { const sky = sources.sky(); card.facts = further(key, { ...around, now: now(), ...(sky ? { sky } : {}) }); told.add(""); }
-			if (card.facts.length > 0) lines = await writer.deepen(card, heard.map((i) => i.text), mine.stop.signal);
-			if (digging === mine && lines.length > 0) { owed = { story: mine.story, key, told }; if (task !== undefined) desk.dwelt(task, now()); }
+			} else if (task === undefined && !told.has("")) { card.facts = further(key, outside(around)); told.add(""); }
+			if (lines.length === 0 && card.facts.length > 0) lines = await writer.deepen(card, heard.map((i) => i.text), mine.stop.signal);
+			if (digging === mine && lines.length > 0) { owed.set(mine.story, { key, told }); if (task !== undefined) desk.dwelt(task, now()); }
 		} catch (error) { none = NOT_NOW; log.warn("radio_more_failed", { error: (error as Error).message }); }
 		if (digging !== mine) return;
+		const promised = lines.length === 0 && dive !== undefined;
+		if (promised) none = READING;
 		if (lines.length === 0) lines = [{ who: "june", text: none[Math.floor(random() * none.length)]! }];
 		queue.splice(dugAt(), 0, ...lines.map((l, i) => item(l, { ...shown, ...(i === lines.length - 1 ? { rest: 1500 } : {}) })));
 		digging = undefined;
+		dive?.(promised);
 		log.info("radio_more", { lines: lines.length });
 		tell();
 		void fill();
+	}
+	/** Has the notes in PAGE read on the job KEY, while the programme goes on. What is returned has June tell of it, once her first word on it is in the queue. */
+	function plunge(key: string, card: Card, page: string, shown: RadioAbout, mine: NonNullable<typeof digging>): (promised: boolean) => void {
+		const me = { story: mine.story, of: mine.of, stop: new AbortController() }, from = now();
+		diving.set(key, me);
+		const heard = () => [...history, ...queue].filter((i) => i.radio.task === key || i.radio.story === mine.of || i.radio.story === mine.story).slice(-10).map((i) => i.text);
+		const reading = writer.study(card, page, heard(), me.stop.signal);
+		// Asked for in vain if June never gets to say that she will.
+		reading.catch(() => {});
+		mine.stop.signal.addEventListener("abort", () => { me.stop.abort(); if (diving.get(key) === me) diving.delete(key); });
+		return (promised) => void (async () => {
+			let lines: Said[] = [], all: string[] = [];
+			try {
+				all = await reading;
+				const some = all.slice(0, 4);
+				if (some.length > 0 && diving.get(key) === me) lines = await writer.dive(card, some, heard(), me.stop.signal);
+			} catch (error) { log.warn("radio_dive_failed", { error: (error as Error).message }); }
+			if (diving.get(key) !== me) return;
+			diving.delete(key);
+			if (me.stop.signal.aborted || !on) return;
+			if (lines.length > 0 || writer.studies) found.set(key, all);
+			log.info("radio_dive", { found: all.length, lines: lines.length, seconds: Math.round((now() - from) / 1000) });
+			const { ack: _, ...about } = shown, n = ++story, some = lines.length > 0;
+			if (some) owed.set(n, { key, told: new Set(all.slice(0, 4)) });
+			else if (promised) lines = [{ who: "june", text: NOTHING[0]! }];
+			else return;
+			queue.splice(boundary(), 0, ...lines.map((l, i) => item(l, { ...about, story: n, of: mine.story, kind: "more", ...(i === 0 && some ? { bump: { name: "The deep dive", sting: "recap" }, part: "recap" } : {}), ...(i === lines.length - 1 ? { rest: 1500 } : {}) })));
+			signed = false;
+			tell();
+			void fill();
+		})();
+	}
+	/** The notes of the job a story was about are not wanted any more, or of none. */
+	function surface(of?: number) {
+		for (const [key, d] of diving) if (of === undefined || d.of === of || d.story === of) { d.stop.abort(); diving.delete(key); }
 	}
 	function undig() {
 		if (!digging) return;
@@ -340,6 +462,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 				if (!on || paused || !listener) break;
 				const mine = (writing = new AbortController());
 				const around = await scan();
+				if (back !== undefined || greeting) { await greet(around); asked = true; continue; }
 				await questions();
 				if (mine.signal.aborted) continue;
 				const news = waiting().size <= AHEAD ? desk.take() : undefined;
@@ -350,17 +473,18 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 					if (mine.signal.aborted) continue;
 					if (!card) {
 						// Everything has been told. She says so once, and is quiet until something moves.
-						if (!signed && queue.length === 0) {
-							signed = true;
+						if (queue.length === 0 && !dry) { dry = true; tell(); }
+						if (!signed && queue.length === 0 && now() - signedAt >= SIGNS_MS) {
+							signed = true; signedAt = now();
 							queue.push(item({ who: "june", text: DONE[Math.floor(random() * DONE.length)]! }, { story: ++story, kind: "signoff", title: "", facts: [], rest: 0, bump: { name: "All caught up", sting: "close" } }));
 							tell();
 						}
 						continue;
 					}
 				}
-				const written = await writer.write(await closer(card, around), mine.signal);
+				const near = await closer(card, around), written = near ? await writer.write(near, mine.signal) : undefined;
 				if (mine.signal.aborted) continue;
-				if (written.lines.length === 0) { desk.tell(card, now()); asked = true; continue; }
+				if (!written || written.lines.length === 0) { desk.tell(card, now()); asked = true; continue; }
 				signed = false;
 				const where = place(urgency(card)), lines = storyOf(written.card, written.lines);
 				if (news) queue.splice(where, 0, ...lines);
@@ -382,53 +506,74 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	/** Drop what is queued, which was then never told. */
 	function clear() {
 		undig();
+		surface();
+		found.clear();
 		dug.clear();
-		owed = undefined;
+		owed.clear();
 		queue = [];
 		for (const card of cards.values()) desk.untell(card.key);
 		cards.clear();
 	}
 	/** Go on after a rest: what was written before a long one and has not begun is let go, but for a question still open. */
-	function wake() {
+	function wake(anew = false) {
 		const since = still;
 		still = undefined;
 		if (since === undefined || now() - since < STALE_MS) return;
 		writing?.abort();
 		// More that was asked for and not begun is still wanted, as things are now.
-		const due = digging !== undefined || queue.some((i) => i.radio.kind === "more" && !history.some((h) => h.radio.story === i.radio.story && !h.radio.ack));
+		const due = digging !== undefined || diving.size > 0 || queue.some((i) => i.radio.kind === "more" && !history.some((h) => h.radio.story === i.radio.story && !h.radio.ack));
 		undig();
+		surface();
 		if (due) queue = queue.filter((i) => i.radio.kind !== "more");
 		const here = saying();
-		queue = queue.filter((i) => i.radio.story === here && i.radio.kind !== "bridge" && i.radio.again === undefined);
+		const again = anew ? queue.slice(0, 1) : [];
+		queue = [...again, ...left()];
+		back = since;
 		for (const [n, card] of cards) if (n !== here) { desk.untell(card.key); cards.delete(n); desk.again(card); }
 		if (due) more(wanted);
 	}
-	function off() {
+	/** What is left of the story being said. */
+	const left = () => { const here = saying(); return here === undefined ? [] : queue.filter((i) => i.radio.story === here && i.radio.kind !== "bridge" && i.radio.again === undefined); };
+	/** Where it stands, to go on from. */
+	const spot = () => ({ device: device!, at: now(), paused, ...(at !== undefined ? { since: still ?? now(), line: at, rest: left() } : {}) });
+	/** GONE: nobody ended it, they could not be reached. */
+	function off(gone = false) {
 		if (!on) return;
 		log.info("radio_off", { heard: history.length });
-		on = paused = false;
+		before = still !== undefined && (gone || paused && now() - still >= GIVEN_UP_MS) && at !== undefined ? spot() : undefined;
+		on = paused = dry = false;
 		headlines = [];
 		writing?.abort();
 		clear();
 		at = device = wanted = undefined;
 		listener = undefined;
 		still = undefined;
+		back = undefined;
 		clearTimeout(lost); clearInterval(tick);
 		unwatch?.(); unwatch = undefined;
-		save();
+		save(before);
 		tell();
 	}
 	/** BACK: ME had it on before its connection was lost. Only what is still its own goes on by itself. */
-	function start(me: Listener, line?: string, back = false) {
+	function start(me: Listener, line?: string, same = false) {
 		const kept = !on && before !== undefined && before.device === me.device && now() - before.at < LOST_MS ? before : undefined;
-		if (back && !(on ? device === me.device : kept)) return;
+		if (same && !(on ? device === me.device : kept)) return;
+		// Asked for again, on any device, it goes on from where it was left.
+		const place = !on && before?.since !== undefined && now() - before.since < PLACE_MS ? before : undefined;
 		before = undefined;
 		clearTimeout(lost);
 		const again = on;
-		if (!back) paused = false;
+		if (!same) paused = false;
 		else if (kept) ({ paused } = kept);
+		if (place) {
+			still = place.since;
+			const said = history.findLast((i) => i.id === place.line);
+			at = said?.id;
+			// Who comes back by itself still has the line; for anyone else it is said from its beginning.
+			queue = said ? [...(same ? [] : [repeat(said)]), ...(place.rest ?? [])] : [];
+		}
 		if (paused) still ??= now();
-		else wake();
+		else wake(place !== undefined && !same);
 		if (again && device !== me.device) {
 			// Somewhere else from here: the line under way there is said from its beginning.
 			const current = history.findLast((i) => i.id === at);
@@ -438,7 +583,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		device = me.device;
 		on = true;
 		if (!again) {
-			desk = new Desk(desk.told, back);
+			desk = new Desk(desk.told, same || place !== undefined, desk.jobs);
 			waits = { at: 0, got: 0, since: now(), list: [] };
 			signed = false;
 			unwatch = sources.watch(() => void stir());
@@ -457,7 +602,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		const line = queue[i]!, missed = queue.slice(0, i).filter((q) => q.radio.kind === "question" && q.radio.story !== line.radio.story);
 		queue = queue.slice(i + 1);
 		cards.delete(line.radio.story);
-		if (owed?.story === line.radio.story && !line.radio.ack) { dug.set(owed.key, owed.told); owed = undefined; }
+		const due = owed.get(line.radio.story);
+		if (due && !line.radio.ack) { dug.set(due.key, new Set([...dug.get(due.key) ?? [], ...due.told])); owed.delete(line.radio.story); }
 		if (line.radio.cut && !cut) {
 			// The line it was to break into had ended, so it is not said twice.
 			queue = queue.filter((q) => q.radio.again !== at);
@@ -478,6 +624,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		// The story being said, or, between two, the next one; what a question broke into comes back.
 		const from = saying() ?? queue[0]?.radio.story;
 		if (digging?.story === from) undig();
+		if (from !== undefined) surface(from);
 		queue = queue.filter((i) => i.radio.story !== from);
 		tell();
 		void fill();
@@ -524,7 +671,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 					// The programme waits for a phone that lost its network.
 					listener = undefined;
 					still ??= now();
-					lost = setTimeout(off, LOST_MS);
+					lost = setTimeout(() => off(true), LOST_MS);
 					lost.unref();
 				},
 			};
@@ -543,10 +690,10 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 				return note.text;
 			})],
 		}),
-		off,
+		off: () => off(),
 		/** The daemon stops. Who has it on may go on with it once there is one again. */
 		stop() {
-			const had = on && device !== undefined ? { device, at: now(), paused } : before;
+			const had = on && device !== undefined ? spot() : before;
 			off();
 			if (had) { before = had; save(had); }
 		},

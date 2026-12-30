@@ -74,7 +74,7 @@ test("of other people's bookings she tells whether there are any today and from 
 });
 
 test("a message is who, where and since when, with its words kept for the writer", () => {
-	const job = { key: "j", state: "WORK", title: "Mend the greenhouse door", who: "Moss", boxes: [] } as Job, base = lives([on(task("j", "Mend the greenhouse door", { project: "Greenhouse", file: "projects/greenhouse.org", state: "WORK" }), 40)]);
+	const job = { key: "j", state: "WORK", live: true, title: "Mend the greenhouse door", who: "Moss", boxes: [] } as Job, base = lives([on(task("j", "Mend the greenhouse door", { project: "Greenhouse", file: "projects/greenhouse.org", state: "WORK" }), 40)]);
 	const l = { ...base, jobs: [job], waiting: [waits()] }, card = find(lifeOf(l), "msg")!;
 	assert.equal(said(card), "Priya is waiting to hear from you, on Slack. They wrote earlier this afternoon. Moss is on a job for the same project right now, to mend the greenhouse door.");
 	assert.match(card.message!, /glass has gone up/);
@@ -161,7 +161,7 @@ test("an account is told of only when it matters", () => {
 });
 
 test("the work comes first, with a human story between, and they fill the quiet after it", () => {
-	const jobs = ["a", "b", "c"].map((key) => ({ key, state: "WORK", title: `Mend the ${key} hinge`, boxes: [] }) as Job);
+	const jobs = ["a", "b", "c"].map((key) => ({ key, state: "WORK", live: true, title: `Mend the ${key} hinge`, boxes: [] }) as Job);
 	const l = lives([on(task("bins", "Blue bin"), 30), on(task("swim", "Swimming gala"), 32)], { waiting: [waits()] }), desk = new Desk([], true);
 	desk.scan(jobs, NOW, lifeOf(l));
 	const kinds = (cards: Card[]) => cards.map((c) => (c.own ? "life" : c.kind));

@@ -101,6 +101,7 @@ import { createOrgWriteExtension } from "./tools/write.ts";
 import { Browser, createBrowserExtension } from "./tools/browser.ts";
 import { createHomeAssistantExtension, homeAssistantFrom } from "./tools/home-assistant.ts";
 import { createPhoneExtension, Phones } from "./tools/phone.ts";
+import { createCatchUp } from "./catchup.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
@@ -257,7 +258,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			: undefined;
 		let rootId: unknown;
 		const recall = config.recall.enabled ? createRecall({ config: config.recall, log, state: paths.state, ...(options.recallRun ? { run: options.recallRun } : {}) }) : undefined;
-		const radioModels = { producer: config.model.chat, presenter: config.model.patter };
+		const mail = config.mail.enabled ? createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) : undefined;
+		const missed = createCatchUp({ ...(recall ? { root: config.recall.root } : {}), ...(mail ? { mail: mail.since } : {}), warn: (error) => log.warn("catch_up_failed", { error: error.name }) });
+		const radioModels = { producer: config.model.chat, presenter: config.model.patter, reader: config.model.chat };
 		// Workshop Radio reads the boards, which are made below, and asks the same models as her chat and her patter.
 		const radio = createRadio({
 			file: `${paths.state}/radio.json`,
@@ -274,6 +277,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				page: async (task) => (await org.page(task.file, headingOf(task))).text,
 				steps: async (w) => (await boards!.herdr.activity(w.host, w.agent, w.session, w.pid)).steps,
 				sky: () => situation.sky(),
+				ahead: () => situation.ahead(),
+				missed: () => missed(),
 				...(recall ? { waiting: () => recall.waiting({ context: 4, days: 4 }) } : {}),
 				names: () => new Map(readClankers(paths.data).map((c) => [c.slug, c.name])),
 			},
@@ -376,7 +381,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					config: config.heartbeat,
 					window: { start: config.rhythm.wake, end: config.rhythm.quiet },
 					situation,
-					...(config.mail.enabled ? { mail: createMail({ config: config.mail, log, people: config.org.people, ...(options.mailRun ? { run: options.mailRun } : {}) }) } : {}),
+					...(mail ? { mail } : {}),
 					...(recall ? { recall } : {}),
 					...(config.signIns ? { signIns: createSignIns({ config: config.signIns, state: paths.state, log }) } : {}),
 					...(open ? { open } : {}),

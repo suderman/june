@@ -231,7 +231,7 @@ export function living(art) {
 				const about = { attached: how.attached, today: how.today, now: how.now, pose: poseOf };
 				tuned(my, history.kept(my.air ? my.t.beats : [], aired(items, about)), how.air, items);
 				my.day = null;
-				return Object.assign(rowsOf(my, how), { working: how.air.reason !== "" ? how.air.reason : how.air.state === "wait" ? "getting the next story" : "" });
+				return Object.assign(rowsOf(my, how), { working: how.air.reason !== "" ? how.air.reason : how.air.state === "quiet" ? "all caught up, listening for news" : how.air.state === "wait" ? "getting the next story" : "" });
 			}
 			my.air = null;
 			if (how.past) list.push({ date: how.past, items });

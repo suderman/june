@@ -91,6 +91,8 @@ test("skip leaves the story here at once, whatever the daemon still had on its w
 	assert.deepEqual(s.next.map((i) => i.id), ["r4"]);
 	s = Radio.skip(s, 30);
 	assert.equal(Radio.about(s).state, "wait");
+	const last = item(9, 9); last.radio.kind = "signoff";
+	assert.equal(Radio.about(Radio.ended(onAir(last), 5)).state, "quiet", "June has said that there is no more for now");
 	s = Radio.take(s, next(item(9, 5)), 40);
 	assert.deepEqual(did(s), ["at r9", "say r9"]);
 	assert.deepEqual(did(Radio.skip(Radio.press(onAir(item(1, 1), item(3, 2)), 5), 6)), ["stop", "resume", "skip", "at r3", "say r3"], "paused, it goes on");

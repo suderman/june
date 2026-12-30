@@ -12,7 +12,7 @@ import { user } from "./user.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Person = { name: string; zone: string; since: Date };
-type Forecast = { date: string; condition: string; high?: number; low?: number; precipitation?: number };
+export type Forecast = { date: string; condition: string; high?: number; low?: number; precipitation?: number };
 type Weather = { condition: string; unit: string; days: Forecast[]; temperature?: number };
 type Home = { people: Person[]; sun?: { up: boolean; rising: Date; setting: Date }; weather?: Weather };
 type Event = { title: string; time?: string; calendar: string };
@@ -24,11 +24,16 @@ type Event = { title: string; time?: string; calendar: string };
  */
 export type Sky = { latitude: number; longitude: number; condition?: string; temperature?: number; unit?: string };
 
+/** What the weather and the sun are to do: DAYS from today on. */
+export type Ahead = { days: Forecast[]; sun?: { up: boolean; rising: number; setting: number } };
+
 export type Situation = {
 	render(now?: Date): Promise<string>;
 	start(): () => void;
 	/** The sky for clients, once Home Assistant has answered; undefined before or without it. */
 	sky(): Sky | undefined;
+	/** What the weather and the sun are to do, for Workshop Radio. */
+	ahead(): Ahead;
 	/** Calls `listener` whenever the sky changes; returns the unsubscribe. */
 	onSky(listener: (sky: Sky | undefined) => void): () => void;
 };
@@ -129,6 +134,7 @@ export function createSituation(options: {
 
 	return {
 		sky: () => sky,
+		ahead: () => ({ days: home.weather?.days ?? [], ...(home.sun ? { sun: { up: home.sun.up, rising: home.sun.rising.getTime(), setting: home.sun.setting.getTime() } } : {}) }),
 		onSky: (listener) => {
 			listeners.add(listener);
 			return () => listeners.delete(listener);

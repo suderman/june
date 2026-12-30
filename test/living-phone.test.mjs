@@ -270,6 +270,7 @@ test("June is on the phone's stage before the programme's first line", () => {
 	const comic = living(() => art), me = comic.open();
 	const seen = comic.read(me, [], { ...HOW, air: { ...AIR, line: "", state: "wait" } });
 	assert.equal(seen.working, "getting the next story");
+	assert.equal(comic.read(me, [], { ...HOW, air: { ...AIR, line: "", state: "quiet" } }).working, "all caught up, listening for news");
 	assert.equal(seen.stage.airs, true);
 	assert.equal(seen.stage.third, null);
 });

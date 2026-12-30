@@ -210,7 +210,7 @@ Item {
       sun: Light.sunFor(comic.moment, comic.sky)
       // Weather is not kept, so an older moment has a clear sky rather than a guess, as a panel of the comic does.
       weather: Math.abs(comic.shell.now - comic.moment) < Light.WEATHER_MS ? comic.sky?.condition ?? null : null
-      working: comic.air ? comic.air.reason !== "" ? comic.air.reason : comic.air.about.state === "wait" ? "getting the next story" : "" : comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
+      working: comic.air ? comic.air.reason !== "" ? comic.air.reason : comic.air.about.state === "quiet" ? "all caught up, listening for news" : comic.air.about.state === "wait" ? "getting the next story" : "" : comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
       floorCrew: JSON.parse(comic.onFloor)
       flagged: { const on = {}; for (const f of comic.shell.flags) on[f.id] = true; return on; }
       onFlag: beat => comic.shell.flag(beat, "")

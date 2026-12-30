@@ -241,7 +241,7 @@ export type Reply =
 	 * are kept to show). AT is the newest, and GONE those said again from the beginning. The listener (`mine`) also has NEXT,
 	 * all that is ready to be said, which is nobody's history until it is, and as MORE the line it last asked about.
 	 */
-	| { type: "radio"; requestId?: string; on: boolean; mine: boolean; paused: boolean; device?: string; at?: string; more?: string; reset?: true; items: RadioItem[]; gone?: string[]; next?: RadioItem[]; /** What runs along the top of the picture. */ headlines?: { tag: string; text: string }[] }
+	| { type: "radio"; requestId?: string; on: boolean; mine: boolean; paused: boolean; device?: string; at?: string; more?: string; reset?: true; items: RadioItem[]; gone?: string[]; next?: RadioItem[]; /** What runs along the top of the picture. */ headlines?: { tag: string; text: string }[]; /** All there was to tell has been told. */ dry?: true }
 	| { type: "speech"; requestId?: string; generation: string; state: "ack" | "quiet" | "loading" | "audio" | "text" | "idle" | "unavailable"; item?: string; ticket?: string; pausable?: boolean; pcm?: string; text?: string; /** Not June: the recordings to speak TEXT with, first choice first. */ voices?: string[]; /** TEXT as it is spelled on screen, where it is said from another spelling. */ shown?: string; /** More of the same line follows. */ more?: boolean; /** What will be asked for after TEXT. */ next?: { text: string; voices?: string[] }; /** Those of the lines asked for that will be said. */ said?: string[] }
 	/**
 	 * `current` is absent until one is chosen here. `devices` are those that speak for themselves, and whether each has it.

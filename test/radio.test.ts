@@ -8,8 +8,10 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import type { Agenda, Agents, Task } from "../src/board.ts";
 import { Client, type Reply } from "../src/protocol.ts";
 import { ago, boxesOf, type Card, changed, count, crawl, deeper, Desk, doing, further, jobOf, JOKES, oclock, onAir, type Job, visit } from "../src/radio-desk.ts";
+import { approval, notesOf, reportsOf } from "../src/radio-notes.ts";
 import { type Rules, rulesOf } from "../src/radio-rules.ts";
-import { type Ask, numbers, sayable, setPhrases, short, unsupported, Writer } from "../src/radio-script.ts";
+import { setUser } from "../src/user.ts";
+import { type Ask, gistOf, numbers, sayable, setPhrases, short, unsupported, Writer } from "../src/radio-script.ts";
 import { createRadio, type RadioItem } from "../src/radio.ts";
 // @ts-expect-error Plain JavaScript, shared with QML and the phone.
 import * as Player from "../desktop/radio.mjs";
@@ -18,7 +20,7 @@ import type { ViewItem } from "../src/transcript.ts";
 import { ask as askJune, openTestDaemon, tempDir, until } from "./helpers.ts";
 
 const NOW = new Date(2026, 11, 29, 14, 2).getTime(), MINUTE = 60_000;
-const task = (key: string, more: Partial<Task> = {}): Task => ({ key, file: "projects/shed/shed.org", line: 1, level: 1, title: `Mend the ${key} hinge`, state: "WORK", tags: [], path: [], project: "Shed", agent: "moss", sessions: [], revision: "1", ...more });
+const task = (key: string, more: Partial<Task> = {}): Task => ({ key, file: "projects/shed/shed.org", line: 1, level: 1, title: `Mend the ${key} hinge`, state: "WORK", tags: ["live"], path: [], project: "Shed", agent: "moss", sessions: [], revision: "1", ...more });
 const agendaOf = (...tasks: Task[]): Agenda => ({ generatedAt: NOW, today: "2026-12-29", overdue: [], days: [{ date: "2026-12-29", entries: [] }], tasks: Object.fromEntries(tasks.map((t) => [t.key, t])), counts: {}, projects: [] });
 const agentsOf = (more: Partial<Agents> = {}) => ({ generatedAt: NOW, user: "Alex", hosts: [], workers: [], needs: [], queued: [], reviewing: [], recent: [], snoozed: [], tasks: {}, ...more }) as Agents;
 const CREW = new Map([["moss", "Moss"], ["dot", "Dot"]]);
@@ -433,7 +435,7 @@ test("a device that comes back goes on only with what is still its own", async (
 	assert.deepEqual([mine.at().mine, mine.at().paused], [true, true], "as it was left");
 	mine.do("resume");
 	await mine.ready(1);
-	assert.ok(mine.at().next!.every((i) => i.radio.kind !== "opening"), "without another opening");
+	assert.ok(mine.at().next!.every((i) => i.radio.bump?.sting !== "open"), "with what was left of the story, and without another opening");
 	next.radio.stop();
 	const last = station(tmp.dir, [told("shed")]), much = last.join("phone");
 	last.pass(20 * MINUTE);
@@ -458,8 +460,10 @@ test("after a long pause nothing stale is told, and an open question still is", 
 	await until(() => me.at().next!.some((i) => i.radio.kind === "question"));
 	const now = me.at().next!;
 	assert.deepEqual(now.filter((i) => old.includes(i.id)).map((i) => i.id), rest);
-	assert.equal(now.filter((i) => i.radio.kind === "bridge").length, 1);
-	assert.equal(now.filter((i) => i.radio.kind === "question" && i.radio.cut).length, 1);
+	// It waits for the story they left, and for word of how long they were gone.
+	assert.deepEqual(now.slice(rest.length).map((i) => i.radio.bump?.name).filter((n) => n !== undefined).slice(0, 2), ["While you were away", "Breaking news"]);
+	assert.match(now.slice(rest.length).map((i) => i.text).join(" "), /You are back after about five hours, and the programme waited\. It is about \S+ past seven in the evening\. No job has reported in since then\. One clanker has a question for you\./);
+	assert.ok(now.every((i) => i.radio.kind !== "bridge" && !i.radio.cut));
 	s.radio.off();
 });
 
@@ -481,7 +485,7 @@ test("whatever is pressed and whatever moves, each line is said once and no stor
 		else {
 			const key = "abcd"[random(4)]!;
 			s.pass(MINUTE);
-			tasks.set(key, random(3) === 0 ? task(key, { state: "LOOK", asked: "[x]" }) : random(2) === 0 ? told(key, "LOOK", NOW + i * 1000) : task(key));
+			tasks.set(key, random(3) === 0 ? task(key, { state: "LOOK", asked: "[x]" }) : random(2) === 0 ? { ...told(key), headline: { text: `The ${key} is mended, on try ${i}.`, state: "LOOK", at: NOW + i * 1000 } } : task(key));
 			await s.move(...tasks.values());
 		}
 		await sleep(1);
@@ -519,9 +523,10 @@ test("more of a job is its checklist as it stands now, a few steps at a time and
 	assert.deepEqual(deeper(job, told, [], NOW), { facts: [] });
 	assert.deepEqual(deeper({ ...job, boxes: [] }, new Set(), [], NOW), { facts: [] }, "how it stands alone is not more");
 	const does = ["Lately it has mostly been building."];
-	assert.deepEqual(deeper({ ...job, state: "WORK", boxes: [] }, new Set(), does, NOW).facts, ["It is being worked on right now.", ...does]);
+	assert.deepEqual(deeper({ ...job, state: "WORK", live: true, boxes: [] }, new Set(), does, NOW).facts, ["It is being worked on right now.", ...does]);
+	assert.equal(deeper({ ...job, state: "WORK" }, new Set(), [], NOW).facts[0], "It is under way, and no clanker is on it just now.");
 	assert.deepEqual([job, { ...job, boxes: [{ done: false, words: "step 1" }] }].map((j) => deeper({ ...j, state: "AUTO" }, new Set(), [], NOW).facts[0]), ["It is queued to be taken up again.", "It is queued, and has not started."]);
-	const around = { agenda: agendaOf(), agents: agentsOf(), jobs: [{ ...job, state: "WORK" }, ...["a", "b"].map((k) => jobOf(task(k, { state: "AUTO" }), CREW))], now: NOW };
+	const around = { agenda: agendaOf(), agents: agentsOf(), jobs: [{ ...job, state: "WORK", live: true as const }, ...["a", "b"].map((k) => jobOf(task(k, { state: "AUTO" }), CREW))], now: NOW };
 	assert.deepEqual(further("opening", around), ["Moss is on a job to mend the gate hinge, with five of six steps done."]);
 	assert.deepEqual(further("queue", around), ["Also waiting: Mend the b hinge, for Moss."]);
 	assert.deepEqual(further("weather", around), []);
@@ -705,7 +710,7 @@ test("another daemon can still tell more of what was heard from the last", async
 	const next = station(tmp.dir, [told("gate"), task("door")], { pages: { gate: list(1, "Find the oil.") } }), mine = next.join("desk");
 	mine.do("on", { back: true, item: line.id });
 	mine.do("more", { item: line.id });
-	assert.equal(mine.at().next![0]!.radio.of, line.radio.story);
+	assert.ok(mine.at().next!.some((i) => i.radio.of === line.radio.story));
 	await until(() => /Find the oil/.test(JSON.stringify(mine.at().next)));
 	next.radio.off();
 });
@@ -891,4 +896,213 @@ test("the daemon carries the programme apart from the chat, and June's chat know
 	const chat = JSON.stringify((await daemon.root.context(BG)).entries.map((e) => ({ kind: e.kind, data: e.data, said: e.model?.filter((m) => m.role !== "system") })));
 	assert.match(chat, /what was that about the gate/);
 	assert.doesNotMatch(chat, /is mended/, "nothing of the programme joined the chat");
+});
+
+// ---- What a task's own page has ----
+const page = `* DONE Mend the gate hinge
+CLOSED: [2026-12-29 Tue 13:40]
+:PROPERTIES:
+:ID:       abc
+:END:
+:LOGBOOK:
+- State "DONE"       from "LOOK"       [2026-12-29 Tue 13:40] \\\\
+  Alex has used it and says it is fine.
+- Alex [2026-12-29 Tue 13:00]: Did you oil the SECRETHANDSHAKE?
+- State "LOOK"       from "WORK"       [2026-12-29 Tue 11:30] \\\\
+  The hinge turns again, and nothing squeaks.
+- State "LOOK"       from "WORK"       [2026-12-28 Mon 09:05] \\\\
+  A first try, which still squeaked.
+:END:
+** Why
+The squeak was never the hinge. The post had sunk on one side, so the whole gate leaned on its lowest screw.
+A longer screw would have held for a month, so the post was set straight instead, on gravel that lets the water out.
+The bank account for the gravel is overdrawn.
+#+begin_src sh
+echo CODEBLOCK
+#+end_src
+| a | TABLE |
+** Checklist
+- [X] Lift the post.
+- [ ] Paint it before the frost.
+** TODO Another job
+ANOTHERS notes.
+*** Deeper
+ANOTHERS too.
+** Kept :private:
+PRIVATE words.
+** Outcome
+The gate swings by its own weight.
+`;
+test("a task's reports are read with their times, and a bare word of thanks is told from a report", () => {
+	assert.deepEqual(reportsOf(page).map((r) => [r.state, r.text, new Date(r.at).getHours(), new Date(r.at).getMinutes()]), [
+		["DONE", "Alex has used it and says it is fine.", 13, 40], ["LOOK", "The hinge turns again, and nothing squeaks.", 11, 30], ["LOOK", "A first try, which still squeaked.", 9, 5]]);
+	assert.deepEqual(reportsOf("* LOOK X\n** Child\n:LOGBOOK:\n- State \"LOOK\" from \"WORK\" [2026-12-29 Tue 11:30] \\\\\n  Not its own.\n:END:\n"), []);
+	setUser("Alex");
+	for (const t of ["Alex has used it and says it is fine.", "Alex approved the latch.", "Alex tried it and it works.", "Alex closed this on 2026-12-29. It is in use."]) assert.equal(approval(t), true, t);
+	for (const t of ["The hinge is oiled.", "Alex says it is fine. The gate now has four latches, one of them for the dog, and a bell that rings in the kitchen when it opens.", "Alex tried it; it squeaks when it rains.", "Alex tried it and is still waiting for paint.", "Alexandra approved it.", "Alex wants a bell."]) assert.equal(approval(t), false, t);
+});
+
+test("of a job's notes the reader gets the work's own, and nothing said to a clanker, private, another's or kept off the air", () => {
+	const rules = rulesOf("* Off the air\n- Money\n- \"swings\"\n"), { notes, ahead } = notesOf(page, rules, (t) => sayable(t, false, rules)), all = notes.join("\n");
+	assert.match(all, /The clanker reported: The hinge turns again/); assert.match(all, /The post had sunk/); assert.match(all, /Lift the post/);
+	assert.deepEqual(ahead, ["Paint it before the frost."]);
+	assert.doesNotMatch(all, /SECRET|CODEBLOCK|TABLE|ANOTHERS|PRIVATE|overdrawn|swings|:ID:|CLOSED|says it is fine/);
+	const long = notesOf(`* LOOK X\n${"A line of notes that says a little. \n".repeat(2000)}`, rules, (t) => t);
+	assert.ok(long.notes.join("").length <= 20_000 && long.notes.length > 400);
+});
+
+const FINDINGS = ["The post had sunk on one side, so the gate leaned on its lowest screw.", "A longer screw would have held for a month, so the post was set straight instead.", "The post stands on gravel that lets the water out.", "The hinge turns again.", "The whole gate leaned.", "It took 412 screws."];
+const seenBy = (role: string, more: Record<string, string> = {}) => { const calls: string[][] = []; const ask: Ask = async (r, system, words) => { calls.push([r, system, words]); return r === role ? JSON.stringify(FINDINGS) : more[r] ?? ""; }; return { ask, calls, of: (r: string) => calls.filter(([x]) => x === r) }; };
+
+test("asked for more, June tells the quick of it, the programme goes on, and she comes back with what the notes say", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	let give = () => {}; const slow = new Promise<void>((done) => { give = done; }), { ask, of } = seenBy("reader");
+	const { me, line, more } = await atTheGate(tmp.dir, { ask: async (...a) => { if (a[0] === "reader") await slow; return ask(...a); }, pages: { gate: page.replace("* DONE", "* LOOK") } }, task("door"), told("shed"));
+	await more();
+	const kinds = me.at().next!.map((i) => i.radio.kind);
+	assert.match(me.at().next!.filter((i) => i.radio.kind === "more" && !i.radio.ack).map((i) => i.text).join(" "), /Done so far\. Lift the post/);
+	assert.ok(kinds.some((k) => !["more", "recap"].includes(k)) || new Set(me.at().next!.map((i) => i.radio.story)).size > 2, "the programme does not wait for it");
+	me.do("more", { item: line.id });
+	assert.equal(me.at().next!.filter((i) => i.radio.ack).length, 1, "asked again while the notes are read, it is on its way");
+	give();
+	const deep = () => me.at().next!.filter((i) => i.radio.bump?.name === "The deep dive" || i.radio.kind === "more" && i.text === FINDINGS[1]);
+	await until(() => deep().length > 1);
+	const next = me.at().next!, first = next.findIndex((i) => i.radio.bump?.name === "The deep dive");
+	assert.equal(next[first - 1]!.radio.kind, "more", "straight after the quick of it when that has not been told yet");
+	assert.match(next[first]!.text, /reading up on the job to mend the gate hinge/);
+	assert.deepEqual(next.slice(first + 1, first + 5).map((i) => i.text), FINDINGS.slice(0, 4));
+	assert.equal(of("reader").length, 1);
+	assert.doesNotMatch(of("reader")[0]![2]!, /SECRET|ANOTHERS|PRIVATE|overdrawn/);
+	me.do("more", { item: line.id });
+	assert.equal(me.at().next!.filter((i) => i.radio.ack).length, 1, "nor is it asked for twice while it waits to be told");
+	// Heard, and asked for more yet: the rest of what the notes said, with no more reading.
+	let said = me.say(); while (said.text !== FINDINGS[3]) { await me.ready(1); said = me.say(); }
+	me.do("more", { item: said.id });
+	await until(() => me.at().next!.some((i) => i.text === FINDINGS[4]));
+	assert.ok(!me.at().next!.some((i) => FINDINGS.slice(0, 4).includes(i.text) || /412/.test(i.text)), "none twice, and none that the notes do not bear out");
+	assert.equal(of("reader").length, 1);
+});
+
+test("with nothing on its checklist she goes to read the notes, and says so when they have nothing; skipped or off, it never comes", async (t) => {
+	const bare = "* LOOK Mend it\nThe post had sunk on one side. ".padEnd(400, "It leaned a good deal more than it should. "), dirs = await Promise.all([1, 2, 3].map(() => tempDir())); for (const d of dirs) t.after(d.cleanup);
+	const none = await atTheGate(dirs[0]!.dir, { ask: async (r) => (r === "reader" ? "[]" : ""), pages: { gate: bare } });
+	await none.more();
+	const more = (s: typeof none) => s.me.at().next?.filter((i) => i.radio.kind === "more" && !i.radio.ack).map((i) => i.text) ?? [];
+	await until(() => more(none).length === 2);
+	assert.match(more(none).join(" "), /read up on it\. No, I've been through the notes/);
+	for (const [n, end] of (["skip", "off"] as const).entries()) {
+		let give = () => {}; const slow = new Promise<void>((done) => { give = done; });
+		const s = await atTheGate(dirs[n + 1]!.dir, { ask: async (r) => { if (r === "reader") { await slow; return JSON.stringify(["The post had sunk on one side."]); } return ""; }, pages: { gate: bare } });
+		await s.more();
+		while (s.me.at().next![0]!.radio.kind !== "more") s.me.say();
+		s.me.say(); s.me.do(end); give(); await sleep(30);
+		assert.doesNotMatch(JSON.stringify(s.me.at().next ?? []), /post had sunk/, end);
+		s.s.radio.off();
+	}
+});
+
+test("work the listener has said they are happy with is told by its clanker's own report, and no report is read twice", async (t) => {
+	setUser("Alex");
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const nodded = (key: string) => task(key, { state: "DONE", headline: { text: "Alex has used it and says it is fine.", state: "DONE", at: new Date(2026, 11, 29, 13, 40).getTime() } });
+	const s = station(tmp.dir, [nodded("gate"), nodded("shed")], { pages: { gate: page, shed: "* DONE Shed\n" } }), me = s.join("desk"), all: RadioItem[] = [];
+	const hear = async () => { for (let i = 0; i < 40; i++) { await sleep(4); if (me.at().next?.length) all.push(me.say()); } };
+	me.do("on"); await hear();
+	assert.deepEqual(all.filter((i) => i.kind === "worker").map((i) => i.text), ["The hinge turns again, and nothing squeaks."]);
+	const gate = all.filter((i) => i.radio.task === "gate");
+	assert.match(gate.at(-1)!.text, /nod|blessing|happy with/); assert.doesNotMatch(JSON.stringify(all), /says it is fine/);
+	assert.ok(!all.some((i) => i.radio.task === "shed"), "one of which nothing else is known is left out");
+	// Heard first, and then approved: that is news, and its report is not.
+	all.length = 0;
+	const was = task("latch", { state: "LOOK", headline: { text: "The latch clicks.", state: "LOOK", at: NOW - 5 * MINUTE } });
+	await s.move(was); await hear();
+	assert.equal(all.filter((i) => i.text === "The latch clicks.").length, 1);
+	await s.move({ ...was, state: "DONE", headline: { text: "Alex approved the latch.", state: "DONE", at: NOW } }); await hear();
+	assert.equal(all.filter((i) => i.kind === "worker").length, 1);
+	assert.match(all.at(-1)!.text + all.map((i) => i.text).join(" "), /You gave it the nod just now, so it is closed\./);
+	s.radio.off();
+});
+
+// ---- Coming back ----
+test("back after a long pause the story goes on from where it was, then how long it was, and what came of the work since, as old as it is", async (t) => {
+	for (const how of ["resume", "given up", "restarted"] as const) {
+		const tmp = await tempDir(); t.after(tmp.cleanup);
+		let s = station(tmp.dir, [task("door"), told("gate"), task("lock"), told("shed")]), me = s.join("phone");
+		me.do("on"); await me.ready(3);
+		while (me.at().next![0]!.radio.kind !== "recap") { me.say(); await me.ready(3); }
+		const line = me.say(), rest = me.at().next!.filter((i) => i.radio.story === line.radio.story).map((i) => i.text), stale = me.at().next!.filter((i) => i.radio.story !== line.radio.story);
+		me.do("pause");
+		const later = [task("door", { state: "LOOK", headline: { text: "The door shuts.", state: "LOOK", at: NOW + 20 * MINUTE } }), told("gate"), task("lock", { state: "LOOK", headline: { text: "The lock turns.", state: "LOOK", at: NOW + 40 * MINUTE } }), told("shed"), task("bell")];
+		if (how === "restarted") { s.radio.stop(); s = station(tmp.dir, later); me = s.join("phone"); }
+		else await s.move(...later);
+		s.pass(60 * MINUTE);
+		if (how === "given up") { me.do("off"); me = s.join("desk"); }
+		me.do(how === "resume" ? "resume" : "on");
+		await until(() => (me.at().next?.length ?? 0) > rest.length + 3);
+		const said: RadioItem[] = []; for (let i = 0; i < 16; i++) { await sleep(4); if (me.at().next?.length) said.push(me.say()); }
+		const texts = said.map((i) => i.text), names = said.flatMap((i) => i.radio.bump?.name ?? []);
+		assert.deepEqual(texts.slice(0, rest.length + 1), how === "resume" ? [...rest, texts[rest.length]] : [line.text, ...rest], how);
+		assert.equal(names[0], "While you were away", `${how}: ${names}`);
+		assert.match(texts.join(" "), /You are back after about an hour, and the programme waited\. .* Two jobs have reported in since then\./, how);
+		assert.ok(texts.indexOf("The lock turns.") > 0 && texts.indexOf("The lock turns.") < texts.indexOf("The door shuts."), `${how}: the newest first`);
+		assert.doesNotMatch(names.slice(0, 3).join(), /Just in/, how);
+		assert.doesNotMatch(texts.join(" "), /has just started/, how);
+		assert.ok(stale.every((i) => !said.some((x) => x.id === i.id)), how);
+		assert.equal(said.filter((i) => i.radio.bump?.sting === "open").length, 0, `${how}: no second opening`);
+		s.radio.off();
+	}
+});
+
+test("a programme that was ended is over, and a place is not kept for ever", async (t) => {
+	const [a, b] = [await tempDir(), await tempDir()]; t.after(a.cleanup); t.after(b.cleanup);
+	for (const [dir, before, after] of [[a.dir, 1, 60], [b.dir, 30, 13 * 60]] as const) {
+		const s = station(dir, [task("door"), told("gate")]), me = s.join("phone");
+		me.do("on"); await me.ready(3); me.say(); me.do("pause"); s.pass(before * MINUTE); me.do("off"); s.pass(after * MINUTE);
+		me.do("on"); await me.ready(1);
+		assert.equal(me.at().next![0]!.radio.bump?.sting, "open"); s.radio.off();
+	}
+});
+
+test("only work with a clanker on it is told as going on, and a job that has got no further is not looked in on again and again", async (t) => {
+	const mine = task("film", { title: "Cut the holiday film", tags: [] }), job = (x: Task, done = 1): Job => ({ ...jobOf(x, CREW, []), boxes: [1, 2, 3].map((n) => ({ done: n <= done, words: `step ${n}` })) });
+	const live = [task("door"), task("lock", { tags: [], liveFrom: "LOOK" })];
+	assert.deepEqual([mine, ...live].map((x) => jobOf(x, CREW).live), [undefined, true, true]);
+	const jobs = [mine, ...live].map((x) => job(x)), desk = new Desk(); desk.scan(jobs, NOW);
+	assert.match(desk.take()!.facts.join(" "), /Two jobs on the go/);
+	assert.deepEqual(crawl(jobs, NOW).filter((h) => /film/.test(h.text)), []);
+	assert.equal(changed(undefined, jobs[0]!, NOW), undefined);
+	const visits = (at: number) => desk.deck(at).filter((c) => c.kind === "visit").map((c) => c.task);
+	assert.deepEqual(visits(NOW), ["door", "lock"]);
+	for (const c of desk.deck(NOW)) desk.tell(c, NOW);
+	assert.deepEqual(visits(NOW + 15 * MINUTE), []);
+	desk.scan([job(mine), job(live[0]!, 2), job(live[1]!)], NOW + 16 * MINUTE); desk.tell(desk.take()!, NOW + 16 * MINUTE);
+	assert.deepEqual(visits(NOW + 25 * MINUTE), [], "that was told as it was ticked");
+	desk.scan([job(mine), job(live[0]!, 3), job(live[1]!)], NOW + 26 * MINUTE); desk.take();
+	assert.deepEqual(visits(NOW + 26 * MINUTE), ["door"], "sooner when it got further");
+	assert.deepEqual(visits(NOW + 41 * MINUTE).includes("lock"), true);
+	// Spoken with, a clanker is on it and off it at every turn.
+	const turn = (state: string, at: number) => { desk.scan([job(mine), job(live[0]!, 3), { ...job(live[1]!), state, ...(state === "WORK" ? {} : { live: undefined as never }) }], at); return [...desk.news.values()].filter((c) => c.kind === "start").length; };
+	desk.tell(desk.deck(NOW + 41 * MINUTE).find((c) => c.task === "lock")!, NOW + 41 * MINUTE);
+	assert.deepEqual([turn("LOOK", NOW + 43 * MINUTE), turn("WORK", NOW + 45 * MINUTE), turn("LOOK", NOW + 80 * MINUTE), turn("WORK", NOW + 90 * MINUTE)], [0, 0, 0, 1]);
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [mine], { pages: { film: list(2, "Sort it.", "Trim it.", "Score it.") } }), me = s.join("desk"), said: RadioItem[] = [];
+	me.do("on"); for (let i = 0; i < 60; i++) { await sleep(3); if (me.at().next?.length) said.push(me.say()); if (i % 10 === 9) { s.pass(15 * MINUTE); await s.move(mine); } }
+	const film = said.filter((i) => /film/i.test(i.text)); assert.equal(film.length, 1, JSON.stringify(said.map((i) => i.text)));
+	assert.match(film[0]!.text, /You have this under way: Cut the holiday film\. Two of three steps are done\./);
+	assert.equal(film[0]!.radio.kind, "aside"); s.radio.off();
+});
+
+test("a date, a time or a full count in figures does not keep a report off the air, and what may be a code still does", () => {
+	assert.equal(sayable("You closed this on 2026-12-29. It is in the version running now."), "You closed this on December 29. It is in the version running now.");
+	assert.equal(sayable("Review the 12:41 screencast."), "Review the 20 to one screencast.");
+	assert.deepEqual(["6:30", "6:30 pm", "18:30", "10:00", "9:15am"].map((x) => sayable(`Dinner at ${x}.`)), ["Dinner at half past six.", "Dinner at half past six in the evening.", "Dinner at half past six in the evening.", "Dinner at ten o'clock.", "Dinner at quarter past nine in the morning."]);
+	assert.equal(sayable("The suite passes, 524/524."), "The suite passes, all 524.");
+	for (const text of ["The gate is 12:41.", "Your code: 2026-12-29", "PIN 04:29", "Call 555-01-2026", "It is 1.4.0 (6) and 3965880.", "Dial 2026-12-291", "Say 04:29:11"]) assert.equal(sayable(text), "", text);
+	assert.equal(gistOf("Dinner is at 6:30. Bring the sled."), "Dinner is at half past six. Bring the sled.");
+	assert.equal(gistOf("The keypad is 12:41. Bring the sled."), "");
+});
+test("jobs closed with the same words each still have their turn", () => {
+	const desk = new Desk([], true), said = "The user closed this on 2026-10-14. It is in the version running now.";
+	desk.scan(["door", "gate", "lock"].map((k) => jobOf(task(k, { state: "DONE", headline: { text: said, state: "DONE", at: NOW - 60 * MINUTE } }), CREW)), NOW);
+	assert.deepEqual(desk.deck(NOW).filter((c) => c.kind === "recap").map((c) => c.task).sort(), ["door", "gate", "lock"]);
 });

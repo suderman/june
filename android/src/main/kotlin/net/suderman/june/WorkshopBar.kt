@@ -68,7 +68,7 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
     val now = Workshop.now
     if (!now.on && !now.wanted || shows && Workshop.watching && now.on) return
     val context = androidx.compose.ui.platform.LocalContext.current
-    val line = now.reason.ifEmpty { if (now.asked) "More on that is coming" else when (now.state) { "paused" -> "Paused"; "wait" -> "The next story is on its way"; else -> now.who.ifEmpty { "June" } } }
+    val line = now.reason.ifEmpty { if (now.asked) "More on that is coming" else when (now.state) { "paused" -> "Paused"; "quiet" -> "All caught up"; "wait" -> "The next story is on its way"; else -> now.who.ifEmpty { "June" } } }
     val shape = RoundedCornerShape(6.dp)
     Row(modifier.fillMaxWidth().height(54.dp).background(palette.surface, shape).border(if (palette.neon) 1.dp else 2.dp, palette.line, shape).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Transport("live", if (now.phase == "saying") Color(0xFFFF2D2D) else palette.muted, 16.dp)

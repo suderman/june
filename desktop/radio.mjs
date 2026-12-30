@@ -126,7 +126,7 @@ export function take(s, reply, now) {
 	const passed = {};
 	for (const i of reply.next || []) if (s.passed[i.radio.story]) passed[i.radio.story] = true;
 	const lost = s.mine && !mine;
-	return run(step(s, { on: reply.on, mine, wanted: mine || (s.wanted && !lost && !reply.requestId), device: reply.device || "", paused: mine && s.mine ? s.paused : reply.paused, heard, next, passed, asked, headlines: reply.on ? reply.headlines || s.headlines : [], why: !reply.on || lost ? "" : s.why }), now);
+	return run(step(s, { on: reply.on, mine, wanted: mine || (s.wanted && !lost && !reply.requestId), device: reply.device || "", paused: mine && s.mine ? s.paused : reply.paused, heard, next, passed, asked, headlines: reply.on ? reply.headlines || s.headlines : [], dry: reply.on && reply.dry === true, why: !reply.on || lost ? "" : s.why }), now);
 }
 export const tick = (s, now) => run(step(s), now);
 
@@ -249,10 +249,10 @@ export function back(s, now) {
 }
 
 // ---- What is shown ----
-/** The programme in a few words: { state, title, who }. STATE is "off", "elsewhere", "live", "again", "paused", "held" or "wait". */
+/** The programme in a few words: { state, title, who }. STATE is "off", "elsewhere", "live", "again", "paused", "held", "wait" or, once there is no more to tell for now, "quiet". */
 export function about(s) {
 	const line = s.line || s.heard[s.heard.length - 1], radio = line ? line.radio : null;
-	const state = !s.on ? "off" : !s.mine ? "elsewhere" : s.paused ? "paused" : holding(s) ? "held" : replaying(s) ? "again" : s.phase === "over" && s.next.length === 0 || !line ? "wait" : "live";
+	const state = !s.on ? "off" : !s.mine ? "elsewhere" : s.paused ? "paused" : holding(s) ? "held" : replaying(s) ? "again" : s.phase === "over" && s.next.length === 0 || !line ? (radio && (s.dry || radio.kind === "signoff") && !coming(s) ? "quiet" : "wait") : "live";
 	return { state, title: s.on && radio ? titleOf(radio) : "", who: s.on && radio ? radio.who || "" : "", why: s.why, device: s.device, asked: coming(s) };
 }
 const KINDS = { opening: "What is on today", aside: "A look around", signoff: "All caught up", bridge: "" };
