@@ -851,7 +851,7 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
         }
         val third = scene.optJSONObject("third")
         // On a stage too low for all of it above the words, as with the phone on its side, one line says what it is about.
-        val low = slot.getDouble("y") < 112
+        val low = slot.getDouble("y") < 160
         if (airs && !sliding && third != null) StageCaption(third, palette, low, Workshop.now.asked, Modifier.padding(start = if (low) 8.dp else 14.dp, top = if (low) 8.dp else 14.dp).widthIn(max = if (low) 190.dp else 184.dp))
         val words = if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
         if (words.isNotEmpty() || working.isNotEmpty()) {

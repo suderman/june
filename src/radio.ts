@@ -113,6 +113,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	let wanted: string | undefined;
 	/** What was told of each task or look to a listener who asked. */
 	const dug = new Map<string, Set<string>>();
+	/** The same with the story that has not begun: until it does, none of that was told. */
+	let owed: { story: number; key: string; told: Set<string> } | undefined;
 	/** Since when nothing of it is heard. */
 	let still: number | undefined;
 	const boxes = new Map<string, { revision?: string; boxes: Job["boxes"] }>();
@@ -138,6 +140,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		const about: RadioAbout = { story: n, kind: card.kind, title, facts: facts.slice(0, 3), ...(who ? { who } : {}), ...(clanker ? { clanker } : {}), ...(harness ? { harness } : {}), ...(task ? { task } : {}), ...(is ? { state: is } : {}), ...(steps ? { done: done ?? 0, steps } : {}), ...(card.kind === "aside" ? { look: card.key } : {}) };
 		cards.set(n, card);
 		desk.tell(card, now());
+		// A look around has new figures each time, and so more to tell.
+		if (card.kind === "aside" || card.kind === "opening") dug.delete(card.kind === "aside" ? card.key : "opening");
 		return lines.map((l, i) => item(l, { ...about, ...(i === lines.length - 1 ? { rest: desk.gap() } : {}) }));
 	}
 
@@ -192,9 +196,15 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		const waits = queue.findLastIndex((q) => q.radio.kind === "question");
 		if (current === undefined || current.radio.kind === "question" || waits >= 0) { queue.splice(waits + 1, 0, ...lines); return; }
 		lines[0]!.radio = { ...lines[0]!.radio, cut: true };
-		// That all was told is said afresh when it is so again.
-		if (current.radio.kind === "signoff") { queue = [...lines, ...queue]; return; }
+		// Something else was to break in here and has not begun: that comes after, with the one way back it has.
+		if (queue.some((q) => q.radio.again === current.id)) {
+			queue = [...lines, ...queue.map((q) => { const { cut: _, ...radio } = q.radio; return { ...q, radio }; })];
+			return;
+		}
+		// That all was told is said afresh when it is so again, and that more is coming when she says that anew.
+		if (current.radio.kind === "signoff" || (current.radio.ack && lines[0]!.radio.kind === "more")) { queue = [...lines, ...queue]; return; }
 		const { rest: _, ...about } = current.radio;
+		if (current.radio.kind === "bridge") { queue = [...lines, { ...current, id: `r${++last}`, radio: { ...about, again: current.id } }, ...queue]; return; }
 		const bridge = item({ who: "june", text: BACK[Math.floor(random() * BACK.length)]! }, { ...about, kind: "bridge" });
 		const again: RadioItem = { ...current, id: `r${++last}`, radio: { ...current.radio, again: current.id } };
 		queue = [...lines, bridge, again, ...queue];
@@ -252,13 +262,13 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 			const job = around.jobs.find((j) => j.key === task);
 			if (job) {
 				const worker = around.agents.workers.find((w) => w.taskKey === job.key), page = around.agenda.tasks[job.key]!;
-				const [does, text] = await Promise.all([job.state === "WORK" && worker ? sources.steps(worker).then(doing) : [], job.state === "WORK" ? "" : sources.page(page)]);
+				const [does, text] = await Promise.all([job.state === "WORK" && worker ? sources.steps(worker).then(doing, () => []) : [], job.state === "WORK" ? "" : sources.page(page)]);
 				const seen = job.state === "WORK" ? job : { ...job, boxes: boxesOf(text) }, done = seen.boxes.filter((b) => b.done).length;
 				card = { ...card, title: job.title, task: job.key, state: job.state, ...(job.who ? { who: job.who } : {}), ...(report ? { report } : {}), ...deeper(seen, told, does, now()) };
 				shown = { ...shown, state: job.state, ...(seen.boxes.length > 0 ? { done, steps: seen.boxes.length } : {}) };
 			} else if (task === undefined && !told.has("")) { const sky = sources.sky(); card.facts = further(key, { ...around, now: now(), ...(sky ? { sky } : {}) }); told.add(""); }
 			if (card.facts.length > 0) lines = await writer.deepen(card, heard.map((i) => i.text), mine.stop.signal);
-			if (digging === mine && lines.length > 0) { dug.set(key, told); if (task !== undefined) desk.dwelt(task, now()); }
+			if (digging === mine && lines.length > 0) { owed = { story: mine.story, key, told }; if (task !== undefined) desk.dwelt(task, now()); }
 		} catch (error) { none = NOT_NOW; log.warn("radio_more_failed", { error: (error as Error).message }); }
 		if (digging !== mine) return;
 		if (lines.length === 0) lines = [{ who: "june", text: none[Math.floor(random() * none.length)]! }];
@@ -326,6 +336,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	function clear() {
 		undig();
 		dug.clear();
+		owed = undefined;
 		queue = [];
 		for (const card of cards.values()) desk.untell(card.key);
 		cards.clear();
@@ -336,10 +347,14 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		still = undefined;
 		if (since === undefined || now() - since < STALE_MS) return;
 		writing?.abort();
+		// More that was asked for and not begun is still wanted, as things are now.
+		const due = digging !== undefined || queue.some((i) => i.radio.kind === "more" && !history.some((h) => h.radio.story === i.radio.story && !h.radio.ack));
 		undig();
+		if (due) queue = queue.filter((i) => i.radio.kind !== "more");
 		const here = saying();
 		queue = queue.filter((i) => i.radio.story === here && i.radio.kind !== "bridge" && i.radio.again === undefined);
 		for (const [n, card] of cards) if (n !== here) { desk.untell(card.key); cards.delete(n); desk.again(card); }
+		if (due) more(wanted);
 	}
 	function off() {
 		if (!on) return;
@@ -390,9 +405,10 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	function began(id: string, cut: boolean) {
 		const i = queue.findIndex((q) => q.id === id);
 		if (i < 0) return;
-		const line = queue[i]!;
+		const line = queue[i]!, missed = queue.slice(0, i).filter((q) => q.radio.kind === "question" && q.radio.story !== line.radio.story);
 		queue = queue.slice(i + 1);
 		cards.delete(line.radio.story);
+		if (owed?.story === line.radio.story && !line.radio.ack) { dug.set(owed.key, owed.told); owed = undefined; }
 		if (line.radio.cut && !cut) {
 			// The line it was to break into had ended, so it is not said twice.
 			queue = queue.filter((q) => q.radio.again !== at);
@@ -403,6 +419,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		const aired: RadioItem = { ...line, at: now() };
 		history = [...history.filter((h) => !gone.includes(h.id)), aired].slice(-KEPT);
 		at = id;
+		// A question that crossed the word of this line breaks into it instead.
+		if (missed.length > 0) breakIn(missed);
 		save();
 		tell([aired], gone);
 		void fill();

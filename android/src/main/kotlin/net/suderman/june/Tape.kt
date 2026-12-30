@@ -226,9 +226,11 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
     // Live, the counter opens too where there is something else to turn to.
     val opens = !live || turns
     BoxWithConstraints(modifier.fillMaxWidth().height(DeckHeight)) {
-        // On the air June has no need to be folded away, and that key's place is for asking to be told more.
+        // On the air June has no need to be folded away, and that key's place is for asking to be told more. With the phone on
+        // its side there is no such place, and it has the last key's, but while that one has something to go back to.
         val asks = airs && live
-        val tuck = if (folds || asks) 46.dp else 0.dp
+        val tuck = if (folds) 46.dp else 0.dp
+        val more: @Composable (Dp) -> Unit = { wide -> DeckKey("more", if (asked) "More on that is coming" else "Tell me more", wide, p, tells && !asked) { act("tell") } }
         val status = (maxWidth - tuck - 218.dp).coerceIn(34.dp, 98.dp)
         val across = ((maxWidth - status - tuck - 14.dp) / 5).coerceIn(38.dp, 50.dp)
         Row(Modifier.fillMaxSize().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -253,10 +255,9 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
             DeckKey("back", if (airs) "This story again, or the one before" else if (live) "The last exchange" else "The exchange before", across, p, before && (!airs || mine)) { act("before") }
             DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, if (airs) mine else !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
             DeckKey("on", if (airs) "The next story" else "The exchange after", across, p, if (airs) mine else !live) { act("after") }
-            DeckKey("newest", if (airs) "Back to the programme" else if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0 || again, count = waiting) { act("now") }
+            if (asks && !folds && !again) more(across) else DeckKey("newest", if (airs) "Back to the programme" else if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0 || again, count = waiting) { act("now") }
             Box(Modifier.weight(1f))
-            if (asks) DeckKey("more", if (asked) "More on that is coming" else "Tell me more", tuck, p, tells && !asked) { act("tell") }
-            else if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
+            if (asks && folds) more(tuck) else if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
         }
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = share() }.background(p.accent))
     }

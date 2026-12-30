@@ -97,6 +97,19 @@ const CLAIMS = "pass fail fix broke crash finish complete ship deploy install ap
 const OVER = /\b(it|that|everything|all) works\b|\bworks (now|again|fine|perfectly|well)\b|\b(is|are|goes|gone|went|now|it's|they're) live\b|\b(it's|that's|all|is) done\b|\bturns out\b|\bcauses? (was|is)\b/;
 /** Ways to say that nothing is left, which a step still to do gives the lie. */
 const NOTHING = /\b(no|not a|not one|nothing|none|neither)\b[^.!?,;]{0,30}\b(left|remain\w*|to go|to do|outstanding)\b|\b(all|every)( of)?( the| its| \w+)? steps?\b/;
+/** Ways to speak of what is still to come, and of what has been. */
+const TO_COME = /\b(left|last (?:bit|step|part|thing|job|one)|still|next|yet|remain\w*|will|should|must|needs?|until|till|once|when|if|after that|coming|to come|to go|ahead|waiting|later|soon|would|can|could|might|not|never|nobody|(?:has|have|had|got|about|going|ready|is|are|how|wants?|time) to)\b|n't\b|'ll\b/;
+const BEEN = /\b(already|has|have|had|is|are|was|were|been|did|done|got|wrote|made|put|took|built|found|gave|went|cut|set|ran|taught|brought|drew|sent|kept|hung|held|sold|read|told|began|came|rang|bought|swung|\w{2,}ed)\b|'ve\b/;
+const SMALL = new Set("the and for how who with that this these those from into its it's them they their all any one two three out off over what when where which again back then than but not every each some work job step thing make get put new use has have are was were can will".split(" "));
+/** The words of TEXT that say what it is about, whatever their ending. */
+const gist = (text: string) => (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !SMALL.has(w)).map((w) => w.replace(/(?:ing|ied|ies|ed|es|s|e|y)$/, "").replace(/([^aeiou])\1$/, "$1"));
+/** Whether TEXT speaks of something still AHEAD as if it had been. KNOWN is what may be said of the rest. */
+function early(text: string, ahead: readonly string[], known: string): boolean {
+	// What follows a step's first sentence is about it, and may well have happened.
+	const free = new Set(gist(known)), words = new Set(ahead.flatMap((step) => gist(step.split(/[.!?;:](?:\s|$)/)[0]!)).filter((w) => !free.has(w)));
+	return text.toLowerCase().split(/[.!?;:]\s+|,|\b(?:and|but|so|then|because|while|before)\b/).some((part) => gist(part).some((w) => words.has(w))
+		&& (BEEN.test(part.replace(/\bto \w+/g, "to")) && !TO_COME.test(part) || /\balready\b/.test(part) && !DENIED.test(part)));
+}
 const DENIED = /\b(no|not|nothing|never|none|nobody|without|cannot)\b|n't\b/;
 /** Why June may not say TEXT about CARD, or "" if she may. NAMES are every clanker's. */
 export function unsupported(text: string, card: Card, names: readonly string[], most = 340): string {
@@ -121,6 +134,7 @@ export function unsupported(text: string, card: Card, names: readonly string[], 
 		if (where.length === 0 && !(title.includes(stem) && words.every((w) => !w.endsWith("ed") && w !== "broke" && w !== "broken"))) return `claim ${stem}`;
 		if (where.length > 0 && where.every((s) => DENIED.test(s)) && !DENIED.test(text.toLowerCase())) return `claim ${stem}`;
 	}
+	if (card.ahead?.length && early(text, card.ahead, [card.title, card.who ?? "", ...card.facts, ...(card.did ?? []), card.report ?? ""].join(" "))) return "claim ahead";
 	if (card.ahead?.length && NOTHING.test(text.toLowerCase())) return "claim nothing left";
 	const over = OVER.exec(text.toLowerCase())?.[0];
 	if (over && !told.includes(over) && !(settled && over.endsWith("done"))) return "claim over";
@@ -201,9 +215,11 @@ export class Writer {
 		// Or the count of steps would not add up.
 		if (card.ahead.length === 0 && raw.ahead?.length) card.ahead = ["Something that is not for the air."];
 		const told = { card: { job: card.title, clanker: card.who ?? "one of the crew, name not known", facts: card.facts, done: card.did, "still to do": card.ahead }, "already said": heard, "recent lines": this.#last.slice(-4) };
-		const written = (await this.#model("presenter", DEEP(), told, 9000, signal)).split(/\n+/).flatMap((p) => this.#checked(p, card) ?? []).slice(0, 3);
+		const written = (await this.#model("presenter", DEEP(), told, 9000, signal)).split(/\n+/).filter((p) => p.trim() !== ""), good = written.flatMap((p) => this.#checked(p, card) ?? []).slice(0, 3);
 		const list = (words: string, steps: string[]) => (steps.length > 0 ? [`${words} ${steps.map(stop).join(" ")}`] : []);
-		const lines = written.length > 0 ? written : [card.facts.map(stop).join(" "), ...list("Done so far.", card.did), ...list("Still to come.", card.ahead)];
+		// What is left is told, whatever was dropped.
+		const left = good.length < written.length && !good.some((p) => TO_COME.test(p.toLowerCase())) ? list("Still to come.", card.ahead) : [];
+		const lines = good.length > 0 ? [...good, ...left] : [card.facts.map(stop).join(" "), ...list("Done so far.", card.did), ...list("Still to come.", card.ahead)];
 		const said = lines.map((text) => ({ who: "june" as const, text: sayable(text) })).filter((l) => l.text !== "");
 		this.#last = [...this.#last, ...said.map((l) => l.text)].slice(-12);
 		return said;

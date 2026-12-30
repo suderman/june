@@ -70,9 +70,10 @@ const PERSONAL = /(^|[/_-])(finances?|money|tax(es)?|bank(ing)?|budget|mortgage|
 const open = (task: Task) => areaOf(task.file) === "projects" && !PERSONAL.test(task.file) && task.protected !== true && !task.tags.some((t) => t.toLowerCase() === "private");
 /** The work a worker is on, or has reported. */
 export const onAir = (task: Task): boolean => open(task) && (task.agent !== undefined || task.sessions.length > 0);
-/** The checklist under a task's own Checklist heading. */
+/** The checklist under a task's own Checklist heading, TEXT being the task with all beneath it: a child may be private, or another's. */
 export function boxesOf(text: string): Box[] {
-	const list = /^\*+ Checklist[ \t]*\n([\s\S]*?)(?=^\*+ |$(?![\s\S]))/m.exec(text)?.[1] ?? "";
+	const own = /^\*+(?= )/.exec(text)?.[0].length ?? 0;
+	const list = new RegExp(`^\\*{${own + 1}} Checklist[ \\t]*\\n([\\s\\S]*?)(?=^\\*+ |$(?![\\s\\S]))`, "m").exec(text)?.[1] ?? "";
 	return [...list.matchAll(/^- \[([ Xx-])\] (.+)$/gm)].map(([, mark, words]) => ({ done: /x/i.test(mark!), words: words! }));
 }
 export function jobOf(task: Task, names: ReadonlyMap<string, string>, boxes?: Box[]): Job {

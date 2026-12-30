@@ -53,6 +53,9 @@ test("a checklist is read from its own heading alone", () => {
 	assert.deepEqual(boxesOf(text), [{ done: true, words: "Find the oil." }, { done: false, words: "Oil it." }]);
 	assert.deepEqual(boxesOf("* WORK x\n** Checklist\n- [ ] Last"), [{ done: false, words: "Last" }]);
 	assert.deepEqual(boxesOf("* WORK x\nwords"), []);
+	const child = "** TODO Settle with the neighbour :private:\n*** Checklist\n- [ ] Ring the solicitor.\n";
+	assert.deepEqual(boxesOf(`* LOOK x\nwords\n${child}`), [], "a child's is the child's own, which may be private");
+	assert.deepEqual(boxesOf(`** LOOK x\n${child.replaceAll("** ", "*** ")}*** Checklist\n- [X] Oil it.\n`), [{ done: true, words: "Oil it." }]);
 });
 
 test("a move on the board is news, once and of the right kind", () => {
@@ -114,6 +117,13 @@ test("what a model says must be on the card", () => {
 	assert.equal(why("Nearly half of it is rust."), "number half");
 	assert.equal(why("See https://example.com now"), "markup");
 	assert.equal(why("Hm."), "length");
+});
+
+test("a step still to do is never told as done, however it is put", () => {
+	const card = { ...cardOf({ kind: "visit", state: "WORK", title: "Mend the gate", facts: ["It is being worked on right now.", "One of three steps is done."], did: ["Fix the hinge."], ahead: ["Add the tests.", "Fix the latch.", "Try it in the rain."] }), report: "" };
+	const why = (text: string) => unsupported(text, card, ["Moss"]);
+	for (const no of ["Moss has already added the tests, so that bit is behind them.", "Moss wrote the tests this morning.", "The latch is fixed, and it swings.", "Moss fixed the latch first.", "What's left is the rain, and the latch is on.", "They tried it in the rain, and it held."]) assert.equal(why(no), "claim ahead", no);
+	for (const yes of ["The hinge is fixed, and that was the hard part.", "Next up is the latch, then the tests, and a spin in the rain.", "Nobody's added the tests yet.", "Moss still has to fix the latch, and then somebody stands in the rain.", "Once the latch is on, it's off out into the rain.", "Then you look over the tests, and the latch goes on.", "The last bit is adding the tests."]) assert.equal(why(yes), "", yes);
 });
 
 test("a report that looks like it holds a secret is never told, with models or without", async () => {
@@ -192,14 +202,14 @@ test("a lull has visits, stories and looks around, each once", () => {
 
 // The programme, with a board that moves by hand and a listener that says each line when told to.
 type RadioReply = Extract<Reply, { type: "radio" }>;
-function station(dir: string, tasks: Task[], options: { ask?: Ask; pages?: Record<string, string>; page?: (key: string) => Promise<string> } = {}) {
+function station(dir: string, tasks: Task[], options: { ask?: Ask; pages?: Record<string, string>; page?: (key: string) => Promise<string>; agents?: Partial<Agents>; steps?: () => Promise<[]> } = {}) {
 	let agenda = agendaOf(...tasks), subscribed = 0, clock = NOW;
 	const watchers = new Set<() => void>();
 	const file = join(dir, "radio.json");
 	const radio = createRadio({
 		file, log: quiet, now: () => clock, random: () => 0, everyMs: 1e6, ...(options.ask ? { ask: options.ask } : {}),
 		sources: {
-			agenda: async () => agenda, agents: async () => agentsOf(), page: async (t) => options.page ? options.page(t.key) : (options.pages?.[t.key] ?? ""), steps: async () => [], sky: () => undefined, names: () => CREW,
+			agenda: async () => agenda, agents: async () => agentsOf(options.agents), page: async (t) => options.page ? options.page(t.key) : (options.pages?.[t.key] ?? ""), steps: options.steps ?? (async () => []), sky: () => undefined, names: () => CREW,
 			watch(changed) { subscribed++; watchers.add(changed); return () => { subscribed--; watchers.delete(changed); }; },
 		},
 	});
@@ -516,6 +526,8 @@ test("nothing but the checklist is told, what may not be said is not, and no ste
 	const writer = new Writer({ names: () => ["Moss"] }), card = (ahead: string[], did = ["Oil it."]) => cardOf({ kind: "visit", task: "gate", state: "WORK", facts: ["One of two steps is done."], did, ahead, report: undefined as never });
 	assert.match((await writer.deepen(card(["Pay the $412 bill."]), [])).map((l) => l.text).join(" "), /Still to come\. Something that is not for the air\.$/, "that there is more is said, and not what");
 	assert.deepEqual(await writer.deepen(card(["Pay the $412 bill."], []), []), []);
+	const wrong = new Writer({ names: () => ["Moss"], ask: async () => "The oil is in.\nMoss fixed the latch this morning." });
+	assert.deepEqual((await wrong.deepen(card(["Fix the latch. It broke in May."]), [])).map((l) => l.text), ["The oil is in.", "Still to come. Fix the latch. It broke in May."], "what is left is told when what the model said of it is dropped");
 });
 
 test("more is told of how things are when it is asked for, and of nothing that has since left the air", async (t) => {
@@ -578,6 +590,50 @@ test("asked twice it is told once, a question still goes first, and a skip or of
 	assert.deepEqual([d.me.at().on, d.me.at().next], [false, undefined]);
 });
 
+test("more that was asked for outlives a long pause, a session nobody can read, and a look that comes round again", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const { s, me, line, more } = await atTheGate(tmp.dir, { pages: { gate: list(1, "Find the oil.", "Oil it.") } });
+	const content = () => me.at().next!.filter((i) => i.radio.kind === "more" && !i.radio.ack);
+	await more();
+	const first = content()[0]!.id;
+	me.do("pause"); s.pass(6 * MINUTE); me.do("resume");
+	await until(() => content().length > 0);
+	assert.notEqual(content()[0]!.id, first, "told afresh, as things are now");
+	assert.match(JSON.stringify(content()), /Find the oil/, "and none of it counts as told before it was heard");
+	assert.equal(me.at().next!.filter((i) => i.radio.ack).length, 1);
+	assert.equal(content()[0]!.radio.of, line.radio.story);
+	s.radio.off();
+	const other = await tempDir(); t.after(other.cleanup);
+	const b = await atTheGate(other.dir, { pages: { gate: list(1, "Find the oil.") }, agents: { workers: [{ taskKey: "gate", host: "kit" }] as never }, steps: async () => { throw new Error("no such session"); } });
+	await b.s.move(task("gate", { revision: "2" }), task("door"));
+	await b.more();
+	assert.match(JSON.stringify(b.me.at().next!.filter((i) => i.radio.kind === "more")), /being worked on.*Find the oil/);
+	b.s.radio.off();
+});
+
+test("what breaks in twice before it begins has one way back, and one that crossed on the wire is not lost", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const { s, me, line } = await atTheGate(tmp.dir, { pages: { gate: list(1, "Find the oil.") } });
+	let now = me.say();
+	while (now.radio.story === line.radio.story) { await me.ready(); now = me.say(); }
+	me.do("more", { item: line.id });
+	await until(() => me.at().next!.some((i) => i.radio.kind === "more" && !i.radio.ack));
+	await s.move(told("gate"), task("door", { state: "LOOK", asked: "[x]" }));
+	const next = me.at().next!, kinds = next.map((i) => i.radio.kind);
+	assert.deepEqual([kinds[0], kinds.indexOf("more") < kinds.indexOf("bridge")], ["question", true]);
+	assert.equal(kinds.filter((k) => k === "bridge").length, 1);
+	assert.equal(next.filter((i) => i.radio.again !== undefined).length, 1);
+	assert.deepEqual(next.filter((i) => i.radio.cut).map((i) => i.id), [next[0]!.id], "only what goes first breaks in");
+	s.radio.off();
+	const other = await tempDir(); t.after(other.cleanup);
+	const b = await atTheGate(other.dir), after = b.me.at().next![0]!;
+	await b.s.move(told("gate"), task("door", { state: "LOOK", asked: "[x]" }));
+	b.me.do("at", { item: after.id });
+	assert.deepEqual(b.me.at().next!.slice(0, 4).map((i) => i.radio.kind), ["question", "question", "bridge", after.radio.kind]);
+	assert.equal(b.me.at().next![3]!.radio.again, after.id);
+	b.s.radio.off();
+});
+
 test("another daemon can still tell more of what was heard from the last", async (t) => {
 	const tmp = await tempDir(); t.after(tmp.cleanup);
 	const { s, me, line } = await atTheGate(tmp.dir);
@@ -601,7 +657,7 @@ test("the device's rules and the daemon's together: whatever is pressed, more co
 		const tasks = new Map(["a", "b", "c", "d"].map((k) => [k, k < "c" ? task(k) : told(k)]));
 		const s = station(tmp.dir, [...tasks.values()], { page: async (key) => { await sleep(random(4)); return pages[key]!; } });
 		let p = Player.start(), now = NOW, n = 0, wake = 0;
-		const wire: RadioReply[] = [], said: RadioItem[] = [], session = s.radio.session((r) => wire.push(r as RadioReply), "desk");
+		const wire: RadioReply[] = [], said: RadioItem[] = [], whole = new Set<string>(), skips = new Set<number>(), session = s.radio.session((r) => wire.push(r as RadioReply), "desk");
 		const carry = (after: typeof p) => {
 			p = after;
 			for (const todo of p.todo) {
@@ -617,8 +673,8 @@ test("the device's rules and the daemon's together: whatever is pressed, more co
 		for (let i = 0; i < 160; i++) {
 			await sleep(1); hear();
 			now += 500 + random(3000);
-			const what = random(12);
-			if (what < 7) { if (p.phase === "saying") carry(Player.ended(p, now)); else if (now >= wake) carry(Player.tick(p, now)); }
+			const what = random(13);
+			if (what < 7) { if (p.phase === "saying") { if (!p.line.replayed) whole.add(p.line.id); carry(Player.ended(p, now)); } else if (now >= wake) carry(Player.tick(p, now)); }
 			else if (what < 9 && p.line) {
 				const meant = Player.meant(p, now), was = p.asked;
 				carry(Player.more(p, now));
@@ -626,7 +682,8 @@ test("the device's rules and the daemon's together: whatever is pressed, more co
 				if (meant.radio.story !== p.line.radio.story) before++;
 				wants = { story: meant.radio.story, from: said.length }; asks++;
 			} else if (what === 9) { carry(Player.press(p, now)); carry(Player.press(p, now)); }
-			else if (what === 10) { if (random(2) && p.line) carry(Player.back(p, now)); else carry(Player.skip(p, now)); wants = undefined; }
+			else if (what === 10) { if (random(2) && p.line) carry(Player.back(p, now)); else { skips.add(said.length); carry(Player.skip(p, now)); } wants = undefined; }
+			else if (what === 11) { carry(Player.replay(p, p.heard[random(p.heard.length)]?.id, now)); }
 			else { const key = "abcd"[random(4)]!; tasks.set(key, random(3) === 0 ? task(key, { state: "LOOK", asked: `[${i}]` }) : task(key)); await s.move(...tasks.values()); }
 			if (wants) {
 				const since = said.slice(wants.from), told = since.findIndex((l) => l.radio.of === wants!.story && !l.radio.ack);
@@ -636,6 +693,10 @@ test("the device's rules and the daemon's together: whatever is pressed, more co
 			}
 		}
 		assert.equal(new Set(said.map((l) => l.id)).size, said.length, "each line once");
+		for (const [i, l] of said.entries()) {
+			assert.ok(l.radio.again === undefined || !whole.has(l.radio.again), `round ${round}: ${l.id} says ${l.radio.again} again, which was heard to its end`);
+			assert.ok(l.radio.kind !== "bridge" || skips.has(i) || said[i - 1]?.radio.kind !== "bridge", `round ${round}: ${l.id} is a second way back`);
+		}
 		// Left alone, what was asked for comes.
 		for (let i = 0; i < 80 && wants; i++) { await sleep(2); hear(); now += 12_000; carry(p.phase === "saying" ? Player.ended(p, now) : Player.tick(p, now)); if (said.some((l) => l.radio.of === wants!.story && !l.radio.ack)) wants = undefined; }
 		assert.equal(wants, undefined);

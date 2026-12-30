@@ -310,6 +310,21 @@ test("more of what was about no job is still named as that was", () => {
 	assert.deepEqual([{ kind: "more", title: "Job 1" }, { kind: "more", title: "", look: "queue" }, { kind: "more", title: "" }].map(Radio.titleOf), ["Job 1", "A look around", "What is on today"]);
 });
 
+test("on the way back from a question it is the question that is meant, and what cuts into one said again cut nothing else", () => {
+	let s = onAir(item(1, 1, { rest: 0 }), item(2, 2), item(3, 2));
+	s = Radio.tick(Radio.ended(s, 10_000), 11_000);
+	s = Radio.take(s, next(item(5, 3, { kind: "question", cut: true }), item(6, 2, { kind: "bridge" }), item(7, 2, { again: "r2" }), item(3, 2)), 20_000);
+	s = Radio.tick(Radio.ended(s, 24_000), 25_000);
+	assert.deepEqual([s.line.id, Radio.meant(s, 25_500).id], ["r6", "r5"]);
+	s = Radio.tick(Radio.ended(s, 26_000), 27_000);
+	assert.deepEqual([s.line.id, Radio.meant(s, 28_000).id, Radio.meant(s, 33_000).id], ["r7", "r5", "r7"]);
+	const asks = next(item(5, 3, { kind: "question", cut: true })), at = (s) => did(Radio.take(s, asks, 40_000)).filter((d) => d.startsWith("at"));
+	const live = onAir(item(1, 1), item(2, 1)), over = Radio.ended(Radio.tick(Radio.ended(live, 9000), 10_000), 20_000);
+	assert.deepEqual(at(Radio.replay(over, "r1", 21_000)), ["at r5"], "the programme's own line had been heard");
+	assert.deepEqual(at(Radio.replay(live, "r1", 8000)), ["at r5 cut"], "begun again from its start, it had not");
+	assert.deepEqual(at(live), ["at r5 cut"]);
+});
+
 test("said again, a story is the one that is meant", () => {
 	let s = onAir(item(1, 1, { rest: 0 }), item(2, 2));
 	s = Radio.tick(Radio.ended(s, 10_000), 11_000);
@@ -331,7 +346,12 @@ test("what was asked for as the connection went is asked for again, unless it ca
 	const late = Radio.linked(lost, 6000 + 61_000);
 	assert.deepEqual([did(late), late.asked], [["on r1", "resume"], null]);
 	const came = Radio.take(asked, next(item(2, 1), ack(5, 1), deep(6, 1)), 6050);
-	assert.deepEqual(did(Radio.linked(Radio.hold(came, "link", true, 6100), 7000)), ["on r1", "resume"]);
+	assert.deepEqual(did(Radio.linked(Radio.hold(came, "link", true, 6100), 7000)), ["on r1", "resume", "more r1"], "promised is not told");
+	let told = Radio.tick(Radio.ended(Radio.tick(Radio.ended(came, 6100), 8000), 60_000), 70_000);
+	assert.deepEqual([told.line.id, did(Radio.linked(Radio.hold(told, "link", true, 71_000), 110_000)).at(-1)], ["r5", "more r1"], "from when she said that she will");
+	told = Radio.tick(Radio.ended(told, 72_000), 73_000);
+	assert.deepEqual([told.line.id, told.asked], ["r6", null]);
+	assert.deepEqual(did(Radio.linked(Radio.hold(told, "link", true, 74_000), 75_000)), ["on r6", "resume"]);
 	assert.equal(Radio.off(asked, 7000).asked, null);
 	assert.equal(Radio.take(asked, { ...next(), mine: false }, 7000).asked, null, "nor once another device has it");
 });
