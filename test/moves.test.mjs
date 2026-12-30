@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { drawingAt, lasts, nextAct, reaches, REST, route } from "../desktop/moves.mjs";
+import { drawingAt, lasts, nextAct, pause, reaches, REST, route } from "../desktop/moves.mjs";
 
 const pose = (w, h) => ({ size: [w, h] });
 const poses = { [REST]: pose(1000, 2000), laugh: pose(900, 1200), sigh: pose(800, 1100), wink: pose(700, 1000), again: pose(701, 1000) };
@@ -48,4 +48,5 @@ test("within a pose she does one thing or another, not the same twice running, a
 	assert.equal(nextAct(acts, poses, "sigh", "c", 0.5).file, "c");
 	assert.equal(nextAct(acts, poses, "wink", "", 0), null);
 	assert.equal(nextAct(undefined, poses, "laugh", "", 0), null);
+	assert.ok(pause(false, 1, true) < pause(true, 0, false) && pause(true, 0, false) < pause(true, 0, true), "seldom in the pose of a line she has said");
 });

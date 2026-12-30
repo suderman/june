@@ -79,3 +79,15 @@ On 2026-12-30 =objects.py= painted each alone on flat ground in 10 to 16 s, and 
 
 ** Rooms: put a lamp out by hand
 Asked twice to put out the reading nook's lamp in the dark, the model drew pools of light on the wall. Its unlit shade was good. =off.py= keeps that, and fills the wall behind from the same columns above, where the glow does not reach.
+
+** Her outline while she moves
+Filmed close up on 2026-12-30 her outline broke into light and dark dots as she moved: bent still and model's frame disagree along the edge pixel by pixel, and the still's thin rim light is chopped up between them. =tidy.py= smooths the alpha a little, evens out the colour of the outer five pixels along the edge and drops loose specks. =act.py= now ends with it, and the 327 sheets already in the library went through it (=tidy.py live=, then =go=): nothing larger than a 43-pixel speck was lost, needles, chopsticks and noodles included, and the files came out an eighth smaller.
+
+** Hands
+Of the first 45 acts of 2026-12-30, six were drawn again for their hands: fingers smear when both hands fly up fast, open hands with spread fingers that are asked to move lose their edges, and a pointing finger bends. Say that the hands stay where they are, and let her face and shoulders do it. A hand that goes to her own face comes out well. Asked for one finger along a clipboard the model gave her a pencil, and for a circle drawn in the air a puff of smoke, which =omit.json= took out.
+
+** Pink arms
+With both forearms raised in front of her blouse =steady()= fitted her skin to the pink behind it, and her arms turned the colour of her sleeves. List such an act in =plain.txt= and pack it again.
+
+** What she does when she has finished talking
+Until 2026-12-30 the desktop played acts only in her waiting pose, in routines and at work, so an act for a pose she speaks in was hardly ever seen: she held the pose for up to six minutes and breathed. She now does one 1.5 to 4 seconds after a line, and then every 9 to 27 seconds. A line said full length is no obstacle: the camera steps in to her waist first, since acts are drawn that far down. When adding art, check what plays it.

@@ -60,7 +60,7 @@ export function nextAct(acts, poses, name, last, roll) {
 	return others.length > 0 ? others[Math.min(others.length - 1, Math.floor(roll * others.length))] : null;
 }
 
-/** Seconds until the next: soon while she is at something, now and then while she only waits. */
-export function pause(waiting, roll) {
-	return waiting ? 3 + roll * 8 : 0.4 + roll * 1.1;
+/** Seconds until the next: soon while she is at something, now and then while she only waits, and seldom in the pose of a line she has SAID, which has few. */
+export function pause(waiting, roll, said) {
+	return !waiting ? 0.4 + roll * 1.1 : said ? 9 + roll * 18 : 3 + roll * 8;
 }

@@ -1,8 +1,9 @@
 """promote.py [go]: puts the reviewed movements and acts (ok.txt, less drop.txt) into June's library: new files beside what is there, then the
-index, written last and whole, with the one before kept in index/. Without go it only says what it would do. Files are named by content, so none is written over."""
+index, written last and whole, with the one before kept in index/. Without go it only says what it would do. Files are named by content, so none is written over.
+To see them on a private stage first: cp -rs ~/org/june/avatar art, then ART=art promote.py go."""
 import hashlib,json,os,shutil,sys,time
 from pathlib import Path
-go="go" in sys.argv; A=(Path.home()/"org/june/avatar").resolve(); P=json.loads((A/"manifest.json").read_text())["poses"]; I=A/"cels/cels.json"; raw=I.read_bytes(); c=json.loads(raw)
+go="go" in sys.argv; A=Path(os.environ.get("ART",Path.home()/"org/june/avatar")).resolve(); P=json.loads((A/"manifest.json").read_text())["poses"]; I=A/"cels/cels.json"; raw=I.read_bytes(); c=json.loads(raw)
 no=set(Path("drop.txt").read_text().split()) if Path("drop.txt").exists() else set(); m,acts=c.get("moves",{}),c.get("acts",{}); new=size=0; best={}
 for l in Path("ok.txt").read_text().split():
     if l in no: continue

@@ -414,15 +414,23 @@ Item {
     if (doing !== null) {
       const n = Math.floor((time - doing.at) / Moves.DOING);
       if (quiet && n < doing.spec.frames) { figure.passing = { spec: doing.spec, frame: n }; return; }
-      doing = null; figure.passing = null; doAt = time + Moves.pause(waiting, Math.random()); blinkAt = Math.max(blinkAt, time + 0.8);
+      doing = null; figure.passing = null; doAt = time + Moves.pause(waiting, Math.random(), pose !== Stage.LISTENING); blinkAt = Math.max(blinkAt, time + 0.8);
       return;
     }
-    if (!quiet || !full || absent || showing || going !== null || pending !== "" || lids.length > 0 || time < doAt || (waiting && pose !== Stage.LISTENING)) return;
+    if (!quiet || !full || absent || showing || going !== null || pending !== "" || lids.length > 0 || time < doAt) return;
+    // In the pose of a line she has said, once she is done talking.
+    if (waiting && pose !== Stage.LISTENING && (!fresh || time < quietFrom + 1.5)) return;
     if (gag !== "" && Direct.stepsOf(gag)[step]?.eyes) return;
     const left = gag !== "" ? stepAt - time : waiting && idling ? gagAt - time : 99;
     if (meant === null || meant.pose !== pose) meant = { pose: pose, spec: Moves.nextAct(acts, poses, pose, did, Math.random()) };
     const spec = meant.spec;
-    if (spec === null || left < spec.frames * Moves.DOING || !Moves.reaches([{ spec: spec }], view, height)) { meant = null; doAt = time + (waiting ? 2 : 0.3); return; }
+    if (spec === null || left < spec.frames * Moves.DOING || !Moves.reaches([{ spec: spec }], view, height)) {
+      // Said full length, but drawn moving only to the waist: the camera steps in.
+      if (spec !== null && waiting && shot === "full") cutTo("waist");
+      meant = null;
+      doAt = time + (waiting ? 2 : 0.3);
+      return;
+    }
     if (figure.carry([{ spec: spec, doing: true }])) { doing = { spec: spec, at: time }; did = spec.file; meant = null; }
   }
   /** Her drawings from here to pose TO, or null: not drawn, or not as far down as either shot would show. */
@@ -513,7 +521,7 @@ Item {
     // With nothing more to say, a face that cannot blink gives way to one that can.
     fiddle(!heard && subtitle === null && murmur === "");
     if (heard || subtitle !== null || murmur !== "") quietFrom = time;
-    else if (gag === "" && !toiling && time > quietFrom + Stage.HELD && pending === "" && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
+    else if (gag === "" && !toiling && time > quietFrom + Stage.HELD && pending === "" && doing === null && lids.length === 0 && resting(pose) !== pose) { relaxed = true; figure.hold(Stage.LISTENING); turn(Stage.LISTENING); }
     // A routine she sings, scolds or snores through moves it too (direct.mjs SAYS).
     const act = gag !== "" && step >= 0 && pending === "" ? Direct.stepsOf(gag)[step] : null;
     figure.mouth = act && act.say ? Direct.saying(act, time - (stepAt - act.s - (act.hidden ?? 0))) : june && pending === "" ? level : 0;

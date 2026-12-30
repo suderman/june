@@ -273,13 +273,15 @@ private class Acting {
     var did = ""
     private var next: Pair<Drawing, Leg>? = null
     fun offer(within: Drawing, act: Leg?) { if (act != null) next = within to act else { wishes = null; doAt = time + 3f } }
-    private fun fiddle(quiet: Boolean, idle: Drawing?) {
+    private fun fiddle(quiet: Boolean, idle: Drawing?, rest: Drawing?) {
         val waiting = gag.isEmpty() && !quietly
         doing?.let { act ->
             val n = ((time - doneFrom) / act.each).toInt()
             if (quiet && n < act.frames) { passing = act to n; return }
             doing = null; passing = null; blinkAt = max(blinkAt, time + 0.8f)
-            doAt = time + if (waiting) 3f + Math.random().toFloat() * 8f else 0.4f + Math.random().toFloat() * 1.1f
+            // As moves.mjs pause: seldom in the pose of a line she has said.
+            val roll = Math.random().toFloat()
+            doAt = time + if (!waiting) 0.4f + roll * 1.1f else if (drawing != rest) 9f + roll * 18f else 3f + roll * 8f
             return
         }
         if (!quiet || absent || going != null || pending != null || lids.isNotEmpty() || time < doAt || waiting && drawing != idle) return
@@ -427,7 +429,7 @@ private class Acting {
      * One drawing of the clock: DT seconds on, her mouth at LEVEL, a clanker's eye going to SHINE, FACE her face's height; READY says a drawing can be cut to.
      * HELD seconds after the last BUSY one she relaxes into IDLE.
      */
-    fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, held: Float, speaking: Boolean, ready: (Drawing) -> Boolean) {
+    fun play(dt: Float, level: Int, shine: Float, face: Float, busy: Boolean, idle: Drawing?, rest: Drawing?, held: Float, speaking: Boolean, ready: (Drawing) -> Boolean) {
         time += dt
         direct(ready)
         val due = cues.filter { it.second <= time }
@@ -435,7 +437,7 @@ private class Acting {
         if (sign != null && gag.isEmpty() && time > signTill) sign = null
         if (busy) quietFrom = time else if (gag.isEmpty() && time > quietFrom + held && lids.isEmpty() && going == null) turn(idle, true)
         pass(ready)
-        fiddle(level == 0 && !speaking, idle)
+        fiddle(level == 0 && !speaking, idle, rest)
         if (lids.isEmpty() && going == null && doing == null && time > blinkAt) {
             lids = ArrayDeque(listOf("half" to time + 0.05f, "shut" to time + 0.14f, "half" to time + 0.2f))
             blinkAt = time + if (Math.random() < 0.15) 0.45f else (2.4 + Math.random() * 3.6).toFloat()
@@ -582,6 +584,8 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         val within = acting.wishes ?: return@LaunchedEffect
         val now = JSONObject().put("faceY", (acting.frame?.y ?: (faceY / density)).toDouble()).put("face", (acting.frame?.face ?: (face / density)).toDouble())
         val act = act(JSONObject().put("pose", within.id).put("last", acting.did).put("height", stand.getJSONArray("size").getDouble(1)).put("now", now).put("roll", Math.random()))?.let(::Leg)
+        // Said full length, but drawn moving only to the waist: the camera steps in.
+        if (act == null && fresh && acting.frame?.shot == "full") acting.turn(within, true, direct(JSONObject().put("wants", within.id).put("shot", "waist").put("quietly", still))?.steps()?.first()?.frame)
         if (act != null) (sheets.remove(act.url) ?: avatar.sheet(act.url))?.let { sheets[act.url] = it }
         while (sheets.size > 3) sheets.remove(sheets.keys.first())
         acting.offer(within, act?.takeIf { it.url in sheets })
@@ -736,7 +740,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
                 val dt = if (was == 0L) 0.041f else ((now - was) / 1e9f).coerceIn(0f, 0.5f)
                 was = now
                 val open = level.value(acting.time - since)
-                acting.play(dt, if (june) open else 0, if (!june && telling.level != null && speaks.value) 0.25f + open * 0.19f else 0f, face, busy, if (fresh) idle else listening, scene.optDouble("held").toFloat(), playing, ready)
+                acting.play(dt, if (june) open else 0, if (!june && telling.level != null && speaks.value) 0.25f + open * 0.19f else 0f, face, busy, if (fresh) idle else listening, listening, scene.optDouble("held").toFloat(), playing, ready)
             }
         }
     }
