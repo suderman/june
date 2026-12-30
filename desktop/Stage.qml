@@ -670,6 +670,23 @@ Item {
     staged: true
     time: stage.full ? stage.time : 0
     noisy: stage.crewSpeaks
+    onSounded: name => stage.sounded(name, false)
+    // A poke at it, each one worse than the last, as with her.
+    property int pokes: 0
+    property real pokedAt: -100
+    MouseArea {
+      objectName: "crewPoke"
+      enabled: robot.moving && stage.full
+      x: robot.reach; y: robot.rotor; width: robot.size; height: robot.bodyH
+      cursorShape: Qt.PointingHandCursor
+      Accessible.role: Accessible.Button; Accessible.name: "Poke the clanker"
+      onPressed: mouse => {
+        if (stage.time > robot.pokedAt + Direct.FORGIVEN) robot.pokes = 0;
+        stage.sounded("poke", true);
+        bursts.itemAt(stage.pows++ % bursts.count).land(robot.x + x + mouse.x, robot.y + y + mouse.y, robot.pokes, robot.size * 0.9);
+        robot.poke(robot.pokes++); robot.pokedAt = stage.time;
+      }
+    }
   }
 
   // What she shows, on the side she leaves free, clear of her face, the subtitles and what stands along the top.

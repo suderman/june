@@ -118,6 +118,44 @@ internal class Dealer(private val sound: Recording, private val pauses: Pauses, 
     }
 }
 
+/**
+ * A swipe for quieter on an earbud, while its microphone is open: Pixel Buds then report no tap and no hold, but still
+ * turn the volume of calls down, on the phone too (Pixel Buds Pro 2, 2026-12-29). Nothing sounds that he could mean to
+ * make quieter, so it is taken as his sign, told once, and the volume put back. VOLUME is that volume, or null while it
+ * is not theirs: other headphones or a call have one of their own, and to go over to it is no sign. SET changes it. LEAST
+ * is its lowest step, from which there is no quieter: it stays one above for as long as this looks.
+ */
+internal class Quieter(private val later: Later, private val least: Int, private val volume: () -> Int?, private val set: (Int) -> Unit, private val told: () -> Unit) {
+    companion object {
+        const val LOOK = 100L
+    }
+
+    private var next: (() -> Unit)? = null
+    private var lifted = false
+
+    fun begin() {
+        end()
+        if (volume() == least) { lifted = true; set(least + 1) }
+        look(volume())
+    }
+
+    /** It was WAS, and LOWER already at the last look. One look alone could fall into a change of headphones. */
+    private fun look(was: Int?, lower: Boolean = false) {
+        next = later.after(LOOK) {
+            val now = volume()
+            if (now == null || was == null || now >= was) look(now)
+            else if (!lower) look(was, lower = true)
+            else { set(was); end(); told() }
+        }
+    }
+
+    fun end() {
+        next?.invoke()
+        next = null
+        if (lifted) { lifted = false; if (volume() == least + 1) set(least) }
+    }
+}
+
 /** What an exchange borrows from Android. Each throws, or stays behind, when taken twice or never given back. */
 internal interface Lender {
     fun awake(on: Boolean)

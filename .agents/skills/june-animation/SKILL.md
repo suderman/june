@@ -1,6 +1,6 @@
 ---
 name: june-animation
-description: Make June move from her finished drawings, with free local models on kit. Covers the drawings between two poses, things she does within a pose (sipping, typing, stretching), mouths that speak, blinks, swaying hair, and how to review them, put them in her library and film the result. Use when adding a pose that has to move like the others, drawing or redrawing any of these, or when June blinks, speaks or changes pose badly. For drawing the poses themselves use june-art.
+description: Make June move from her finished drawings, with free local models on kit. Covers the drawings between two poses, things she does within a pose (sipping, typing, stretching), mouths that speak, blinks, swaying hair, and how to review them, put them in her library and film the result. Use when adding a pose that has to move like the others, drawing or redrawing any of these, or when June blinks, speaks or changes pose badly. For drawing the poses themselves use june-art. For the clankers use clanker-art.
 ---
 
 # June animation

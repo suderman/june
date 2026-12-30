@@ -1,0 +1,30 @@
+* Lessons for the clankers
+** Status
+Works. On 2026-12-29 the approved idle paintings were cut into pieces, four missing states were made from them for all five clankers, and 40 acts and 7 errand styles were written on the same joints. In June's desktop a moving clanker took 11% of a core where a still one took 9%.
+
+** Joint the painting, do not paint again
+Fresh paintings of the same robot in a new pose drift in line, colour and proportion, and five of them drift five ways. Turning the approved pieces keeps every line. The arms are pixel-identical in all five idle paintings, so one set of arms serves them all.
+
+** A borrowed hand has to be mirrored
+Working's reaching hand was first borrowed from the other arm without turning it over. Jon saw at once that "the thumb is on top of the fingers". Seen from the front a hand with its fingers up has its thumb toward the body.
+
+** Clean each piece, not only the whole
+Where one piece lies over another, the pale edge its cut-out left shows as crumbs. =finish= darkens the edge of every piece to the outline.
+
+** An antenna on its foot
+A drooping antenna turned about the wrong point came off the dome and was dropped as a loose speck, so resting had none. Measure where a piece touches before giving it a joint. =stills.py= prints what is loose.
+
+** Springs have to be thick
+A spring as thin as it is drawn disappears at 100 px. An arm on its spring is 1.15 times as thick and the eye's 1.9 times, and the eye goes 350 px out so the spring shows behind it.
+
+** Qt's engine is old
+=desktop/*.mjs= runs in QML too. =Object.fromEntries= passed every Node test and threw on the desktop, where only the player's log showed it. No object spread, =flatMap=, =.at()= or =Object.fromEntries=. Run =lab.sh=, which prints errors, and not only the tests.
+
+** An act that was asked for goes on
+On an errand its mood changes in the middle of a crash. The player began the crash again each time, until an act that was asked for was left to finish.
+
+** One name in the phone's shared rules
+=android/js/living.mjs= is one object. A second =act= quietly replaced the one that plays back what was said, and five phone tests failed. Search it before naming anything.
+
+** Try the phone from a cold start
+The phone's first trial had a clanker beside June before any errand began, which taught it the joints. The next began with an errand and crashed. Run the emulator twice, once each way, and look in =logcat= for =FATAL=.

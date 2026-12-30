@@ -2,6 +2,7 @@
 // stage-talk.mjs, stage.mjs), kept in the engine between calls. Each read hands back only what changed, since a day holds
 // hundreds of lines and a reply being written changes many times a second.
 import { excerpt } from "../../desktop/Code.mjs";
+import * as acts from "../../desktop/clanker-acts.mjs";
 import * as habits from "../../desktop/clanker-life.mjs";
 import * as clankers from "../../desktop/clankers.mjs";
 import * as compose from "../../desktop/compose.mjs";
@@ -46,10 +47,30 @@ export function living(art) {
 	}
 	/** What ClankerLight.kt draws live on a clanker's drawing, or null where the art does not measure it. */
 	const lit = (d) => (d && (d.glass || d.disc) ? { mood: d.mood, state: d.state, light: d.light, glass: d.glass, disc: d.disc } : null);
+	/** A clanker in pieces for ClankerPuppet.kt `Kit`, or null where the art has none: they are painted to its idle drawing. */
+	function kit(harness) {
+		const p = clankers.clankerPuppet(art().companions, harness);
+		return p && { pieces: p.pieces, body: p.body, left: p.facing === "left", lit: { mood: "idle", state: "idle", light: p.light, glass: p.glass, disc: p.disc } };
+	}
+	/** What a clanker does all through an errand of SECONDS, from its ACTS and the states it SHOWS: what begins when, one after another. */
+	function plays(a, seconds, roll) {
+		const out = [], done = [], at = (list, t) => list.reduce((was, one) => (one[0] <= t + 0.01 ? one[1] : was), "");
+		for (let t = 0, dice = roll; t < seconds - 0.2;) {
+			const state = at(a.shows, t) || "idle", named = at(a.acts ?? [], t), next = Math.min(seconds, ...(a.acts ?? []).concat(a.shows).map((one) => one[0]).filter((s) => s > t + 0.01));
+			dice = (dice * 9301 + 0.49297) % 1;
+			const name = named || acts.nextAct(state, false, done, dice), p = acts.perform(state, name, named ? 0 : 0.1 + 0.4 * dice);
+			done.push(name);
+			// Only as much of it as is seen; an act it was given goes on whatever it shows meanwhile.
+			const goes = named ? Math.min(seconds, ...a.acts.map((one) => one[0]).filter((s) => s > t + 0.01)) - t : Math.min(next - t, p.seconds), most = Math.ceil(goes * acts.RATE) + 12;
+			out.push([t, Object.assign(p, { joints: p.joints.map((j) => (Array.isArray(j) ? j.slice(0, most) : j)) })]);
+			t += Math.min(goes, p.seconds);
+		}
+		return out;
+	}
 	/** A clanker's drawing and colours, for the scroll or the stage. */
 	function crew(b, about) {
 		const drawn = clankers.clankerArt(art().companions, b.harness, clankers.clankerState(b.signal));
-		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, eye: clankers.clankerColours(b.harness).eye, eyeAt: drawn && drawn.eye ? drawn.eye : null, lit: lit(drawn), called: drawn ? clankers.clankerName(drawn) : null, look: clankers.clankerLook(b.harness, about.dark === true) };
+		return { name: b.name ?? "", harness: b.harness, url: drawn ? drawn.url : "", size: drawn ? drawn.size : [1, 1], body: drawn ? drawn.body : [0, 0, 1, 1], turned: Boolean(drawn && drawn.facing === "left"), sound: drawn ? drawn.sound ?? "" : "", subtitle: clankers.clankerLook(b.harness, true).ink, eye: clankers.clankerColours(b.harness).eye, eyeAt: drawn && drawn.eye ? drawn.eye : null, lit: lit(drawn), called: drawn ? clankers.clankerName(drawn) : null, mood: drawn ? drawn.mood : "idle", look: clankers.clankerLook(b.harness, about.dark === true) };
 	}
 	function filesOf(b, files) {
 		let n = 0;
@@ -313,6 +334,13 @@ export function living(art) {
 		},
 		/** A round of each state's habits (clanker-life.mjs), which ClankerLight.kt plays by itself. */
 		habits() { return { loop: habits.LOOP, rate: habits.RATE, states: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, habits.track(state)])) }; },
+		/** How a clanker's pieces go together (clanker-acts.mjs), which Rig (ClankerPuppet.kt) keeps. */
+		rig() {
+			return { rig: acts.RIG, joints: acts.JOINTS, hands: acts.HANDS, places: acts.PLACES, stills: Object.fromEntries(Object.keys(clankers.CLANKER_STATES).map((state) => [state, acts.still(state)])), shapes: Object.fromEntries(Object.keys(acts.BITS).map((k) => [k, [floor.SHAPES[k], acts.BITS[k]]])) };
+		},
+		kit,
+		/** What a clanker in STATE does next, WAIT seconds from now: NAME, or `poked:N`, the Nth in a row, or as it likes. */
+		perform(state, name, talking, done, roll, wait) { return acts.perform(state, name.startsWith("poked:") ? acts.pokedAct(Number(name.slice(6))) : name || acts.nextAct(state, talking, done, roll), wait); },
 		/** The burst where a poke lands (marks.mjs POW), its look sampled sixty times a second, which Pow (StageFloor.kt) plays by itself. */
 		pow() { return Object.assign({ rate: 60, looks: Array.from({ length: Math.ceil(marks.POW.s * 60) + 1 }, (_, i) => { const l = marks.powAt(i / 60); return [l.scale, l.turn, l.alpha, l.near, l.far]; }) }, marks.POW); },
 		/** Who is truly at work (floor.mjs onFloor), from the agents board. */
@@ -325,7 +353,8 @@ export function living(art) {
 			for (const [i, a] of e.actors.entries()) {
 				const who = crew[(turn + i) % crew.length], drawn = {};
 				for (const state of a.shows.map((one) => one[1]).concat(floor.THROWN)) { const d = clankers.clankerArt(art().companions, who.harness, state); if (d) drawn[state] = { url: d.url, body: d.body, left: d.facing === "left", lit: lit(d) }; }
-				actors.push(Object.assign({}, a, { art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
+				const pieces = kit(who.harness);
+				actors.push(Object.assign({}, a, { kit: pieces, plays: pieces ? plays(a, e.seconds, (rolls[2] + i * 0.37) % 1) : [], art: drawn, ink: clankers.clankerLook(who.harness, true).ink }));
 			}
 			return Object.assign({}, e, { rate: floor.RATE, cues: sounds.ofErrand(e), wait: floor.pause(crew.length, rolls[1]), actors, props: e.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, p)) });
 		},
@@ -335,6 +364,7 @@ export function living(art) {
 		 */
 		struck(e, which, t, view, width, height, x, y, roll) {
 			const at = floor.seat(view, width, height, view.back, view.absent, x, y), now = floor.struck(e, which, t, at.x, at.y, at.room, roll), short = (one) => Object.assign({}, one, { track: one.track.map((v) => Math.round(v * 1e4) / 1e4) });
+			now.actors = now.actors.map((a, i) => (i === which && a.kit ? Object.assign({}, a, { plays: a.plays.filter((one) => one[0] < t).concat(plays({ shows: a.shows, acts: a.acts.filter((one) => one[0] >= t) }, now.seconds, roll).filter((one) => one[0] >= t)) }) : a));
 			return Object.assign(now, { cues: sounds.ofErrand(now).filter((one) => one[1] > t), actors: now.actors.map(short), props: now.props.map((p) => Object.assign({ path: floor.SHAPES[p.kind] ?? "" }, short(p))) });
 		},
 		/** Where slide ONE's picture of PW by PH stands on a stage (slides.mjs frame), the ring round its part, and the corner she looks on from. */

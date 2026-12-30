@@ -223,4 +223,72 @@ class TurnTest {
         borrowed.end()
         assertEquals(emptySet<String>(), android.out)
     }
+
+    /** The volume of calls on the phone, a swipe for quieter in it, and how often that was told. */
+    private class Swipes(var volume: Int? = 15) {
+        val time = FakeTime()
+        val set = ArrayList<Int>()
+        var told = 0
+        val quieter = Quieter(time, 1, { volume }, { volume = it; set += it }) { told++ }
+        fun looks(n: Int = 2) = time.pass(n * Quieter.LOOK)
+    }
+
+    @Test fun aSwipeForQuieterIsToldOnceAndTheVolumePutBack() = Swipes().run {
+        quieter.begin(); looks(50)
+        assertEquals(0, told)
+        volume = 14; looks()
+        assertEquals(1, told)
+        assertEquals(15, volume)
+        volume = 12; looks(50)
+        assertEquals("no more after it", 1, told)
+        assertEquals(12, volume)
+        assertEquals(0, time.waiting)
+        // The next opening of the microphone listens anew, from where the volume is then.
+        quieter.begin(); looks(); volume = 11; looks()
+        assertEquals(2, told)
+        assertEquals(12, volume)
+    }
+
+    @Test fun louderIsNoSignAndQuieterFromThereIs() = Swipes(8).run {
+        quieter.begin(); volume = 10; looks()
+        assertEquals(0, told)
+        volume = 9; looks()
+        assertEquals(1, told)
+        assertEquals(10, volume)
+    }
+
+    @Test fun aSwipeWithTheMicrophoneShutIsJustTheVolume() = Swipes().run {
+        volume = 14; looks()
+        quieter.begin(); looks(); quieter.end()
+        volume = 13; looks(50)
+        assertEquals(0, told)
+        assertEquals(13, volume)
+        assertEquals(emptyList<Int>(), set)
+        assertEquals(0, time.waiting)
+        quieter.end()
+    }
+
+    @Test fun theLowestVolumeLeavesRoomForASwipeAndComesBack() = Swipes(1).run {
+        quieter.begin(); looks()
+        assertEquals(2, volume)
+        volume = 1; looks()
+        assertEquals(1, told)
+        assertEquals(1, volume)
+        quieter.begin(); looks(); quieter.end()
+        assertEquals("without a swipe too", 1, volume)
+        quieter.begin(); looks(); volume = 5; looks(); quieter.end()
+        assertEquals("what he chose meanwhile stays", 5, volume)
+        assertEquals(1, told)
+    }
+
+    @Test fun theVolumeOfOtherHeadphonesOrACallIsNoSign() = Swipes().run {
+        quieter.begin(); looks()
+        volume = null; looks(); volume = 3; looks(50)
+        assertEquals("another's, once this one's is gone", 0, told)
+        volume = 15; looks(); volume = 5; looks(1); volume = null; looks()
+        assertEquals("a look between two headphones", 0, told)
+        volume = 5; looks(1); volume = 15; looks(50)
+        assertEquals(0, told)
+        assertEquals(emptyList<Int>(), set)
+    }
 }

@@ -57,7 +57,7 @@ private class Track(spec: JSONArray, private val rate: Float) {
 }
 
 /** What of [[time, value], ...] holds at a time, "" before the first or LONG after it. */
-private fun JSONArray.during(time: Float, long: Float = Float.MAX_VALUE): String {
+internal fun JSONArray.during(time: Float, long: Float = Float.MAX_VALUE): String {
     for (i in length() - 1 downTo 0) getJSONArray(i).let { if (time >= it.getDouble(0)) return if (time < it.getDouble(0) + long) it.getString(1) else "" }
     return ""
 }
@@ -72,8 +72,8 @@ internal class FloorHand {
     var thrown: JSONObject? = null
 }
 
-private class Errand(val spec: JSONObject) {
-    class Actor(spec: JSONObject, rate: Float) {
+private class Errand(val spec: JSONObject, was: Errand? = null) {
+    class Actor(spec: JSONObject, rate: Float, was: Actor? = null) {
         val track = Track(spec.getJSONArray("track"), rate)
         val size = spec.getDouble("size").toFloat()
         val shows: JSONArray = spec.getJSONArray("shows")
@@ -81,6 +81,12 @@ private class Errand(val spec: JSONObject) {
         val art: JSONObject = spec.getJSONObject("art")
         val lit = art.keys().asSequence().mapNotNull { state -> art.getJSONObject(state).optJSONObject("lit")?.let { state to ClankerLight(it) } }.toMap()
         val ink = Style.color(spec.getString("ink"))
+        // In pieces, where the art has them, and all it does with them, worked out with the errand; a poke changes only what comes next.
+        val kit: Kit? = was?.kit ?: spec.optJSONObject("kit")?.let(::Kit)
+        private val plays = spec.optJSONArray("plays")?.let { l -> List(l.length()) { l.getJSONArray(it).let { p -> p.getDouble(0).toFloat() to Act(p.getJSONObject(1)) } } }.orEmpty()
+        private var playing: Int = was?.playing?.coerceAtMost(plays.size - 1) ?: -1
+        val puppet: Puppet = was?.puppet ?: Puppet()
+        fun play(time: Float) { while (kit?.ready == true && playing + 1 < plays.size && plays[playing + 1].first <= time) { playing++; puppet.begin(plays[playing].second, plays[playing].first) } }
     }
     class Prop(spec: JSONObject, rate: Float) {
         val track = Track(spec.getJSONArray("track"), rate)
@@ -92,7 +98,7 @@ private class Errand(val spec: JSONObject) {
     val seconds = spec.getDouble("seconds").toFloat()
     val crash = spec.optDouble("crash", -1.0).toFloat()
     val cues = spec.optJSONArray("cues").cues()
-    val actors = spec.getJSONArray("actors").let { list -> List(list.length()) { Actor(list.getJSONObject(it), rate) } }
+    val actors: List<Actor> = spec.getJSONArray("actors").let { list -> List(list.length()) { Actor(list.getJSONObject(it), rate, was?.actors?.getOrNull(it)) } }
     val props = spec.getJSONArray("props").let { list -> List(list.length()) { Prop(list.getJSONObject(it), rate) } }
 }
 
@@ -126,6 +132,7 @@ internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, 
                 val wide = (a.size * unit / d.getJSONArray("body").getDouble(3)).toInt()
                 if (url !in art && wide > 0) avatar.pose(url, IntSize(wide, wide))?.let { art[url] = it }
             }
+            for (a in now.actors) a.kit?.let { it.load(avatar, a.size * unit / it.body[3]) }
             time = 0f; hand.thrown = null; errand = now
             var was = 0L
             var crashed = now.crash < 0
@@ -133,7 +140,7 @@ internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, 
             while (time < now.seconds) {
                 delay(30)
                 withFrameNanos { at -> time += if (was == 0L) 0.03f else ((at - was) / 1e9f).coerceIn(0f, 0.2f); was = at }
-                hand.thrown?.let { now = Errand(it); hand.thrown = null; crashed = false; cues = now.cues; errand = now }
+                hand.thrown?.let { now = Errand(it, now); hand.thrown = null; crashed = false; cues = now.cues; errand = now }
                 while (cues.isNotEmpty() && time >= cues.first().second) { sound(cues.first().first); cues = cues.drop(1) }
                 if (!crashed && time >= now.crash) { crashed = true; crash(now.spec.optString("name") == "struck") }
             }
@@ -156,6 +163,7 @@ internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, 
         val now = errand ?: return@Canvas
         for ((n, a) in now.actors.withIndex()) {
             val shown = a.shows.during(time)
+            a.play(time)
             val d = a.art.optJSONObject(shown) ?: continue
             val picture = art[d.getString("url")] ?: continue
             // Further back, it is smaller.
@@ -169,6 +177,12 @@ internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, 
                 scale(if (d.getBoolean("left") == a.track.value(3, time) > 0) -1f else 1f, 1f, Offset.Zero)
             }) {
                 val at = Offset(-wide / 2, -wide / 2)
+                val kit = a.kit?.takeIf { it.ready }
+                if (kit != null) {
+                    val side = wide * d.getJSONArray("body").getDouble(3).toFloat() / kit.body[3]
+                    withTransform({ translate(-side / 2, -side / 2) }) { a.puppet.run { puppet(kit, shown, side, time + 0.01f, 0f, shade, time + n * 5, 0.8f) } }
+                    return@withTransform
+                }
                 a.lit[shown]?.run { under(at, wide, time + n * 5, 0.8f) }
                 drawImage(picture, dstOffset = IntOffset((-wide / 2).toInt(), (-wide / 2).toInt()), dstSize = IntSize(wide.toInt(), wide.toInt()), colorFilter = shade)
                 a.lit[shown]?.run { over(at, wide, time + n * 5, 0f) }

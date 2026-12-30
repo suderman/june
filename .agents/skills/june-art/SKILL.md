@@ -1,6 +1,6 @@
 ---
 name: june-art
-description: Reproduce, extend, troubleshoot and ingest June's canonical anime artwork with the existing ComfyUI Anima Ref Adapter v2 and ToonOut pipeline. For June in motion (movements between poses, blinks, mouths) use june-animation, ~/src/suderman/june/.agents/skills/june-animation/SKILL.md. Use this one for June character assets, production reference sheets, transparency, face measurements, art provenance and comic-renderer previews. Preserve approved identity and require Jon's approval before production promotion or expanding batches.
+description: Reproduce, extend, troubleshoot and ingest June's canonical anime artwork with the existing ComfyUI Anima Ref Adapter v2 and ToonOut pipeline. For June in motion (movements between poses, blinks, mouths) use june-animation, ~/src/suderman/june/.agents/skills/june-animation/SKILL.md. For the clankers use clanker-art. Use this one for June character assets, production reference sheets, transparency, face measurements, art provenance and comic-renderer previews. Preserve approved identity and require Jon's approval before production promotion or expanding batches.
 ---
 
 # June art

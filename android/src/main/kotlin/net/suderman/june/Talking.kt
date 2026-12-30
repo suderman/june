@@ -116,7 +116,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         var full = false
         /** He stopped it. */
         var dropped = false
-        /** He ended it with a hold or tap. */
+        /** He ended it with a hold or swipe. */
         var ended = false
         /** June closed it. What he says while it closes is cut off. */
         var shut = false
@@ -211,7 +211,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     private var stale: (() -> Unit)? = null
     /** How often the microphone opened by itself since he last held an earbud. */
     private var often = 0
-    /** A tap or the time limit rules out another automatic opening. */
+    /** A swipe, a tap or the time limit rules out another automatic opening. */
     private var lastTurn = false
     private var limit: (() -> Unit)? = null
     /** Which exchange this is, so that nothing late from one reaches the next. */
@@ -250,7 +250,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         }
     }
 
-    /** A tap on the buds can send. An Android media controller can only stop us. */
+    /** His sign on the buds that he is finished, which can send: a swipe while the microphone is open (Quieter in Turn.kt), and else a tap. An Android media controller can only stop us. */
     fun earbudTap() {
         val current = ear
         if (current == null) {
