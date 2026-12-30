@@ -791,9 +791,15 @@ internal fun TerminalPage(
     }
 }
 
+/** The session whose tab was last on show: each session has a page of its own, and the heads turn from how they stood on the last one. */
+private var lastTab = ""
+
 /** The sessions as clanker heads, latest first, the TARGET's lit. Pieces of TerminalPage, apart as TerminalFoot is. */
 @Composable
 private fun TerminalHeads(link: Link, target: TerminalTarget, heads: List<JSONObject>, colours: Colours, palette: Style.Palette, strip: androidx.compose.foundation.lazy.LazyListState) {
+    var before by remember { mutableStateOf(lastTab) }
+    // Only as the page opens: a head scrolled back into view later stands as it is.
+    LaunchedEffect(target) { lastTab = target.key; kotlinx.coroutines.delay(700); before = "" }
     androidx.compose.foundation.lazy.LazyRow(
         Modifier.fillMaxWidth().background(palette.page).padding(vertical = 4.dp), state = strip,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
@@ -810,7 +816,7 @@ private fun TerminalHeads(link: Link, target: TerminalTarget, heads: List<JSONOb
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 val mark = h.optString("mark")
-                Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"), chosen = chosen)
+                Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"), chosen = chosen, before = if (before.isEmpty()) chosen else headTarget(h).key == before)
                 Text(h.optString("name"), color = if (chosen) palette.pageInk else palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1)
             }
         }

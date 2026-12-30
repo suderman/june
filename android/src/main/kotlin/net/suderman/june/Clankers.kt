@@ -148,7 +148,7 @@ internal object SmallClankers {
  * is drawn in light lines on a dark body; the console has no art, only a glyph.
  */
 @Composable
-internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "", facing: Int = -1, walks: Boolean = false, chosen: Boolean? = null) {
+internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "", facing: Int = -1, walks: Boolean = false, chosen: Boolean? = null, before: Boolean? = chosen) {
     val p = LocalPalette.current
     if (p.console) {
         // The glyph follows its mood, as desktop/Clanker.qml's: (!) wanting the user, (-) at rest.
@@ -163,9 +163,10 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
     val way = if (chosen == true || pose == "alert") 0 else facing
     // The drawings of the turn it may make next are there before it makes it.
     if (walks || chosen != null) SmallClankers.turn(named, pose, claws, -1, if (walks) 1 else 0)?.let { LaunchedEffect(it.file, SmallClankers.set) { SmallClankers.load(it.file) } }
-    val was = remember { intArrayOf(way) }
-    val turn = remember { Animatable(way.toFloat()) }
-    var reel by remember { mutableStateOf<SmallClankers.Reel?>(null) }
+    // New on the page but there on the last one (BEFORE, whether it was on show there), it turns from how it stood.
+    val was = remember { intArrayOf(if (before == chosen || pose == "alert") way else if (before == true) 0 else facing) }
+    var reel by remember { mutableStateOf(SmallClankers.turn(named, pose, claws, was[0], way)?.takeIf { SmallClankers.pictures[it.file] != null }) }
+    val turn = remember { Animatable(reel?.from ?: way.toFloat()) }
     var narrowing by remember { mutableStateOf(false) }
     LaunchedEffect(way) {
         val from = was[0]
