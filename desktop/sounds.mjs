@@ -13,7 +13,7 @@ export const nextLevel = (level) => LEVELS[(LEVELS.indexOf(level) + 1) % LEVELS.
 export const may = (level, answer) => level === "everything" || (level === "answers" && answer === true);
 
 /** Every effect there is a file for. */
-export const EFFECTS = ["beep", "blanket", "blip", "bolts", "bulb", "clap", "clink", "clonk", "crunch", "ding", "dizzy", "doze", "duster", "files", "game", "gum", "hammer", "headset", "horn", "hover", "kettle", "keys", "mug", "neat", "needles", "over", "page", "palm", "papers", "pen", "pencil", "plane", "poke", "puzzled", "rotor", "send", "shades", "sip", "sleeve", "slide", "sneeze", "sparkle", "startle", "steps", "tumble", "twirl", "whrr", "wrench", "zap"];
+export const EFFECTS = ["beep", "blanket", "blip", "bolts", "bulb", "clap", "clink", "clonk", "crunch", "ding", "dizzy", "doze", "duck", "duster", "files", "game", "gum", "hammer", "headset", "horn", "hover", "kettle", "keys", "mug", "neat", "needles", "over", "page", "palm", "papers", "pen", "pencil", "plane", "poke", "puzzled", "rotor", "send", "shades", "sip", "sleeve", "slide", "sneeze", "sparkle", "startle", "steps", "tumble", "twirl", "whrr", "wrench", "zap"];
 // Those with more takes than one: NAME.wav, then NAME-2.wav.
 const TAKES = { duster: 2, files: 2, headset: 2, keys: 2, neat: 2, pen: 2, twirl: 2 };
 /** The files of effect NAME, to be played by turns. */
@@ -22,8 +22,6 @@ export function filesOf(name) { const out = [name]; for (let n = 2; n <= (TAKES[
 // ---- Her own voice, without words (Jon, 2026-12-29: "more like vocal sound effects vs speech") ----
 /** Every sound of hers there may be a clip for. The clips are private, as her drawings are: beside those in cels/voice/, by name in cels.json's `voice`. Without them she is as silent as before. */
 export const VOICE = ["ah", "argh", "aww", "giggle", "groan", "hey", "hmm", "huh", "knowing", "laugh", "mhm", "nngh", "oh", "ohno", "oof", "ooh", "pfff", "sigh", "ugh", "umm", "yawn"];
-/** All that is only in the private set: hers, and an effect that is not ours to give away. */
-export const PRIVATE = VOICE.concat(["duck"]);
 // By drawing, as she takes it up in a routine. Each suits the mouth she is drawn with.
 const SAID = {
 	"surprised-startled-front": ["oh", "ah"], "surprised-hands-up-front": ["ooh"], "surprised-standing-hands-up-front": ["ah"], "delighted-bright-smile-front": ["ooh"],

@@ -11,7 +11,7 @@ Item {
   function wind(way) { const s = way < 0 ? back : on; s.stop(); s.play(); }
   // The effects wait in memory while they may be wanted, so each is on time.
   property bool effects: false
-  // Her own voice without words, and what else is only in her private set: the clips there are of each sound, by name.
+  // Her own voice without words: the clips there are of each sound, by name.
   property var voices: ({})
   // Which take of each was the last.
   property var turns: ({})
@@ -19,7 +19,7 @@ Item {
     const out = [];
     if (effects) {
       for (const name of Sounds.EFFECTS) for (const file of Sounds.filesOf(name)) out.push({ name: name, source: Qt.resolvedUrl("sounds/" + file + ".wav") });
-      for (const name of Sounds.PRIVATE) for (const source of voices[name] ?? []) out.push({ name: name, source: source });
+      for (const name of Sounds.VOICE) for (const source of voices[name] ?? []) out.push({ name: name, source: source });
     }
     return out;
   }
