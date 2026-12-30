@@ -113,7 +113,7 @@ internal object HandsFree {
         val phone = Pocketed(app, headset, receipt)
         lateinit var exchange: Talking
         val replies = Answering(app, headset, receipt, { exchange }) { item -> said += item; if (said.size > SAID) said.removeFirst() }
-        exchange = Talking(phone, replies, later, { wait, told -> receipt.prepare(); turn(app, headset, wait, told) }) { id -> message(app, id) }
+        exchange = Talking(phone, replies, later, { wait, told -> receipt.prepare(); turn(app, headset, wait, told) { exchange.earbudTap() } }) { id -> message(app, id) }
         phone.exchange = exchange
         talking = exchange
         val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "june:hold").apply { setReferenceCounted(false) }
@@ -199,10 +199,20 @@ internal object HandsFree {
         return made
     }
 
-    /** The headphones' microphone, open until it is closed, and what listens along in it for when he speaks and stops. */
-    private fun turn(app: Context, headset: Headset, wait: Long, told: Told): Turn {
+    /** The headphones' microphone, open until it is closed, and what listens along in it for when he speaks and stops. FINISH is his swipe. */
+    private fun turn(app: Context, headset: Headset, wait: Long, told: Told, finish: () -> Unit): Turn {
         val sound = Recording()
-        val microphone = PhoneMicrophone(app, headset) { hears = it; Log.i(TAG, "hands-free: ${if (it) "hears" else "no longer hears"}") }
+        val manager = app.getSystemService(AudioManager::class.java)
+        val calls = AudioManager.STREAM_VOICE_CALL
+        val swipe = Quieter(later, manager.getStreamMinVolume(calls), { manager.getStreamVolume(calls).takeIf { headset.mine(manager.communicationDevice) && manager.mode == AudioManager.MODE_NORMAL } }, { manager.setStreamVolume(calls, it, 0) }) {
+            Log.i(TAG, "hands-free: swiped for quieter")
+            finish()
+        }
+        val microphone = PhoneMicrophone(app, headset) {
+            hears = it
+            Log.i(TAG, "hands-free: ${if (it) "hears" else "no longer hears"}")
+            if (it) swipe.begin() else swipe.end()
+        }
         val posted = object : Told {
             override fun opened() { main.post { told.opened() } }
             override fun spoke() { main.post { told.spoke() } }
