@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import type { Agenda, AgendaEntry, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import { ago, type Card, cap, clock, count, type Job, type Headline, literal, low, type Show } from "./radio-desk.ts";
-import { diary, kept, type Rules, STRICT, touches } from "./radio-rules.ts";
+import { diary, kept, type Rules, STRICT, telling } from "./radio-rules.ts";
 import type { Waiting } from "./recall.ts";
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
@@ -138,7 +138,7 @@ function messages(l: Lives): Card[] {
 		// A number alone is somebody unknown, and a short one a shop.
 		const called = email && (sender === "" || sender.includes("@")) ? "Somebody" : /\p{L}/u.test(sender) ? sender : sender.replace(/\D/g, "").length >= 7 ? "Somebody who is not in your contacts" : "";
 		// A clinic's or a bank's name says as much as its message.
-		const from = touches(called, rules, true) ? "Somebody" : called;
+		const from = telling(called, rules) ? "Somebody" : called;
 		if (!Number.isFinite(at) || from === "") return [];
 		const late = now - at > DAY, text = wrote(w, 1500), job = kin(`${w.conversation} ${text}`, l);
 		return [base(`${letter(w)}${late ? ":late" : ""}`, now, `${from}, ${SOURCES[w.source] ?? "in a message"}`, [

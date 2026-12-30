@@ -78,6 +78,7 @@ test("work in a file, a folder or under a tag that RADIO.org keeps off the air i
 	const secret = task("treehouse", { file: "projects/shed-surprise/shed-surprise.org" }), hushed = task("cake", { tags: ["Quiet"] });
 	const rules = () => rulesOf("* Off the air\n- Health\n- =projects/shed-surprise/=\n- =:quiet:=\n- \"Project Merlin\"\n");
 	assert.deepEqual([secret, hushed, task("door")].map((x) => onAir(x, rules())), [false, false, true]);
+	assert.equal(onAir(task("a", { file: "projects/salon/bookings.org" }), rulesOf("* Bookings\n- =projects/salon/bookings.org= :: clinic\n")), false, "nor in a diary of bookings");
 	const tmp = await tempDir(); t.after(tmp.cleanup);
 	const s = station(tmp.dir, [secret, hushed, task("merlin", { title: "Paint Project_Merlin" }), task("door"), told("gate")], { rules }), me = s.join("desk");
 	me.do("on"); await me.ready(3);

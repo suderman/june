@@ -11,7 +11,7 @@ How I want Workshop Radio, in my words. June reads it before every story, so a c
 - Calendars: what is next, and what I have to do about it.
 
 * Off the air
-What is never said or shown, whoever wrote it. June's code holds to these, not only June. Passwords, codes, and anything protected stay off whatever this list says.
+# What is never said or shown, whoever wrote it. June's code holds to these, not only June. Passwords, codes, and anything protected stay off whatever this list says.
 
 - Health, in messages and in reports. My own calendar and lists are said as I wrote them.
 - Money, in messages and in reports.
@@ -21,6 +21,6 @@ What is never said or shown, whoever wrote it. June's code holds to these, not o
 - =:private:=
 
 * Bookings
-Diaries with other people's names in them. All that is told is whether there are any today and when the first one starts, under the name after the dots.
+# Diaries with other people's names in them. All that is told is whether there are any today and when the first one starts, under the name after the dots.
 
 - =feeds/bookings.org= :: clinic

@@ -20,58 +20,69 @@ export type Rules = {
 };
 export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map() };
 
-/** A path as it is compared: from the Org folder down, in small letters, with no slash at its end. */
-const pathOf = (path: string) => path.trim().replace(/^file:/, "").replace(/::.*$/, "").replace(/^(~|\/home\/[^/]+|\$HOME)\/org(\/|$)/, "").replace(/^\.?\/+|\/+$/g, "").toLowerCase();
+/** A path as it is compared: from the Org folder down, in small letters, with no slash or star at its end. */
+const pathOf = (path: string) => path.trim().replace(/^file:/, "").replace(/::.*$/, "").replace(/^(?:~\/|\/home\/[^/]+\/|\$HOME\/|\.?\/)*(?:org(?:\/|$))?/, "").replace(/(?:\/|\*)+$/, "").toLowerCase();
 /** Whether FILE is PATH, or in it: a file, with or without its ending, or a folder of that name anywhere. */
 const within = (file: string, path: string) => { const all = `/${file.toLowerCase()}`; return path !== "" && (all.endsWith(`/${path}`) || all.endsWith(`/${path}.org`) || all.includes(`/${path}/`)); };
-/** What LINE names, however it is marked, and the words that are left. */
-function named(line: string): { paths: string[]; tags: string[]; words: string[]; rest: string } {
-	const paths: string[] = [], tags: string[] = [], words: string[] = [];
+const FILLER = /^(?:(?:anything|everything|nothing|never|no|not|mention|say|about|from|on|of|in|to|the|my|our|any|all|and|or|also|see|files?|folders?|tags?)\b|[^\p{L}\p{N}]+)+/iu;
+/** What ITEM names, however it is marked, and the words that are left. What comes after "but" is an exception, for June to judge. */
+function named(item: string): { paths: string[]; tags: string[]; words: string[]; rest: string } {
+	const paths: string[] = [], tags: string[] = [], words: string[] = [], but = item.search(/\b(?:but(?! also)|except|unless)\b/i), line = but < 0 ? item : item.slice(0, but);
+	const isPath = (body: string) => /\/|\.org\b/.test(body);
 	const token = (body: string) => {
 		const marks = [...body.matchAll(/(?<![\w:]):([\w@#%]+(?::[\w@#%]+)*):(?![\w:])/g)].flatMap((m) => m[1]!.split(":"));
-		if (marks.length > 0) { tags.push(...marks.map((t) => t.toLowerCase())); return ""; }
-		// A single word in code marks may be a folder's name or one never to be said.
-		if (/\/|\.org\b/.test(body) || !/\s/.test(body.trim())) paths.push(pathOf(body));
-		if (!/\/|\.org\b/.test(body)) words.push(body.trim());
-		return "";
+		if (marks.length > 0) tags.push(...marks.map((t) => t.toLowerCase()));
+		else {
+			// A single word in code marks may be a folder's name or one never to be said.
+			if (isPath(body) || !/\s/.test(body.trim())) paths.push(pathOf(body));
+			if (!isPath(body)) words.push(body.trim());
+		}
+		return " ";
 	};
-	const rest = line.replace(/\[\[([^\]\n]+)\](?:\[[^\]\n]*\])?\]/g, (_, to: string) => token(to))
+	let rest = line.replace(/\[\[([^\]\n]+)\](?:\[[^\]\n]*\])?\]/g, (_, to: string) => token(to))
 		.replace(/(?<![\w=~])([=~])(\S(?:.*?\S)?)\1(?![\w=~])/g, (_, __, body: string) => token(body))
-		.replace(/["“]([^"”]{2,}?)["”]|(?<![\p{L}\p{N}])['‘]([^'’]{2,}?)['’](?![\p{L}\p{N}])/gu, (_, a?: string, b?: string) => { words.push((a ?? b)!); return ""; })
-		.replace(/(?<!\S):[\w@#%]+(?::[\w@#%]+)*:(?=$|[\s,.;])/g, token)
-		.replace(/(?<!\S)(?:[~.]?\/)?[\w.-]+\/[\w./-]*|(?<!\S)[\w-]+\.org\b/g, (path) => { paths.push(pathOf(path.replace(/[.,]+$/, ""))); return /\w\/\w/.test(path) ? path : ""; });
-	return { paths: paths.filter((p) => p !== ""), tags, words, rest: rest.replace(/[*_+]/g, " ").replace(/\s+/g, " ").trim() };
+		.replace(/["“]([^"”]{2,}?)["”]|(?<![\p{L}\p{N}])['‘]([^'’]{2,}?)['’](?![\p{L}\p{N}])/gu, (_, a?: string, b?: string) => { const body = (a ?? b)!; if (isPath(body) && !/\s/.test(body)) paths.push(pathOf(body)); else words.push(body); return " "; })
+		.replace(/(?<!\S):[\w@#%]+(?::[\w@#%]+)*:(?=$|[\s,.;])/g, token);
+	// A bare path is one where it stands first or among nothing but others: in running words it is only spoken of.
+	const bare = /(?<!\S)(?:~?\/)?(?:[\w.-]+\/[\w./*-]*|[\w-]+\.org\b)/g, others = rest.replace(bare, " ").replace(FILLER, "").trim() === "";
+	rest = rest.replace(bare, (path, at: number, all: string) => { if (!others && all.slice(0, at).trim() !== "") return path; paths.push(pathOf(path.replace(/[.,]+$/, ""))); return " "; });
+	return { paths: paths.filter((p) => p !== ""), tags, words, rest: `${rest}${but < 0 ? "" : item.slice(but)}`.replace(/[*_+]/g, " ").replace(/\s+/g, " ").trim() };
 }
 const HEAD = /^(\*+)\s+(?:[A-Z]{2,}\s+)?(?:\[#\w+\]\s+)?(.*)$/, BULLET = /^\s*(?:[-+]|\*+|\d+[.)])\s+(?:\[[ Xx-]\]\s*)?/;
 
 export function rulesOf(text: string): Rules {
 	const parts: Record<"taste" | "off" | "booked", string[]> = { taste: [], off: [], booked: [] };
-	let part: keyof typeof parts = "taste", level = 0;
+	let part: keyof typeof parts = "taste", level = 0, joins = false;
 	for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
-		if (/^\s*#\+/.test(line)) continue;
+		// Org's own keywords, and comments.
+		if (/^\s*#(\+|\s|$)/.test(line)) continue;
 		const head = HEAD.exec(line), deep = head?.[1]!.length ?? 0;
 		if (head && (part === "taste" || deep <= level)) {
-			part = /^off the air\b/i.test(head[2]!) ? "off" : /^bookings\b/i.test(head[2]!) ? "booked" : "taste"; level = deep;
+			part = /^off the air\b/i.test(head[2]!) ? "off" : /^bookings\b/i.test(head[2]!) ? "booked" : "taste"; level = deep; joins = false;
 			if (part !== "taste") continue;
 		}
-		if (line.trim() !== "" || part === "taste") parts[part].push(line);
+		const to = parts[part];
+		// A line broken for width goes on with the one before.
+		if (part !== "taste" && joins && line.trim() !== "" && !BULLET.test(line)) to.push(`${to.pop()} ${line.trim()}`);
+		else if (line.trim() !== "" || part === "taste") to.push(line);
+		joins = line.trim() !== "" && head === null;
 	}
 	const taste = parts.taste.join("\n").trim().slice(0, 4000);
-	const bookings = new Map(parts.booked.flatMap((l) => { const [where = "", name = ""] = l.split(/\s::\s+/); return named(where).paths.map((p): [string, string] => [p, name.replace(/[.\s]+$/, "")]); }));
-	const found = parts.off.map((line) => ({ item: BULLET.test(line), head: /^\*+ /.test(line), ...named(line.replace(BULLET, "")) })), all = found.map((f) => f.rest).join("\n");
+	const bookings = new Map(parts.booked.flatMap((l) => { const [where = "", name = ""] = l.split(/\s::\s+/); return named(where.replace(BULLET, "")).paths.map((p): [string, string] => [p, name.replace(/[.\s]+$/, "")]); }));
+	const found = parts.off.map((line) => ({ head: /^\*+ /.test(line), ...named(line.replace(BULLET, "")) }));
 	const rules = { files: found.flatMap((f) => f.paths), tags: [...new Set(["private", ...found.flatMap((f) => f.tags)])], words: found.flatMap((f) => f.words), also: [] as string[] };
-	for (const { item, head, rest } of found) {
-		if (!item || head || /^(health|money)\b/i.test(rest)) continue;
-		// What is named in a word or three can be looked for as well as judged.
-		const name = rest.replace(/^(?:(?:anything|everything|nothing|about|from|on|of|in|to|the|my|our|any|all|and|or|also|see)\b|[^\p{L}\p{N}]+)+/iu, "").replace(/[^\p{L}\p{N}]+$/u, "");
-		if (!/\p{L}{2}/u.test(name)) continue;
+	for (const { head, rest, paths, tags, words } of found) {
+		const name = rest.replace(FILLER, "").replace(/[^\p{L}\p{N}]+$/u, "");
+		if (head || !/\p{L}{2}/u.test(name) || /^(health|money)\b/i.test(name)) continue;
 		rules.also.push(rest.slice(0, 300));
-		if (name.length > 2 && name.split(" ").length <= 3) rules.words.push(name);
+		// A subject in a word or three can be looked for as well as judged. Beside something marked, words are only about that.
+		if (name.length > 2 && name.split(" ").length <= 3 && paths.length + tags.length + words.length === 0) rules.words.push(name);
 	}
 	// Emptied by accident is likelier than on purpose, and that would put everything on the air.
-	if (!found.some((f) => f.item)) return { ...STRICT, ...rules, files: [...STRICT.files, ...rules.files], taste, bookings };
-	// Named anywhere in the section, in whatever words, they are kept off: only taking them out lets them on.
-	return { taste, bookings, money: /\b(money|financ\w*|bank\w*|income|salary|budget\w*)\b/i.test(all), health: /\b(health|medical|medicine|illness\w*)\b/i.test(all), ...rules };
+	if (!parts.off.some((l) => BULLET.test(l))) return { ...STRICT, ...rules, files: [...STRICT.files, ...rules.files], taste, bookings };
+	// Named anywhere in the section, marked or not, they are kept off: only taking them out lets them on. A path is only that.
+	const all = parts.off.join("\n").replace(/[\w.~-]*\/[\w./-]*|[\w-]+\.org\b/g, (p) => (/^\w+\/\w+$/.test(p) ? p : " "));
+	return { taste, bookings, money: /\b(money|financ\w*|bank\w*|income|salar\w*|budget\w*|tax(es)?|debts?|invoices?|wages?)\b/i.test(all), health: /\b(health\w*|medic\w*|illness\w*|sick\w*|doctors?)\b/i.test(all), ...rules };
 }
 /** FILE's rules as they are now, read again only when it changed. One that cannot be read holds to what it last said. */
 export function rulesFrom(file: () => string | undefined): () => Rules {
@@ -98,12 +109,20 @@ const MONEY = /\b(divorce|salary|payslips?|paycheques?|paychecks?|mortgage|overd
 const HEALTH_SAID = /\b(cancer|tumou?rs?|biops\w+|surg(ery|eries|ical|eon)|hospital\w*|doctors?|psychiatr\w+|psycholog\w+|counsell\w+|dos(e|es|age)|medic(al|ine|ines|ation)|pills?|tablets?|symptoms?|sick|ill|illness|fever|flu|covid|infect\w+|ambulance|blood|mri|x-?rays?|ultrasound|miscarr\w+|anxiety|depress\w+|rehab|diabet\w+|vaccin\w+|injur\w+|test results?|chemo\w*|funeral|died)\b/i;
 const MONEY_SAID = /\b(cheques?|e-?transfers?|ow(e|es|ed|ing)|loans?|debts?|rent|invoic\w+|refund\w*|payments?|pay|pays|paying|paid|bills|billed|billing|dollars?|cash|bank\w*|credit|deposit\w*|wages?|mortgag\w+|salar\w+|bonus|tax|taxes|lawyers?|custody|afford)\b/i;
 /** Whether TEXT touches on what R keeps off the air; WIDE for what is written to the listener. */
-export const touches = (text: string, r: Rules, wide = false) => (r.health && (HEALTH.test(text) || (wide && HEALTH_SAID.test(text)))) || (r.money && (MONEY.test(text) || (wide && MONEY_SAID.test(text)))) || banned(text, r);
+export const touches = (said: string, r: Rules, wide = false) => {
+	const text = said.replace(/_/g, " ");
+	return (r.health && (HEALTH.test(text) || (wide && HEALTH_SAID.test(text)))) || (r.money && (MONEY.test(text) || (wide && MONEY_SAID.test(text)))) || banned(said, r);
+};
+const HEALTH_NAME = /\b(clinics?|health\w*|dent(al|ists?|istry)|orthodont\w*|pharma\w*|physio\w*|chiro\w*|optomet\w*|fertility|hospice|wellness|medi\w*|patients?|labs?|laborator\w*|shoppers drug)\b/i;
+const MONEY_NAME = /\b(visa|mastercard|amex|american express|paypal|insur\w*|wealth|invest\w*|collections|revenue|cra|accounts? (payable|receivable)|credit)\b/i;
+/** Whether the NAME of somebody who writes says as much as a message on what is kept off the air, as a clinic's or a bank's does. */
+export const telling = (name: string, r: Rules) => touches(name, r, true) || (r.health && HEALTH_NAME.test(name)) || (r.money && MONEY_NAME.test(name));
 const plain = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-/** Whether TEXT has a word or name that is never said, however it is spaced, joined or marked. A short one has to stand alone. */
+/** Whether TEXT has a word or name that is never said, or its plural, however it is joined or marked. */
 export function banned(text: string, r: Rules): boolean {
-	const tight = plain(text).replace(/ /g, ""), loose = ` ${plain(text)} ${plain(text.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " "))} `;
-	return r.words.some((w) => { const word = plain(w), one = word.replace(/ /g, ""); return one !== "" && (one.length >= 5 ? tight.includes(one) : loose.includes(` ${word} `) || loose.includes(` ${word}s `)); });
+	if (r.words.length === 0) return false;
+	const seen = ` ${plain(text)}  ${plain(text.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " "))}  ${plain(text.replace(/[*_=~+\p{Cf}]+/gu, ""))} `;
+	return r.words.some((w) => { const word = plain(w); return word !== "" && [word, word.replace(/ /g, "")].some((x) => seen.includes(` ${x} `) || seen.includes(` ${x}s `)); });
 }
 /** What a day with entries from FILE is called where it is a diary with other people's names in it, "" for one without a name. */
 export const diary = (file: string, r: Rules): string | undefined => [...r.bookings].find(([path]) => within(file, path))?.[1];

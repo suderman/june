@@ -313,12 +313,16 @@ test("RADIO.org: the template keeps off what the code does without one, and a li
 
 test("RADIO.org says it in the user's words, and none of them lets something on by accident", () => {
 	const off = (...items: string[]) => rulesOf(`* Off the air\n${items.join("\n")}\n`), both = (r: Rules) => [r.health, r.money];
-	for (const list of [['- Health, such as "blood test" results.', '- Money ("invoice", "rent").'], ["- Health/money"], ["- *Health* and *money*"], ["- [ ] Health", "- [X] Money"], ["- Anything about my health", "- Finances"], ["1. Health", "2) Money"], ["** Health", "** Money", "- =areas/x.org="], ["Health and money.", "- =areas/x.org="]]) assert.deepEqual(both(off(...list)), [true, true], list.join(" "));
+	for (const list of [['- Health, such as "blood test" results.', '- Money ("invoice", "rent").'], ["- Health/money"], ["- *Health* and *money*"], ["- [ ] Health", "- [X] Money"], ["- Anything about my health", "- Finances"], ["1. Health", "2) Money"], ["** Health", "** Money", "- =areas/x.org="], ["Health and money.", "- =areas/x.org="], ['- "Health", in messages', '- "Money", in messages'], ["- =Health=", "- =Money="], ["- Healthcare", "- Taxes and debts"], ["- Medication", "- Invoices"]]) assert.deepEqual(both(off(...list)), [true, true], list.join(" "));
 	assert.deepEqual(both(off("- =finance/=", "- =health/=")), [false, false], "taken off the list, only the files are left");
-	for (const item of ["=areas/salon=", "=Areas/Salon/=", "~areas/salon.org~", "=~/org/areas/salon.org=", "[[file:~/org/areas/salon.org][the salon]]", "[[file:/home/alex/org/areas/salon.org::*Bookings]]", "areas/salon.org", "=salon.org=", "=areas/kids.org=, and =areas/salon.org="]) {
-		const r = off(`- ${item}`); assert.ok(kept("areas/salon.org", [], r), item); assert.ok(!kept("areas/saloon.org", [], r), item); assert.ok(!banned("Salt and pepper", r), item);
+	for (const item of ["=areas/salon=", "=Areas/Salon/=", "~areas/salon.org~", "=~/org/areas/salon.org=", "[[file:~/org/areas/salon.org][the salon]]", "[[file:/home/alex/org/areas/salon.org::*Bookings]]", "areas/salon.org", "=salon.org=", "=areas/kids.org=, and =areas/salon.org=", "areas/kids.org and areas/salon.org", "=areas/*=", "=org/areas/salon.org=", '"areas/salon.org"', "Files: =areas/salon.org=", "The =areas/salon.org= file, always"]) {
+		const r = off(`- ${item}`); assert.ok(kept("areas/salon.org", [], r), item); assert.ok(!kept("projects/saloon.org", [], r), item); for (const title of ["Salt and pepper", "Rename the config files", "Always on top", "Move it to the shared folder"]) assert.ok(!banned(title, r), `${title}: ${item}`);
 	}
 	assert.ok(kept("projects/a/a.org", ["loud"], off("- =:quiet:= and =:loud:=")));
+	for (const line of ["- =journal/=, but projects/ is fine", "- =journal/=\n\nMy projects/ are fine to talk about.", "- =journal/=, except =projects/="]) { const r = off(line); assert.ok(kept("journal/x.org", [], r) && !kept("projects/gate/gate.org", [], r), line); }
+	const prose = off("- Money", "", "Never mention Sarah.", "- Anything about my sister's divorce and the", "  custody hearing", "# A note to myself");
+	assert.deepEqual([prose.words, prose.also], [["Sarah"], ["Never mention Sarah.", "Anything about my sister's divorce and the custody hearing"]], "nothing in the section is lost");
+	for (const [item, title] of [["Grades", "Batch upgrades for Nix"], ["Names", "Fix hostnames in the docs"], ["Grace", "Shut down gracefully"], ["Heart", "Open the art library"]]) { assert.ok(!banned(title!, off(`- ${item}`)), title); assert.ok(banned(`About ${item}.`, off(`- ${item}`)), item); }
 	const r = off("- 'Merlin'", "- \"Sam\"", "- The in-laws", "- =Osprey=");
 	for (const text of ["Ask Merlin", "Mer*lin*", "TheMerlinPlan", "merlin_plan", "Sam's coat", "Dinner with the in-laws", "In laws", "the osprey"]) assert.ok(banned(text, r), text);
 	for (const text of ["The same coat", "Don't mind the user's 'gate'", "Law books"]) assert.ok(!banned(text, r), text);
@@ -337,6 +341,14 @@ test("a diary of bookings stays one wherever it is and whatever is in it, unless
 	}
 	assert.deepEqual(lifeOf(l("* Off the air\n- =feeds/salon.org=\n* Bookings\n- =feeds/salon.org= :: clinic\n", "feeds/salon.org")), []);
 	assert.deepEqual(lifeOf(l("", "areas/legal/x.org")), [], "nor is anything told of the law");
+});
+
+test("a clinic's or a bank's name says as much as its message, and marks in one hide nothing", () => {
+	const from = (sender: string, rules?: Rules) => (find(lifeOf(lives([], { waiting: [waits({ sender })], ...(rules ? { rules } : {}) })), "msg")!.show as { from: string }).from;
+	for (const name of ["Fernside Fertility Clinic", "Alberta Health Services", "Fernside Mental Health", "Moss Pharmacy", "Fern Dental", "TD Visa", "Royal Bank"]) assert.equal(from(name), "Somebody", name);
+	for (const name of ["Priya", "Wren Hollis", "The Greenhouse", "Dr. Moss"]) assert.equal(from(name), name);
+	assert.equal(from("Fern Dental", rulesOf("* Off the air\n- Money\n")), "Fern Dental", "unless health may be told");
+	for (const text of ["The _biopsy_ came back, ring me.", "The *biopsy* came back, ring me.", "That _invoice_ is late."]) assert.equal(gistOf(text).trim(), "", text);
 });
 
 test("a sender whose name gives it away is somebody, in words, on the card and when more is asked for", async () => {
@@ -362,7 +374,7 @@ test("what RADIO.org keeps off the air is kept off by the code", async () => {
 	assert.equal(gistOf("You owe me ten.", rules).trim(), ""); assert.equal(gistOf("The door code is hunter22, keep it.", rules).trim(), "", "a secret never was on it");
 	assert.equal(gistOf("Here it is. The password is hunter22. Use it twice. The gate is oiled.").trim(), "The gate is oiled.", "nor what stands beside one");
 	assert.equal(sayable("Paint the walrus for Project Walrus", false, rules), ""); assert.equal(sayable("The walrus is painted", false, rules), "The walrus is painted");
-	assert.equal(sayable("It went on the credit_card.", false, rules), "", "marks do not hide it");
+	assert.equal(sayable("It went on the `credit` card.", false, rules), "", "marks do not hide it");
 });
 
 test("a graphic shows no more than may be said", async () => {

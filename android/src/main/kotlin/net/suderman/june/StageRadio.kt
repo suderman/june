@@ -54,7 +54,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -363,7 +365,8 @@ private class Pen(val scope: DrawScope, val measurer: TextMeasurer, val by: Floa
 
     fun clock(show: JSONObject) {
         // As it is said, which where the phone is may be another hour.
-        val time = show.optString("time"); val (hour, minute) = time.split(":").mapNotNull { it.toIntOrNull() }.let { if (it.size == 2) it else listOf(0, 0) }
+        val time = show.optString("time").ifEmpty { Instant.ofEpochMilli(show.optLong("at")).atZone(ZoneId.systemDefault()).run { "$hour:${"%02d".format(minute)}" } }
+        val (hour, minute) = time.split(":").mapNotNull { it.toIntOrNull() }.let { if (it.size == 2) it else listOf(0, 0) }
         val minutes = ((show.optLong("at") - System.currentTimeMillis()) / 60000f).roundToInt()
         disc(118f, 118f, 118f, Paper, 7f)
         // From now until then, where that is less than an hour.

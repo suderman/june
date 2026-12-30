@@ -1,7 +1,7 @@
 // What Workshop Radio may talk about (src/radio.ts). A Card is one thing to say something about, its facts short plain
 // sentences made here from the boards; a report is the one line a worker wrote for June to quote when it finished. Task
 // notes, dialogs, chat and anything a terminal printed never get in: from a session only the kind of each step does.
-import { kept, STRICT } from "./radio-rules.ts";
+import { diary, kept, STRICT } from "./radio-rules.ts";
 import type { Agenda, Agents, Task } from "./board.ts";
 import { areaOf } from "./board.ts";
 import type { Sky } from "./situation.ts";
@@ -107,7 +107,7 @@ const PERSONAL = /(^|[/_-])(finances?|money|tax(es)?|bank(ing)?|budget|mortgage|
 /** Work that may be named aloud: a project's, never the household's or anything marked private. */
 const open = (task: Task) => areaOf(task.file) === "projects" && !PERSONAL.test(task.file) && task.protected !== true && !task.tags.some((t) => t.toLowerCase() === "private");
 /** The work a worker is on, or has reported. */
-export const onAir = (task: Task, rules = STRICT): boolean => open(task) && !kept(task.file, task.tags, rules) && (task.agent !== undefined || task.sessions.length > 0);
+export const onAir = (task: Task, rules = STRICT): boolean => open(task) && !kept(task.file, task.tags, rules) && diary(task.file, rules) === undefined && (task.agent !== undefined || task.sessions.length > 0);
 /** The checklist under a task's own Checklist heading, TEXT being the task with all beneath it: a child may be private, or another's. */
 export function boxesOf(text: string): Box[] {
 	const own = /^\*+(?= )/.exec(text)?.[0].length ?? 0;

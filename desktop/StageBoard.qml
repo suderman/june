@@ -65,7 +65,8 @@ Rectangle {
       id: hours
       spacing: 30
       // As it is said, which where this screen is may be another hour.
-      readonly property var then: String(board.art.time ?? "0:00").split(":").map(Number)
+      readonly property string time: board.art.time ?? Qt.formatTime(new Date(board.art.at ?? 0), "h:mm")
+      readonly property var then: time.split(":").map(Number)
       // Minutes from now, as it stands while it is up.
       property real minutes: 0
       function tick() { minutes = Math.round(((board.art.at ?? 0) - Date.now()) / 60000); }
@@ -93,7 +94,7 @@ Rectangle {
       Column {
         width: parent.width - 266; spacing: 8
         anchors.verticalCenter: parent.verticalCenter
-        Big { width: parent.width; text: board.art.time ?? ""; font.pixelSize: 88; height: 100 }
+        Big { width: parent.width; text: hours.time; font.pixelSize: 88; height: 100 }
         Rectangle {
           visible: soon.text !== ""
           width: soon.implicitWidth + 22; height: soon.implicitHeight + 8; color: board.tone.ground; border.color: "#1b1a1f"; border.width: 3
