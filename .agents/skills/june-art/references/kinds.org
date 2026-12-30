@@ -16,11 +16,11 @@ Read this first when you do not know which runbook a piece belongs to. All of it
 A pose drawn again at another size has no blink, mouth or movements until they are made again, and one that looks different at the same size keeps parts that no longer fit. After replacing a still, go to =june-animation= and redo its parts, or take its entries out of =cels.json=.
 
 ** Clankers small enough for a board
-A painted clanker shrunk to 30 px turns to mud. Jon, 2026-12-29: "a little too detailed given how small they have to shrink in the UI", and of the drawn set: "i like your UI-variant for the clanker design". So these are vector drawings of the same five characters: one thick outline, a big eye, flat colour, the maker's mark, and nothing else. They come in three moods, with and without arms, facing each way; the mark is turned back so that it always reads.
+A painted clanker shrunk to 30 px turns to mud. Jon, 2026-12-29: "a little too detailed given how small they have to shrink in the UI", and of the drawn set: "i like your UI-variant for the clanker design". So these are vector drawings of the same five characters: one thick outline, a big eye, flat colour, the maker's mark, and nothing else. They come in three moods, with and without arms, facing each way; the mark is turned back so that it always reads. One at work also turns round, in 17 drawings side by side (=simple-work-turn=): it glances further off first, swings past where it is going with its pod and arm passing behind the ball, and settles. That motion is the same backward, so one strip serves both ways. Each mood also has a =front=, for the tab on show and the one that wants Jon, and =simple-work-look= and =simple-rest-look= are the 11 drawings from the left to there.
 
 #+begin_src sh
 python3 -I examples/simple-clankers.py svg
-nix shell nixpkgs#librsvg nixpkgs#libwebp -c bash -c 'for f in svg/*/*.svg; do rsvg-convert -w 256 -h 256 "$f" -o "${f%.svg}.png" && cwebp -quiet -lossless "${f%.svg}.png" -o "${f%.svg}.webp"; done'
+nix shell nixpkgs#librsvg nixpkgs#libwebp -c bash -c 'for f in svg/*/*.svg; do rsvg-convert -h 192 "$f" -o "${f%.svg}.png" && cwebp -quiet -lossless "${f%.svg}.png" -o "${f%.svg}.webp"; done'
 #+end_src
 
-Look at them at 22, 32, 44 and 62 px, on light and dark, before anything else. Then copy the WebP files beside the painted ones in =clankers/KIND/= and set =clankers.small.KIND= in =manifest.json= to =clankers/KIND/simple=. The painted set stays as =small-*.webp=; pointing the manifest back at =clankers/KIND/small= undoes it.
+Look at them at 22, 32, 44 and 62 px, on light and dark, before anything else. Then copy the WebP files beside the painted ones in =clankers/KIND/= and set =clankers.small.KIND= in =manifest.json= to =clankers/KIND/simple=, and =clankers.turns.KIND= to =[17, 11]=. The painted set stays as =small-*.webp=; pointing the manifest back at =clankers/KIND/small= undoes it.

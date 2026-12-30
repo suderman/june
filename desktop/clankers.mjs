@@ -60,6 +60,8 @@ export function readClankers(manifest, base) {
 	if (c.small && typeof c.small === "object") {
 		out.small = {};
 		for (const name of Object.keys(c.small)) if (typeof c.small[name] === "string") out.small[name] = base + c.small[name];
+		out.turns = {};
+		for (const name of Object.keys(out.small)) out.turns[name] = c.turns?.[name] ?? null;
 	}
 	return out;
 }
@@ -72,21 +74,48 @@ export function mergeClankers(sets) {
 	for (const set of present.slice().reverse())
 		for (const name of Object.keys(set.harnesses)) harnesses[name] = Object.assign({}, harnesses[name] ?? {}, set.harnesses[name]);
 	const out = { harnesses };
-	for (const set of present.slice().reverse()) if (set.small) out.small = Object.assign({}, out.small ?? {}, set.small);
+	for (const set of present.slice().reverse()) if (set.small) {
+		out.small = Object.assign({}, out.small ?? {}, set.small);
+		out.turns = Object.assign({}, out.turns ?? {}, set.turns ?? {});
+	}
 	return out;
 }
 
 /**
  * The small clanker for the boards and rails (Clanker.qml, the phone's Clankers.kt), painted like the ones in the comic: its
  * file for a HARNESS at "work", "alert" (it wants the user: a hand up) or "rest" (its shutter down, its light low), with its arms or
- * without, facing left or right (FACING under or over 0). Each way has its own picture, since a mirrored one would have the
- * mark on its chest backwards. "" where no set has them, and the client draws its own.
+ * without, facing left or right (FACING under or over 0) or the viewer (0, where its set draws it turning; else left). Each way has
+ * its own picture, since a mirrored one would have the mark on its chest backwards. "" where no set has them, and the client draws its own.
  */
 export function smallClanker(clankers, harness, mood, arms, facing) {
-	const small = clankers?.small;
-	const at = small?.[harnessName(harness)] ?? small?.[GENERIC.name];
-	if (!at) return "";
-	return `${at}-${mood === "alert" || mood === "rest" ? mood : "work"}${arms ? "-arms" : ""}-${facing > 0 ? "right" : "left"}.webp`;
+	const name = smallName(clankers, harness);
+	if (!name) return "";
+	const way = facing > 0 ? "right" : facing === 0 && clankers.turns?.[name] ? "front" : "left";
+	return `${clankers.small[name]}-${mood === "alert" || mood === "rest" ? mood : "work"}${arms ? "-arms" : ""}-${way}.webp`;
+}
+
+/** How long a small clanker takes to turn from one side to the other, and from its side to the viewer, in ms, where they are drawn. */
+export const TURN_MS = 560;
+export const LOOK_MS = 420;
+
+/**
+ * A small clanker turning from facing FROM to facing TO (each -1, 0 or 1 as above): a strip of drawings side by side, how many, how long
+ * they take, and where in the strip it starts and ends (0 to 1). One at work turns from side to side, one at work or at rest from the left
+ * to the viewer, and both back again. Null for any other, or where its set has none.
+ */
+export function clankerTurn(clankers, harness, mood, arms, from, to) {
+	const name = smallName(clankers, harness), turns = name ? clankers.turns?.[name] : null;
+	if (!turns || from === to || mood === "alert") return null;
+	const side = from !== 0 && to !== 0;
+	if (side ? mood === "rest" : from + to > 0) return null;
+	const at = (way) => (side ? (way + 1) / 2 : way + 1);
+	return { url: `${clankers.small[name]}-${mood === "rest" ? "rest" : "work"}${arms ? "-arms" : ""}-${side ? "turn" : "look"}.webp`, drawings: turns[side ? 0 : 1], ms: side ? TURN_MS : LOOK_MS, from: at(from), to: at(to) };
+}
+
+/** Whose small one a harness gets: its own, else the generic set's, else none. */
+function smallName(clankers, harness) {
+	const small = clankers?.small ?? {};
+	return [harnessName(harness), GENERIC.name].find((name) => small[name]) ?? "";
 }
 
 /**

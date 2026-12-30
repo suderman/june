@@ -5,6 +5,7 @@
 // lack a lane stand side by side (board.mjs railFit).
 import QtQuick
 import "board.mjs" as Board
+import "clankers.mjs" as Clankers
 
 Item {
   id: rail
@@ -117,7 +118,8 @@ Item {
       named: rail.fit.walkNamed
       x: rail.fit.pace ? from + (to - from) * t : 2 + rail.fit.walkStart + index * rail.fit.walkStep
       y: rail.ground - rail.size - 4
-      facing: pacing && phase < legMs ? 1 : -1
+      // It starts to turn a little before the end of its lane, while it slows down.
+      facing: pacing && (phase + Clankers.TURN_MS / 2) % (2 * legMs) < legMs ? 1 : -1
       Connections {
         target: rail
         function onClockMsChanged() {

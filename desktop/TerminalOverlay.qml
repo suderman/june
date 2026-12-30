@@ -485,6 +485,7 @@ Item {
                 Clanker {
                   visible: !Theme.consoleStyle
                   size: 24; claws: false
+                  chosen: headPill.chosen
                   harness: headPill.modelData.harness
                   mood: headPill.modelData.mood
                   mark: headPill.modelData.mark

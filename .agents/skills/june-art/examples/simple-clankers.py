@@ -1,18 +1,18 @@
 """Simple clankers for the boards and rails, drawn as vectors after the painted ones: work, alert, rest, with and without arms, each way.
 
 simple-clankers.py OUT writes OUT/KIND/simple-MOOD[-arms]-WAY.svg; references/kinds.org says how they become WebP."""
-import subprocess,sys,math
+import math,re,sys
 from pathlib import Path
-O=Path(sys.argv[1]); INK="#1b1a1f"; CREAM="#fbeecb"; SHADE="#d9b98a"; RIM="#e3b382"; METAL="#5b5552"
+INK="#1b1a1f"; CREAM="#fbeecb"; SHADE="#d9b98a"; RIM="#e3b382"; METAL="#5b5552"
 #        belt      belt shade eye       glow
 K={"claude":("#d9652a","#a94a1b","#f5883a","#ff9a4a"),"codex":("#3560b4","#26468a","#4c8bf0","#6aa4ff"),"pi":("#259281","#196b5f","#22b79c","#3fe0c0"),
    "agy":("#7446c4","#54309a","#9560ee","#b083ff"),"generic":("#77808b","#565e68","#a9b3bd","#f0dcc0")}
 W=9
 def s(d,fill="none",stroke=INK,w=W,extra=""): return f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round" {extra}/>'
 def ell(cx,cy,rx,ry,fill,stroke=INK,w=W,extra=""): return f'<ellipse cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}" fill="{fill}" stroke="{stroke}" stroke-width="{w}" {extra}/>'
-def top(k,c):
+def top(k,c,w=1): # W from 1, facing left, to -1
     stem=s("M128 42 V22",w=10)
-    return stem+{"claude":s("M103 25 L153 11",w=21)+s("M103 25 L153 11",stroke=c[2],w=9),"codex":s("M106 24 L112 13 H144 L150 24",w=17)+s("M106 24 L112 13 H144 L150 24",stroke=c[2],w=6),
+    return stem+{"claude":s(f"M103 {18+7*w} L153 {18-7*w}",w=21)+s(f"M103 {18+7*w} L153 {18-7*w}",stroke=c[2],w=9),"codex":s("M106 24 L112 13 H144 L150 24",w=17)+s("M106 24 L112 13 H144 L150 24",stroke=c[2],w=6),
       "pi":f'<rect x="117" y="6" width="22" height="22" rx="6" fill="{c[2]}" stroke="{INK}" stroke-width="7"/>',"agy":ell(128,19,20,9,"none",w=17)+ell(128,19,20,9,"none",c[2],6),"generic":ell(128,16,22,8,c[2],w=7)}[k]
 def mark(k,x,y):
     p=lambda d,w=7: s(d,stroke="#fff6e2",w=w)
@@ -25,34 +25,58 @@ def hand(): # raised, at the left: a cuff and three stub fingers
     return s("M52 132 L28 112",w=27)+s("M52 132 L28 112",stroke=RIM,w=12)+s("M12 66 L15 82 M29 58 L29 80 M47 66 L42 82",w=22)+s("M12 66 L15 82 M29 58 L29 80 M47 66 L42 82",stroke=RIM,w=8)+f'<rect x="8" y="78" width="42" height="34" rx="12" fill="{METAL}" stroke="{INK}" stroke-width="8"/>'
 def arm(): # hanging, at the right
     return s("M208 102 Q232 118 230 156",w=27)+s("M208 102 Q232 118 230 156",stroke=RIM,w=12)+s("M222 192 Q214 206 222 216 M239 192 Q248 206 239 216",w=20)+s("M222 192 Q214 206 222 216 M239 192 Q248 206 239 216",stroke=RIM,w=7)+f'<rect x="211" y="154" width="39" height="36" rx="12" fill="{METAL}" stroke="{INK}" stroke-width="8"/>'
-def one(k,mood,arms,way):
-    c=K[k]; rest=mood=="rest"; cx,cy,r=128,122,86; ex,ey=112,102
-    low=s("M96 204 H160",w=20); pod=s("M176 40 L198 53 L212 76",w=33)+s("M176 40 L198 53 L212 76",stroke=c[0],w=16)
-    dish=ell(128,226,80,21,METAL)+(ell(128,230,62,11,c[1] if rest else c[3],"none",0,'opacity=".55"' if rest else "") if True else "")+("" if rest else ell(128,229,38,6,"#fffaf0","none",0))
+FACES,FAR=20,36 # how far round it stands, in degrees, and how far it goes at either end of a turn
+def yaw(p):
+    """The angle at P of a turn: it glances further off first, swings past where it is going and settles, the same backward."""
+    ease=lambda t: .5-.5*math.cos(math.pi*t)
+    if p<=.2: return -FACES-(FAR-FACES)*ease(p/.2)
+    if p>=.8: return FACES+(FAR-FACES)*ease((1-p)/.2)
+    return -FAR+2*FAR*ease((p-.2)/.6)
+def glance(p):
+    """The angle at P of a look at the viewer, from facing left: further off first, a little past the viewer, and settled on them."""
+    ease=lambda a,b,t: a+(b-a)*(.5-.5*math.cos(math.pi*t))
+    return ease(-FACES,-FACES-9,p/.25) if p<=.25 else ease(-FACES-9,5,(p-.25)/.5) if p<=.75 else ease(5,0,(p-.75)/.25)
+def one(k,mood,arms,p=0,inner=False,viewer=False):
+    """P is how far through a turn it is: 0 faces left, 1 right, and between them it passes the viewer, its eye in front and its pod behind it.
+    To the VIEWER, it is how far from facing left to facing them; its arms stay where they are."""
+    c=K[k]; rest=mood=="rest"; cx,cy,r=128,122,86; f=glance(p) if viewer else yaw(p); u=f/FACES; rad=math.radians; g0=math.sin(rad(FACES)); swing=max(0,math.cos(math.pi*(p-.5)/.6)) if .2<p<.8 else 0; swing*=.5 if viewer else 1
+    side=1 if u<0 else -1; reach=side*min(abs(u)**.55,1.06)  # what is on its back: 1 out at the right, -1 at the left
+    at=lambda x: 128+(x-128)*math.sin(rad(-f))/g0; wide=math.cos(rad(f))/math.cos(rad(FACES)); ex,ey=at(112),102+2*swing
+    # it is drawn behind the ball, so in passing it is hidden; from the middle on it is seen from its other side
+    def back(d,x,low=0): return f'<g transform="translate({(x-128)*(reach-side)} {low*max(0,1-abs(reach))})">'+(d if side>0 else f'<g transform="translate(256 0) scale(-1 1)">{d}</g>')+'</g>'
+    pod=back(s("M176 40 L198 53 L212 76",w=33)+s("M176 40 L198 53 L212 76",stroke=c[0],w=16),194,60)
+    low=s("M96 204 H160",w=20)
+    dish=ell(128,226,80,21,METAL)+ell(128,230,62,11,c[1] if rest else c[3],"none",0,'opacity=".55"' if rest else "")+("" if rest else ell(128,229,38,6,"#fffaf0","none",0))
+    # the dark side is its back: it leaves by one edge before it comes in by the other
+    gone=66*(1-min(abs(u),1.25)); turned=lambda d: d if side>0 else f'<g transform="translate(256 0) scale(-1 1)">{d}</g>'
+    shade,low_shade=(turned(f'<g transform="translate({gone} 0)"><path d="{d}" fill="{x}"/></g>') for d,x in (("M180 20 Q196 110 172 215 H280 V20 Z",SHADE),("M184 150 Q180 185 160 215 H280 V130 Z",c[1])))
+    band=f'<path d="M20 140 Q128 184 236 140 V230 H20 Z" fill="{c[0]}"/>'
     ball=f'<clipPath id="b"><circle cx="{cx}" cy="{cy}" r="{r}"/></clipPath><circle cx="{cx}" cy="{cy}" r="{r}" fill="{CREAM}"/><g clip-path="url(#b)">'
-    ball+=f'<path d="M180 20 Q196 110 172 215 H230 V20 Z" fill="{SHADE}"/>'
-    ball+=f'<path d="M20 140 Q128 184 236 140 V230 H20 Z" fill="{c[0]}"/><path d="M184 150 Q180 185 160 215 H236 V130 Z" fill="{c[1]}"/><path d="M20 180 Q128 218 236 180 V230 H20 Z" fill="#4a423c"/>'
+    ball+=shade+band+f'<clipPath id="w"><path d="M20 140 Q128 184 236 140 V230 H20 Z"/></clipPath><g clip-path="url(#w)">'+low_shade+'</g><path d="M20 180 Q128 218 236 180 V230 H20 Z" fill="#4a423c"/>'
     ball+=s("M20 140 Q128 184 236 140",w=6)+'</g>'+ell(cx,cy,r,r,"none")
-    eye=ell(ex,ey,57,54,RIM,w=8)+ell(ex,ey,45,42,"#17161a","none",0)
-    if rest: eye+=f'<clipPath id="e"><ellipse cx="{ex}" cy="{ey}" rx="45" ry="42"/></clipPath><g clip-path="url(#e)"><rect x="50" y="40" width="130" height="120" fill="#625e62"/><path d="M50 {ey+8} Q{ex} {ey+26} 180 {ey+8} V170 H50 Z" fill="#2c2a2e"/>'+s(f"M50 {ey+8} Q{ex} {ey+26} 180 {ey+8}",stroke="#f3e6cc",w=7)+'</g>'
-    else: eye+=ell(ex+3,ey+2,37,35,c[2],"none",0)+ell(ex+7,ey+4,22,22,"#fffaf2","none",0)
+    eye=ell(ex,ey,57*wide,54,RIM,w=8)+ell(ex,ey,45*wide,42,"#17161a","none",0); look=-u
+    if rest: eye+=f'<clipPath id="e"><ellipse cx="{ex}" cy="{ey}" rx="45" ry="42"/></clipPath><g clip-path="url(#e)"><rect x="{ex-65}" y="40" width="130" height="120" fill="#625e62"/><path d="M{ex-65} {ey+8} Q{ex} {ey+26} {ex+65} {ey+8} V170 H{ex-65} Z" fill="#2c2a2e"/>'+s(f"M{ex-65} {ey+8} Q{ex} {ey+26} {ex+65} {ey+8}",stroke="#f3e6cc",w=7)+'</g>'
+    else: eye+=ell(ex+3*look,ey+2,37*wide,35,c[2],"none",0)+ell(ex+7*look,ey+4,22*wide,22,"#fffaf2","none",0)
     # arms go in with a smaller body, as the painted ones do
-    g=(arm() if arms else "")+(hand() if mood=="alert" else "")+top(k,c)+low+dish+pod+ball+eye
-    if arms: t="translate(10 8) scale(.93)" if mood!="alert" else "translate(9 8) scale(.93)"
-    elif mood=="alert": t="translate(8 0)"
-    else: t=""
-    if mood=="alert" and not arms: t="translate(4 2) scale(.985)"
-    flip="translate(256 0) scale(-1 1)" if way=="right" else ""
-    mx=118; my=178
-    if arms: sc=.93; ox=10 if mood!="alert" else 9; oy=8
-    elif mood=="alert": sc=.985; ox,oy=4,2
-    else: sc,ox,oy=1,0,0
-    X,Y=ox+mx*sc,oy+my*sc
-    if way=="right": X=256-X
-    m=f'<g transform="translate({X} {Y}) scale({sc})">{mark(k,0,0)}</g>'
-    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><g transform="{flip}"><g transform="{t}">{g}</g></g>{m}</svg>'
-for k in K:
-    d=O/k; d.mkdir(parents=True,exist_ok=True)
-    for mood in ("work","alert","rest"):
+    lean=swing*7; aerial=f'<g transform="rotate({-2.2*lean} 128 42)">{top(k,c,-max(-1,min(1,u)))}</g>'; still=lambda d,x: d if viewer else back(d,x); limbs=(still(arm(),228) if arms else "")+(still(hand(),30) if mood=="alert" else "")
+    t,sc=((10 if mood!="alert" else 9,8),.93) if arms else ((4,2),.985) if mood=="alert" else ((0,0),1); ox=t[0]+(0 if viewer else max(0,min(1,(u+1)/2)))*(256-2*t[0]-256*sc)
+    # it dips and leans into the turn over a hover that stays level
+    m=f'<g transform="translate({at(118)} {178+swing}) scale({wide} 1)">{mark(k,0,0)}</g>'
+    body=f'<g transform="translate(0 {5*swing}) rotate({lean} 128 204)">{limbs}{aerial}{pod}{ball}{eye}{m}</g>'
+    g=f'<g transform="translate({ox} {t[1]}) scale({sc})">{low}{dish}{body}</g>'
+    return g if inner else f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">{g}</svg>'
+N,LOOK=17,11 # drawings in a turn, the first facing left and the last right; and in a look at the viewer
+def strip(k,mood,arms,viewer,N):
+    cells="".join(f'<svg x="{256*i}" width="256" height="256" viewBox="0 0 256 256">'+re.sub(r'(id="|url\(#)([bwe])',rf'\g<1>\g<2>{i}',one(k,mood,arms,i/(N-1),True,viewer))+'</svg>' for i in range(N))
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {256*N} 256" width="{256*N}" height="256">{cells}</svg>'
+if __name__=="__main__":
+    O=Path(sys.argv[1])
+    for k in K:
+        d=O/k; d.mkdir(parents=True,exist_ok=True)
         for arms in (0,1):
-            for way in ("left","right"): (d/f"simple-{mood}{'-arms' if arms else ''}-{way}.svg").write_text(one(k,mood,arms,way))
+            tail="-arms" if arms else ""
+            for mood in ("work","alert","rest"):
+                for p,way in enumerate(("left","right")): (d/f"simple-{mood}{tail}-{way}.svg").write_text(one(k,mood,arms,p))
+                (d/f"simple-{mood}{tail}-front.svg").write_text(one(k,mood,arms,1,viewer=True))
+                if mood!="alert": (d/f"simple-{mood}{tail}-look.svg").write_text(strip(k,mood,arms,True,LOOK))
+            (d/f"simple-work{tail}-turn.svg").write_text(strip(k,"work",arms,False,N))

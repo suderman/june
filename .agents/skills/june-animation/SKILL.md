@@ -73,6 +73,8 @@ It builds a Python with numpy, scipy, Pillow and OpenCV, adds ImageMagick, ffmpe
 
 Refuse a drawing for: smeared or doubled eyes, a third hand or a cut one, a hand that comes back detached, a prop that changes shape, blotches on skin or blouse, smoke or steam the model invented, another woman's face, legs that do not belong. One bad drawing in ten spoils it. Of the first 115 movements six needed a second seed.
 
+One smeared blink in an otherwise good movement needs no new drawing. Find its number under `picked` in `out/LABEL.json`, write `{"LABEL": [14]}` in `omit.json`, and run `python3 $S/act.py LABEL` again: the sheet comes out one drawing shorter.
+
 ## Mouths and blinks
 
 Both come from a close-up of her face, 768 px square, drawn from the still back to itself.

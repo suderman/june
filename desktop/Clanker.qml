@@ -17,12 +17,37 @@ Item {
   property color markColor: "#b3311f"
   property bool claws: true
   property real size: 40
-  // The way it faces: 1 right, -1 left.
+  // The way it faces when nobody is wanted: 1 right, -1 left. The one on show (`chosen`), and one that wants the user, face them.
   property int facing: -1
-  // It turns on the spot rather than flipping over at once.
-  property real turn: facing
-  Behavior on turn { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 260; easing.type: Easing.InOutSine } }
-  readonly property string painted: Theme.consoleStyle ? "" : Clankers.smallClanker(Theme.clankers, harness, mark !== "" ? "alert" : mood, claws, turn)
+  property bool chosen: false
+  readonly property int way: chosen || mark !== "" || mood === "alert" ? 0 : facing
+  // It turns round on the spot: in its set's drawings (clankers.mjs clankerTurn, their easing drawn in), or, between left and
+  // right without them, by narrowing. `turn` goes through the strip, or from way to way.
+  property int was: way
+  property var strip: null
+  property real turn: way
+  property bool made: false
+  readonly property bool narrowing: spin.running && strip === null
+  readonly property bool rounding: spin.running && round.status === Loader.Ready && round.item.ready
+  Component.onCompleted: { was = way; made = true; }
+  onWayChanged: {
+    if (!made || way === was) return;
+    const before = strip, at = turn, running = spin.running;
+    spin.stop();
+    strip = Theme.consoleStyle ? null : Clankers.clankerTurn(Theme.clankers, harness, mood, claws, was, way);
+    if (Qt.styleHints.accessibility.motionPreference === 1 || strip === null && was * way === 0) { was = way; strip = null; return; }
+    // Called back halfway, it goes back from where it is.
+    spin.from = running && before && strip && before.url === strip.url ? at : strip ? strip.from : was;
+    spin.to = strip ? strip.to : way;
+    spin.duration = strip ? strip.ms : 260;
+    spin.easing.type = strip ? Easing.Linear : Easing.InOutSine;
+    was = way;
+    // There before the strip shows: a frame of the place it was last left at is a frame of nothing.
+    turn = spin.from;
+    spin.start();
+  }
+  NumberAnimation { id: spin; target: clanker; property: "turn" }
+  readonly property string painted: Theme.consoleStyle ? "" : Clankers.smallClanker(Theme.clankers, harness, mark !== "" ? "alert" : mood, claws, narrowing ? (turn > 0 ? 1 : -1) : way)
 
   width: size
   height: size
@@ -39,12 +64,33 @@ Item {
   Image {
     id: art
     visible: !Theme.consoleStyle && status === Image.Ready
+    // Held out of sight, not hidden, while it turns: the drawn one below asks whether it is there.
+    opacity: clanker.rounding ? 0 : 1
     anchors.fill: parent
     source: clanker.painted
     // Read at twice the pixels it is shown at, which halve cleanly; shrunk from its full size it came out soft.
     sourceSize.width: Math.round(clanker.size * 2 * Screen.devicePixelRatio)
     smooth: true
-    transform: Scale { origin.x: art.width / 2; xScale: Math.max(0.2, Math.abs(clanker.turn)) }
+    transform: Scale { origin.x: art.width / 2; xScale: clanker.narrowing ? Math.max(0.2, Math.abs(clanker.turn)) : 1 }
+  }
+  Loader {
+    id: round
+    anchors.fill: parent
+    active: clanker.strip !== null
+    opacity: clanker.rounding ? 1 : 0
+    sourceComponent: Item {
+      readonly property bool ready: film.status === Image.Ready
+      clip: true
+      Image {
+        id: film
+        readonly property int drawings: clanker.strip?.drawings ?? 1
+        x: -Math.round(clanker.turn * (drawings - 1)) * clanker.width
+        width: clanker.width * drawings; height: clanker.height
+        source: clanker.strip?.url ?? ""
+        sourceSize.width: Math.round(clanker.size * 2 * Screen.devicePixelRatio) * drawings
+        smooth: true
+      }
+    }
   }
   Canvas {
     id: canvas

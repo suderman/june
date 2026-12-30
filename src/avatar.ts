@@ -171,6 +171,8 @@ export type Clankers = {
 	harnesses: Record<string, Record<string, Asset>>;
 	/** Per harness, where the small ones the boards show start: `clankers/pi/small` for `clankers/pi/small-work-left.webp` and the rest (clankers.mjs smallClanker). */
 	small?: Record<string, string>;
+	/** Per harness whose small one turns, how many drawings it takes from side to side and from its side to the viewer (clankers.mjs clankerTurn). */
+	turns?: Record<string, [number, number]>;
 };
 
 /**
@@ -418,6 +420,7 @@ function clankerErrors(data: unknown): string[] {
 	}
 	if (c.small !== undefined && (!record(c.small) || !Object.values(c.small).every((f) => typeof f === "string" && /^[\w./-]+$/.test(f) && !f.startsWith("/") && !f.split("/").includes(".."))))
 		errors.push("clankers small must be a path inside the set for each harness");
+	if (c.turns !== undefined && (!record(c.turns) || !Object.values(c.turns).every((n) => Array.isArray(n) && n.length === 2 && n.every(positiveInt)))) errors.push("clankers turns must be two numbers of drawings for each harness");
 	if (!record(c.harnesses)) return [...errors, "clankers harnesses must be an object"];
 	for (const [harness, set] of Object.entries(c.harnesses as Clankers["harnesses"])) {
 		if (!record(set)) {

@@ -1,4 +1,6 @@
-"""act.py LABEL [DRAWINGS] : something she does within a pose, as a sheet in the still's own detail; acts/LABEL.{webp,json}."""
+"""act.py LABEL [DRAWINGS] : something she does within a pose, as a sheet in the still's own detail; acts/LABEL.{webp,json}.
+
+omit.json, {"LABEL": [6, 14]}, leaves out the model's frames of those numbers (`picked` in the sheet's json), for one smeared blink in a good movement."""
 import json,math,os,sys
 from pathlib import Path
 import cv2,numpy as np
@@ -23,7 +25,7 @@ def act(l,K=16,Z=1.5,into="acts"):
     if a!=b:
         # a movement's drawings are picked by how much changes from one to the next
         sm=[ndimage.gaussian_filter(x[...,:3].mean(-1)*(x[...,3]/255),2)[::4,::4] for x in fr]; arc=np.concatenate([[0],np.cumsum([np.abs(sm[i+1]-sm[i]).mean() for i in range(N-1)])]); arc=.75*arc/arc[-1]+.25*np.linspace(0,1,N)
-    pick=sorted({min(max(int(np.argmin(np.abs(arc-q))),1),N-2) for q in np.linspace(0,1,K+2)[1:-1]}); wall=np.array([150,160,168],np.float32); small,own=[],[]; h,w=ends[0].shape[:2]
+    pick=sorted({min(max(int(np.argmin(np.abs(arc-q))),1),N-2) for q in np.linspace(0,1,K+2)[1:-1]}-set(json.loads(Path('omit.json').read_text()).get(l,[]) if Path('omit.json').exists() else [])); wall=np.array([150,160,168],np.float32); small,own=[],[]; h,w=ends[0].shape[:2]
     for i in pick:
         t=arc[i]; c=(np.clip(feat(fr[i][...,:3])@(off[0]*(1-t)+off[1]*t),0,1)*255).astype(np.float32); c=steady(c,fr[i][...,3],lo[:1] if a==b else lo,wall,t) if os.environ.get('STEADY')!='0' else c; edge=np.concatenate([c[:6].reshape(-1,3),c[:80,:6].reshape(-1,3),c[:80,-6:].reshape(-1,3)]); g=np.median(edge,0); al=fr[i][...,3]; al=np.clip((np.minimum(al,np.abs(c-g).max(-1)*9)-60)*255/160,0,255).astype(np.float32)
         q=np.clip(al/255,.02,1)[...,None]; c=np.clip((c-(1-q)*g)/q,0,255); p=np.concatenate([c*al[...,None]/255,al[...,None]],-1).astype(np.float32); small.append(p[...,:3]+wall*(1-p[...,3:]/255)); own.append(np.clip(cv2.resize(p,(w,h),interpolation=cv2.INTER_CUBIC),0,255))

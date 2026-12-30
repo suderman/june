@@ -20,7 +20,7 @@ import { fold } from "../src/transcript.ts";
 import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
-import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, mergeClankers, readClankers, smallClanker } from "../desktop/clankers.mjs";
+import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, clankerTurn, mergeClankers, readClankers, smallClanker } from "../desktop/clankers.mjs";
 import { HARNESS_NAMES } from "../shared/harnesses.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
@@ -2300,6 +2300,21 @@ test("the boards' small clanker is the painted one for its harness, mood, arms a
 	assert.equal(smallClanker(all, "other", "", false, -1), "mine/clankers/generic/small-work-left.webp", "without its own, the gray one; no mood is at work");
 	assert.equal(smallClanker(CLANKERS, "pi", "work", false, 1), "", "the base set has none: the client draws its own");
 	assert.equal(smallClanker(null, "pi", "work", false, 1), "");
+});
+
+test("a small clanker turns round, and to the viewer, in its set's own drawings, or in none", () => {
+	const set = (small, turns, base) => readClankers({ clankers: { small, turns, harnesses: {} } }, base);
+	const all = mergeClankers([set({ pi: "pi/simple", generic: "generic/simple" }, { pi: [17, 11], generic: [13, 9] }, "mine/"), set({ pi: "pi/small", claude: "claude/small" }, { pi: [5, 5] }, "older/")]);
+	assert.deepEqual(clankerTurn(all, "pi", "work", false, -1, 1), { url: "mine/pi/simple-work-turn.webp", drawings: 17, ms: 560, from: 0, to: 1 });
+	assert.deepEqual(clankerTurn(all, "pi", "", true, 1, -1), { url: "mine/pi/simple-work-arms-turn.webp", drawings: 17, ms: 560, from: 1, to: 0 }, "back is the same strip backward");
+	assert.deepEqual(clankerTurn(all, "pi", "rest", false, -1, 0), { url: "mine/pi/simple-rest-look.webp", drawings: 11, ms: 420, from: 0, to: 1 });
+	assert.deepEqual(clankerTurn(all, "other", "work", false, 0, -1), { url: "mine/generic/simple-work-look.webp", drawings: 9, ms: 420, from: 1, to: 0 }, "without its own, the gray one's");
+	for (const none of [["pi", "alert", false, -1, 0], ["pi", "rest", false, -1, 1], ["pi", "work", false, 1, 0], ["pi", "work", false, -1, -1], ["claude", "work", false, -1, 1]]) assert.equal(clankerTurn(all, ...none), null, none.join(" "));
+	assert.equal(smallClanker(all, "pi", "alert", false, 0), "mine/pi/simple-alert-front.webp");
+	assert.equal(smallClanker(all, "claude", "work", false, 0), "older/claude/small-work-left.webp", "drawn, but not from the front");
+	const over = mergeClankers([set({ pi: "pi/simple" }, undefined, "mine/"), set({ pi: "pi/small" }, { pi: [5, 5] }, "older/")]);
+	assert.equal(clankerTurn(over, "pi", "work", false, -1, 1), null, "another set's turn does not go with this one's drawing");
+	assert.equal(clankerTurn(null, "pi", "work", false, -1, 1), null);
 });
 
 test("a worker's clanker hovers clear of June and the words, facing her, its balloon's tail at its eye, at desktop and phone widths", () => {

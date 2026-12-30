@@ -810,7 +810,7 @@ private fun TerminalHeads(link: Link, target: TerminalTarget, heads: List<JSONOb
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 val mark = h.optString("mark")
-                Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"))
+                Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"), chosen = chosen)
                 Text(h.optString("name"), color = if (chosen) palette.pageInk else palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1)
             }
         }

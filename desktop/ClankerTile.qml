@@ -19,7 +19,7 @@ Item {
     anchors.centerIn: parent
     width: parent.width - 6
     spacing: 1
-    Clanker { anchors.horizontalCenter: parent.horizontalCenter; size: 34; harness: cell.clanker.harness ?? "other"; mood: cell.clanker.mood ?? "rest"; mark: cell.clanker.mood === "alert" ? "!" : ""; markColor: Theme.tone("TODO") }
+    Clanker { anchors.horizontalCenter: parent.horizontalCenter; size: 34; chosen: cell.picked; harness: cell.clanker.harness ?? "other"; mood: cell.clanker.mood ?? "rest"; mark: cell.clanker.mood === "alert" ? "!" : ""; markColor: Theme.tone("TODO") }
     Words { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; role: "label"; text: cell.clanker.name ?? ""; color: Theme.pageInk }
     Words { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; role: "number"; font.pixelSize: 9; text: cell.clanker.where ?? ""; color: Theme.surfaceMuted }
   }

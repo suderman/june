@@ -214,5 +214,8 @@ test("bad backgrounds name each problem", () => {
 test("the small clankers' files stay inside the set", () => {
 	const with_ = (small: unknown) => ({ version: 1, size: [8, 8], expressions: {}, clankers: { size: [8, 8], states: {}, harnesses: {}, small } });
 	assert.doesNotThrow(() => parseManifest(with_({ pi: "clankers/pi/small" })));
+	const turning = (turns: unknown) => ({ ...with_({ pi: "clankers/pi/small" }), clankers: { ...with_({ pi: "clankers/pi/small" }).clankers, turns } });
+	assert.doesNotThrow(() => parseManifest(turning({ pi: [17, 11] })));
+	for (const bad of [{ pi: 17 }, { pi: [17] }, { pi: [17, 0] }, 17]) assert.throws(() => parseManifest(turning(bad)), /clankers turns/);
 	for (const bad of [{ pi: "../small" }, { pi: "/small" }, { pi: 3 }, "clankers"]) assert.throws(() => parseManifest(with_(bad)), /clankers small/);
 });

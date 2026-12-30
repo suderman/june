@@ -102,8 +102,9 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
                 val pace = if (moving && fit.pace) rememberInfiniteTransition(label = "pace") else null
                 walk.forEachIndexed { i, h ->
                     val tState = pace?.animateFloat(0f, 2f, infiniteRepeatable(tween(2 * (5200 + i * 900), easing = LinearEasing), RepeatMode.Restart), label = "walker$i")
-                    // There in the first half and back in the second, facing the way it goes.
-                    val right by remember(tState) { derivedStateOf { (tState?.value ?: 1f) < 1f } }
+                    // There in the first half and back in the second, facing the way it goes; it starts to turn a little before the end.
+                    val early = 280f / (5200 + i * 900)
+                    val right by remember(tState) { derivedStateOf { tState != null && (tState.value + early) % 2f < 1f } }
                     val travel = (fit.lane - head.value).coerceAtLeast(0f)
                     val base = if (fit.pace) fit.laneStart + fit.lane * i else fit.walkStart + fit.walkStep * i
                     // Read animated progress inside the offset lambda so pacing updates layout without recomposing.
@@ -146,7 +147,7 @@ internal fun railFit(width: Float, head: Float, gap: Float, margin: Float, move:
 }
 
 @Composable
-private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true, facing: Int = -1) {
+private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true, facing: Int = 0) {
     val p = LocalPalette.current
     val mood = h.optString("mood")
     val mark = h.optString("mark")
@@ -154,7 +155,7 @@ private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONOb
         Modifier.width(width).semantics { role = Role.Button }.clickable { onPick(h) }.padding(bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood, facing = facing)
+        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood, facing = if (facing == 0) -1 else facing, walks = facing != 0)
         Text(
             if (named) h.optString("name") else "", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = if (mood == "rest") p.muted else p.pageInk, fontWeight = if (mood == "alert") FontWeight.Bold else FontWeight.Medium),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
