@@ -49,3 +49,6 @@ The dissolve between two rooms was filmed and passed, and Jon then saw a window 
 
 ** Two directions of the same figure
 A movement plays backward for the way home, so a drawing that only works forward (steam, a page that lands) shows there. Clankers and other things that travel need a picture for each way they face, with any mark on them turned back to read.
+
+** Things in her hands
+On 2026-12-29 most rejected movements were ones where something she holds has to go away. Yarn, folders and a plant left their colour on her blouse, a sheet of paper lifted past her face turned the colour of what was behind it, and a bubble split in two. What worked: a second seed; asking for the thing to come from outside the picture (paper that drops on her head from above, a duck thrown up out of it) instead of being carried across her; and =omit.json= for the few drawings where it is half gone, so that it is there in one drawing and not in the next, which reads as quick. After two bad seeds, leave the pair out: she then changes pose the ordinary way.
