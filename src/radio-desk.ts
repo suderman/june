@@ -88,7 +88,8 @@ export function oclock(now: number): string {
 }
 /** The same of a time that is set. */
 export function clock(at: number): string {
-	const hour = new Date(at + 2.5 * MINUTE).getHours();
+	const near = new Date(at + 2.5 * MINUTE), hour = near.getHours();
+	if (hour % 12 === 0 && near.getMinutes() < 5) return hour === 0 ? "midnight" : "noon";
 	return `${dial(at)} ${hour === 0 || hour >= 21 ? "at night" : hour < 5 ? "in the dead of night" : hour < 12 ? "in the morning" : hour < 18 ? "in the afternoon" : "in the evening"}`;
 }
 function dial(now: number): string {

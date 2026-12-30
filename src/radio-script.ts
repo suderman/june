@@ -102,7 +102,7 @@ export function numbers(text: string): Set<number> {
 	const out = new Set<number>();
 	let tens = 0;
 	for (const word of [...(text.toLowerCase().match(/\d+|[a-z]+/g) ?? []), ""]) {
-		const digits = /^\d/.test(word), value = digits ? Number(word) : NUMBERS.get(word);
+		const digits = /^\d/.test(word), value = digits ? Number(word) : word === "noon" || word === "midnight" ? 12 : NUMBERS.get(word);
 		if (tens && value && value < 10 && !digits) { out.add(tens + value); tens = 0; continue; }
 		if (tens) out.add(tens);
 		tens = value !== undefined && value >= 20 && value < 100 && !digits ? value : 0;

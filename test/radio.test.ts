@@ -29,12 +29,16 @@ test("times and counts are words, whatever the hour", () => {
 	assert.equal(ago(NOW - 26 * 60 * MINUTE, NOW), "yesterday afternoon");
 	const at = (hour: number, minute: number) => oclock(new Date(2026, 11, 29, hour, minute).getTime());
 	assert.equal(oclock(NOW), "about two o'clock in the afternoon");
-	assert.equal(at(23, 58), "about twelve o'clock at night");
+	assert.equal(at(23, 58), "about midnight");
+	assert.equal(at(0, 2), "about midnight");
+	assert.equal(at(0, 4), "about five past twelve at night");
 	assert.equal(at(0, 45), "about quarter to one at night");
 	assert.equal(at(2, 45), "about quarter to three in the dead of night");
 	assert.equal(at(4, 58), "about five o'clock in the morning");
 	assert.equal(at(10, 45), "about quarter to eleven in the morning");
-	assert.equal(at(11, 58), "about twelve o'clock in the afternoon");
+	assert.equal(at(11, 58), "about noon");
+	assert.equal(at(12, 0), "about noon");
+	assert.equal(at(12, 15), "about quarter past twelve in the afternoon");
 	assert.equal(at(18, 0), "about six o'clock in the evening");
 	assert.equal(at(22, 45), "about quarter to eleven at night");
 	assert.equal(count(1, "job is", "jobs are"), "one job is");
@@ -112,6 +116,7 @@ test("of a session only the kind of each step is told", () => {
 
 test("what a model says must be on the card", () => {
 	assert.deepEqual([...numbers("thirty-three and 12, twenty")], [33, 12, 20]);
+	assert.deepEqual([...numbers("at noon")], [12], "noon is a time, which has to be on the card like any other");
 	const why = (text: string, card = cardOf()) => unsupported(text, card, ["Moss", "Dot", "Ångström"]);
 	assert.equal(why("Moss has had thirty-three screws to deal with."), "");
 	assert.equal(why("Moss has had forty screws to deal with."), "number 40");
