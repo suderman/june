@@ -436,18 +436,11 @@ Rectangle {
       MenuItem { id: kitVoice; visible: composer.voice?.status.local === true; height: visible ? implicitHeight : 0; text: "Voice · kit"; checkable: true; checked: composer.voice?.status.engine !== "pocket"; onTriggered: composer.voice.act("kit", undefined, speechMenu.version) }
       MenuItem { id: localVoice; visible: kitVoice.visible; height: visible ? implicitHeight : 0; text: "Voice · this computer"; checkable: true; checked: composer.voice?.status.engine === "pocket"; onTriggered: composer.voice.act("pocket", undefined, speechMenu.version) }
       MenuSeparator { visible: composer.sounds !== null; height: visible ? implicitHeight : 0 }
-      ButtonGroup { id: soundGroup }
-      component SoundItem: MenuItem {
-        required property string level
-        ButtonGroup.group: soundGroup
-        visible: composer.sounds !== null; height: visible ? implicitHeight : 0
-        text: "Sounds · " + Sounds.NAMES[level]; checkable: true; checked: composer.sounds === level
-        onTriggered: composer.soundsPicked(level)
-      }
-      SoundItem { level: "off" }
-      SoundItem { level: "clicks" }
-      SoundItem { level: "answers" }
-      SoundItem { level: "everything" }
+      ButtonGroup { buttons: [soundsOff, soundsClicks, soundsAnswers, soundsAll] }
+      MenuItem { id: soundsOff; visible: composer.sounds !== null; height: visible ? implicitHeight : 0; text: "Sounds · " + Sounds.NAMES.off; checkable: true; checked: composer.sounds === "off"; onTriggered: composer.soundsPicked("off") }
+      MenuItem { id: soundsClicks; visible: composer.sounds !== null; height: visible ? implicitHeight : 0; text: "Sounds · " + Sounds.NAMES.clicks; checkable: true; checked: composer.sounds === "clicks"; onTriggered: composer.soundsPicked("clicks") }
+      MenuItem { id: soundsAnswers; visible: composer.sounds !== null; height: visible ? implicitHeight : 0; text: "Sounds · " + Sounds.NAMES.answers; checkable: true; checked: composer.sounds === "answers"; onTriggered: composer.soundsPicked("answers") }
+      MenuItem { id: soundsAll; visible: composer.sounds !== null; height: visible ? implicitHeight : 0; text: "Sounds · " + Sounds.NAMES.everything; checkable: true; checked: composer.sounds === "everything"; onTriggered: composer.soundsPicked("everything") }
       MenuSeparator { visible: radioItem.visible; height: visible ? implicitHeight : 0 }
       MenuItem { id: radioItem; visible: composer.radio?.able === true; height: visible ? implicitHeight : 0; text: composer.radio?.mine ? "Turn Workshop Radio off" : composer.radio?.on ? "Workshop Radio · listen here" : "Workshop Radio"; onTriggered: if (composer.radio.mine) composer.radio.off(); else composer.radio.start(false) }
       Connections {
