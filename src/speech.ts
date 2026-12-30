@@ -59,6 +59,8 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 		listening: (device: string) => owner?.auto && owner.device === device,
 		session(send: (reply: Reply) => void, device?: string) {
 			const items = new Map<string, { text: string; parts?: string[]; from?: ViewItem }>();
+			/** Workshop Radio's lines, which are said only when asked for and give way to June's own. */
+			const radio = new Map<string, { text: string; parts?: undefined; from?: ViewItem }>();
 			const queue: { item: string; text: string; shown?: string; voices?: string[]; until: number }[] = [];
 			let high = 0;
 			let generation = "";
@@ -71,6 +73,8 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			let patter = true;
 			let resume = false;
 			let ticket = "";
+			/** The item TICKET is for. */
+			let saying = "";
 			let abort: AbortController | undefined;
 			let timer: NodeJS.Timeout | undefined;
 			const listener = { device, app: false, auto: false, release, away, offline() { if (ticket && !local) failed(); } };
@@ -125,6 +129,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					return;
 				}
 				const id = ticket = randomUUID();
+				saying = job.item;
 				send({ type: "speech", generation, state: "loading", item: job.item });
 				if (local) {
 					// The listener speaks these words itself. It has as long as it would to play finished audio.
@@ -159,10 +164,10 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 			/** A line of several, up to its last whole sentence that fits: its parts are captions too. */
 			function line(item: string, filter: boolean) {
 				const [, id = item, part] = /^(.+)#(\d+)$/.exec(item) ?? [];
-				const { text = "", parts, from } = items.get(items.has(item) ? item : id) ?? {};
+				const { text = "", parts, from } = items.get(items.has(item) ? item : id) ?? radio.get(item) ?? {};
 				const as = from && voices(from);
 				// The filter reads the whole reply, whichever part is asked for.
-				let words = spoken(text, filter) && spoken(items.has(item) ? parts?.[0] ?? text : parts?.[Number(part)] ?? "", false);
+				let words = spoken(text, filter) && spoken(items.has(item) || radio.has(item) ? parts?.[0] ?? text : parts?.[Number(part)] ?? "", false);
 				if (!words || (from && !(cast && as?.length))) return false;
 				while (words && queue.length < 40) {
 					const fits = words.slice(0, 241), ends = [...fits.matchAll(/[.!?]["”)]?(?= )/g)].at(-1);
@@ -174,11 +179,17 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				}
 				return true;
 			}
-			function enqueue(item: string, filter: boolean) {
+			/** What is said of ITEM and in whose voices, or none when nothing of it may be, or nobody can. */
+			function heard(item: string, filter: boolean) {
 				const { text = "", from } = items.get(item) ?? {};
-				const as = from && voices(from);
-				let words = say(spoken(text, filter));
-				if (!words || (from && !(cast && as?.length))) return false;
+				const as = from && voices(from), words = say(spoken(text, filter));
+				return !words || (from && !(cast && as?.length)) ? undefined : { words, as };
+			}
+			function enqueue(item: string, filter: boolean) {
+				const found = heard(item, filter);
+				if (!found) return false;
+				const { as } = found;
+				let { words } = found;
 				const until = Date.now() + EXPIRY;
 				// Reserve a place for fresh replies even behind a truncated long answer.
 				if (queue.length === 12) queue.pop();
@@ -206,6 +217,10 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 				if (items.size > 3000) items.delete(items.keys().next().value!);
 				if (fresh && listener.auto && !own && (patter || item.kind !== "patter") && item.kind !== "user") {
 					last = n;
+					if (radio.has(saying) && (ticket || queue.length > 0) && heard(item.id, filtered)) {
+						flush();
+						send({ type: "speech", generation, state: "idle" });
+					}
 					enqueue(item.id, filtered);
 				}
 			}
@@ -216,6 +231,10 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						const liveHigh = high;
 						for (const item of reply.items) remember(item, false);
 						high = liveHigh;
+					}
+					if (reply.type === "radio") for (const item of [...reply.items, ...(reply.next ?? [])]) {
+						radio.set(item.id, { text: item.text, ...(item.kind === "worker" ? { from: item } : {}) });
+						if (radio.size > 600) radio.delete(radio.keys().next().value!);
 					}
 					if (reply.type !== "view") return;
 					if ("reset" in reply) {
@@ -250,6 +269,18 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 							for (const job of queue) job.until = Date.now() + EXPIRY;
 							void next();
 						}
+					} else if (ticket && !radio.has(saying) && req.items?.length && req.items.every((id) => radio.has(id))) {
+						// June is saying something of her own, begun as this was asked: the radio waits for it. The listener let go
+						// of her voice as it asked, so what she was saying is said to it again, from its beginning.
+						const item = saying;
+						flush();
+						generation = requestId;
+						local = req.local === true;
+						cast = local && req.cast === true;
+						lines = false;
+						send({ type: "speech", requestId, generation, state: "ack", said: [] });
+						if (!enqueue(item.replace(/#\d+$/, ""), filtered)) send({ type: "speech", generation, state: "idle" });
+						return;
 					} else {
 						flush();
 						resume = false;
@@ -265,7 +296,9 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						patter = req.patter !== false;
 						lines = local && req.items !== undefined;
 						let replaced: string | undefined;
-						if (listener.auto || (mode === "manual" && (req.item || lines) && !req.arrived)) {
+						// The radio has one listener of its own (src/radio.ts), so its lines take June's voice from no other screen.
+						const programme = lines && req.items!.length > 0 && req.items!.every((id) => radio.has(id));
+						if (listener.auto || (mode === "manual" && (req.item || lines) && !req.arrived && !programme)) {
 							if (owner && owner !== listener) replaced = owner.device ?? "local";
 							owner?.release();
 							owner = listener;

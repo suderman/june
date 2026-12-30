@@ -400,7 +400,12 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	const again = sent.at(-1)!.requestId;
 	await voice.receive({ type: "speech", generation: again, state: "loading", item: "3" });
 	await voice.receive({ type: "speech", generation: again, state: "text", ticket: "t3", text: "gone", voices: [away] });
-	assert.deepEqual([told, ended().at(-1)], [[{ over: { item: "3", unsaid: true } }], "t3"]);
+	assert.deepEqual([told, ended().at(-1)], [[{ dropped: 8 }, { over: { item: "3", unsaid: true } }], "t3"]);
+	// The radio's lines wait for a reply of June's that began while they were asked for: nothing is let go of.
+	await voice.receive({ type: "speech", generation: again, state: "loading", item: "9" });
+	const requests = sent.length;
+	await voice.say(["r1", "r2"], false, 9);
+	assert.deepEqual([told.at(-1), sent.length, String(state.playing), String(state.state)], [{ dropped: 9 }, requests, "9", "loading"]);
 	voice.stop();
 	assert.deepEqual(told.at(-1), { dropped: 6 });
 	await voice.say(["5"], false, 7);

@@ -883,7 +883,7 @@ class Link(private val context: Context) {
         searchDone = true
     }
 
-    val speech = Speech(context) { request, id -> send(request, id) }
+    val speech = Speech(context, send = { request, id -> send(request, id) })
     /** Counts the times the link came up, so whoever listens starts again on each. */
     var links by mutableStateOf(0)
         private set
@@ -1074,6 +1074,7 @@ class Link(private val context: Context) {
         ticking = false
         socket?.close(1000, "view ended")
         speech.reset()
+        Workshop.unlinked(this)
         socket = null
         checking = false
         commands.ended()
@@ -1092,6 +1093,9 @@ class Link(private val context: Context) {
 
     /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */
     private fun usableNetwork() = context.hasInternetRoute()
+
+    /** Ask how Workshop Radio stands (Workshop.kt). */
+    internal fun radio(action: String) { send(JSONObject().put("op", "radio").put("action", action)) }
 
     fun stop() {
         send(JSONObject().put("op", "command").put("name", "stop"))
@@ -1159,6 +1163,7 @@ class Link(private val context: Context) {
                     when (type) {
                         "speech" -> speech.receive(reply)
                         "voice" -> voice.receive(reply)
+                        "radio" -> Workshop.told(this@Link, reply)
                         "hello" -> {
                             if (id != helloId || hello != null || start != ticket) return@post
                             hello = reply
@@ -1169,6 +1174,7 @@ class Link(private val context: Context) {
                             speech.castSupported = (0 until features.length()).any { features.optString(it) == "cast" }
                             voice.castSupported = speech.castSupported
                             speech.linesSupported = (0 until features.length()).any { features.optString(it) == "lines" }
+                            Workshop.linked(context, this@Link, (0 until features.length()).any { features.optString(it) == "radio" })
                             hiddenSupported = (0 until features.length()).any { features.optString(it) == "hidden" }
                             pageSupported = (0 until features.length()).any { features.optString(it) == "june-page" }
                             headingSupported = (0 until features.length()).any { features.optString(it) == "heading" }
@@ -1242,6 +1248,7 @@ class Link(private val context: Context) {
                                 checking = false
                                 status = LinkStatus.Linked(greeting.optString("device"))
                                 links++
+                                Workshop.ready(this@Link)
                                 voice.linked()
                                 terminalOnLink?.let { (target, asked) -> terminalOnLink = null; openTerminal(target, asked) }
                                 if (editorOnLink) {

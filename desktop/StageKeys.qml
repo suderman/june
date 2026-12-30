@@ -21,6 +21,14 @@ Item {
   // How much of the line has been said, to 1.
   property real heard: 0
   readonly property bool live: tape === "live"
+  // Workshop Radio is on the stage: its keys go by the story, and this computer may only be watching it (`held` elsewhere).
+  property bool airs: false
+  property bool mine: true
+  // One of its stories is being said again, and the last key goes back to where it was.
+  property bool again: false
+  // Live, the counter opens too: there is something else to turn to.
+  property bool turns: false
+  readonly property bool opens: !live || turns
   // Any key, as it goes down.
   signal down()
   signal press()
@@ -35,10 +43,10 @@ Item {
     id: status
     x: 8; y: 13; width: 98; height: 36; radius: 5
     color: counterOver.hovered ? "#d9393342" : "#d91b1820"
-    HoverHandler { id: counterOver; enabled: !keys.live; cursorShape: Qt.PointingHandCursor }
-    TapHandler { enabled: !keys.live; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: keys.choose() }
-    property var hintPress: keys.live ? null : () => keys.choose()
-    StageGlyph { visible: !keys.live; span: 11; anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } kind: keys.choosing ? "down" : "up"; ink: "#b9b0c4" }
+    HoverHandler { id: counterOver; enabled: keys.opens; cursorShape: Qt.PointingHandCursor }
+    TapHandler { enabled: keys.opens; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: keys.choose() }
+    property var hintPress: keys.opens ? () => keys.choose() : null
+    StageGlyph { visible: keys.opens; span: 11; anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } kind: keys.choosing ? "down" : "up"; ink: "#b9b0c4" }
     StageGlyph {
       id: light
       x: 9; anchors.verticalCenter: parent.verticalCenter
@@ -54,20 +62,20 @@ Item {
         NumberAnimation { to: 1; duration: 120 }
       }
     }
-    Text { x: keys.live ? 33 : 6; width: parent.width - x - (keys.live ? 6 : 20); height: parent.height; horizontalAlignment: keys.live ? Text.AlignLeft : Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: keys.live ? "Live" : keys.time; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; font.features: ({ tnum: 1 }); color: "#f7f1e3" }
-    Accessible.role: keys.live ? Accessible.StaticText : Accessible.Button
-    Accessible.onPressAction: if (!keys.live) keys.choose()
-    Accessible.name: keys.live ? "June, live" : (keys.tape === "pause" ? "Paused at " : keys.tape === "play" ? "Playing " : keys.tape === "back" ? "Rewinding to " : "Going on to ") + keys.time + ". The day's messages"
+    Text { x: keys.live ? 31 : 6; width: parent.width - x - (keys.opens ? 20 : 6); height: parent.height; horizontalAlignment: keys.live ? Text.AlignLeft : Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: keys.live && keys.airs ? "On air" : keys.live ? "Live" : keys.time; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; font.features: ({ tnum: 1 }); color: "#f7f1e3" }
+    Accessible.role: keys.opens ? Accessible.Button : Accessible.StaticText
+    Accessible.onPressAction: if (keys.opens) keys.choose()
+    Accessible.name: keys.live && keys.airs ? "Workshop Radio, on the air. What else is on" : keys.live ? "June, live" : (keys.tape === "pause" ? "Paused at " : keys.tape === "play" ? "Playing " : keys.tape === "back" ? "Rewinding to " : "Going on to ") + keys.time + ". The day's messages"
   }
   Row {
     // In the middle of the page, unless the time needs the room.
     x: Math.max(status.x + status.width + 6, (keys.width - width) / 2)
     y: 10
-    StageKey { id: first; onDown: keys.down(); width: keys.across; glyph: "first"; label: "To the beginning of the day"; onClicked: keys.seek("day") }
-    StageKey { id: back; onDown: keys.down(); width: keys.across; glyph: "back"; label: keys.live ? "The last exchange" : "The exchange before"; enabled: keys.before; onClicked: keys.seek(-1) }
-    StageKey { id: go; onDown: keys.down(); width: keys.across; glyph: keys.playing ? "pause" : "play"; tone: Theme.keyTone(keys.playing ? "HOLD" : "WORK"); label: keys.playing ? "Pause" : "Play from here"; enabled: !keys.live || keys.talking; onClicked: keys.press() }
-    StageKey { id: on; onDown: keys.down(); width: keys.across; glyph: "on"; label: "The exchange after"; enabled: !keys.live; onClicked: keys.seek(1) }
-    StageKey { id: last; onDown: keys.down(); width: keys.across; glyph: "newest"; count: keys.waiting; label: keys.waiting > 0 ? keys.waiting + " new from June. Go to the first" : "To live"; enabled: !keys.live || keys.waiting > 0; onClicked: keys.newest() }
+    StageKey { id: first; onDown: keys.down(); width: keys.across; glyph: "first"; label: keys.airs ? "The first story of the day again" : "To the beginning of the day"; enabled: !keys.airs || keys.mine; onClicked: keys.seek("day") }
+    StageKey { id: back; onDown: keys.down(); width: keys.across; glyph: "back"; label: keys.airs ? "This story again, or the one before" : keys.live ? "The last exchange" : "The exchange before"; enabled: keys.before && (!keys.airs || keys.mine); onClicked: keys.seek(-1) }
+    StageKey { id: go; onDown: keys.down(); width: keys.across; glyph: keys.playing ? "pause" : "play"; tone: Theme.keyTone(keys.playing ? "HOLD" : "WORK"); label: keys.playing ? "Pause" : "Play from here"; enabled: keys.airs ? keys.mine : !keys.live || keys.talking; onClicked: keys.press() }
+    StageKey { id: on; onDown: keys.down(); width: keys.across; glyph: "on"; label: keys.airs ? "The next story" : "The exchange after"; enabled: keys.airs ? keys.mine : !keys.live; onClicked: keys.seek(1) }
+    StageKey { id: last; onDown: keys.down(); width: keys.across; glyph: "newest"; count: keys.waiting; label: keys.airs ? "Back to the programme" : keys.waiting > 0 ? keys.waiting + " new from June. Go to the first" : "To live"; enabled: !keys.live || keys.waiting > 0 || keys.again; onClicked: keys.newest() }
   }
   StageKey { id: tuck; onDown: keys.down(); width: 42; anchors { right: parent.right; rightMargin: 6 } y: 10; glyph: keys.open || keys.live ? "down" : "up"; label: keys.open ? "Fold June away" : "Bring June up"; enabled: !keys.live; onClicked: keys.fold() }
   Rectangle { anchors.bottom: parent.bottom; width: parent.width * keys.heard; height: 3; color: Theme.accent }

@@ -695,7 +695,7 @@ private val SpeechOffIcon by lazy {
 private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
     val voice = link.speech
     val version = voice.outputVersion
-    val opens = voice.canSave || voice.localReady || voice.masked
+    val opens = voice.canSave || voice.localReady || voice.masked || Workshop.able
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     // Android names Bluetooth headphones only to an app allowed "Nearby devices". Not asked for in the assistant sheet, which
@@ -744,6 +744,10 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
             }
             // Above are this output's settings, below those for every output.
             androidx.compose.material3.HorizontalDivider()
+            if (Workshop.able) androidx.compose.material3.DropdownMenuItem(
+                leadingIcon = room, text = { androidx.compose.material3.Text("Workshop Radio" + if (Workshop.now.wanted) " ✓" else "") },
+                onClick = { open = false; if (Workshop.now.wanted) Workshop.off() else Workshop.start(context, watch = false) },
+            )
             androidx.compose.material3.DropdownMenuItem(
                 leadingIcon = room, text = { androidx.compose.material3.Text("Speak patter" + if (voice.patter) " ✓" else "") },
                 onClick = { open = false; voice.speakPatter(!voice.patter, version) },

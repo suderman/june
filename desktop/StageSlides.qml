@@ -15,6 +15,9 @@ Item {
   // Where the media keys end and how large the words are, which stand under the picture.
   property real foot: 0
   property real size: 20
+  // For a job card held up in a picture's place (StageTicket.qml): a file with a `ticket` and no url.
+  property var clankers: null
+  property real time: 0
   property bool moves: true
   // She, as she stands on the stage behind: what to draw in the corner, and her face there.
   property Item her: null
@@ -65,6 +68,8 @@ Item {
       // Covered ones wait; the last one stays while she comes back.
       visible: z > 0 && (z === show.turn || show.pushing)
       Rectangle { anchors.fill: parent; color: "#17131d" }
+      // A job card stands on one of the comic's own panel grounds.
+      Rectangle { visible: slip.active; anchors.fill: parent; color: Theme.tints[card.file?.ticket?.urgent ? 1 : (card.file?.ticket?.story ?? 0) % 4 === 1 ? 4 : (card.file?.ticket?.story ?? 0) % 4] }
       // The picture itself, blurred to nothing but its colours, behind it.
       Image { anchors.fill: parent; source: card.url; sourceSize.width: 14; asynchronous: true; smooth: true; fillMode: Image.PreserveAspectCrop; opacity: 0.42 }
       Item {
@@ -72,7 +77,7 @@ Item {
         anchors.fill: parent
         property real near: 1
         onPlaceChanged: if (card.up) show.place = place
-        readonly property var place: Slides.frame(card.slide, Math.max(1, art.implicitWidth), Math.max(1, art.implicitHeight), show.width, show.height, show.foot, show.size)
+        readonly property var place: slip.item ? Slides.held(slip.item.implicitWidth, slip.item.implicitHeight, show.width, show.height, show.foot, show.size) : Slides.frame(card.slide, Math.max(1, art.implicitWidth), Math.max(1, art.implicitHeight), show.width, show.height, show.foot, show.size)
         transform: Scale {
           origin.x: card.slide.box ? scene.place.x + scene.place.w * (card.slide.box[0] + card.slide.box[2] / 2) / 100 : show.width / 2
           origin.y: card.slide.box ? scene.place.y + scene.place.h * (card.slide.box[1] + card.slide.box[3] / 2) / 100 : (show.height - show.foot) / 2
@@ -91,6 +96,15 @@ Item {
           Behavior on width { enabled: art.glides; NumberAnimation { duration: 780; easing.type: Easing.InOutCubic } }
           Behavior on height { enabled: art.glides; NumberAnimation { duration: 780; easing.type: Easing.InOutCubic } }
         }
+        Loader {
+          id: slip
+          active: (card.file?.ticket ?? null) !== null
+          x: scene.place.x; y: scene.place.y
+          scale: item ? scene.place.w / item.implicitWidth : 1
+          rotation: -1.2
+          transformOrigin: Item.TopLeft
+          sourceComponent: StageTicket { card: file.ticket; clankers: show.clankers; time: show.time; readonly property var file: show.files[modelData]?.ticket ? show.files[modelData] : ({ ticket: { title: "", who: "", state: "", org: "", harness: "", steps: null, facts: [], urgent: false } }) }
+        }
         Shape {
           id: ring
           anchors.fill: parent
@@ -108,7 +122,7 @@ Item {
       NumberAnimation { id: drift; target: scene; property: "near"; from: 1; to: 1.045; duration: 12000; easing.type: Easing.OutSine }
       SequentialAnimation { id: rings; PropertyAction { target: ring; property: "drawn"; value: 0 } PauseAnimation { duration: 620 } NumberAnimation { target: ring; property: "drawn"; to: 1; duration: 480; easing.type: Easing.InOutQuad } }
       HoverHandler { cursorShape: Qt.PointingHandCursor }
-      TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: show.open({ kind: card.file.preview ?? "picture", url: card.url, name: card.file.name || "picture" }) }
+      TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: show.open(card.file.ticket ? { ticket: card.file.ticket } : { kind: card.file.preview ?? "picture", url: card.url, name: card.file.name || "picture" }) }
     }
   }
   property bool pushing: false

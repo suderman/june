@@ -163,6 +163,20 @@ These take the same kind of recording as June's, without the words, and a quiet 
 
 A clanker's recording is in its folder, =clankers/NAME/voice=, so it stays when the clanker is renamed and is archived with it. A clone starts with the inherited voice. The others are under =~/.local/state/june/voice/cast= on the daemon's host. A worker built before this can only speak as June: build it again as in "A voice on this computer". Every device that makes voices gets a copy of all of them, readable by you alone; one that is away gets them when it next connects.
 
+** Workshop Radio
+June and her clankers on what the workshop is up to, to have on instead of music or a podcast. It is off until you turn it on, and is a programme of its own: nothing said there goes into the chat.
+
+Turn it on from the list behind *Live*, in the media keys of the living comic, or from the speech menu beside the composer on the phone. On the desktop =june-desktop radio on= plays it with the chat up, and =june-desktop radio watch= shows it. Watching puts June, the clanker being spoken of, the job and its steps, and captions in the chat's place. *June, live* in the same list brings the chat back while the radio plays on, with its keys in a small bar over the composer. Going between them starts nothing over. It needs a voice made on the device that plays it (above), and plays on one device at a time; another may watch, or take it over.
+
+She goes round what is being worked on, what was finished and how the clanker told it, in the clanker's own voice, and between those the hosts, the weather and what is still on today's list. A clanker's question comes at once, and then the story it cut into. When everything has been told she says so and is quiet until something moves.
+
+- *Keys:* pause, this story again or the one before, the next story, and off. On the phone they are also in the notification, on the lock screen, and on headphones. The lock screen names no jobs, only who is speaking.
+- *June first:* whatever she says of her own, she says first, and the line she cut into is said again after. Writing or speaking to her pauses the radio and brings the chat up. It stays paused until you play it, and it never opens a microphone.
+- *Other sound:* it waits for a call, and pauses when another app plays or the output changes, as when headphones are pulled out. A phone keeps playing with June closed and the screen off, and gives the radio up after fifteen minutes on pause.
+- *Asking about it:* June knows the last of what was heard in the past two hours, so "what was that about the gate?" works in the chat.
+
+It covers tasks under =projects= that a clanker or an agent has worked on. It leaves out protected files, tasks tagged =private=, and projects called finance, money, taxes, health, medical, legal, family, journal or diary. Reports go through the same filter as her speech, so what looks like a password or code is not read out.
+
 ** Local voice worker
 On =kit=, prepare a private =~/.local/state/june/speech.json= outside the source tree before starting =june host=. The file is optional. Use absolute paths and owner-only permissions for the directory, file, reference and transcript.
 

@@ -153,7 +153,8 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 	}
 	function choose(next: typeof mode | "quiet", item?: string, restore = false, lines?: { items: string[]; arrived: boolean; ask: number }) {
 		halt();
-		if (staged && !lines) tell({ dropped: carried });
+		// Another request takes its place, which may be someone else's: the radio's lines and June's own are asked for apart.
+		if (staged) tell({ dropped: carried });
 		carried = lines?.ask ?? 0;
 		staged = lines !== undefined;
 		turn = "";
@@ -292,6 +293,8 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		if (ask !== asks) return;
 		if (target === route) update(now);
 		if (target !== route) return none();
+		// June began to say something of her own while the output was looked at: the radio's lines wait for her.
+		if (playing !== "" && !/^r\d+$/.test(playing) && items.length > 0 && items.every(item => /^r\d+$/.test(item))) return tell({ dropped: ask });
 		choose(mode, undefined, false, { items, arrived, ask });
 	}
 	/** Whoever says ITEM is ready to: let it be heard. "" holds what has not begun. */

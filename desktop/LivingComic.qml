@@ -10,6 +10,7 @@ import "compose.mjs" as Compose
 import "light.mjs" as Light
 import "strip.mjs" as Strip
 import "floor.mjs" as Floor
+import "radio.mjs" as Radio
 
 Item {
   id: comic
@@ -60,6 +61,31 @@ Item {
   }
 
   readonly property var past: present ? null : shell.past
+  // Workshop Radio has her stage, and what was heard of it her list (Radio.qml); her chat is as it was when it is back.
+  readonly property var air: !present && past === null && shell.airing ? shell.radio : null
+  onAirChanged: { opened = false; beats = []; read(); opened = true; }
+  Connections { target: comic.air; function onChanged() { if (comic.showing) comic.read(); } }
+  readonly property var channels: {
+    const r = shell.radio, a = r.about;
+    if (present || past !== null || !r.able) return [];
+    const out = [{ id: "june", name: "June, live", note: "Your chat with her", on: air === null, lit: air === null }];
+    out.push({ id: "radio", name: "Workshop Radio", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + ", to follow along" : a.title || "On the air", on: air !== null, lit: r.playing });
+    if (r.on && !r.mine) out.push({ id: "here", name: "Listen here", note: "It moves from " + (a.device || "the other device"), on: false, lit: false });
+    if (r.mine) out.push({ id: "off", name: "Turn the radio off", note: "What was said stays in its list", on: false, lit: false });
+    return out;
+  }
+  function turnTo(id) { const r = shell.radio; if (id === "radio") r.watch(); else if (id === "here") r.start(true); else if (id === "off") r.off(); else r.chat(); }
+  /** What was heard of the programme, as lines for the stage. */
+  function heard(about) {
+    const items = shell.radio.s.heard, of = {};
+    for (const item of items) of[item.id] = item.radio;
+    let story = 0;
+    const out = History.beatsOf([{ date: "", items: items }], about).map(b => { const radio = of[b.id] ?? null, opens = radio !== null && radio.story !== story; if (radio) story = radio.story; return Object.assign(b, { radio: radio, kind: b.who === "june" ? "assistant" : "worker", still: false }, radio?.who && b.who === "clanker" ? { name: radio.who } : {}, opens ? { unit: true } : {}); });
+    // She is there before the first story is.
+    if (out.length > 0) return out;
+    const d = new Date();
+    return [{ id: "r0", who: "june", text: "", pose: poseOf({ id: "r0", expression: "curious" }), radio: null, kind: "", day: shell.today || Strip.dateKey(d), time: d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0") }];
+  }
   readonly property var cast: {
     const out = History.stagePoses(shell.poses, shell.cels, shell.celsBase);
     // She listens in one pose; art without it lends its nearest.
@@ -94,6 +120,12 @@ Item {
     // Out of sight a reply is read once it is whole.
     if (!showing && scroll.item && shell.view.state.running) { soon.restart(); return; }
     const about = { attached: shell.attached, today: shell.today, now: Date.now(), pose: poseOf };
+    if (air) {
+      const said = History.kept(beats, heard(about));
+      beats = said;
+      if (scroll.item && opened) scroll.item.reread(said, false);
+      return;
+    }
     const days = [];
     if (past) days.push({ date: past.date, items: past.items });
     else {
@@ -117,7 +149,7 @@ Item {
   }
   // What a new connection or a whole new view brings was said while nobody was here to hear it: none of it is news.
   property bool fresh: false
-  StageSpeech { id: teller; speech: comic.shell.voice; on: comic.voiced && comic.shell.voice.lines; bell: comic.shell.livingBell }
+  StageSpeech { id: teller; speech: comic.shell.voice; on: comic.voiced && comic.shell.voice.lines && comic.air === null; others: id => !Radio.isRadio(id); bell: comic.shell.livingBell }
   // A reply being written changes the view many times a second.
   Timer { id: soon; interval: comic.showing ? 50 : 2000; onTriggered: comic.read() }
   function again() { if ((showing || ready) && !soon.running) soon.start(); }
@@ -153,18 +185,21 @@ Item {
     id: scroll
     anchors.fill: parent
     active: (comic.showing || comic.ready) && comic.opened && comic.beats.length > 0
-    onLoaded: if (comic.wanted) Qt.callLater(comic.tryVisit)
+    onLoaded: { if (comic.air) item.reread(comic.beats, false); if (comic.wanted) Qt.callLater(comic.tryVisit); }
     sourceComponent: StageScroll {
       day: ({ today: comic.shell.today, history: comic.beats })
       today: comic.shell.today
-      auto: comic.shell.voice.automatic && comic.past === null
-      speaker: teller
+      auto: comic.air !== null || comic.shell.voice.automatic && comic.past === null
+      speaker: comic.air ? comic.air.seen : teller
+      air: comic.air
+      channels: comic.channels
+      onChannel: id => comic.turnTo(id)
       past: comic.past !== null
       gutter: comic.gutter
       onLeavePast: comic.shell.backToToday()
       covered: comic.covered
       resting: !comic.showing
-      lingers: comic.tells
+      lingers: comic.tells || comic.air !== null
       poses: comic.cast
       moves: comic.shell.cels.moves ?? ({}); acts: comic.shell.cels.acts ?? ({}); sheets: comic.shell.celsBase
       marksArt: comic.marksArt
@@ -175,7 +210,7 @@ Item {
       sun: Light.sunFor(comic.moment, comic.sky)
       // Weather is not kept, so an older moment has a clear sky rather than a guess, as a panel of the comic does.
       weather: Math.abs(comic.shell.now - comic.moment) < Light.WEATHER_MS ? comic.sky?.condition ?? null : null
-      working: comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
+      working: comic.air ? comic.air.reason !== "" ? comic.air.reason : comic.air.about.state === "wait" ? "getting the next story" : "" : comic.past ? "" : History.atWork(comic.shell.view.state, comic.shell.view.items, teller.on && auto)
       floorCrew: JSON.parse(comic.onFloor)
       flagged: { const on = {}; for (const f of comic.shell.flags) on[f.id] = true; return on; }
       onFlag: beat => comic.shell.flag(beat, "")

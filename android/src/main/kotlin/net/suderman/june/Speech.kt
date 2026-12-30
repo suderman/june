@@ -187,6 +187,19 @@ internal data class Route(val id: Int, val key: String?, val label: String, val 
     }
 }
 
+/** Whoever says the living comic's lines: June's voice, or a programme that goes on by itself and is only followed. */
+internal interface Teller {
+    val state: String
+    fun stage(lines: Lines?, news: Boolean)
+    fun say(items: List<String>, arrived: Boolean): Boolean
+    fun go(item: String)
+    fun skip(item: String, at: Float?)
+    fun hold()
+    fun hush()
+    fun along(): Float?
+    fun ring(wav: ByteArray)
+}
+
 /** How it ended when June was speaking: to the last word, cut short or not at all, or because another app has the sound now. */
 internal enum class Ending { Said, Failed, Taken }
 
@@ -194,16 +207,27 @@ internal enum class Ending { Said, Failed, Taken }
 private const val PIECE = 3840
 private const val REST = 7200
 
-/** Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). */
-class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean) {
+/**
+ * Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). For the
+ * PROGRAMME, Workshop Radio (Workshop.kt), it says that one's lines alone: Automatic is nothing to it, the sound is asked for
+ * by the programme as a whole, and it makes nothing while anyone else here has the voice.
+ */
+class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean, private val programme: Boolean = false) {
     companion object {
         private val listeners = LinkedHashSet<Speech>()
 
         /** Jon starts to speak: whatever June is saying or about to, on any screen or none, is dropped. */
-        internal fun quiet() = listeners.toList().forEach { if (it.busy) it.hush() }
+        internal fun quiet() {
+            Workshop.give()
+            listeners.toList().forEach { if (it.busy) it.hush() }
+        }
+
+        /** June speaks here, or is about to, other than on the radio. */
+        internal val taken get() = only != null || listeners.any { !it.programme && it.busy }
 
         /** While this one is set, nothing else of June speaks (HandsFree.kt). */
         internal var only: Speech? = null
+            set(value) { field = value; Workshop.floor() }
 
         /** How to read an answer to words he spoke into his headphones: as he chose for them, and all of it unless he chose the filter. */
         internal fun answering(context: Context): SpeechMode {
@@ -275,7 +299,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
         private set
     /** She is speaking, or about to, until everything asked for or queued is said. */
     var busy = false
-        private set
+        private set(value) { if (field != value) { field = value; if (!programme) Workshop.floor() } }
+    /** Told of a new output, or of null once the one in use has gone, and what it was. */
+    internal var onRoute: ((Route?, Route?) -> Unit)? = null
     /** Told once she is no longer busy, and how that came about. */
     internal var onRest: ((Ending) -> Unit)? = null
     /** The last piece she was given has been heard to its end. */
@@ -318,7 +344,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (active) cancel()
+            if (!active) return
+            val was = route
+            cancel()
+            onRoute?.invoke(was, null)
         }
     }
     private val devices = object : AudioDeviceCallback() {
@@ -368,6 +397,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (!active) return
         val next = current()
         if (next == route) return
+        val was = route
         cancel()
         outputVersion++
         route = next
@@ -376,7 +406,8 @@ class Speech(context: Context, private val background: Boolean = false, private 
         canSave = next?.key != null
         masked = next?.masked == true
         whenClosed = next?.key?.let { prefs.getBoolean("closed:$it", false) } == true
-        if (background) return
+        onRoute?.invoke(was, next)
+        if (background || programme) return
         val saved = SpeechMode.saved(next?.key?.let { prefs.all[it] })
         if (saved != SpeechMode.Manual) choose(saved, restore = true)
     }
@@ -695,7 +726,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         made.changed = changed@{
             if (made.failed || made.done && made.pieces.isEmpty()) return@changed failed()
             follow()
-            if (made.done && ahead == null && !Dictation.listening) reply.optJSONObject("next")?.let { next ->
+            if (made.done && ahead == null && !Dictation.listening && !(programme && taken)) reply.optJSONObject("next")?.let { next ->
                 val theirs = next.strings("voices")
                 val whose = theirs?.let { Pocket.holds(context, it) }
                 if (theirs == null || whose != null) ahead = make(next.optString("text"), whose)
@@ -750,6 +781,23 @@ class Speech(context: Context, private val background: Boolean = false, private 
         }
     }
 
+    /** Lower it for another app's moment, or no longer. */
+    internal fun lower(on: Boolean) { low = on; track?.setVolume(if (on) 0.3f else 1f) }
+    private var low = false
+
+    /** Its voice as the living comic asks for it (Telling.kt). */
+    internal val teller = object : Teller {
+        override val state get() = this@Speech.state
+        override fun stage(lines: Lines?, news: Boolean) = this@Speech.stage(lines, news)
+        override fun say(items: List<String>, arrived: Boolean) = this@Speech.say(items, arrived)
+        override fun go(item: String) = this@Speech.go(item)
+        override fun skip(item: String, at: Float?) = this@Speech.skip(item, at)
+        override fun hold() = this@Speech.hold()
+        override fun hush() = this@Speech.hush()
+        override fun along() = this@Speech.along()
+        override fun ring(wav: ByteArray) = this@Speech.ring(wav)
+    }
+
     /** What is heard stops, and the sound stays June's for what comes next. */
     private fun quieten() {
         pauseTrack = null
@@ -770,26 +818,30 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private fun play(sound: Sound, ticket: String) {
         val id = route!!.id
         val device = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).single { it.id == id }
-        lateinit var requestFocus: AudioFocusRequest
-        // From a skip within the line, the sound is hers already.
-        val request = focus?.also { requestFocus = it } ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            .setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
-            .setOnAudioFocusChangeListener({ change ->
-                // A notification's sound, her own replies' included, only lowers her for its moment.
-                if (focus === requestFocus) when (change) {
-                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> track?.setVolume(0.3f)
-                    AudioManager.AUDIOFOCUS_GAIN -> track?.setVolume(1f)
-                    else -> if (change < 0) hush()
-                }
-            }, main).build()
-        requestFocus = request
-        if (focus == null) check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
-        focus = request
+        // The programme has asked for it as a whole.
+        if (!programme) {
+            lateinit var requestFocus: AudioFocusRequest
+            // From a skip within the line, the sound is hers already.
+            val request = focus?.also { requestFocus = it } ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener({ change ->
+                    // A notification's sound, her own replies' included, only lowers her for its moment.
+                    if (focus === requestFocus) when (change) {
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> track?.setVolume(0.3f)
+                        AudioManager.AUDIOFOCUS_GAIN -> track?.setVolume(1f)
+                        else -> if (change < 0) hush()
+                    }
+                }, main).build()
+            requestFocus = request
+            if (focus == null) check(manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+            focus = request
+        }
         val player = AudioTrack.Builder().setAudioAttributes(Route.SOUND)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setTransferMode(AudioTrack.MODE_STREAM).build()
         track = player
+        if (programme && low) player.setVolume(0.3f)
         check(player.setPreferredDevice(device))
         player.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener {
             if (track === player && state != "paused" && player.routedDevice?.id != id) cancel()

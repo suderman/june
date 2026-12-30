@@ -1086,6 +1086,8 @@ ShellRoot {
     windowShown = true;
     focusJuneWindow();
   }
+  /** June's window with her living comic up, for the radio. */
+  function showRadio() { toWindow(); windowTerminalOpen = false; windowEditorOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
   /** A picture, file or piece of code from her small window wants more room than she has there. */
   function lookIn(item) { toWindow(); stripWindow.lookAt(item); }
   // Another window was clicked: she lets go of the keyboard first, since going at once would hand it to the window used before.
@@ -1180,6 +1182,17 @@ ShellRoot {
     function today(): void { root.backToToday(); }
     // Live June on, off, or flipped (anything else), as the window's toggle does.
     function live(state: string): void { root.liveEnabled = state === "on" ? true : state === "off" ? false : !root.liveEnabled; }
+    // Workshop Radio, for a media key or a script: "on" to hear it, "watch" to see it in June's window, "chat" for June's
+    // chat in its place, "off", "skip", "back", and "pause", which pauses or goes on.
+    function radio(what: string): void {
+      if (what === "on") workshop.start(false);
+      else if (what === "watch") { root.showRadio(); workshop.watch(); }
+      else if (what === "chat") workshop.chat();
+      else if (what === "off") workshop.off();
+      else if (what === "skip") workshop.skip();
+      else if (what === "back") workshop.back();
+      else if (what === "pause") workshop.press();
+    }
     // Do not disturb on or off (mako's mode when mako runs); anything else flips it.
     function quiet(state: string): void { root.setQuiet(state === "on" ? true : state === "off" ? false : !root.quiet); }
     // Follow the system's colour scheme, or hold to dark or light.
@@ -1277,11 +1290,16 @@ ShellRoot {
   Speech {
     id: speech
     link: connection
-    listening: root.linked && (stripWindow.focused || (live.shown && (live.inputShown || root.spokeAt > 0)))
+    listening: root.linked && (stripWindow.focused || radio.wanted || (live.shown && (live.inputShown || root.spokeAt > 0)))
     items: root.past ? root.past.items : root.view.items
-    staged: root.stageInWindow || root.stageInMini
-    news: root.past === null
+    staged: root.stageInWindow || root.stageInMini || radio.wanted
+    // With the radio on the window's living comic, or none in sight, nobody there asks for what June says.
+    news: root.past === null && (root.stageInMini || root.stageInWindow && !root.airing)
   }
+  // Workshop Radio (Radio.qml): heard whatever shows, and on the living comic of June's window while it is `airing`.
+  property alias radio: workshop
+  readonly property bool airing: workshop.on && workshop.watching && livingShown
+  Radio { id: workshop; shell: root; speech: root.voice; chatSpeaks: root.stageInMini || root.stageInWindow && !root.airing }
   // The microphone in the compose bars, June's and the clankers'. She is quiet while he speaks.
   property alias ear: hearing
   Hearing { id: hearing; hush: () => { if (speech.status.playing) speech.act("stop"); } }
@@ -1295,7 +1313,7 @@ ShellRoot {
     id: connection
     url: root.url
     token: () => { tokenFile.reload(); return tokenFile.text().trim(); }
-    onReceived: reply => { speech.receive(reply); voiceKeeper.receive(reply); if (reply.type !== "speech" && reply.type !== "voice") root.receive(reply); }
+    onReceived: reply => { speech.receive(reply); voiceKeeper.receive(reply); if (reply.type !== "speech" && reply.type !== "voice" && reply.type !== "radio") root.receive(reply); workshop.receive(reply); }
   }
   Timer { id: toastTimer; interval: 6000; onTriggered: { root.toast = ""; root.toastUndo = null; } }
   // What the toast's undo does, when it has one: done & close's, for a sheet already put away.

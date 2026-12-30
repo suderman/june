@@ -13,6 +13,7 @@ import "stage-talk.mjs" as Talk
 import "slides.mjs" as Slides
 import "sounds.mjs" as Sounds
 import "flags.mjs" as Flags
+import "radio.mjs" as Radio
 
 FocusScope {
   id: talk
@@ -48,6 +49,12 @@ FocusScope {
   property string working: ""
   readonly property alias stage: june
   readonly property var lettering: ({ stress: "font-weight:800; background-color:" + Theme.highlight, code: "font-family:monospace; font-size:14px; color:" + Theme.cardInk + "; background-color:" + Theme.codeFill, codePad: true, link: "color:" + Theme.noteLine })
+  // Workshop Radio (Radio.qml), when this is its page and not June's chat: `day` is then what was heard of it, `speaker`
+  // its voice, and the keys are its own. It goes on by itself; the page only shows it.
+  property var air: null
+  // What the counter offers to turn to: { id, name, note, on }.
+  property var channels: []
+  signal channel(string id)
   signal link(string url)
   // A picture, file or piece of code to show larger: { kind, url, name } or { kind, name, text, lines }.
   signal preview(var item)
@@ -154,19 +161,12 @@ FocusScope {
    */
   function reread(beats, fresh) {
     moment = Date.now();
+    if (air) { tuned(beats); return; }
     const was = t, top = was.beats[first]?.id, to = Talk.moved(was, beats), stood = was.beats.indexOf(june.beat);
     t = spoken ? Talk.follow(was, beats, away, fresh) : Talk.reread(was, beats);
     if (resting) t = Talk.close(t);
     if (t.ring) voice.chime();
-    // Older lines may have come in front: the rows stay with the lines they show, and the rest are made behind them.
-    const at = top === undefined ? -1 : beats.findIndex(b => b.id === top);
-    if (at !== first) {
-      if (at < 0) feed.clear();
-      first = at < 0 ? Math.max(0, t.met - 40) : at;
-      for (let i = 0; i < feed.count; i++) feed.setProperty(i, "at", first + i);
-      keep = null;
-    }
-    layRows();
+    rehang(top);
     const now = Talk.shown(t), b = t.beats[now.at], lead = now.lead >= 0 ? t.beats[now.lead] : null;
     if (t.play && (!was.play || to(was.play.list[was.play.k]) !== t.play.list[t.play.k] || was.play.aloud !== t.play.aloud)) startLine(0);
     else {
@@ -174,6 +174,46 @@ FocusScope {
       if (stood >= 0 && to(stood) === now.at) june.reread(b, lead); else june.perform(b, lead, false);
     }
   }
+
+  /** The rows for the lines of `t`, the first of them having been for line `top`. */
+  function rehang(top) {
+    // Older lines may have come in front: the rows stay with the lines they show, and the rest are made behind them.
+    const at = top === undefined ? -1 : t.beats.findIndex(b => b.id === top);
+    if (at !== first) {
+      if (at < 0) feed.clear();
+      first = at < 0 ? Math.max(0, t.met - 40) : at;
+      for (let i = 0; i < feed.count; i++) feed.setProperty(i, "at", first + i);
+      keep = null;
+    }
+    layRows();
+  }
+
+  // ---- Workshop Radio ----
+  property int airTurn: -1
+  // The job card its line is shown with, and the clanker whose job it is, beside June while she tells it.
+  property var cut: null
+  property var guest: null
+  readonly property var covering: air !== null && line !== null && t.play.on !== "done" ? Radio.third(line) : null
+  /** The programme as it stands now, BEATS being what was heard of it. */
+  function tuned(beats) {
+    moment = Date.now();
+    const was = t, top = was.beats[first]?.id, now = air.s.line, id = now !== null && beats.some(b => b.id === now.id) ? now.id : "";
+    const anew = air.turn !== airTurn, next = Talk.aired(was, beats, id, Radio.stands(air.s), anew);
+    const same = !anew && was.play !== null && next.play !== null && was.beats[was.play.list[0]]?.id === id;
+    airTurn = air.turn;
+    if (!same) {
+      const about = now?.radio ?? null;
+      cut = id === "" ? null : Radio.cutaway(now, air.s.heard);
+      if (about === null || !about.harness) guest = null;
+      else if (guest === null || guest.story !== about.story) guest = { story: about.story, who: "clanker", id: "", text: "", name: about.who ?? "", harness: about.harness, signal: about.state === "ASK" ? "LOOK" : about.state ?? "" };
+    }
+    // Where the line stood before, among the lines there are now: `take` carries out what changed.
+    t = Object.assign({}, next, { play: next.play === null ? null : same ? Object.assign({}, next.play, { on: was.play.on }) : { list: [], k: 0, where: "live", on: "done", aloud: false } });
+    rehang(top);
+    if (resting) return;
+    take(next);
+  }
+  function leadOf(now) { return air ? t.beats[now.at].who === "june" ? guest : null : now.lead >= 0 ? t.beats[now.lead] : null; }
 
   /** Take up a state and carry out what changed: rows, chime, voice, June. */
   function take(next) {
@@ -187,7 +227,7 @@ FocusScope {
       hushLine();
       const now = Talk.shown(next);
       const b = next.beats[now.at];
-      if (june.beat !== b) june.perform(b, now.lead >= 0 ? next.beats[now.lead] : null, was.scene !== next.scene);
+      if (june.beat !== b) june.perform(b, leadOf(now), was.scene !== next.scene && !air);
       else june.hush();
     } else if (p.on === "done") june.hush();
     else if (p.on === "paused" && !same) standAt();
@@ -201,11 +241,11 @@ FocusScope {
     hushLine();
     heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; cold = true; wanted = -1;
     const now = Talk.shown(t);
-    june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
+    june.perform(t.beats[now.at], leadOf(now), true);
     Qt.callLater(reveal);
   }
   function hushLine() { leadIn.stop(); telling = false; voice.stop(); }
-  readonly property var line: t.play ? t.beats[t.play.list[t.play.k]] : null
+  readonly property var line: t.play ? t.beats[t.play.list[t.play.k]] ?? null : null
   // The line as subtitles, up once she or whoever says it has begun (`telling`). One still being written keeps its last
   // piece back until that is whole. A line may be `said` in other words than it is written in: what stands for code, say.
   readonly property bool aloud: t.play !== null && t.play.aloud && line !== null && voice.has(line.id)
@@ -215,7 +255,7 @@ FocusScope {
   readonly property var ready: line && line.writing ? subtitles.slice(0, -1) : subtitles
   property var up: ({ at: -1, lit: -1 })
   // The pictures her line brings up as she says it, on the stage in her place. One held before it began shows how it starts.
-  readonly property var slides: line !== null && line.who === "june" && t.play.on !== "done" ? Slides.slidesOf(line, Talk.brought(t, t.play.list[t.play.k])) : []
+  readonly property var slides: air ? cut !== null && line !== null && t.play.on !== "done" ? cut.slides : [] : line !== null && line.who === "june" && t.play.on !== "done" ? Slides.slidesOf(line, Talk.brought(t, t.play.list[t.play.k])) : []
   readonly property int slide: slides.length === 0 || june.height < Slides.LOW ? -1 : telling && up.at >= 0 ? Slides.slideAt(slides, ready, up) : cold && t.play.on === "paused" ? Slides.slideAt(slides, Talk.subtitles(line.text, null, june.place.most), { at: Math.max(0, wanted), lit: -1 }) : -1
   onReadyChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
   onSaidSoFarChanged: up = Talk.subtitleAt(ready, saidSoFar, up)
@@ -224,6 +264,7 @@ FocusScope {
   property int wanted: -1
   function skip() {
     if (june.subtitle === null || line === null) return;
+    if (air && (cold || !air.mine)) return;
     const all = cold ? Talk.subtitles(line.text, null, june.place.most) : ready;
     const to = Math.max(cold ? 0 : up.at, wanted, 0) + 1;
     if (line.writing && to >= all.length) return;
@@ -262,9 +303,11 @@ FocusScope {
     if (t.play.aloud && spoken) { leadIn.stop(); telling = false; } else hushLine();
     heard = 0; saidSoFar = 0; up = { at: -1, lit: -1 }; if (!cold) wanted = -1; cold = false; silenced = false; passed = 0;
     const now = Talk.shown(t);
-    const wait = june.perform(t.beats[now.at], now.lead >= 0 ? t.beats[now.lead] : null, true);
+    const wait = june.perform(t.beats[now.at], leadOf(now), true);
     if (t.play.aloud && (spoken || voice.has(line.id))) voice.open(line.id, t.play.list.slice(t.play.k).map(i => t.beats[i].id), t.play.news === true);
-    leadIn.interval = wait + rest;
+    // The radio does not wait for her to be ready: its words are up as they are heard.
+    if (air) telling = true;
+    leadIn.interval = air ? Math.min(wait, 420) : wait + rest;
     leadIn.restart();
     if (band) Qt.callLater(reveal);
   }
@@ -282,8 +325,9 @@ FocusScope {
   // The voice was cut off: a replay waits to go on, and in the present it is over.
   function cutOff() { if (t.play && t.play.aloud && t.play.on === "playing") take(band ? Talk.pause(t) : Talk.close(t)); }
   Connections { target: talk.speaker; function onEnded() { talk.lineEnded(); } function onDropped() { talk.cutOff(); } }
-  function lineEnded() { heard = 1; saidOut(Talk.ended(t, away)); }
+  function lineEnded() { if (air) return; heard = 1; saidOut(Talk.ended(t, away)); }
   function saidOut(next) {
+    if (air) { air.pass(); return; }
     // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.
     if (band && next.play !== null && next.play.on === "done" && raised && !past) toNow(); else take(next);
   }
@@ -327,13 +371,14 @@ FocusScope {
   /** Replay from line `i` on, over the list; pressed again on what is being said, it holds or goes on. */
   function replayAt(i) {
     const p = t.play;
+    if (air) { if (p && p.list[p.k] === i && p.on !== "done") air.press(); else air.replay(t.beats[i].id); return; }
     if (band && p.on !== "done" && (p.list[p.k] === i || Talk.exchangeOf(t.beats, i)[0] === i && Talk.linesFrom(t, i).includes(p.list[p.k]))) { raised = true; pause(); }
     else begin(i, "playing");
   }
   // Where the tape was last taken by hand, by line, for the window's back and forward (LivingComic place): played or held there (`visitHeld`), or gone to in the list. Scrolling and playing on by itself are no visits; June live is none, "".
   property string visit: ""
   property bool visitHeld: false
-  function visited(i, held) { visitHeld = held; visit = t.beats[i]?.id ?? ""; }
+  function visited(i, held) { if (air) return; visitHeld = held; visit = t.beats[i]?.id ?? ""; }
   onAtFootChanged: if (atFoot) visit = ""
   /** Back or forward to a visit: on the tape there, playing only if it plays now, or in the list. False while the talk does not have it. */
   function revisit(id, held) {
@@ -349,6 +394,7 @@ FocusScope {
     return true;
   }
   function begin(i, on) {
+    if (air) { air.replay(t.beats[i].id); return; }
     going = true;
     if (held) { held.deselect(); held = null; }
     choosing = false; following = true; raised = true;
@@ -368,9 +414,9 @@ FocusScope {
     return i < 0 ? Math.max(0, t.met - 1) : i;
   }
   /** Play from where the tape stands, or hold it. */
-  function press() { if (holding || talking) pause(); else begin(spot, "playing"); }
+  function press() { if (air) air.press(); else if (holding || talking) pause(); else begin(spot, "playing"); }
   // The day's messages, to go to one: there, or on the tape while it holds a line.
-  readonly property var moments: choosing ? Talk.moments(t, spot) : []
+  readonly property var moments: !choosing ? [] : air ? Talk.moments(t, spot).filter(m => t.beats[m.at].radio && t.beats[m.at].unit).map(m => Object.assign(m, { who: "", text: Radio.titleOf(t.beats[m.at].radio) })) : Talk.moments(t, spot)
   function pick(i) {
     choosing = false;
     if (!holding) { landOn(i); return; }
@@ -382,6 +428,11 @@ FocusScope {
   }
   /** An exchange back (-1) or on (1), or to the beginning of the day ("day"). Past the newest is live, and back from there is the newest itself. */
   function seekBy(by) {
+    if (air) {
+      wind(by === 1 ? 1 : -1);
+      if (by === 1) air.skip(); else if (by === -1) air.back(); else { const i = t.beats.findIndex(b => b.day === talk.today && b.radio); if (i >= 0) air.replay(t.beats[i].id); }
+      return;
+    }
     if (atFoot) { const to = by === 1 ? -1 : by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, 0); if (to >= 0) { wind(-1); begin(to, "playing"); } return; }
     if (!holding) { step(by); return; }
     const next = Talk.seek(t, by);
@@ -419,6 +470,7 @@ FocusScope {
   function step(by) { const to = by === "day" ? Talk.dayStart(t, spot) : Talk.after(t, spot, by); if (to >= 0) landOn(to); else if (by === 1) newest(); }
   /** Bring June up on her sheet, or fold it down to its keys; what is playing plays on. */
   function fold() {
+    if (air) { toNow(); return; }
     if (raised) { raised = false; return; }
     if (!holding) begin(spot, "paused"); else { raised = true; following = true; Qt.callLater(reveal); }
   }
@@ -445,7 +497,7 @@ FocusScope {
   function reachLive() { arriveLive(s => band ? Talk.close(s) : s); }
   function toNow() { arriveLive(s => Talk.now(s)); }
   /** The deck's last key: the tape runs on to June live, or there, to what waits. */
-  function newest() { if (!past && (!atFoot || waiting > 0)) wind(1); if (atFoot) more(); else toNow(); }
+  function newest() { if (air && atFoot) { wind(1); air.skip(); return; } if (!past && (!atFoot || waiting > 0)) wind(1); if (atFoot) more(); else toNow(); }
   readonly property bool atEnd: atFoot || past && view.contentY > view.last - 90
   /** The end of the list, for a day that has no June live after it. */
   function toLast() { move(() => { cursor = ""; atFoot = false; opening = past; column.forceLayout(); view.go(view.last); }); }
@@ -732,6 +784,7 @@ FocusScope {
       DragHandler {
         id: pull
         target: null
+        enabled: talk.air === null
         xAxis.enabled: false
         onTranslationChanged: {
           if (!active || sheet.rising) return;
@@ -756,15 +809,17 @@ FocusScope {
       width: body.width; height: implicitHeight
       anchors.bottom: parent.bottom
       tape: talk.atFoot ? "live" : tape.running ? tape.way < 0 ? "back" : "on" : talk.band && talk.t.play.on === "playing" ? "play" : "pause"
-      blinks: june.visible && talk.motion !== "still"
-      playing: (talk.holding || talk.talking) && talk.t.play.on === "playing"
+      blinks: june.visible && talk.motion !== "still" && !(talk.air?.s.paused ?? false)
+      airs: talk.air !== null; mine: talk.air?.mine ?? true; turns: talk.channels.length > 0 && !talk.past
+      again: talk.air !== null && talk.air.mine && Radio.replaying(talk.air.s)
+      playing: talk.air ? talk.air.mine && !talk.air.s.paused : (talk.holding || talk.talking) && talk.t.play.on === "playing"
       talking: talk.talking
       choosing: talk.choosing
       open: talk.raised
       time: { const b = talk.t.beats[talk.spot]; return b ? (b.day === talk.today ? "" : Talk.dayName(b.day, talk.today).slice(0, 3) + " ") + Talk.clock(tape.running ? Talk.between(talk.wound, b, tape.roll) : b.time) : ""; }
-      before: talk.atFoot || Talk.after(talk.t, talk.spot, -1) >= 0
+      before: talk.air ? talk.air.s.heard.length > 0 : talk.atFoot || Talk.after(talk.t, talk.spot, -1) >= 0
       waiting: talk.waiting
-      heard: talk.holding ? talk.heard : 0
+      heard: talk.holding || talk.air !== null && talk.talking ? talk.heard : 0
       onDown: if (talk.sounds !== "off") clicks.item?.key()
       onChoose: talk.choosing = !talk.choosing
       onPress: talk.press()
@@ -784,10 +839,11 @@ FocusScope {
     visible: !talk.resting && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
     foot: keys.height
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
-    files: beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
+    files: talk.air ? talk.cut !== null && talk.line !== null ? [talk.cut.file] : [] : beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
     pictures: talk.pictures
     slides: talk.slides; slide: talk.slide
-    onOpen: item => talk.preview(item)
+    covering: talk.covering
+    onOpen: item => { if (item.ticket) talk.link(item.ticket.task); else talk.preview(item); }
     onSkip: talk.skip()
     // Only some of them fit: the rest are with her words in the list.
     onRest: if (talk.atFoot) talk.leave(); else talk.raised = false
@@ -822,6 +878,7 @@ FocusScope {
     readonly property bool news: talk.waiting > 0
     // With the sheet up, its last key does this.
     visible: !talk.choosing && !talk.atFoot && !talk.raised
+    // Of June's own chat, which the radio leaves alone.
     width: 112; height: 40
     x: body.width - width - talk.gutter - 8
     y: body.height - sheet.up - height - 10
@@ -876,15 +933,38 @@ FocusScope {
     id: chooser
     visible: talk.choosing
     z: 6
-    width: Math.min(440, body.width - 16); height: Math.min(chooserDay.height + dayList.contentHeight + 14, Math.round(body.height * 0.72))
+    width: Math.min(440, body.width - 16); height: Math.min(dials.height + chooserDay.height + dayList.contentHeight + 14, Math.round(body.height * 0.72))
     x: 8; y: body.height - keys.height - height
     radius: 8
     color: Theme.surface; border.color: Theme.neon ? Theme.edge : Theme.ink; border.width: 2
     MouseArea { anchors.fill: parent }
-    Text { id: chooserDay; x: 14; height: 36; verticalAlignment: Text.AlignVCenter; text: talk.t.beats[talk.spot] ? Talk.dayName(talk.t.beats[talk.spot].day, talk.today) : ""; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.surfaceInk }
+    // What else is on: June herself, or the radio.
+    Column {
+      id: dials
+      x: 6; y: talk.channels.length > 0 ? 6 : 0; width: parent.width - 12
+      Repeater {
+        model: talk.choosing ? talk.channels : []
+        delegate: Rectangle {
+          id: dial
+          required property var modelData
+          width: dials.width; height: 46; radius: 6
+          color: modelData.on ? Theme.chipFill : dialOver.hovered ? Qt.alpha(Theme.surfaceInk, 0.07) : "transparent"
+          StageGlyph { x: 10; anchors.verticalCenter: parent.verticalCenter; span: 15; kind: dial.modelData.id === "off" ? "stop" : "live"; ink: dial.modelData.lit ? "#ff2d2d" : Theme.surfaceMuted }
+          Text { x: 36; y: 5; width: parent.width - x - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: dial.modelData.name; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.surfaceInk }
+          Text { x: 36; y: 24; width: parent.width - x - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: dial.modelData.note; font.family: Theme.caption; font.weight: Font.Medium; font.pixelSize: 12; color: Theme.surfaceMuted }
+          function press() { talk.choosing = false; if (!modelData.on) talk.channel(modelData.id); }
+          Accessible.role: Accessible.Button; Accessible.name: modelData.name + ", " + modelData.note
+          Accessible.onPressAction: press()
+          HoverHandler { id: dialOver; cursorShape: Qt.PointingHandCursor }
+          TapHandler { onTapped: dial.press() }
+          property var hintPress: () => dial.press()
+        }
+      }
+    }
+    Text { id: chooserDay; x: 14; y: dials.y + dials.height; height: 36; verticalAlignment: Text.AlignVCenter; text: talk.t.beats[talk.spot] ? Talk.dayName(talk.t.beats[talk.spot].day, talk.today) : ""; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; color: Theme.surfaceInk }
     ListView {
       id: dayList
-      anchors { fill: parent; topMargin: chooserDay.height; bottomMargin: 8; leftMargin: 6; rightMargin: 6 }
+      anchors { fill: parent; topMargin: chooserDay.y + chooserDay.height; bottomMargin: 8; leftMargin: 6; rightMargin: 6 }
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: talk.choosing ? talk.moments : []

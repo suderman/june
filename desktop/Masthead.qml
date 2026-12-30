@@ -11,6 +11,8 @@ import "strip.mjs" as Strip
 Item {
   id: masthead
 
+  // The days show what was heard of Workshop Radio, which has a list of its own.
+  property bool radio: false
   property bool linked: false
   property int refusals: 0
   // What to say while not linked (readcache.mjs offlineLine): offline as of when, a refused pairing with what waits,
@@ -144,7 +146,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       width: Math.min(implicitWidth, Math.max(0, line.width - (dot.visible ? dot.width + line.spacing : 0)))
       elide: Text.ElideRight
-      text: masthead.onDays ? (masthead.current !== masthead.browser.today ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
+      text: masthead.onDays && masthead.radio ? "Workshop Radio" : masthead.onDays ? (masthead.current !== masthead.browser.today ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
       color: masthead.onDays ? Theme.accent : masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
       MouseArea {

@@ -831,7 +831,8 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
         )
         Canvas(Modifier.fillMaxSize()) { acting.tick; with(Pow) { pows.removeAll { !pow(Offset(it[0], it[1]), Pow.size(face / density, it[3].toInt()) * density, it[3].toInt(), acting.time - it[2]) } } }
         val slot = place.getJSONObject("slot")
-        if (files.length() > 0 && fresh && june) Shown(
+        val airs = scene.optBoolean("airs")
+        if (files.length() > 0 && fresh && june && !airs) Shown(
             files, palette, moving, more,
             Modifier.offset(16.dp, 56.dp).size((place.getDouble("faceX") - place.getDouble("face") * 0.62 - 16).coerceIn(96.0, 260.0).dp, (slot.getDouble("y") - 56 - 12).coerceAtLeast(60.0).dp),
         ) else if (fresh) scene.optJSONObject("crew")?.let { crew ->
@@ -843,7 +844,13 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
             }) { Clanker(crew, size, scene.optBoolean("crewSpeaks"), avatar, palette, filter, true, { acting.tick; if (moving) acting.time else 0f }) { acting.tick; acting.glow } }
         }
         val size = place.getDouble("size").toFloat()
-        if (slides.isNotEmpty()) StageSlides(slides, slide, files, moving, her, Offset(faceX, faceY), face, frameSlide, Modifier.fillMaxSize())
+        if (slides.isNotEmpty()) StageSlides(slides, slide, files, moving, her, Offset(faceX, faceY), face, frameSlide, Modifier.fillMaxSize(), size) { ticket, wide ->
+            Ticket(ticket, wide, palette) { crew, across -> Clanker(crew, across, false, avatar, palette, null, false, { acting.tick; if (moving) acting.time else 0f }) }
+        }
+        val third = scene.optJSONObject("third")
+        // On a stage too low for all of it above the words, as with the phone on its side, one line says what it is about.
+        val low = slot.getDouble("y") < 112
+        if (airs && !sliding && third != null) StageCaption(third, palette, low, Modifier.padding(start = if (low) 8.dp else 14.dp, top = if (low) 8.dp else 14.dp).widthIn(max = if (low) 190.dp else 184.dp))
         val words = if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
         if (words.isNotEmpty() || working.isNotEmpty()) {
             Box(
@@ -1050,6 +1057,9 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { if (screen > 0) decisions.callOrNull("living.close", screen) } }
     }
     val past = link.past
+    // Workshop Radio has her stage, and what was heard of it her list (Workshop.kt); her chat is as it was when it is back.
+    val airs = Workshop.watching && Workshop.now.on && past == null
+    val nowAirs by androidx.compose.runtime.rememberUpdatedState(airs)
     var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     // Anything but the present, with nothing over it: what comes then waits.
     var replaying by remember { mutableStateOf(false) }
@@ -1059,15 +1069,16 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val nowAway by androidx.compose.runtime.rememberUpdatedState(away)
     // One thing at a time goes to the rules, and what they answer is taken up in that order.
     val order = remember { kotlinx.coroutines.sync.Mutex() }
-    val telling = remember(decisions, screen, link) {
+    val telling = remember(decisions, screen, link, airs) {
         lateinit var made: Telling
-        val tell: (String) -> Unit = { what -> scope.launch { order.withLock { decisions.callOrNull("living.act", screen, what, nowAway)?.let {
+        val tell: (String) -> Unit = if (airs) ({ what -> radio(what, made.scene) }) else ({ what -> scope.launch { order.withLock { decisions.callOrNull("living.act", screen, what, nowAway)?.let {
             val was = made.scene?.optBoolean("band") == true
             made.take(if (it == "null") null else JSONObject(it))
             // On past the newest line is live.
             if (what == "after" && was && made.scene?.optBoolean("band") == false) reader.asked = "live"
-        } } } }
-        made = Telling(scope, link.speech, if (moving) 380 else 60, tell) { parts, mouth -> decisions.callOrNull("living.words", screen, parts, mouth)?.let(::JSONObject) }
+        } } } })
+        // The radio does not wait for her to be ready: its words are up as they are heard.
+        made = Telling(scope, if (airs) Workshop.seen else link.speech.teller, if (moving && !airs) 380 else 60, tell) { parts, mouth -> decisions.callOrNull("living.words", screen, parts, mouth)?.let(::JSONObject) }
         made to tell
     }
     val act = telling.second
@@ -1080,7 +1091,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     LaunchedEffect(art, stage) { if (art > 0) stage.chime = avatar.chime() }
     // In sight with a voice, it says its own lines and asks for the news. Closed or swiped away, June goes on without it.
     var seen by remember { mutableStateOf(false) }
-    val can = seen && screen > 0 && link.speech.stages && link.status is LinkStatus.Linked
+    val can = seen && screen > 0 && (airs || link.speech.stages && link.status is LinkStatus.Linked)
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.compose.runtime.DisposableEffect(stage, lifecycle, can, past == null) {
         val watch = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -1093,17 +1104,19 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     }
     androidx.compose.runtime.DisposableEffect(stage) { onDispose { stage.detach() } }
     LaunchedEffect(away, scene?.optInt("waiting")) { if (!away && scene != null && past == null) act("reach") }
-    val auto = link.speech.mode != SpeechMode.Manual && past == null
+    val auto = !airs && link.speech.mode != SpeechMode.Manual && past == null
     // What a whole new view brings, or was there when the scroll came into sight, is no news.
     var looked by remember { mutableStateOf(-1 to -1) }
     val how = JSONObject().put("past", past?.date ?: "").put("today", link.today).put("attached", "").put("dark", palette.neon)
         .put("filter", filter)
+    if (airs) Workshop.now.let { how.put("air", JSONObject().put("line", it.line).put("turn", Workshop.turn).put("stands", it.stands).put("mine", it.mine).put("mute", it.mute).put("reason", it.reason).put("state", it.state)) }
     var sentDays by remember(decisions, screen) { mutableStateOf<Map<String, JSONArray>?>(null) }
     val items = link.shownItems
+    val aired = Workshop.heard
     val state = link.shownState
     val landing = link.landing
     var displayed by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(art, stage, days, items, state, landing, stage.near, auto, scene?.optInt("met"), how.toString()) {
+    LaunchedEffect(art, stage, days, if (airs) aired else items, state, landing, stage.near, auto, scene?.optInt("met"), how.toString()) {
         // What a read hands over it does not hand over again, so one begun is seen through though a newer one waits.
         if (art > 0 && screen > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { order.withLock read@{
             val look = link.resets to stage.arrivals
@@ -1111,7 +1124,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             // A read between clearing and refilling the days would shrink the list to the live tail.
             val snapshot = if (sentDays == days) null else JSONObject(days)
             how.put("now", System.currentTimeMillis()).put("state", state.raw)
-            val text = decisions.callOrNull("living.read", screen, JSONArray(items.map { it.raw }), how, snapshot) ?: return@read
+            val text = decisions.callOrNull("living.read", screen, if (airs) aired else JSONArray(items.map { it.raw }), how, snapshot) ?: return@read
             sentDays = days
             looked = look
             val read = JSONObject(text)
@@ -1141,6 +1154,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     }
     // The page's two resting places, and what a hand on it does (Reader).
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) reader.touch() else if (it is androidx.compose.foundation.interaction.DragInteraction.Stop || it is androidx.compose.foundation.interaction.DragInteraction.Cancel) reader.release() } }
+    // Turned to another programme, she is live there.
+    LaunchedEffect(airs) { if (airs || !reader.atFoot && Workshop.now.on) { whole(); reader.live(); reader.snap(false) } }
     fun live() { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
     // The effect below outlives many replays, and closes the one there is.
     val goLive by androidx.compose.runtime.rememberUpdatedState({ live() })
@@ -1188,7 +1203,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         else list.layoutInfo.visibleItemsInfo.firstOrNull { rows[it.key]?.optBoolean("plays") == true && minOf(it.offset + it.size, foot) - maxOf(it.offset, reader.bar) >= minOf(it.size, foot - reader.bar) / 2 }?.key as? String ?: ids.lastOrNull().orEmpty()
     } }
     /** Replay WHAT over the list, on the sheet. */
-    fun play(what: String) { act(what); reader.begin(); if (!landscape) scope.launch { reader.snap(moving) } }
+    fun play(what: String) { if (airs) return act(what); act(what); reader.begin(); if (!landscape) scope.launch { reader.snap(moving) } }
     fun wind(way: Int) { clicks.play(if (way < 0) "back" else "on"); scope.launch { tape.run(way, scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) } }
     val news = if (waiting > 0) "$waiting new" else "Now"
     // How the exchange that is said stands, by the line that opens it.
@@ -1226,10 +1241,17 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
 
     /** What a key of the deck does, wherever the reader is. */
     fun press(what: String) {
+        if (airs) return when (what) {
+            "list" -> { scope.launch { moments = decisions.callOrNull("living.moments", screen, spot)?.takeIf { it != "null" }?.let(::JSONObject) ?: JSONObject().put("day", "").put("list", JSONArray()) }; Unit }
+            // The last key goes back to where the programme was, and folding her away only leaves the list for her.
+            "now", "fold" -> if (reader.atFoot) { wind(1); Workshop.skip() } else toNow()
+            "press" -> Workshop.press()
+            else -> { wind(if (what == "after") 1 else -1); act(what) }
+        }
         when (what) {
             "now" -> { if (past == null && (!reader.atFoot || waiting > 0)) wind(1); if (reader.atFoot && past == null) act("more") else toNow() }
             "press" -> if (holding) { reader.following = true; act("pause") } else if (reader.atFoot && past == null) act("pause") else play("replay:$spot")
-            "list" -> scope.launch { moments = decisions.callOrNull("living.moments", screen, spot)?.takeIf { it != "null" }?.let(::JSONObject) }
+            "list" -> scope.launch { moments = decisions.callOrNull("living.moments", screen, spot)?.takeIf { it != "null" }?.let(::JSONObject) ?: JSONObject().put("day", "").put("list", JSONArray()) }
             "fold" -> if (reader.raised) reader.raised = false else if (holding) { reader.raised = true; reader.following = true } else play("hold:$spot")
             else -> {
                 val way = if (what == "after") 1 else -1
@@ -1246,7 +1268,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     fun pick(to: JSONObject) {
         moments = null
         val id = to.getString("id")
-        if (!holding) { whole(); goingTo = id }
+        if (airs) act("replay:$id")
+        else if (!holding) { whole(); goingTo = id }
         else if (!to.optBoolean("on")) { reader.following = true; wind(if (ids.indexOf(id) < ids.indexOf(spot)) -1 else 1); act((if (scene?.optString("on") == "paused") "hold:" else "replay:") + id) }
     }
     // A clanker's report opens the task it came from (Jon, 2026-12-28).
@@ -1337,9 +1360,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             Deck(
                 if (reader.atFoot && past == null) "live" else if (tape.way != 0) (if (tape.way < 0) "back" else "on") else if (band && scene?.optString("on") == "playing") "play" else "pause",
                 (if (holding) tape.clock(scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) else null) ?: at?.optString("at").orEmpty().ifEmpty { scene?.optString("time").orEmpty() },
-                before = (if (reader.atFoot) scene != null else if (holding) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
-                waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (holding) stage.share else 0f }, p = palette, modifier = mod,
-                talking = if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, { moments = null }) { m -> pick(m) } } }, act = { press(it) },
+                airs = airs, mine = Workshop.now.mine, again = airs && Workshop.now.again, held = airs && Workshop.now.paused, turns = Workshop.able && past == null,
+                before = (if (airs) Workshop.now.any else if (reader.atFoot) scene != null else if (holding) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
+                waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (holding || airs) stage.share else 0f }, p = palette, modifier = mod,
+                talking = if (airs) (if (Workshop.now.mine) (if (Workshop.now.paused) "paused" else "playing") else "") else if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, if (past == null) channels(context) { moments = null } else emptyList(), { moments = null }) { m -> pick(m) } } }, act = { press(it) },
             )
         }
         val sky = link.state.raw.optJSONObject("sky")
@@ -1389,6 +1413,19 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
+}
+
+/** What the reader or the stage does while Workshop Radio is on it, SCENE being the stage as it is. It goes on by itself: that a line ended is no news to it. */
+private fun radio(what: String, scene: JSONObject?) {
+    val id = what.substringAfter(':')
+    when {
+        what == "pause" -> Workshop.press()
+        what == "skip" -> Workshop.pass()
+        what == "before" -> Workshop.back()
+        what == "after" -> Workshop.skip()
+        what == "day" -> Workshop.first()
+        what.startsWith("replay:") || what.startsWith("hold:") -> if (scene?.optString("line") == id && scene.optString("on") != "done") Workshop.press() else Workshop.replay(id)
+    }
 }
 
 /** What the bars around the living comic know of it, and ask of it (Conversation.kt). */
@@ -1703,14 +1740,15 @@ private fun Key(label: String, strong: Boolean, palette: Style.Palette, modifier
 
 /** The day's messages, over the counter that opens them: DAY names it, LIST holds talk.moments. One pressed is gone to. */
 @Composable
-private fun Moments(moments: JSONObject, palette: Style.Palette, away: () -> Unit, pick: (JSONObject) -> Unit) {
+private fun Moments(moments: JSONObject, palette: Style.Palette, channels: List<Tuned>, away: () -> Unit, pick: (JSONObject) -> Unit) {
     val list = moments.getJSONArray("list")
     val now = (0 until list.length()).firstOrNull { list.getJSONObject(it).optBoolean("on") } ?: 0
     val up = with(LocalDensity.current) { (DeckHeight - 8.dp).roundToPx() }
     val shape = RoundedCornerShape(8.dp)
     androidx.compose.ui.window.Popup(Alignment.BottomStart, IntOffset(0, -up), onDismissRequest = away, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth(0.94f).heightIn(max = 460.dp).background(palette.surface, shape).border(2.dp, palette.line, shape).padding(horizontal = 6.dp, vertical = 6.dp)) {
-            Text(moments.optString("day"), Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.surfaceInk))
+            for (one in channels) ChannelRow(one, palette)
+            if (moments.optString("day").isNotEmpty()) Text(moments.optString("day"), Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.surfaceInk))
             LazyColumn(state = rememberLazyListState(maxOf(0, now - 3))) {
                 items(list.length()) { i ->
                     val m = list.getJSONObject(i)

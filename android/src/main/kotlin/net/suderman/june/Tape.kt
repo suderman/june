@@ -169,6 +169,7 @@ internal fun DrawScope.transport(kind: String, tone: Color) {
     fun bar(x: Float, w: Float) = drawRoundRect(tone, Offset(x, 5f), Size(w, 14f), CornerRadius(0.8f))
     fun arrow(from: Float, to: Float, top: Float = 5f) = drawPath(Path().apply { moveTo(from, top); lineTo(to, 12f); lineTo(from, 24f - top); close() }, tone)
     when (kind) {
+        "stop" -> drawRoundRect(tone, Offset(6f, 6f), Size(12f, 12f), CornerRadius(1.2f))
         "live" -> drawCircle(tone, 6.5f, Offset(12f, 12f))
         "play" -> arrow(7f, 20f, 4.5f)
         "pause" -> { bar(6f, 4f); bar(14f, 4f) }
@@ -189,7 +190,7 @@ internal fun Transport(kind: String, tone: Color, size: Dp, modifier: Modifier =
 
 /** One square key of the deck, raised as a state's key is. One with nothing to do lies flat and dim where it is. */
 @Composable
-private fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, enabled: Boolean = true, tone: Color = p.surfaceInk, count: Int = 0, onClick: () -> Unit) {
+internal fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, enabled: Boolean = true, tone: Color = p.surfaceInk, count: Int = 0, onClick: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val clicks = LocalClicks.current
@@ -213,35 +214,37 @@ private fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, en
  * 2026-12-28). On the left is the tape's counter, a light for live, or the time it stands at, which opens the day's messages to choose another (LIST draws them). It is not drawn as a key. DOING is what the tape does: live, pause, play, back or on. TALKING is "playing" or "paused" while June says something live, which the play key then holds. ACT takes "day", "before", "press", "after", "now", "fold" and "list".
  */
 @Composable
-internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, talking: String = "", list: @Composable () -> Unit = {}, act: (String) -> Unit) {
+internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, talking: String = "", airs: Boolean = false, mine: Boolean = true, again: Boolean = false, held: Boolean = false, turns: Boolean = false, list: @Composable () -> Unit = {}, act: (String) -> Unit) {
     val live = doing == "live"
+    // Live, the counter opens too where there is something else to turn to.
+    val opens = !live || turns
     BoxWithConstraints(modifier.fillMaxWidth().height(DeckHeight)) {
         val tuck = if (folds) 46.dp else 0.dp
         val status = (maxWidth - tuck - 218.dp).coerceIn(34.dp, 98.dp)
         val across = ((maxWidth - status - tuck - 14.dp) / 5).coerceIn(38.dp, 50.dp)
         Row(Modifier.fillMaxSize().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            val glow = if (live && blinks) rememberInfiniteTransition(label = "live").animateFloat(1f, 1f, infiniteRepeatable(keyframes { durationMillis = 1400; 1f at 0; 1f at 700; 0.12f at 820; 0.12f at 1280; 1f at 1400 }, RepeatMode.Restart), label = "light") else null
+            val glow = if (live && blinks && !held) rememberInfiniteTransition(label = "live").animateFloat(1f, 1f, infiniteRepeatable(keyframes { durationMillis = 1400; 1f at 0; 1f at 700; 0.12f at 820; 0.12f at 1280; 1f at 1400 }, RepeatMode.Restart), label = "light") else null
             val shape = RoundedCornerShape(5.dp)
             Box { list(); Row(
                 Modifier.width(status).height(38.dp).clip(shape).background(Color(0xD91B1820))
-                    .clickable(enabled = !live, onClickLabel = "The day's messages", role = if (live) null else Role.Button) { act("list") }
-                    .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> "June, live"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
+                    .clickable(enabled = opens, onClickLabel = if (live) "What else is on" else "The day's messages", role = if (opens) Role.Button else null) { act("list") }
+                    .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> if (airs) "Workshop Radio, on the air" else "June, live"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {
                 val room = status >= 60.dp
                 if (live) Transport("live", Color(0xFFFF2D2D), 18.dp, Modifier.graphicsLayer { alpha = glow?.value ?: 1f })
                 // Where there is little room, the clock without its day.
-                if (room || !live) Text(if (live) "Live" else if (room) time else time.substringAfterLast(' '), Modifier.clearAndSetSemantics { }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (!room) 11.sp else 15.sp, fontFeatureSettings = "tnum", color = Color(0xFFF7F1E3)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
-                if (!live && room) Transport("up", Color(0xFFB9B0C4), 11.dp)
+                if (room || !live) Text(if (live && airs) "On air" else if (live) "Live" else if (room) time else time.substringAfterLast(' '), Modifier.clearAndSetSemantics { }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (!room) 11.sp else 15.sp, fontFeatureSettings = "tnum", color = Color(0xFFF7F1E3)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+                if (opens && room) Transport("up", Color(0xFFB9B0C4), 11.dp)
             } }
             Box(Modifier.weight(1f))
             val playing = doing == "play" || talking == "playing"
-            DeckKey("first", "To the beginning of the day", across, p) { act("day") }
-            DeckKey("back", if (live) "The last exchange" else "The exchange before", across, p, before) { act("before") }
-            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
-            DeckKey("on", "The exchange after", across, p, !live) { act("after") }
-            DeckKey("newest", if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0, count = waiting) { act("now") }
+            DeckKey("first", if (airs) "The first story of the day again" else "To the beginning of the day", across, p, !airs || mine) { act("day") }
+            DeckKey("back", if (airs) "This story again, or the one before" else if (live) "The last exchange" else "The exchange before", across, p, before && (!airs || mine)) { act("before") }
+            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, if (airs) mine else !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
+            DeckKey("on", if (airs) "The next story" else "The exchange after", across, p, if (airs) mine else !live) { act("after") }
+            DeckKey("newest", if (airs) "Back to the programme" else if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0 || again, count = waiting) { act("now") }
             Box(Modifier.weight(1f))
             if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
         }

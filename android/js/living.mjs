@@ -17,6 +17,7 @@ import * as direct from "../../desktop/direct.mjs";
 import * as talk from "../../desktop/stage-talk.mjs";
 import * as show from "../../desktop/slides.mjs";
 import * as sounds from "../../desktop/sounds.mjs";
+import * as rules from "../../desktop/radio.mjs";
 
 const CELS = "daemon:cels/";
 
@@ -52,7 +53,7 @@ export function living(art) {
 	}
 	function filesOf(b, files) {
 		let n = 0;
-		return files.map((f) => ({ name: f.name, size: f.size ?? "", preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
+		return files.map((f) => f.ticket ? { name: f.name, preview: "ticket", path: "", ticket: Object.assign({}, f.ticket, { crew: f.crew ?? null }) } : ({ name: f.name, size: f.size ?? "", preview: f.preview, expired: f.expired === true, path: f.from ? `${f.id}/file/${f.n}` : f.n === undefined ? `${b.id}/${n++}` : `${b.id}/file/${f.n}` }));
 	}
 	function row(b, how, about) {
 		const out = { id: b.id, plays: b.who !== "note", opens: how.opens, missed: how.missed, who: b.who, text: b.artifact ? "" : b.text, date: b.day, time: talk.clock(b.time), at: (b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3) + " ") + talk.clock(b.time), day: how.day ? talk.dayName(how.day, about.today) : "", writing: b.writing === true, failed: b.failed === true };
@@ -73,9 +74,37 @@ export function living(art) {
 		if (p !== null && (!same || over)) my.turn++;
 		my.t = next;
 	}
+	/** What was heard of Workshop Radio, as lines for the stage and the list; she is there before its first story is. */
+	function aired(items, about) {
+		const of = {};
+		for (const item of items) of[item.id] = item.radio;
+		let story = 0;
+		const out = history.beatsOf([{ date: "", items }], about).map((b) => {
+			const radio = of[b.id] ?? null, opens = radio !== null && radio.story !== story;
+			if (radio) story = radio.story;
+			return Object.assign(b, { radio, kind: b.who === "june" ? "assistant" : "worker", still: false }, opens ? { unit: true } : {}, radio && radio.who && b.who === "clanker" ? { name: radio.who } : {});
+		});
+		if (out.length > 0) return out;
+		const d = new Date(about.now);
+		return [{ id: "r0", who: "june", text: "", pose: poseOf({ id: "r0", expression: "curious" }), radio: null, kind: "", day: about.today, time: `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}` }];
+	}
+	/** The programme on screen MY as AIR has it (radio.mjs): { line, turn, stands, mine, mute }. */
+	function tuned(my, beats, air, items) {
+		const s = my.air ? my.t : talk.open(beats, false), on = beats.some((b) => b.id === air.line), anew = !my.air || my.air.turn !== air.turn;
+		my.t = talk.aired(s, beats, on ? air.line : "", air.stands, anew);
+		if (anew || my.air.line !== air.line) {
+			my.turn++;
+			const item = on ? items.find((i) => i.id === air.line) : null, about = item ? item.radio : null;
+			my.cut = item ? rules.cutaway(item, items) : null;
+			my.third = item ? rules.third(item) : null;
+			my.guest = about && about.harness ? { who: "clanker", id: "", text: "", name: about.who ?? "", harness: about.harness, signal: about.state === "ASK" ? "LOOK" : about.state ?? "" } : null;
+			if (my.cut && my.guest) my.cut.file.crew = crew(my.guest, my.about);
+		}
+		my.air = air;
+	}
 	/** Who stands on the stage, what they say, and how it goes by. */
-	function scene({ t, about, most, turn, visit, visits }) {
-		const now = talk.shown(t), b = t.beats[now.at], p = t.play, lead = now.lead >= 0 ? t.beats[now.lead] : null;
+	function scene({ t, about, most, turn, visit, visits, air, guest, cut, third }) {
+		const now = talk.shown(t), b = t.beats[now.at], p = t.play, lead = air ? (b.who === "june" ? guest : null) : now.lead >= 0 ? t.beats[now.lead] : null, over = p === null || p.on === "done";
 		const wants = stage.poseOf(b), pose = poses()[wants] ?? null;
 		const other = b.who === "clanker" ? b : lead !== null && lead.who === "clanker" ? lead : null;
 		const cues = t.play ? talk.subtitles(b.text, null, most) : [];
@@ -97,12 +126,14 @@ export function living(art) {
 			// How it is said: heard or only read, on the stage or in a replay beside the scroll, playing, paused or done; the lines
 			// still to come with it, the line that opens its exchange, and whether no other is before it. `ring` is for the
 			// chime, and more lines are in the scroll once `met` moves.
-			turn, met: t.met, ring: t.ring, aloud: p !== null && p.aloud, band: p !== null && p.where === "band", on: p === null ? "" : p.on, news: p !== null && p.news === true,
+			turn, met: t.met, ring: t.ring, aloud: p !== null && p.aloud && (!air || (air.mine && !air.mute)), band: p !== null && p.where === "band", on: p === null ? "" : p.on, news: p !== null && p.news === true,
 			rest: p === null ? [] : p.list.slice(p.k).map((i) => t.beats[i].id), letters: b.text.length, clock: talk.minutes(b.time), date: b.day,
 			// The pictures her words bring up while she says them (slides.mjs), by their place among the files.
-			slides: p !== null && p.on !== "done" ? show.slidesOf(b, talk.brought(t, now.at)) : [],
+			slides: over ? [] : air ? (cut ? cut.slides : []) : show.slidesOf(b, talk.brought(t, now.at)),
+			// Workshop Radio is on the stage: what this line is about, for the box in its corner.
+			airs: Boolean(air), third: air && !over ? third : null,
 			// What she shows with it, and when she is done with it and idles.
-			files: b.who === "june" ? filesOf(b, talk.brought(t, now.at)) : [], until: talk.until(b), opener: p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, first: talk.after(t, now.at, -1) < 0, day: b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3),
+			files: air ? (cut && !over ? filesOf(b, [cut.file]) : []) : b.who === "june" ? filesOf(b, talk.brought(t, now.at)) : [], until: talk.until(b), opener: !air && p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, first: talk.after(t, now.at, -1) < 0, day: b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3),
 			// One still being written keeps its last piece back until that is whole.
 			cues: (b.writing ? cues.slice(0, -1) : cues).map((c) => ({ words: c.words, at: c.at, until: c.until, murmur: mouths(stage.murmur(c.words)) })),
 		};
@@ -113,6 +144,18 @@ export function living(art) {
 	/** Where she is seen in a shot, with where a reaction goes beside her there. */
 	function framed(shot, drawing, place, width, height, foot, quiet) { const f = direct.frame(shot, drawing, place, width, height, foot, quiet); return Object.assign({}, f, { sign: marks.signPlace(f, width) }); }
 	const mouths = (track) => track.split("").map((_, i) => stage.lips(track, i));
+	/** The lines of screen MY that show, those of them that changed since the last read, and the stage. */
+	function rowsOf(my, how) {
+		const ids = [], rows = {}, had = my.sent;
+		my.sent = {};
+		talk.plan(my.t, { filter: how.filter ?? "" }).forEach((p, i) => {
+			if (!p.show) return;
+			const r = row(my.t.beats[i], p, how), text = JSON.stringify(r);
+			ids.push(r.id); my.sent[r.id] = text;
+			if (had[r.id] !== text) rows[r.id] = r;
+		});
+		return { ids, rows, stage: scene(my) };
+	}
 	/** How a replay is left at line AT: from there on, or held or let go where that line is the one being said. */
 	function replay(t, at) {
 		const p = t.play, band = p !== null && p.where === "band" && p.on !== "done", now = band ? p.list[p.k] : -1;
@@ -146,7 +189,7 @@ export function living(art) {
 		/** June's moving drawings (cels.json), or null without any. */
 		setCels(made) { cels = made ?? {}; castOf = null; return Object.keys(cels).length; },
 		/** A screen of its own, by the number it asks with; it has none of the lines yet. */
-		open() { screens[++opened] = { t: null, day: null, days: {}, sent: {}, about: {}, most: 72, turn: 0, visit: "", visits: 0 }; return opened; },
+		open() { screens[++opened] = { t: null, day: null, days: {}, sent: {}, about: {}, most: 72, turn: 0, visit: "", visits: 0, air: null, guest: null, cut: null, third: null }; return opened; },
 		close(id) { return delete screens[id]; },
 		/**
 		 * For screen ID, the conversation as ITEMS (the live view, or a past day's) have it: every line's id in order, the lines that
@@ -160,6 +203,13 @@ export function living(art) {
 			const days = my.days;
 			my.about = how;
 			const list = [];
+			if (how.air) {
+				const about = { attached: how.attached, today: how.today, now: how.now, pose: poseOf };
+				tuned(my, history.kept(my.air ? my.t.beats : [], aired(items, about)), how.air, items);
+				my.day = null;
+				return Object.assign(rowsOf(my, how), { working: how.air.reason !== "" ? how.air.reason : how.air.state === "wait" ? "getting the next story" : "" });
+			}
+			my.air = null;
 			if (how.past) list.push({ date: how.past, items });
 			else {
 				const seen = {};
@@ -178,15 +228,7 @@ export function living(art) {
 				if (beats.length !== my.t.beats.length || beats.some((b, i) => b !== my.t.beats[i])) take(my, how.voiced ? talk.follow(my.t, beats, how.away === true, how.fresh !== false) : talk.reread(my.t, beats), talk.moved(my.t, beats));
 				else if (my.t.ring) take(my, Object.assign({}, my.t, { ring: false }));
 			}
-			const ids = [], rows = {}, had = my.sent;
-			my.sent = {};
-			talk.plan(my.t, { filter: how.filter ?? "" }).forEach((p, i) => {
-				if (!p.show) return;
-				const r = row(my.t.beats[i], p, how), text = JSON.stringify(r);
-				ids.push(r.id); my.sent[r.id] = text;
-				if (had[r.id] !== text) rows[r.id] = r;
-			});
-			return { ids, rows, stage: scene(my), working: how.past ? "" : history.atWork(how.state, items, auto) };
+			return Object.assign(rowsOf(my, how), { working: how.past ? "" : history.atWork(how.state, items, auto) });
 		},
 		/**
 		 * What the reader or the voice did, and what the stage shows of it: "ended" (the line has gone by), "skip" (on past it, still held if it was), "now", "reach", "pause",
@@ -215,8 +257,8 @@ export function living(art) {
 		},
 		/** The messages of the day line FROM was said on, each by the line it opens on, and that day's name. */
 		moments(id, from) {
-			const { t, about } = screens[id], i = t === null ? -1 : t.beats.findIndex((b) => b.id === from);
-			return i < 0 ? null : { day: talk.dayName(t.beats[i].day, about.today), list: talk.moments(t, i).map((m) => Object.assign(m, { id: t.beats[m.at].id })) };
+			const { t, about, air } = screens[id], i = t === null ? -1 : t.beats.findIndex((b) => b.id === from);
+			return i < 0 ? null : { day: talk.dayName(t.beats[i].day, about.today), list: talk.moments(t, i).filter((m) => !air || (t.beats[m.at].radio && t.beats[m.at].unit)).map((m) => Object.assign(m, { id: t.beats[m.at].id }, air ? { who: "", text: rules.titleOf(t.beats[m.at].radio) } : {})) };
 		},
 		/** Where everything stands on a WIDTH by HEIGHT stage whose lowest FOOT the media keys stand on, and the room behind her at MOMENT, for the strip's own SceneView. The weather is NOW's, so a moment hours from it has a clear sky. WHERE names another room than her study. */
 		stand(id, width, height, moment, sky, dark, foot = 0, now = moment, where = direct.DESK) {
