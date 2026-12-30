@@ -4,8 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.TreeMap
 
-/** The short sounds of a hands-free exchange. What precedes June's own words is another (Attention in Speech.kt). */
-internal enum class Tone { Listening, Sent, Closed }
+/** The short sounds of a hands-free exchange. Finished answers his swipe, long before the rest is known. What precedes June's own words is another (Attention in Speech.kt). */
+internal enum class Tone { Listening, Finished, Sent, Closed }
 
 /** The phone, to an exchange. */
 internal interface Phone {
@@ -105,8 +105,8 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         const val LONG = 10 * 60_000L
     }
 
-    /** In the outbox once OUT, June has it once TAKEN, and he knows once TOLD. */
-    private class Message(val id: String, val text: Dictating, val round: Int) { var out = false; var taken = false; var told = false }
+    /** Heard by FROM. In the outbox once OUT, June has it once TAKEN, and he knows once TOLD. */
+    private class Message(val id: String, val text: Dictating, val round: Int, val from: Ear) { var out = false; var taken = false; var told = false }
 
     /** The microphone, from when it is asked for until everything it heard is dealt with, whatever the exchange does meanwhile. */
     private inner class Ear(private val wait: Long) : Told {
@@ -118,10 +118,12 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         var dropped = false
         /** He ended it with a hold or swipe. */
         var ended = false
+        /** With a swipe. */
+        var swiped = false
         /** June closed it. What he says while it closes is cut off. */
         var shut = false
         private val turn = open(wait, this)
-        private val first = message(turn.first)
+        private val first = message(turn.first, this)
         init { message = first }
 
         fun close() = turn.close()
@@ -137,7 +139,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
 
         override fun paused(next: Recording) {
             val done = message
-            message = message(next)
+            message = message(next, this)
             when {
                 ear !== this -> settle(done)
                 goes(done) -> send(done)
@@ -211,8 +213,10 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     private var stale: (() -> Unit)? = null
     /** How often the microphone opened by itself since he last held an earbud. */
     private var often = 0
-    /** A swipe, a tap or the time limit rules out another automatic opening. */
+    /** The time limit rules out another automatic opening. */
     private var lastTurn = false
+    /** So does a swipe with nothing to send: he is done. */
+    private var done = false
     private var limit: (() -> Unit)? = null
     /** Which exchange this is, so that nothing late from one reaches the next. */
     private var round = 0
@@ -230,6 +234,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
     fun held() {
         often = 0
         lastTurn = false
+        done = false
         limit?.invoke()
         limit = later.after(LONG) { lastTurn = true }
         when {
@@ -250,15 +255,23 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         }
     }
 
-    /** His sign on the buds that he is finished, which can send: a swipe while the microphone is open (Quieter in Turn.kt), and else a tap. An Android media controller can only stop us. */
+    /**
+     * His sign on the buds that he has finished speaking, whoever else goes on: a swipe while the microphone is open
+     * (Quieter in Turn.kt), and else a tap. It closes the microphone and sends at once. June listens again after her
+     * answer, unless there was nothing to send. An Android media controller can only stop us.
+     */
     fun earbudTap() {
         val current = ear
         if (current == null) {
             if (stage == Stage.Listening || stage == Stage.Speaking) end(null)
             return
         }
-        lastTurn = true
+        if (current.swiped) return
+        current.swiped = true
         current.ended = true
+        done = mine.none { it.from === current && it.out }
+        // It takes a while to turn into words. With nothing to send, the closing tone comes at once.
+        if (current.message.holds) phone.play(Tone.Finished) {}
         current.close()
     }
 
@@ -290,9 +303,9 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         end(tone)
     }
 
-    private fun message(sound: Recording): Message {
+    private fun message(sound: Recording, from: Ear): Message {
         val id = SendQueue.newId()
-        val made = Message(id, make(id), round)
+        val made = Message(id, make(id), round, from)
         var was = Dictating.Stage.Idle
         made.text.changed = { next -> val before = was; was = next; moved(made, before, next) }
         made.text.start(sound)
@@ -426,6 +439,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
         }
         if (next == Dictating.Stage.Idle && was == Dictating.Stage.Sending) {
             message.out = true
+            if (message.from.swiped) done = false
             answered = false
             her = Her.Working
             // Asked for before the network is, so an answer cannot come first.
@@ -508,7 +522,7 @@ internal class Talking(private val phone: Phone, private val replies: Replies, p
             }
             her == Her.Elsewhere -> end(Tone.Closed)
             her == Her.Done && answered -> {
-                if (lastTurn || often++ >= OFTEN) return end(Tone.Closed)
+                if (lastTurn || done || often++ >= OFTEN) return end(Tone.Closed)
                 mine.clear()
                 listen(AGAIN)
             }

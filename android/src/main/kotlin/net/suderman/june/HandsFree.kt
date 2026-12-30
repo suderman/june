@@ -266,6 +266,18 @@ private class Pocketed(private val context: Context, private val headset: Headse
 
     private fun sound(gain: Int) = AudioFocusRequest.Builder(gain).setAudioAttributes(Route.SOUND).setOnAudioFocusChangeListener(taken, main).build()
 
+    /**
+     * Plays for as long as the headphones carry a call for her. Once nothing of June's sounds or records, Android drops
+     * their link, and the tone that follows a closed microphone is over before it is back (gem, 2026-12-29).
+     */
+    private var silence: AudioTrack? = null
+
+    private fun silent() = runCatching {
+        AudioTrack.Builder().setAudioAttributes(CALL).setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(4 * LEAD)
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).build()
+            .apply { write(ByteArray(4 * LEAD), 0, 4 * LEAD); setLoopPoints(0, 2 * LEAD, -1); play() }
+    }.onFailure { Log.w(TAG, "hands-free: no silence: ${it.javaClass.name}") }.getOrNull()
+
     private val borrowed = Borrowed(object : Lender {
         override fun awake(on: Boolean) { up = on; if (on) awake.acquire(LONGEST) else sleep() }
         override fun calls(on: Boolean) = if (on) manager.addOnModeChangedListener(context.mainExecutor, calls) else manager.removeOnModeChangedListener(calls)
@@ -275,8 +287,8 @@ private class Pocketed(private val context: Context, private val headset: Headse
         override fun focus(alone: Boolean) = (manager.requestAudioFocus(sound(if (alone) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
             .also { if (!it) Log.i(TAG, "hands-free: another app keeps the sound") }
         override fun unfocus() { manager.abandonAudioFocusRequest(sound(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)) }
-        override fun take() = headset.take().also { if (!it) Log.i(TAG, "hands-free: the headphones keep their microphone") }
-        override fun give() = headset.give()
+        override fun take() = headset.take().also { if (it) silence = silent() else Log.i(TAG, "hands-free: the headphones keep their microphone") }
+        override fun give() { silence?.release(); silence = null; headset.give() }
     })
 
     override fun refuses(): String? = when {
@@ -371,9 +383,9 @@ private class Pocketed(private val context: Context, private val headset: Headse
             main.postDelayed({ play(tone, asked, done) }, 100)
             return
         }
-        val pcm = context.resources.openRawResource(when (tone) { Tone.Listening -> R.raw.listening; Tone.Sent -> R.raw.sent; Tone.Closed -> R.raw.closed }).use { it.readBytes() }.let { it.copyOfRange(44, it.size) }
+        val pcm = context.resources.openRawResource(when (tone) { Tone.Listening -> R.raw.listening; Tone.Finished -> R.raw.finished; Tone.Sent -> R.raw.sent; Tone.Closed -> R.raw.closed }).use { it.readBytes() }.let { it.copyOfRange(44, it.size) }
         val lead = ByteArray(if (calling) LEAD else 4 * LEAD)
-        val sound = if (calling) AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build() else Route.SOUND
+        val sound = if (calling) CALL else Route.SOUND
         val track = runCatching { track(sound, device, lead, pcm.size) }.getOrNull() ?: return done()
         // Silence first, in which Android decides where it goes, and may take a moment to say so.
         fun follow(looks: Int) {
@@ -390,6 +402,7 @@ private class Pocketed(private val context: Context, private val headset: Headse
         /** A recording may take five minutes, and an answer three. */
         const val LONGEST = 10 * 60_000L
         const val PATIENCE = 3_000L
+        val CALL: AudioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         /** 80 ms of 24 kHz s16. */
         const val LEAD = 3840
         /** Looks for where a tone goes, 20 ms apart. */

@@ -1094,44 +1094,100 @@ class TalkingTest {
         talking.stop(); over()
     }
 
-    @Test fun aSingleEarbudTapSendsEvenAShortFirstWordAndEndsAfterTheAnswer() {
-        talking.held(); opens()
-        talking.earbudTap()
-        assertFalse(ear.open)
-        words("Yes.")
-        assertEquals(listOf("Yes."), outbox)
-        talking.taken(ids.single()); time.pass(400)
-        assertEquals(Tone.Sent, tones.last())
-        answer("7"); talking.she(Her.Done); june.said()
+    /** She listens again, and closes when he says nothing. */
+    private fun again(turns: Int) {
+        assertEquals("she listens again", turns, this.turns.size)
+        assertEquals(Stage.Listening, talking.stage)
+        assertTrue(ear.open)
+        opens(loud = 20); ear.told.silent()
         over()
     }
 
-    @Test fun anEarbudTapFinishesTheFollowUpOnceEvenIfAPauseArrivesWhileDraining() {
+    @Test fun aSwipeSendsEvenAShortFirstWordAndSheListensAgainAfterTheAnswer() {
+        talking.held(); opens()
+        talking.earbudTap()
+        assertFalse(ear.open)
+        assertEquals("he hears that at once", listOf(Tone.Listening, Tone.Finished), tones)
+        words("Yes.")
+        assertEquals(listOf("Yes."), outbox)
+        talking.taken(ids.single()); time.pass(400)
+        assertEquals(listOf(Tone.Listening, Tone.Finished, Tone.Sent), tones)
+        answer("7"); talking.she(Her.Done); june.said()
+        again(2)
+    }
+
+    @Test fun aSwipeFinishesTheFollowUpOnceEvenIfAPauseArrivesWhileDraining() {
         asks(); answer("7"); talking.she(Her.Done); june.said()
         opens(); speaks()
         ear.slow = true
         talking.earbudTap()
         assertFalse(ear.open)
         talking.earbudTap()
+        assertEquals("one note for two swipes", 1, tones.count { it == Tone.Finished })
         val n = pauses()
         ear.drained()
         words("Next.", n)
         assertEquals(listOf("What is next?", "Next."), outbox)
         talking.taken(ids[n]); time.pass(400)
         answer("8"); talking.she(Her.Done); june.said()
+        again(3)
+    }
+
+    @Test fun aSwipeWithNothingSaidEndsIt() {
+        talking.held(); opens(0); talking.earbudTap()
+        assertEquals("the closing tone, and no other", listOf(Tone.Listening, Tone.Closed), tones)
+        over()
+        assertTrue(outbox.isEmpty())
+        // In the follow-up too.
+        asks(); answer("7"); talking.she(Her.Done); june.said()
+        opens(0); talking.earbudTap()
+        over()
+        assertEquals(1, outbox.size)
+    }
+
+    @Test fun aSwipeOverNoiseWithoutWordsEndsIt() {
+        talking.held(); opens(); talking.earbudTap(); words("")
+        time.pass(400)
+        assertTrue(outbox.isEmpty())
+        assertEquals(Tone.Closed, tones.last())
         over()
     }
 
-    @Test fun anEarbudTapClosesSilenceAndDoesNotDuplicateAMessageAlreadySending() {
-        talking.held(); opens(0); talking.earbudTap()
+    @Test fun aSwipeWithNothingAddedLetsHerAnswerWhatWasSentAndEndsIt() {
+        asks()
+        talking.held(); opens(0); talking.earbudTap(); time.pass(400)
+        answer("7"); talking.she(Her.Done)
+        assertEquals(listOf("7"), asked)
+        june.said()
+        assertEquals("he was done", 2, turns.size)
         over()
-        assertTrue(outbox.isEmpty())
+        // A hold begins afresh.
+        asks(); answer("8"); talking.she(Her.Done); june.said()
+        again(4)
+    }
+
+    @Test fun aSwipeJustAfterThePauseThatSentItSendsNothingTwice() {
         talking.held(); opens(); val n = says("Only once.")
         talking.earbudTap()
         assertFalse(ear.open)
         talking.taken(ids[n]); time.pass(400)
         answer("7"); talking.she(Her.Done); june.said()
         assertEquals(listOf("Only once."), outbox)
+        again(2)
+        // Nor when the words are found only after the swipe.
+        talking.held(); opens(); speaks(); val late = pauses()
+        talking.earbudTap()
+        words("Later.", late)
+        talking.taken(ids[late]); time.pass(400)
+        answer("9"); talking.she(Her.Done); june.said()
+        assertEquals(listOf("Only once.", "Later."), outbox)
+        again(4)
+    }
+
+    @Test fun swipesDoNotKeepItGoingForEver() {
+        talking.held()
+        repeat(Talking.OFTEN + 1) { opens(); talking.earbudTap(); words("More."); talking.taken(ids.last()); time.pass(400); answer("$it"); talking.she(Her.Done); june.said(); talking.she(Her.Working) }
+        assertEquals(Talking.OFTEN + 1, outbox.size)
         over()
     }
 
