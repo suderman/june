@@ -68,8 +68,9 @@ It builds a Python with numpy, scipy, Pillow and OpenCV, adds ImageMagick, ffmpe
 1. **List them** as JSON rows. `[from, to, seed]` takes its words from `directions.py`, where every pose has one sentence for getting into it. `[from, to, seed, "She ..."]` brings its own. The same pose twice is an act: say one small action that ends where it began. `list-acts.py` writes the 86 made on the first day, as examples.
 2. **Draw**: `bash $S/draw-lists.sh moves acts` in the background. One line per drawing in `moves.log`.
 3. **Make sheets**: `bash $S/pack-all.sh`. It takes the model's frames only for where things are, bends the finished stills to fit, and picks 10 (or 16) drawings by how much changes. `out/` holds movements, `acts/` acts.
-4. **Look at every one**: `python3 $S/sheet-moves.py look.jpg LABEL...` (ten or so to a picture), `sheet-acts.py`, and `zoom-act.py OUT LABEL 3 7` for a doubtful one. Write good labels in `ok.txt` and bad ones in `drop.txt`.
-5. **Put them in**: `python3 $S/promote.py` says what it would do, `promote.py go` does it. Files first, named by content; the index last, whole, with the one before kept in `index/`. Files it replaces move to `orphans/`.
+4. **Find cut arms**: `python3 $S/cut.py` lists drawings where she runs off the side. The frame is sized to the stills, so arms that lift or spread on the way leave it. Draw those again with `REACH=2.8` set, in a fresh work folder, with the same seeds: `promote.py` then replaces the old ones. `cut.py live` checks the whole library.
+5. **Look at every one**: `python3 $S/sheet-moves.py look.jpg LABEL...` (ten or so to a picture), `sheet-acts.py`, and `zoom-act.py OUT LABEL 3 7` for a doubtful one. Write good labels in `ok.txt` and bad ones in `drop.txt`.
+6. **Put them in**: `python3 $S/promote.py` says what it would do, `promote.py go` does it. Files first, named by content; the index last, whole, with the one before kept in `index/`. Files it replaces move to `orphans/`.
 
 Refuse a drawing for: smeared or doubled eyes, a third hand or a cut one, a hand that comes back detached, a prop that changes shape, blotches on skin or blouse, smoke or steam the model invented, another woman's face, legs that do not belong. One bad drawing in ten spoils it. Of the first 115 movements six needed a second seed.
 
@@ -83,6 +84,10 @@ Both come from a close-up of her face, 768 px square, drawn from the still back 
 2. **Cut**: `python3 $S/lips.py POSE[:SEED]...` and `python3 $S/lids.py POSE...` (six at a time with `xargs -P6` and `OMP_NUM_THREADS=1`).
 3. **Look**: `python3 $S/sheet-faces.py lips look.jpg POSE...`, and `lids`.
 4. **Put in**: `python3 $S/faces-live.py mouth POSE...`, and `eyes`. What was there goes to `orphans/`, the index before to `index/`.
+
+`python3 $S/mouths.py look.png` lays all the mouths in the library on their stills, and `mouths.py look.png near POSE...` enlarges them. Compare each opening with the still's own mouth in the first picture: the same height on her face, the same width, and nothing of the still's lips left showing. Run it after putting any in.
+
+The four drawings `lips.py` picks can include one with a speck or stray corners. Look through `run2/talk-POSE-SEED/`, then give the four numbers yourself: `one(POSE, SEED, [small, teeth, mid, wide])` in `lips.py`.
 
 Refuse a mouth with a grey patch or a warped jaw, one whose four openings look alike, and a blink that never closes, breaks a brow or leaves a stray mark. Without a mouth she takes up another pose of the same feeling to speak in, so none is better than a bad one. If the index has her mouth in the wrong place, put the right spot in `MOUTH` in `talk.py`.
 

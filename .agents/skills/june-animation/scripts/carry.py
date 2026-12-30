@@ -17,7 +17,9 @@ def carried(frames,own,ends,z,wall):
             W=bend(e,flow(f,keys[k]),z); d=np.abs(cv2.GaussianBlur(cv2.resize(on(W),(sw,sh),interpolation=cv2.INTER_AREA),(0,0),1.2)-cv2.GaussianBlur(f,(0,0),1.2)).max(-1); d=cv2.GaussianBlur(ndimage.maximum_filter(d,5),(0,0),2.5)
             # Along her outline the still's own clean edge is the better one unless something else is plainly there.
             wa=cv2.resize(W[...,3],(sw,sh),interpolation=cv2.INTER_AREA); oa=cv2.resize(o[...,3],(sw,sh),interpolation=cv2.INTER_AREA); near=lambda x: ndimage.maximum_filter(x,9)-ndimage.minimum_filter(x,9)>90
-            lim=34+46*cv2.GaussianBlur((near(wa)&(ndimage.maximum_filter(np.minimum(wa,oa),9)>120)).astype(np.float32),(0,0),1.5)
-            m=np.clip((lim-d)/16,0,1).astype(np.float32); m=cv2.resize(m,(w,h),interpolation=cv2.INTER_LINEAR)[...,None]; best=best*(1-m)+W*m; used=np.maximum(used,m)
+            lim=34+46*cv2.GaussianBlur((near(wa)&near(oa)&(ndimage.maximum_filter(np.minimum(wa,oa),9)>120)).astype(np.float32),(0,0),1.5)
+            m=np.clip((lim-d)/16,0,1).astype(np.float32); m=cv2.resize(m,(w,h),interpolation=cv2.INTER_LINEAR)
+            # A still bent over on itself has gaps; where the model has her solid, none of them may show.
+            gap=(W[...,3]<235)&(ndimage.minimum_filter(o[...,3],9)>250); m=(m*(1-cv2.GaussianBlur(ndimage.maximum_filter(gap,9).astype(np.float32),(0,0),1.5)))[...,None]; best=best*(1-m)+W*m; used=np.maximum(used,m)
         out.append((np.clip(best,0,255),float(used.mean())))
     return out

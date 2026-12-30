@@ -52,3 +52,12 @@ A movement plays backward for the way home, so a drawing that only works forward
 
 ** Things in her hands
 On 2026-12-29 most rejected movements were ones where something she holds has to go away. Yarn, folders and a plant left their colour on her blouse, a sheet of paper lifted past her face turned the colour of what was behind it, and a bubble split in two. What worked: a second seed; asking for the thing to come from outside the picture (paper that drops on her head from above, a duck thrown up out of it) instead of being carried across her; and =omit.json= for the few drawings where it is half gone, so that it is there in one drawing and not in the next, which reads as quick. After two bad seeds, leave the pair out: she then changes pose the ordinary way.
+
+** Leave room for arms that lift
+The frame is sized to the two stills, and in both her arms are mostly down. On 2026-12-29 three acts and 42 of 238 movements had a forearm cut straight off at the side, which nobody saw until she stood further back. =REACH=2.8= widens the frame to 2.8 face heights on each side. Her face is then about 146 px high instead of 176, which does not show, because the detail comes from the stills. Run =cut.py= before anything goes in.
+
+** Holes and glow come from different places
+Small grey tears in a sleeve were the packer's: a still bent over on itself has gaps, and they showed where the model had her solid. The packer now keeps the model's picture there. A pale line around a moving hand is the model's own, and =peel= in =act.py= trims it. Going pixel by pixel left lumps; judging how pale each stretch of edge is and trimming it evenly did not. Compare a frame in =run2/= with the packed drawing before deciding which of the two is to blame.
+
+** A mouth drawn by code hangs too high on an open one
+On 2026-12-29 Jon saw her speaking mouth sit too high in =warm-standing-small-wave-front=. The older mouths, drawn by code, were hung from the top of the still's own mouth. Where the still's mouth is open, they covered its upper half and left her real lower lip on her chin. Sixteen poses with open or tilted mouths, then six with small ones, were painted again with =talk.py=. A closed mouth hides the fault, so a pose is only right once every opening has been laid on the still and looked at, enlarged for small mouths.
