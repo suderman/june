@@ -46,6 +46,7 @@ export function testConfig(dir: string, extra: Partial<Config> = {}): Config {
 		memoryFile: undefined,
 		journalFile: undefined,
 		heartbeatFile: undefined,
+		radioFile: undefined,
 		moodFile: undefined,
 		selfFile: undefined,
 		openFile: undefined,

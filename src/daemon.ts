@@ -44,6 +44,7 @@ import { type Immich, immichFrom, imageSources, type ImmichWatch, scan, seenNote
 import { Hidden, KINDS, snippet, terms, Timeline } from "./timeline.ts";
 import { createPatter, type PatterTiming } from "./patter.ts";
 import { createRadio, type Radio } from "./radio.ts";
+import { rulesFrom } from "./radio-rules.ts";
 import { askModels } from "./radio-script.ts";
 import { claudeCode, createSuggest, suggestionOutcome } from "./suggest.ts";
 import { aloud, glossaryFile, meant } from "./glossary.ts";
@@ -262,6 +263,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			file: `${paths.state}/radio.json`,
 			log,
 			ask: askModels(options.models, radioModels),
+			rules: rulesFrom(() => config.radioFile),
 			sources: {
 				agenda: async () => (await boards!.agenda()).value,
 				agents: async () => (await boards!.agents()).value,

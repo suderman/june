@@ -39,6 +39,8 @@ export type Config = {
 	readonly journalFile: string | undefined;
 	/** HEARTBEAT.org beside SOUL.org: what June watches for between conversations, in the user's words. */
 	readonly heartbeatFile: string | undefined;
+	/** RADIO.org beside SOUL.org: how the user wants Workshop Radio, and what stays off it (radio-rules.ts). */
+	readonly radioFile: string | undefined;
 	/** MOOD.org beside SOUL.org: how June woke up feeling, replaced whole by the nightly reflection. */
 	readonly moodFile: string | undefined;
 	/** SELF.org beside SOUL.org: June's own account of who she has become, revised by the month's reflection. */
@@ -486,7 +488,7 @@ function patterTiming(given: Config["patter"]): Config["patter"] {
 	return given;
 }
 
-export type PromptFiles = Pick<Config, "soulFile" | "memoryFile" | "journalFile" | "heartbeatFile" | "moodFile" | "selfFile" | "openFile" | "instructionsFile">;
+export type PromptFiles = Pick<Config, "soulFile" | "memoryFile" | "journalFile" | "heartbeatFile" | "radioFile" | "moodFile" | "selfFile" | "openFile" | "instructionsFile">;
 
 /** The prompt files as they are now; /reload calls this again so files made since startup are found. */
 export function promptFiles(p: Pick<Paths, "config" | "data">): PromptFiles {
@@ -498,6 +500,7 @@ export function promptFiles(p: Pick<Paths, "config" | "data">): PromptFiles {
 		memoryFile: soul ? join(p.data, "MEMORY.org") : undefined,
 		journalFile: soul ? join(p.data, "JOURNAL.org") : undefined,
 		heartbeatFile: soul ? join(p.data, "HEARTBEAT.org") : undefined,
+		radioFile: soul ? join(p.data, "RADIO.org") : undefined,
 		moodFile: soul ? join(p.data, "MOOD.org") : undefined,
 		selfFile: soul ? join(p.data, "SELF.org") : undefined,
 		openFile: soul ? join(p.data, "OPEN.org") : undefined,

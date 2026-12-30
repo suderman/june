@@ -162,7 +162,8 @@ test("the templates load: the example config is valid, and the identity files ar
 	assert.deepEqual(config.looseEnds, { enabled: true, at: "20:30" });
 	assert.equal(config.soulFile, join(templates, "SOUL.org"));
 	assert.equal(config.heartbeatFile, join(templates, "HEARTBEAT.org"));
-	for (const file of ["SOUL.org", "MEMORY.org", "HEARTBEAT.org"]) assert.match(readFileSync(join(templates, file), "utf8"), /^#\+TITLE: /);
+	assert.equal(config.radioFile, join(templates, "RADIO.org"));
+	for (const file of ["SOUL.org", "MEMORY.org", "HEARTBEAT.org", "RADIO.org"]) assert.match(readFileSync(join(templates, file), "utf8"), /^#\+TITLE: /);
 });
 
 test("June's prompts and tools name the configured user, and the code names nobody", async (t) => {
@@ -187,7 +188,7 @@ test("June's prompts and tools name the configured user, and the code names nobo
 	assert.match(request, /Robin's/, "the name reaches her prompt");
 	assert.doesNotMatch(request, /\$\{\s*[uU]ser\(\)\s*\}/, "no placeholder left uninterpolated");
 	assert.doesNotMatch(request, /\bJon\b/, "nobody's real name in the code's own text");
-	for (const file of ["SOUL.org", "MEMORY.org", "HEARTBEAT.org", "config.json", "AGENTS.md"])
+	for (const file of ["SOUL.org", "MEMORY.org", "HEARTBEAT.org", "RADIO.org", "config.json", "AGENTS.md"])
 		assert.doesNotMatch(readFileSync(join(import.meta.dirname, "..", "templates", file), "utf8"), /\bJon\b/, `templates/${file} names nobody`);
 });
 
@@ -200,7 +201,7 @@ test("june init creates missing personal files from the templates with the name 
 	const results = init(dirs, "Robin");
 	assert.deepEqual(
 		results.map((r) => [r.path.slice(tmp.dir.length + 1), r.created]),
-		[["data/SOUL.org", true], ["data/MEMORY.org", false], ["data/HEARTBEAT.org", true], ["config/config.json", true], ["config/AGENTS.md", true]],
+		[["data/SOUL.org", true], ["data/MEMORY.org", false], ["data/HEARTBEAT.org", true], ["data/RADIO.org", true], ["config/config.json", true], ["config/AGENTS.md", true]],
 	);
 	const agents = readFileSync(join(dirs.config, "AGENTS.md"), "utf8");
 	assert.match(agents, /Ask Robin before destructive/);

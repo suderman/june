@@ -8,8 +8,9 @@ import { dirname } from "node:path";
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Reply, Request } from "./protocol.ts";
-import { boxesOf, type Card, type CardKind, cap, deeper, Desk, doing, further, type Job, jobOf, onAir, urgency } from "./radio-desk.ts";
-import { type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
+import { boxesOf, type Card, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, urgency } from "./radio-desk.ts";
+import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
+import type { Rules } from "./radio-rules.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
 import type { Waiting } from "./recall.ts";
 import type { Logger } from "./runtime.ts";
@@ -35,6 +36,8 @@ export type RadioAbout = {
 	cut?: true;
 	/** The look around it is, by its key. */
 	look?: string;
+	/** What there is to draw for it. */
+	show?: Show;
 	/** The story this tells more of, for a listener who asked; ACK is June's word that she will. */
 	of?: number;
 	ack?: true;
@@ -90,7 +93,7 @@ type RadioReply = Extract<Reply, { type: "radio" }>;
 type Listener = { send(reply: Reply): void; device: string };
 
 /** Everything one station needs: FILE keeps its history and what was told. */
-export function createRadio({ sources, ask, file, log, now = Date.now, random = Math.random, everyMs = 20_000 }: { sources: RadioSources; ask?: Ask; file: string; log: Pick<Logger, "info" | "warn">; now?: () => number; random?: () => number; everyMs?: number }) {
+export function createRadio({ sources, ask, file, log, now = Date.now, random = Math.random, everyMs = 20_000, rules }: { /** What RADIO.org says, as it stands. */ rules?: () => Rules; sources: RadioSources; ask?: Ask; file: string; log: Pick<Logger, "info" | "warn">; now?: () => number; random?: () => number; everyMs?: number }) {
 	let last = 0, story = 0;
 	let history: RadioItem[] = [];
 	let queue: RadioItem[] = [];
@@ -103,7 +106,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		if (Number.isSafeInteger(kept.last) && Number.isSafeInteger(kept.story) && Array.isArray(kept.history) && Array.isArray(kept.told)) ({ last, story, history } = kept), (desk = new Desk(kept.told));
 	} catch {}
 	const names = () => [...sources.names().values()];
-	const writer = new Writer({ ...(ask ? { ask } : {}), names, log });
+	const writer = new Writer({ ...(ask ? { ask } : {}), names, log, ...(rules ? { rules } : {}) });
 	let on = false, paused = false, at: string | undefined, device: string | undefined;
 	let listener: Listener | undefined;
 	const watching = new Set<Listener>();
@@ -123,6 +126,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	let owed: { story: number; key: string; told: Set<string> } | undefined;
 	/** Since when nothing of it is heard. */
 	let still: number | undefined;
+	/** What runs along the top of the picture. */
+	let headlines: Omit<Headline, "own">[] = [];
 	const boxes = new Map<string, { revision?: string; boxes: Job["boxes"] }>();
 
 	function save(had?: typeof before) {
@@ -132,7 +137,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 			renameSync(`${file}.new`, file);
 		} catch (error) { log.warn("radio_not_kept", { error: (error as Error).message }); }
 	}
-	const state = (to: Listener): Omit<RadioReply, "items"> => ({ type: "radio" as const, on, mine: to === listener, paused, ...(on && device !== undefined ? { device } : {}), ...(on && at !== undefined ? { at } : {}), ...(to === listener ? { next: ready(), ...(wanted !== undefined ? { more: wanted } : {}) } : {}) });
+	const state = (to: Listener): Omit<RadioReply, "items"> => ({ type: "radio" as const, on, mine: to === listener, paused, ...(on && device !== undefined ? { device } : {}), ...(on && at !== undefined ? { at } : {}), ...(on ? { headlines } : {}), ...(to === listener ? { next: ready(), ...(wanted !== undefined ? { more: wanted } : {}) } : {}) });
 	const tell = (items: RadioItem[] = [], gone: string[] = []) => { for (const to of watching) to.send({ ...state(to), items, ...(gone.length > 0 ? { gone } : {}) }); };
 
 	const item = (said: Said, about: RadioAbout): RadioItem => {
@@ -143,7 +148,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	};
 	function storyOf(card: Card, lines: Said[]): RadioItem[] {
 		const n = ++story, { title, facts, who, clanker, harness, task, state: is, done, steps } = card;
-		const about: RadioAbout = { story: n, kind: card.kind, title, facts: facts.slice(0, 3), ...(who ? { who } : {}), ...(clanker ? { clanker } : {}), ...(harness ? { harness } : {}), ...(task ? { task } : {}), ...(is ? { state: is } : {}), ...(steps ? { done: done ?? 0, steps } : {}), ...(card.kind === "aside" ? { look: card.key } : {}) };
+		const about: RadioAbout = { story: n, kind: card.kind, title, facts: facts.slice(0, 3), ...(who ? { who } : {}), ...(clanker ? { clanker } : {}), ...(harness ? { harness } : {}), ...(task ? { task } : {}), ...(is ? { state: is } : {}), ...(steps ? { done: done ?? 0, steps } : {}), ...(card.kind === "aside" ? { look: card.key } : {}), ...(card.show ? { show: card.show } : {}) };
 		cards.set(n, card);
 		desk.tell(card, now());
 		// A look around has new figures each time, and so more to tell.
@@ -178,17 +183,19 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	}
 	type Around = { agenda: Agenda; agents: Agents; jobs: Job[] };
 	const lives = (around: Around): Lives => ({ ...around, // By then they may have had their answer.
-		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now() });
+		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), ...(rules ? { rules: rules() } : {}) });
 	let scans: Promise<unknown> = Promise.resolve();
 	/** One at a time, or an older look could undo a newer. */
 	const scan = () => (scans = scans.then(look, look)) as Promise<Around>;
 	async function look(): Promise<Around> {
 		const agenda = await sources.agenda(), seen = await jobs(agenda);
 		const around = { agenda, agents: await sources.agents(), jobs: seen }, life = lives(around);
-		let own: Card[] = [], next: string | undefined;
+		let own: Card[] = [], next: string | undefined, soon: Headline[] = [];
 		// The work goes on without them.
-		try { own = lifeOf(life); next = nextUp(life); } catch (error) { log.warn("radio_life_failed", { error: (error as Error).name }); }
+		try { own = lifeOf(life); next = nextUp(life); soon = comingUp(life); } catch (error) { log.warn("radio_life_failed", { error: (error as Error).name }); }
 		desk.scan(seen, now(), own, next);
+		const news = writer.headlines([...crawl(seen, now()), ...soon]);
+		if (JSON.stringify(news) !== JSON.stringify(headlines)) { headlines = news; if (on) tell(); }
 		mail();
 		return around;
 	}

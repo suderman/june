@@ -12,7 +12,7 @@ test("identity files: the user edits SOUL, MEMORY, HEARTBEAT, the rolodex and th
 	const data = join(tmp.dir, "june");
 	mkdirSync(data);
 	for (const name of ["SOUL", "MEMORY", "JOURNAL", "MOOD"]) writeFileSync(join(data, `${name}.org`), `* ${name}\n`);
-	const files = identityFiles({ soulFile: join(data, "SOUL.org"), memoryFile: join(data, "MEMORY.org"), journalFile: join(data, "JOURNAL.org"), heartbeatFile: join(data, "HEARTBEAT.org"), moodFile: join(data, "MOOD.org"), selfFile: join(data, "SELF.org"), openFile: undefined, instructionsFile: undefined }, join(tmp.dir, "people.org"), join(data, "GLOSSARY.org"));
+	const files = identityFiles({ soulFile: join(data, "SOUL.org"), memoryFile: join(data, "MEMORY.org"), journalFile: join(data, "JOURNAL.org"), heartbeatFile: join(data, "HEARTBEAT.org"), radioFile: undefined, moodFile: join(data, "MOOD.org"), selfFile: join(data, "SELF.org"), openFile: undefined, instructionsFile: undefined }, join(tmp.dir, "people.org"), join(data, "GLOSSARY.org"));
 	assert.deepEqual(files.map((f) => [f.name, f.editable, f.size !== undefined]), [
 		["soul", true, true],
 		["memory", true, true],

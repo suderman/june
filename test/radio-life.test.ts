@@ -1,10 +1,13 @@
 // The human stories on Workshop Radio: what is on, what is due, who waits, and accounts running low. All of it invented.
 import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { Agenda, AgendaEntry, Agents, Task } from "../src/board.ts";
 import { type Card, Desk, type Job, clock } from "../src/radio-desk.ts";
 import { createRadio, type RadioItem } from "../src/radio.ts";
 import { type Lives, lifeMore, lifeOf, nextUp } from "../src/radio-life.ts";
+import { type Rules, rulesFrom, rulesOf, STRICT } from "../src/radio-rules.ts";
 import { type Ask, gistOf, unsupported, Writer } from "../src/radio-script.ts";
 import type { Waiting } from "../src/recall.ts";
 import { tempDir } from "./helpers.ts";
@@ -56,11 +59,18 @@ test("only the user's own things are told: no worker's queue, nothing private, n
 	assert.doesNotMatch(JSON.stringify(cards), /mail|hinge|surprise|piper|tablets|Sealed|Done already/);
 });
 
-test("other people's bookings are counted, never named", () => {
-	const booked = (key: string, title: string, when: number) => on(task(key, title, { file: "feeds/salon.org", project: "Salon" }), 30, when);
-	const l = lives([booked("x", "Wren Hollis at one", at(30, 13)), booked("y", "Fern Abbott at two", at(30, 14))]);
-	assert.equal(said(find(lifeOf(l), "tomorrow")), "On for you tomorrow. Two bookings in the salon diary, the first at one o'clock in the afternoon.");
-	assert.doesNotMatch(JSON.stringify([lifeOf(l), lifeMore("life:tomorrow:2026-12-30", l)]), /Wren|Fern|Hollis|Abbott/);
+test("of other people's bookings she tells whether there are any today and from when, by the name they have in RADIO.org", () => {
+	const booked = (key: string, day: number, when: number) => on(task(key, `Wren Hollis at ${key}`, { file: "feeds/salon.org", project: "Salon" }), day, when);
+	const entries = [booked("x", 29, at(29, 17)), booked("y", 29, at(29, 13)), booked("z", 30, at(30, 9)), on(task("bins", "Blue bin"), 30)];
+	const l = lives(entries, { rules: rulesOf("* Bookings\n- =feeds/salon.org= :: clinic\n") });
+	assert.equal(said(find(lifeOf(l), "booked")), "There is clinic today. It started at one o'clock in the afternoon.");
+	assert.equal(said(find(lifeOf({ ...l, now: at(29, 9) }), "booked")), "There is clinic today. It starts at one o'clock in the afternoon.");
+	assert.equal(find(lifeOf({ ...l, now: at(29, 17, 30) }), "booked"), undefined, "the last has begun");
+	assert.equal(said(find(lifeOf(lives(entries)), "booked")), "There are bookings today. The first was at one o'clock in the afternoon.", "with no name for them");
+	assert.doesNotMatch(said(find(lifeOf(l), "tomorrow"))!, /clinic|booking/i, "tomorrow's are not told");
+	assert.equal(find(lifeOf(lives([booked("z", 30, at(30, 9))], { rules: l.rules! })), "booked"), undefined, "nor said of a day without");
+	const key = find(lifeOf(l), "booked")!.key;
+	assert.doesNotMatch(JSON.stringify([lifeOf(l), lifeMore(key, l), lifeMore("life:tomorrow:2026-12-30", l), nextUp(l)]), /Wren|Hollis/);
 });
 
 test("a message is who, where and since when, with its words kept for the writer", () => {
@@ -284,4 +294,38 @@ test("other people's bookings are nowhere named: not soon, not next, not in the 
 	assert.doesNotMatch(JSON.stringify([lifeOf(l), nextUp(l), nextUp({ ...l, now: NOW - 4 * HOUR })]), /Wren|Hollis/);
 	const early = lifeOf({ ...lives([on(task("bins", "Blue bin"), 30)]), now: at(29, 14, 50) });
 	assert.equal(find(early, "tomorrow"), undefined, "tomorrow waits for the afternoon");
+});
+
+test("RADIO.org: the template keeps off what the code does without one, and a list that is gone opens nothing", async (t) => {
+	const template = rulesFrom(() => join(import.meta.dirname, "../templates/RADIO.org"))(), { taste, bookings, ...held } = template, { taste: _, bookings: __, ...strict } = STRICT;
+	assert.deepEqual({ ...held, tags: [...new Set(held.tags)] }, strict);
+	assert.match(taste, /morning zoo/); assert.doesNotMatch(taste, /finance|clinic/, "only taste goes to the writer as it stands");
+	assert.deepEqual([...bookings], [["feeds/bookings.org", "clinic"]]);
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const file = join(tmp.dir, "RADIO.org"), rules = rulesFrom(() => file);
+	assert.equal(rules(), STRICT);
+	writeFileSync(file, "* How it sounds\n- Slowly.\n* Off the air\n");
+	assert.deepEqual([rules().money, rules().health, rules().files, rules().taste], [true, true, STRICT.files, "* How it sounds\n- Slowly."]);
+	writeFileSync(file, "* Off the air\n- money\n- =projects/secret.org=\n- :surprise:\n- \"Project Walrus\"\n- The party in June\n");
+	assert.deepEqual(rules(), { taste: "", money: true, health: false, files: ["projects/secret.org"], tags: ["private", "surprise"], words: ["Project Walrus"], also: ["The party in June"], bookings: new Map() } satisfies Rules);
+	rmSync(file); assert.equal(rules(), STRICT);
+});
+
+test("what RADIO.org keeps off the air is kept off by the code", async () => {
+	const rules = rulesOf("* How it sounds\n- Like the shipping forecast.\n* Off the air\n- money\n- =areas/party.org=\n- :surprise:\n- \"Project Walrus\"\n- The trip to the coast\n");
+	const cards = lifeOf(lives([on(chore("a", "Buy balloons", { file: "areas/party.org" }), 29), on(chore("b", "Hide the cake", { tags: ["Surprise"] }), 29), on(chore("c", "Ring about project walrus"), 29), on(chore("d", "Oil the gate"), 29)], { rules }));
+	assert.doesNotMatch(JSON.stringify(cards), /balloons|cake/);
+	const seen: string[] = [], writer = new Writer({ names: () => [], rules: () => rules, ask: async (_, system) => { seen.push(system); return ""; } });
+	const lines = await Promise.all(cards.map((c) => writer.write(c)));
+	assert.doesNotMatch(JSON.stringify(lines), /walrus/i, "not in a line, nor in what the screen draws"); assert.match(JSON.stringify(lines), /Oil the gate/);
+	assert.match(seen[0]!, /shipping forecast[\s\S]*Never touch on.*trip to the coast.*Project Walrus/);
+	assert.equal(gistOf("The doctor rang.", rules).trim(), "The doctor rang.", "health was taken off the list");
+	assert.equal(gistOf("You owe me ten.", rules).trim(), ""); assert.equal(gistOf("The door code is hunter22, keep it.", rules).trim(), "", "a secret never was on it");
+});
+
+test("a graphic shows no more than may be said", async () => {
+	const write = async (l: Lives, start: string) => (await new Writer({ names: () => [] }).write(find(lifeOf(l), start)!)).card.show;
+	assert.deepEqual(await write(lives([on(task("s", "Swimming lesson"), 29, at(29, 16, 50))]), "soon"), { look: "clock", at: at(29, 16, 50), what: "Swimming lesson" });
+	assert.deepEqual(await write(lives([on(task("s", "Dinner with the Ferns"), 29, at(29, 18, 30)), on(task("k", "The password is hunter22"), 29, at(29, 19))]), "today"), { look: "list", rows: [{ when: "6:30", what: "Dinner with the Ferns" }] });
+	assert.deepEqual(await write(lives([], { waiting: [waits()] }), "msg"), { look: "letter", from: "Priya", by: "on Slack", at: NOW - 2 * HOUR });
 });

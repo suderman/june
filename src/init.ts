@@ -1,6 +1,6 @@
 // `june init`: a fresh June's personal files from the templates, with the user's name filled in, and her starter
 // AGENTS.md with the Org root from config.json. Existing files are never touched. The name is written into the files rather than substituted on every read, because June edits
-// MEMORY.org and HEARTBEAT.org by quoting their text, which must match what is on disk.
+// MEMORY.org, HEARTBEAT.org and RADIO.org by quoting their text, which must match what is on disk.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ export function init(p: Pick<Paths, "config" | "data">, name: string, templates 
 		[p.data, "SOUL.org"],
 		[p.data, "MEMORY.org"],
 		[p.data, "HEARTBEAT.org"],
+		[p.data, "RADIO.org"],
 		[p.config, "config.json"],
 		[p.config, "AGENTS.md"],
 	] as const) {

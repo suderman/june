@@ -33,8 +33,27 @@ export type Card = {
 	/** How pressing it is, if not by its kind, and how long until it may be told again. */
 	weight?: number;
 	every?: number;
+	/** What its picture is made of, for the screens. */
+	show?: Show;
 	at: number;
 };
+/** One graphic of the programme: what there is to draw, in figures and a few words that may be read as well as heard. */
+export type Show =
+	/** Something at a set time. */
+	| { look: "clock"; at: number; what: string }
+	/** A running order: WHEN is a time or a day in a few letters. */
+	| { look: "list"; rows: { when: string; what: string }[]; more?: number }
+	/** Somebody waits: their name, by what road, and since when. */
+	| { look: "letter"; from: string; by: string; at: number; late?: true }
+	/** How much is left, or in use, of a hundred. */
+	| { look: "gauge"; value: number; what: string; under?: string; left?: true }
+	| { look: "sky"; sky?: string; degrees?: number }
+	/** One large figure and what it counts. */
+	| { look: "count"; count: number; what: string }
+	/** Something the listener is to do. */
+	| { look: "note"; what: string; when: string; late?: true };
+/** One item of the line of headlines that runs along the top of the picture: OWN is a title of the listener's. */
+export type Headline = { tag: string; text: string; own?: true };
 /** One line of a task's checklist. */
 export type Box = { done: boolean; words: string };
 /** A task as the radio sees it. */
@@ -189,9 +208,24 @@ export function deeper(job: Job, told: Set<string>, does: string[], now: number)
 
 export type Around = { agenda: Agenda; agents: Agents; jobs: readonly Job[]; sky?: Sky; now: number };
 const WEATHER: Record<string, string> = { "clear-night": "a clear night", cloudy: "cloudy", fog: "foggy", hail: "hailing", lightning: "stormy", "lightning-rainy": "stormy", partlycloudy: "partly cloudy", pouring: "pouring", rainy: "raining", snowy: "snowing", "snowy-rainy": "sleeting", sunny: "sunny", windy: "windy", "windy-variant": "windy" };
+/** For the joke slot: told as they stand without a model, and what she makes something of with one. */
+const JOKES = [
+	"I asked the 3D printer how its day was, and it's been going round and round about it ever since.",
+	"The label maker has labelled itself. It says label maker. That's the most self-aware thing in here.",
+	"There are two kinds of tape measure. The one you own, and the one you can find.",
+	"The spirit level and I had a chat. Very balanced. A bit of a bubble, though.",
+	"Somebody left the glue gun on. Nobody's owned up, but they're all sticking together.",
+	"The robot vacuum has asked for a transfer. It says the work sucks.",
+	"Today's workshop horoscope: a small screw will leave your life, and it will be the important one.",
+	"This programme is brought to you by the wrong size of hex key. The wrong size of hex key: there's one in every drawer.",
+	"I tried to tell the toaster a secret. It popped up in the next conversation.",
+	"The clock on the wall's been dismissed for taking its time.",
+	"And now sport. The extension lead finished second. It was a tie.",
+	"A reminder that the coffee machine is not a colleague, however much more it gets done.",
+];
 // A look round the workshop, for a lull. Each is one fixed thing to read, made only when its turn comes.
 // MORE is what it tells to a listener who asks.
-const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a: Around): string[] }> = {
+const LOOKS: Record<string, { about: string; /** How often it may come round. */ every?: number; look(a: Around): string[]; show?(a: Around): Show | undefined; more?(a: Around): string[] }> = {
 	capacity: {
 		about: "how busy the machines are",
 		look({ agents }) {
@@ -204,7 +238,17 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a:
 				...(total > 0 ? [`It has ${count(Math.round(memTotal - mem), "gig")} of memory free, out of ${count(total)}.`] : []),
 			];
 		},
+		show({ agents }) {
+			const busy = agents.hosts.filter((h) => h.ok && h.load?.cpu !== undefined).sort((a, b) => b.load!.cpu! - a.load!.cpu!)[0];
+			return busy && { look: "gauge", value: Math.round(busy.load!.cpu!), what: cap(busy.host), under: "busiest machine" };
+		},
 		more: ({ agents }) => agents.hosts.filter((h) => h.ok && h.load?.cpu !== undefined).sort((a, b) => b.load!.cpu! - a.load!.cpu!).slice(0, 4).map((h) => `${cap(h.host)} is at ${count(Math.round(h.load!.cpu!))} percent.`),
+	},
+	bit: {
+		about: "the joke slot",
+		every: 25 * MINUTE,
+		// By the clock, so the same one stands while its turn is written, and all of them come before one comes again.
+		look: ({ now }) => [JOKES[Math.floor(now / (25 * MINUTE)) % JOKES.length]!],
 	},
 	weather: {
 		about: "the weather outside",
@@ -213,6 +257,7 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a:
 			if (says === undefined && degrees === undefined) return [];
 			return [`Outside it is ${[...(says ? [says] : []), ...(degrees === undefined ? [] : [`${degrees < 0 ? "minus " : ""}${count(Math.abs(degrees), "degree").replace(/^no /, "zero ")}`])].join(" and ")}.`];
 		},
+		show: ({ sky }) => (sky?.condition === undefined && sky?.temperature === undefined ? undefined : { look: "sky", ...(sky.condition !== undefined ? { sky: sky.condition } : {}), ...(sky.temperature !== undefined ? { degrees: Math.round(sky.temperature) } : {}) }),
 	},
 	queue: {
 		about: "what is waiting to start",
@@ -220,6 +265,7 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a:
 			const waiting = jobs.filter((j) => j.state === "AUTO");
 			return waiting.length === 0 ? ["Nothing is queued up behind the jobs that are running."] : [`${cap(count(waiting.length, "job is", "jobs are"))} queued.`, `First in line: ${waiting[0]!.title}.`];
 		},
+		show({ jobs }) { const waiting = jobs.filter((j) => j.state === "AUTO"); return waiting.length === 0 ? { look: "count", count: 0, what: "jobs waiting" } : { look: "list", rows: waiting.slice(0, 3).map((j, n) => ({ when: String(n + 1), what: j.title })), ...(waiting.length > 3 ? { more: waiting.length - 3 } : {}) }; },
 		more: ({ jobs }) => jobs.filter((j) => j.state === "AUTO").slice(1, 5).map((j) => `Also waiting: ${j.title}${j.who ? `, for ${j.who}` : ""}.`),
 	},
 	tally: {
@@ -228,6 +274,7 @@ const LOOKS: Record<string, { about: string; look(a: Around): string[]; more?(a:
 			const midnight = new Date(now).setHours(0, 0, 0, 0);
 			return [`${cap(count(jobs.filter((j) => (j.report?.at ?? 0) >= midnight).length, "job has", "jobs have"))} reported in since midnight.`, `It is ${oclock(now)}.`];
 		},
+		show({ jobs, now }) { const today = jobs.filter((j) => (j.report?.at ?? 0) >= new Date(now).setHours(0, 0, 0, 0)).length; return { look: "count", count: today, what: today === 1 ? "report today" : "reports today" }; },
 		more: ({ jobs, now }) => jobs.filter((j) => (j.report?.at ?? 0) >= new Date(now).setHours(0, 0, 0, 0)).sort((a, b) => b.report!.at - a.report!.at).slice(0, 4).map((j) => `${j.who ?? "One of the crew"} reported ${ago(j.report!.at, now)}, on the job to ${low(j.title)}.`),
 	},
 };
@@ -236,6 +283,15 @@ export const further = (key: string, around: Around): string[] => key === "openi
 	? around.jobs.filter((j) => j.state === "WORK").slice(0, 5).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}${j.boxes.length > 0 ? `, with ${count(ticked(j))} of ${count(j.boxes.length)} steps done` : ""}.`)
 	: (LOOKS[key]?.more?.(around) ?? []);
 
+/** The headlines of the work: questions first, then what is on the go, and what came in within the hour. */
+export function crawl(jobs: readonly Job[], now: number): Headline[] {
+	const who = (j: Job) => j.who ?? "One of the crew", of = (state: string) => jobs.filter((j) => j.state === state);
+	return [
+		...of("ASK").slice(0, 2).map((j) => ({ tag: "Question", text: `${who(j)}: ${j.title}` })),
+		...of("WORK").slice(0, 5).map((j) => ({ tag: who(j), text: `${j.title}${j.boxes.length > 1 ? `, ${ticked(j)} of ${j.boxes.length} done` : ""}` })),
+		...of("LOOK").filter((j) => now - (j.report?.at ?? 0) < 60 * MINUTE).slice(0, 2).map((j) => ({ tag: "Just in", text: `${who(j)}: ${j.title}` })),
+	];
+}
 /** The conversation a message's story is of. */
 const threadOf = (key: string) => (key.startsWith("life:msg:") ? key.split(":").slice(0, 3).join(":") : undefined);
 /** What is on the boards, what is news, and what has been told already: TOLD, by card, when. */
@@ -257,6 +313,7 @@ export class Desk {
 			if (!this.#opened) this.news.set("opening", {
 				key: "opening", kind: "opening", title: "", at: now,
 				facts: [`It is ${oclock(now)}.`, cap(`${count(busy.length, "job")} on the go.`), ...busy.slice(0, 2).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}.`), ...(coming ? [coming] : [])],
+				...(busy.length > 0 ? { show: { look: "list" as const, rows: busy.slice(0, 3).map((j) => ({ when: j.who ?? "", what: j.title })), ...(busy.length > 3 ? { more: busy.length - 3 } : {}) } } : {}),
 			});
 		} else {
 			for (const key of this.jobs.keys()) if (!next.has(key)) this.news.delete(key);
@@ -294,14 +351,16 @@ export class Desk {
 		const visits = jobs.filter((j) => j.state === "WORK" && this.#fresh(`visit:${j.key}`, now, 8 * MINUTE)).map((j) => visit(j, now));
 		const recaps = jobs.filter((j) => ["LOOK", "ASK", "DONE"].includes(j.state) && j.report && now - j.report.at < 2 * DAY).map((j) => finish(j, "recap", now))
 			.sort((a, b) => b.at - a.at).filter((c) => !this.told.has(c.key) && !seen.has(c.report!) && seen.add(c.report!));
-		const asides = Object.entries(LOOKS).filter(([key]) => this.#fresh(key, now, 45 * MINUTE)).map(([key, { about }]): Card => ({ key, kind: "aside", title: about, facts: [], at: now }));
+		const asides = Object.entries(LOOKS).filter(([key, { every }]) => this.#fresh(key, now, every ?? 45 * MINUTE)).map(([key, { about }]): Card => ({ key, kind: "aside", title: about, facts: [], at: now }));
 		const life = this.#life.filter((c) => this.#due(c, now));
 		const out: Card[] = [];
 		while (visits.length + recaps.length + life.length + asides.length > 0) out.push(...visits.splice(0, 1), ...recaps.splice(0, 2), ...life.splice(0, 1), ...asides.splice(0, 1));
 		return out;
 	}
 	look(aside: Card, around: Around): Card {
-		return aside.kind === "aside" && !aside.own ? { ...aside, title: "", facts: LOOKS[aside.key]?.look(around) ?? [] } : aside;
+		if (aside.kind !== "aside" || aside.own) return aside;
+		const look = LOOKS[aside.key], show = look?.show?.(around);
+		return { ...aside, title: "", facts: look?.look(around) ?? [], ...(show ? { show } : {}) };
 	}
 	tell(told: Card, now: number): void {
 		this.told.set(told.key, now);
