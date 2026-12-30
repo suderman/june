@@ -8,7 +8,7 @@ import type { Mail } from "../src/mail.ts";
 import { Desk, further } from "../src/radio-desk.ts";
 import { dated, lifeMore, type Lives, lifeOf } from "../src/radio-life.ts";
 import { rulesOf, STRICT } from "../src/radio-rules.ts";
-import { type Ask, gistOf, Writer } from "../src/radio-script.ts";
+import { type Ask, gistOf, sayable, Writer } from "../src/radio-script.ts";
 import { tempDir } from "./helpers.ts";
 
 const NOW = new Date(2026, 9, 14, 15, 0).getTime(), MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -142,6 +142,14 @@ test("the answer to who asks for a password is not told, whoever asked, however 
 	assert.deepEqual(["It is Bluebird42.", "Try four eight two one."].map((x) => gistOf(x)), ["", ""]);
 });
 
+test("where money may be spoken of a bill is news without its sum, and where it may not nothing is said of it", () => {
+	const on = rulesOf("* Off the air\n- =:private:=\n"), off = rulesOf("* Off the air\n- Money\n");
+	const texts = ["The card bill is due on Monday, $1,243.18.", "A refund of $500 came in.", "You owe $48.50 for the skates.", "$20k went to the shed."];
+	assert.deepEqual(texts.map((t) => gistOf(t, on)), ["The card bill is due on Monday.", "A refund came in.", "You owe some money for the skates.", "Some money went to the shed."]);
+	assert.deepEqual(texts.map((t) => sayable(t, false, on)), texts.map((t) => gistOf(t, on)));
+	assert.deepEqual([...texts.map((t) => gistOf(t, off)), sayable(texts[0]!, false, off)], ["", "", "", "", ""]);
+});
+
 test("signs in a message never take its neighbour's name or words", () => {
 	const [c] = card({ missed: { chats: [chat([says("Priya", "Love you all <3", 30), says("Alex", "I crashed the sled.", 20), says("Dot", "go home -> then call me", 10)])] } });
 	assert.equal(c!.message, "Priya wrote: Love you all 3. Alex wrote: I crashed the sled. Dot wrote: go home - then call me.");
@@ -153,4 +161,19 @@ test("more on a visit to a person's own job or on a service that is down is noth
 	const l = { ...none, agenda: { tasks: { h: { key: "h", title: "Haircut", tags: [], file: "calendar/family.org", project: "Family", path: [] } }, days: [{ date: "2026-10-14", entries: [{ task: "h", type: "timestamp", date: "2026-10-14", at: NOW + 3 * HOUR }] }], overdue: [] } } as unknown as Lives;
 	assert.match(lifeMore("life:today:2026-10-14", l).facts!.join(), /Haircut/);
 	for (const key of ["life:work:gate", "life:down:mail"]) assert.deepEqual(lifeMore(key, l).facts, [], key);
+});
+
+test("ordinary talk of code, pins and logins empties neither a chat, a message nor the notes", () => {
+	const chatter = ["The code review for the menu is up", "Client wants the launch moved to Thursday afternoon", "Launch call is 3 pm Thursday", "ok", "I pinned the plan", "The login page looks better", "The secret is butter"];
+	assert.deepEqual(shutOf(chatter), chatter.map(() => false));
+	assert.deepEqual(["door code?", "what's the pin", "The combination for the shed door", "pass phrase", "wifi key", "The code is 4417"].map((t) => shutOf([t])[0]), [true, true, true, true, true, true]);
+	const long = ["What is the gate code?", ...Array.from({ length: 12 }, () => "See you there then, at ten or so."), "Yes!"];
+	assert.deepEqual(shutOf(long).map((is, i) => (is ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 3], "and it does not last for days");
+	assert.deepEqual(["Got a new iPhone15 today. It is lovely. Come see.", "Bus leaves at 6:07, 7:05 and 8:10."].map((x) => gistOf(x)), ["Got a new i Phone15 today. It is lovely. Come see.", "Bus leaves at six oh seven, seven oh five and ten past eight."]);
+	for (const t of ["Are you free 11/11 for dinner?", "Party is 12/12 at our place.", "The recital is 7/7."]) assert.doesNotMatch(gistOf(t), /\ball\b/, t);
+	// A name with a number or a picture in it is still whose words they are.
+	const [c] = card({ missed: { chats: [chat([says("Mike 2", "Practice moved to Tuesday", 9), says("Ana 🏒", "I can bring snacks", 5)])] } });
+	assert.match(c!.message!, /^Mike 2 wrote: Practice moved to Tuesday\. Ana .*wrote: I can bring snacks\.$/u);
+	const many = card({ missed: { chats: [chat(Array.from({ length: 24 }, (_, i) => says("Priya", `Word ${"on and on ".repeat(30)}`, 50 - i)))] } })[0]!.message!;
+	assert.ok(many.length < 3000 && many.startsWith("Priya wrote: Word"));
 });

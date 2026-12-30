@@ -19,9 +19,14 @@ export type Rules = {
 	bookings: ReadonlyMap<string, string>;
 };
 /** What a journal has of two people that is for nobody else to hear. */
-export const INTIMATE = /\b(sex\w*|intima\w+|naked|nude|lingerie|arous\w+|horny|(?:make|making|made) love|libido|do not disturb|lock(?:ed|ing)? (?:the )?(?:bedroom )?door|bedroom|in bed|(?:hot |bath)?tub|bath|shower(?:ed|ing)?|kiss\w*|cuddl\w*|flirt\w*|romantic\w*|argu(?:ed|ing|ments?)|quarrel\w*|divorc\w*|cried|crying)\b/i;
+export const INTIMATE = /\b(sex\w*|intima\w+|naked|nude|lingerie|arous\w+|horny|(?:make|making|made) (?:love|out)|libido|(?:slept|sleep|sleeping|showered|bathed) together|do not disturb|lock(?:ed|ing)? (?:the )?(?:bedroom )?door|bedroom|in bed|(?:hot |bath)tub|(?:the|in|a) tub|tub life|kiss\w*|cuddl\w*|snuggl\w*|spoon(?:ed|ing)|flirt\w*|romantic\w*|(?:her|my) period|(?:we|she|he)(?: \w+)? (?:argued|fought|quarrell?ed)|quarrel\w*|(?:slept|sleep) on the (?:couch|sofa)|divorc\w*|cried|crying)\b/i;
 /** Words that ask for, or announce, what lets somebody in. The answer to them often says nothing of what it is. */
-export const CREDENTIAL = /\b(pass ?(?:words?|codes?|phrases?|keys?)|pwd|codes?|pins?|otp|combos?|combinations?|credentials?|log ?ins?|wi-?fi|(?:network|recovery|private|api) keys?|secrets?)\b/i;
+export const CREDENTIAL = new RegExp([
+	String.raw`\bpass ?(?:words?|codes?|phrases?|keys?)\b|\b(?:pwd|otp|credentials?)\b|\b(?:recovery|private|api|secret) (?:codes?|keys?)\b`,
+	// Code alone is what programmers write, and a pin holds up a note.
+	String.raw`\b(?:front |back |side )?(?:doors?|gates?|garage|alarm|entry|access|locks?|safe|security|verification|network|buzzer|keypad|building|wi-?fi|cabin|log-?in|sign-?in|one-time|two-factor|2fa|bank|card) (?:codes?|pins?|combos?|combinations?|keys?)\b|\b(?:codes?|pins?|combos?|combinations?) (?:for|to|of) (?:the |your |my |our )?(?:\w+ )?(?:front |back |side )?(?:doors?|gates?|garage|alarm|entry|access|locks?|safe|security|verification|network|buzzer|keypad|building|wi-?fi|cabin|log-?in|sign-?in|one-time|two-factor|2fa|bank|card)\b`,
+	String.raw`\bwhat(?:'s|\u2019s| is| was|s) (?:the|your|my|our) (?:codes?|pin|combo|combination)\b(?! review)|\b(?:the|my|your|our) (?:code|pin|combo|combination) is:? \S*\d`,
+].join("|"), "i");
 export const STRICT: Rules = { taste: "", money: true, health: true, files: ["finance", "health", "journal"], tags: ["private"], words: [], also: [], bookings: new Map() };
 
 /** A path as it is compared: from the Org folder down, in small letters, with no slash or star at its end. */

@@ -39,6 +39,12 @@ test("this day in earlier years comes from the journal's pages and the library, 
 	assert.equal(String(await back.picture(id(9), (x) => x === id(9))), "jpg");
 	const broken = createThrowbacks({ journal: join(tmp.dir, "none"), immich, warn: (e) => warned.push(e), fetch: (async () => new Response("", { status: 500 })) as typeof fetch });
 	assert.deepEqual([await broken.then(NOW), warned.length], [[], 1]);
+	// One year that fails costs the others nothing, and is asked for again soon.
+	let down = true, tried = 0; const good = library({ 2025: [asset(1)], 2016: [asset(2)] });
+	const shaky = createThrowbacks({ journal: join(tmp.dir, "none"), immich, warn: () => {}, back: 12, fetch: (async (u: string, i: RequestInit) => { tried++; return down && String(i.body).includes('"gte":"2025') ? new Response("", { status: 503 }) : good(u, i); }) as typeof fetch });
+	assert.deepEqual((await shaky.then(NOW)).map((x) => x.year), [2016]);
+	down = false; await shaky.then(NOW + 5 * 60_000); assert.equal(tried, 12);
+	assert.deepEqual((await shaky.then(NOW + 11 * 60_000)).map((x) => x.year), [2025, 2016]);
 	assert.equal((await createThrowbacks({ journal: tmp.dir, warn: () => {} }).then(NOW)).length, 2, "without a library");
 });
 
@@ -65,6 +71,9 @@ test("a throwback is told from the journal unless that is off the air, without w
 	// What is only for two stays between them, and a photo with nobody and nowhere to name is not brought up.
 	const day = "We built the shelf. The kids went sledding. She kissed me by the tub. We locked the door. Moss came for supper. Sam was feverish all day. Then we slept.";
 	assert.equal(cards([{ year: 2025, text: day }])[0]!.message, "We built the shelf. Then we slept.");
+	const kept = (text: string) => cards([{ year: 2025, text }])[0]?.message;
+	for (const text of ["We slept together at last.", "We made out on the porch.", "Snuggled with her on the sofa.", "Her period was late.", "We fought all evening. I slept on the couch."]) assert.equal(kept(text), undefined, text);
+	assert.equal(kept("Gave Sam a bath. Then we read three books. I argued with the plumber."), "Gave Sam a bath. Then we read three books. I argued with the plumber.");
 	assert.deepEqual(cards([{ year: 2006, photo: { id: id(2), people: [] } }]), []);
 	assert.deepEqual(lifeMore(cards([{ year: 2016, photo: { id: id(2), people: ["Dot"] } }])[0]!.key, { ...none, then: [{ year: 2016, photo: { id: id(2), people: ["Dot"] } }], rules: OPEN }).facts, []);
 	const desk = new Desk([], true); desk.scan([], NOW, cards(then)); assert.equal(desk.take(), undefined, "it is no news");
@@ -75,7 +84,8 @@ test("a throwback is told from the journal unless that is off the air, without w
 	assert.deepEqual(good.card.show, c!.show, "the photo is still with it once it may be said");
 	assert.match(good.lines[0]!.text, /there they are/); assert.match(good.seen, /"throwback"/); assert.match(good.seen, /from their journal/); assert.ok(!good.seen.includes(id(1)));
 	assert.doesNotMatch(good.how, /ill or well/);
-	let told = ""; await new Writer({ ask: async (_, s) => { told = s; return ""; }, names: () => [], rules: () => rulesOf("* Off the air\n- Money\n") }).write(c!); assert.match(told, /ill or well, may be told/);
+	let told = ""; await new Writer({ ask: async (_, s) => { told = s; return ""; }, names: () => [], rules: () => rulesOf("* Off the air\n- Money\n") }).write(c!); assert.match(told, /ill or well, may be told/); assert.doesNotMatch(told, /taxes may/);
+	await new Writer({ ask: async (_, s) => { told = s; return ""; }, names: () => [], rules: () => rulesOf("* Off the air\n- =:private:=\n") }).write(c!); assert.match(told, /ill or well, and what is to be paid, what comes in and taxes may be told/);
 	for (const bad of ["I took Dot and Fern sledding, my best day.", "One year ago today Wren came sledding with Alex.", "One year ago today everybody had the flu."]) assert.match((await say(bad)).lines[0]!.text, /^On the screen is a photo from one year ago today/, bad);
 });
 

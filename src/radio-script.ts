@@ -21,9 +21,15 @@ const spelled = (n: number): string => (n <= 20 ? "zero one two three four five 
 /** The hour H and minutes M as they stand, which is right for a time and for anything else that is written so. */
 const asWritten = (h: number, m: number) => `${spelled(h)} ${m < 10 ? "oh " : ""}${spelled(m)}`;
 /** What may be a password though nothing says so: letters with a tail of digits, or digits one by one in words. */
-const LOOSE = /(?<![\w-])(?=\w{6,}(?!\w))\p{L}+\d{2,}\w*|\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)[\s,-]+){3,}(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/iu;
+const TAILED = /(?<![\w-])(?!(?:iphone|ipad|pixel|galaxy|windows|android|covid|fallout)\d)(?=\w{6,}(?!\w))\p{L}+\d{2,}\w*/iu, DIGITS = /\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)[\s,-]+){3,}(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/i;
+const loose = (part: string) => DIGITS.test(part) || (TAILED.test(part) && part.split(/\s+/).length <= 4);
 /** What stands beside a number that may let somebody in. */
 const KEYS = /\b(codes?|combinations?|combos?|pin|otp|pass ?(?:words?|codes?|phrases?|keys?)|keypad|doors?|gates?|locks?|unlock\w*|entry|access|safe|garage|intercom|secrets?|tokens?|keys?|log ?in|sign ?in|verif\w*|authentic\w*)\b/i;
+/** What is counted, after a full count and before it. */
+const TALLY = /^\W{0,2}(?:\w+ ){0,2}(?:pass\w*|tests?|checks?|done|steps?|files|cases|parts|green|ok|clean|suites?)\b/i, TALLIED = /\b(?:pass\w*|tests?|checks?|steps?|cases|suites?|green|score[ds]?)\W{0,3}(?:\w+ ){0,1}$/i;
+/** TEXT without its sums of money, where money may be spoken of: that a bill is due is news, and in figures the sum of it looks like a code. */
+const SUM = String.raw`[$€£]\s?\d+(?:[,.]\d+)*(?:\s?(?:k|m|thousand|million)\b)?`;
+const sumless = (text: string, rules: Rules) => (rules.money ? text : text.replace(new RegExp(`\\s*(?:[,:(\u2013-]|\\b(?:of|for))\\s*${SUM}\\)?`, "gi"), "").replace(new RegExp(SUM, "gi"), "some money").replace(/^some money/, "Some money"));
 /** TEXT with its dates, times and counts in words, which in figures look like a code and would keep all of it off the air. Not where there may be one. */
 function figures(text: string): string {
 	if (KEYS.test(text.normalize("NFKC"))) return text;
@@ -33,6 +39,7 @@ function figures(text: string): string {
 			return `${at.toLocaleDateString("en-CA", { month: "long", day: "numeric" })}${near ? "" : `, twenty ${asWritten(0, year % 100).slice(5)}`}`;
 		})
 		.replace(/(?<![\w:.-])([01]?\d|2[0-3]):([0-5]\d)(?![\w:.-]*\d)(?:\s?([ap])(?:m\b|\.m\.))?/gi, (_, h: string, m: string, half: string | undefined, from: number, whole: string) => {
+			if (m === "00" && /^\s*(?:minutes?|mins?|seconds?|secs?)\b/i.test(whole.slice(from).replace(/^\S+/, ""))) return spelled(Number(h));
 			// Only a time where it is said to be one: it may as well be the shape of a picture, a score or a length.
 			if (!half && m !== "00" && !/\b(at|by|from|until|till?|to|around|about|before|after|since|between|and|or)\s+$/i.test(whole.slice(0, from))) return asWritten(Number(h), Number(m));
 			const hour = (Number(h) % 12) + (half ? (/p/i.test(half) ? 12 : 0) : Number(h) >= 12 ? 12 : 0), round = clock(new Date(2026, 5, 1, hour, Number(m)).getTime());
@@ -43,20 +50,22 @@ function figures(text: string): string {
 		})
 		.replace(/(?<![\w/.-])50\/50(?![\w/-]|\.\d)/g, "fifty-fifty")
 		// Twelve of twelve, but not the twelfth of December, nor a share.
-		.replace(/(?<![\w/.-])(?<!\b(?:on|by|until|till|before|after|since|from|an?|the|due)\s+)(\d{1,5})\/\1(?![\w/-]|\.\d)/gi, "all $1");
+		.replace(/(?<![\w/.-])(\d{1,5})\/\1(?![\w/-]|\.\d)/g, (all: string, n: string, from: number, whole: string) => (Number(n) > 31 || TALLY.test(whole.slice(from + all.length, from + all.length + 24)) || TALLIED.test(whole.slice(Math.max(0, from - 24), from)) ? `all ${n}` : all));
 }
 /** TEXT as it may be said, or "" when it looks like it holds a secret or is the household's own business: June's own rules, with hashes and markup out. OWN: it is a title of the listener's own, who wants those as they are. */
 export function sayable(text: string, own = false, rules = STRICT): string {
 	const off = (t: string) => (own ? banned(t, rules) : touches(t, rules));
 	if (off(text)) return "";
-	const said = spoken(figures(text).replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
+	const said = spoken(figures(own ? text : sumless(text, rules)).replace(/:contentReference\S*/g, "")).replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, "that commit").replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim();
 	// Marks in the middle of a word hide it until they are out.
 	return off(said) ? "" : said;
 }
 /** What may be known of a MESSAGE to the listener: no links, addresses or numbers to ring, nor a sentence on money or health, or with a secret in it or beside it. */
 export function gistOf(message: string, rules = STRICT): string {
-	const bare = figures(message).replace(/https?:\S+|\S+@\S+|<(?=[@#!/a-z])[^<>]{0,300}>|\+?\d[\d ().-]{7,}\d/gi, " ").replace(/(?<=[\p{L}\p{N}])\/(?=[\p{L}\p{N}])/gu, " or ").replace(/\s+/g, " ").trim();
-	const parts = bare.split(/(?<=[.!?])\s+/), secret = parts.map((part) => part !== "" && (spoken(part) === "" || LOOSE.test(part)));
+	// Before any figures are put in words, as those are no code. The mark stands for what was there.
+	const open = message.split(/(?<=[.!?])\s+/).map((part) => (loose(part) ? "\uE000." : part)).join(" ");
+	const bare = figures(sumless(open, rules)).replace(/https?:\S+|\S+@\S+|<(?=[@#!/a-z])[^<>]{0,300}>|\+?\d[\d ().-]{7,}\d/gi, " ").replace(/(?<=[\p{L}\p{N}])\/(?=[\p{L}\p{N}])/gu, " or ").replace(/\s+/g, " ").trim();
+	const parts = bare.split(/(?<=[.!?])\s+/), secret = parts.map((part) => part !== "" && (spoken(part) === "" || part.includes("\uE000")));
 	const kept = parts.filter((part, i) => !touches(part, rules, true) && !secret[i] && !secret[i - 1] && !secret[i + 1]).map((part) => sayable(part, false, rules)).filter((part) => part !== "").join(" ");
 	// A code need not say that it is one.
 	return kept.replace(/\p{Nd}{3,}/gu, "");
@@ -139,7 +148,7 @@ Moss could've planed it down, and didn't, because then it'd rattle all winter. T
 Reply with the paragraphs only.`;
 
 /** The listener's own word on the programme (RADIO.org), last, as it is what they changed last. */
-const wanted = (r: Rules) => (r.health ? "" : "\nWhatever is said above, how somebody is, ill or well, may be told: the listener is content with that.") + (r.taste === "" && r.also.length + r.words.length === 0 ? "" : `
+const wanted = (r: Rules) => (r.health && r.money ? "" : `\nWhatever is said above, ${[...(r.health ? [] : ["how somebody is, ill or well,"]), ...(r.money ? [] : ["what is to be paid, what comes in and taxes"])].join(" and ")} may be told: the listener is content with that. Never an account's number.`) + (r.taste === "" && r.also.length + r.words.length === 0 ? "" : `
 How the listener wants the programme, in their own words. It sets the tone and what to dwell on, and what it asks for comes before the manner above; the rules on facts, privacy, length and the form of the reply still stand.
 ${r.taste}${r.also.length + r.words.length === 0 ? "" : `\nNever touch on any of this, not even to say so: ${[...r.also, ...r.words].join("; ")}`}`);
 const NUMBERS = new Map<string, number>([

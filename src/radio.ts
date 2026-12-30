@@ -224,19 +224,25 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 			.finally(() => { delete waits.asking; waits.at = now(); if (on && !paused) void stir(); });
 	}
 	/** What went on in chats and mail without them, as that was last looked through. */
-	const missed: { at: number; got?: Missed; then?: readonly Then[]; asking?: true } = { at: 0 };
+	const missed: { at: number; got?: Missed; asking?: true } = { at: 0 }, years: { at: number; day?: string; then?: readonly Then[]; asking?: true } = { at: 0 };
 	function catchUp() {
-		if (!(sources.missed || sources.then) || missed.asking || now() - missed.at < MISSED_MS) return;
-		missed.asking = true;
-		const failed = (error: unknown) => { log.warn("radio_missed_failed", { error: (error as Error).name }); return undefined; };
-		Promise.all([sources.missed?.().catch(failed), sources.then?.(now()).catch(failed)]).then(([got, then]) => { delete missed.got; delete missed.then; if (got) missed.got = got; if (then) missed.then = then; })
-			.finally(() => { delete missed.asking; missed.at = now(); if (on && !paused) void stir(); });
+		const failed = (error: unknown) => { log.warn("radio_missed_failed", { error: (error as Error).name }); return undefined; }, moved = () => { if (on && !paused) void stir(); };
+		if (sources.missed && !missed.asking && now() - missed.at >= MISSED_MS) {
+			missed.asking = true;
+			sources.missed().catch(failed).then((got) => { delete missed.got; if (got) missed.got = got; }).finally(() => { delete missed.asking; missed.at = now(); moved(); });
+		}
+		// Photos may be slow to come, and nothing else waits for them. They are of the day they were asked for.
+		if (sources.then && !years.asking && (now() - years.at >= MISSED_MS || years.day !== new Date(now()).toDateString())) {
+			const day = new Date(now()).toDateString();
+			years.asking = true;
+			sources.then(now()).catch(failed).then((then) => { delete years.then; if (then) years.then = then; years.day = day; }).finally(() => { delete years.asking; years.at = now(); moved(); });
+		}
 	}
 	/** What a look around is told from. */
 	const outside = (around: Around) => { const sky = sources.sky(), ahead = sources.ahead?.(); return { ...around, now: now(), ...(sky ? { sky } : {}), ...(ahead ? { ahead } : {}) }; };
 	type Around = { agenda: Agenda; agents: Agents; jobs: Job[] };
 	const lives = (around: Around): Lives => ({ ...around, // By then they may have had their answer.
-		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), told: desk.told, ...(missed.got && now() - missed.at < 3 * MISSED_MS ? { missed: missed.got } : {}), ...(missed.then && new Date(missed.at).toDateString() === new Date(now()).toDateString() ? { then: missed.then } : {}), ...(rules ? { rules: rules() } : {}) });
+		waiting: now() - waits.got < 3 * WAITS_MS ? waits.list : [], since: waits.since, now: now(), told: desk.told, ...(missed.got && now() - missed.at < 3 * MISSED_MS ? { missed: missed.got } : {}), ...(years.then && years.day === new Date(now()).toDateString() ? { then: years.then } : {}), ...(rules ? { rules: rules() } : {}) });
 	let scans: Promise<unknown> = Promise.resolve();
 	/** One at a time, or an older look could undo a newer. */
 	const scan = () => (scans = scans.then(look, look)) as Promise<Around>;

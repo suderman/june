@@ -18,7 +18,7 @@ export function reportsOf(page: string): Report[] {
 const NOD = /^(?:has |have )?(?:approved|accepted|confirmed|tried|used|closed|checked|reviewed|heard|said|says|likes?|liked|is (?:happy|fine)|signed)\b/i;
 /** Those of them that say by themselves that it is good, and what says it for the rest. */
 const GOOD = /^(?:has |have )?(?:approved|accepted|likes?|liked|is (?:happy|fine)|signed)\b|\b(approv\w*|accept(?:ed|s)|fine|good|great|happy|works|worked|working|ok|okay|well|nice|love[sd]?|perfect|in use|done|as (?:expected|intended|asked))\b|^(?:has )?closed (?:it|this)(?: on [\d-]+)?(?:\.|$)/i;
-const BAD = /;|\b(not|no|never|but|except|still|waiting|until|cannot|unless|without|broken|breaks?|wrong|fail\w*|bugs?|issues?|problems?|missing|duplicate|needs?|should|instead|worse|bad)\b|n['\u2019]t\b/i;
+const BAD = /;|\b(not|no|never|but|except|still|waiting|until|cannot|unless|without|broken|breaks?|wrong|fail\w*|bugs?|issues?|problems?|missing|duplicate|needs?|should|instead|worse|bad|slow\w*|off|odd|although|though|however|yet)\b|n['\u2019]t\b/i;
 /** Whether TEXT only says that the listener is content with the work, and nothing of what was done. */
 export function approval(text: string): boolean {
 	const who = [user(), "The user", "You"].find((name) => text.toLowerCase().startsWith(`${name.toLowerCase()} `));

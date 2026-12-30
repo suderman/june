@@ -37,9 +37,11 @@ internal fun channels(context: Context, done: () -> Unit): List<Tuned> {
     val now = Workshop.now
     if (!Workshop.able) return emptyList()
     val airs = Workshop.airs
+    // It plays here, though the chat may be up.
+    val here = now.mine || now.wanted
     fun one(name: String, note: String, on: Boolean = false, lit: Boolean = false, turn: () -> Unit) = Tuned(name, note, on, lit) { done(); turn() }
     return listOf(
-        one("June, live", if (airs) "Your chat with her, and the radio off" else "Your chat with her", !airs, !airs) { if (airs) Workshop.swap(context) },
+        one("June, live", if (here) "Your chat with her, and the radio off" else "Your chat with her", !here, !airs) { if (here) Workshop.off() },
         one("Workshop Radio", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On ${now.device.ifEmpty { "another device" }} now; pick it to bring it here" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
     )
 }

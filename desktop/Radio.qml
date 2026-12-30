@@ -72,6 +72,8 @@ Item {
     if (watch) watching = true;
     if (!able) { shell.say("June has no radio yet; her daemon is older than this window"); watching = false; return; }
     if (mine) { if (s.paused) press(); return; }
+    // Taken from where it plays only to be ended here for want of a voice, it would be off everywhere.
+    if (s.on && speech.status.ready === false) { shell.say("no sound output here for the radio"); watching = false; return; }
     // What the sound last went to may be from long ago.
     output = "";
     carry(Rules.tune(s));

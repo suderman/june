@@ -36,8 +36,8 @@ function people(file: string, ids: ReadonlySet<string>, labels: ReadonlyMap<stri
 
 /** Which of TEXTS, one after another in a chat, may hold a password or a code: any that speaks of one, what stands beside it, and after it whatever is as short as an answer. */
 export function shutOf(texts: readonly string[]): boolean[] {
-	const asks = texts.map((t) => CREDENTIAL.test(t)), first = asks.indexOf(true);
-	return texts.map((t, i) => asks[i]! || asks[i + 1] === true || asks.slice(Math.max(0, i - 3), i).includes(true) || (first >= 0 && i > first && (/\d/.test(t) || t.trim().split(/\s+/).length <= 4)));
+	const asks = texts.map((t) => CREDENTIAL.test(t)), since = (i: number, many: number) => asks.slice(Math.max(0, i - many), i).includes(true);
+	return texts.map((t, i) => asks[i]! || asks[i + 1] === true || since(i, 3) || (since(i, 10) && (/\d/.test(t) || t.trim().split(/\s+/).length <= 4)));
 }
 /** The group chats in the Recall archive ROOT with something in them since the user last wrote, over DAYS, the latest first. */
 export async function groupChats(root: string, now = Date.now(), days = 2): Promise<Chat[]> {

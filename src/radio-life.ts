@@ -175,7 +175,7 @@ const heardOf = (thread: string, told: Lives["told"]) => Math.max(0, ...[...(tol
 /** One who writes, by first name, or "Somebody" where the name is only a number or says too much. */
 const caller = (name: string, rules: Rules) => { const said = flat(name.replace(/\s*<[^>]*>|"/g, ""), 60); return said === "" || said.includes("@") || !/\p{L}/u.test(said) || telling(said, rules) ? "Somebody" : said; };
 /** Each of WROTE after its writer's name. What may not be told goes before they are joined, or another would be taken for its writer. */
-const together = (wrote: readonly { who: string; text: string; shut?: true }[], rules: Rules) => wrote.slice(-80).flatMap(({ who, text, shut }) => { const gist = shut ? "" : gistOf(flat(text, 400), rules).replace(/\s*[<>]+\s*/g, " ").trim().replace(/([^.!?])$/, "$1."); return gist === "" ? [] : [`${who} wrote: ${gist}`]; }).slice(-24).join(" ").slice(-3000).replace(/^.*?(?=[\p{L}.'’ -]+ wrote: )/u, "");
+const together = (wrote: readonly { who: string; text: string; shut?: true }[], rules: Rules) => wrote.slice(-80).flatMap(({ who, text, shut }) => { const gist = shut ? "" : gistOf(flat(text, 400), rules).replace(/\s*[<>]+\s*/g, " ").trim().replace(/([^.!?])$/, "$1."); return gist === "" ? [] : [`${who} wrote: ${gist}`]; }).slice(-24).reduceRight<string[]>((kept, line) => (kept.join(" ").length + line.length < 3000 ? [line, ...kept] : kept), []).join(" ");
 /** A group chat, and the inbox, as they have gone on without the listener. ALL: with what was told already. */
 function catchUps(l: Lives, all = false): Card[] {
 	const { missed, now, rules = STRICT } = l;

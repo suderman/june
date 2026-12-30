@@ -1117,14 +1117,14 @@ test("figures are read as they stand where they may be no time, date or count", 
 });
 
 test("only words that the work is good count as the listener's nod", () => {
-	for (const t of ["Alex tried it and it doesn't work.", "Alex said the hinge is broken.", "Alex closed this as a duplicate.", "Alex tried it and it didn’t shut.", "Alex said the oil goes on Friday.", "Alex used the old latch.", "Alex tried it and it works but the hinge squeaks.", "Alex said the good latch is broken."]) assert.equal(approval(t), false, t);
+	for (const t of ["Alex tried it and it doesn't work.", "Alex said the hinge is broken.", "Alex closed this as a duplicate.", "Alex tried it and it didn’t shut.", "Alex said the oil goes on Friday.", "Alex used the old latch.", "Alex tried it and it works but the hinge squeaks.", "Alex said the good latch is broken.", "Alex checked it: works on the gate, slow on the door.", "Alex approved the design, the colours look off."]) assert.equal(approval(t), false, t);
 	for (const t of ["Alex closed this on 2026-10-14. It is in the version running now.", "Alex has heard it and likes it, it is fine.", "Alex said it works."]) assert.equal(approval(t), true, t);
 });
 
 test("what stands under a word for a password in the notes is not read, and work on such a thing is", () => {
 	const rules = rulesOf(""), read = (page: string) => { const { notes, ahead } = notesOf(page, rules, (t) => sayable(t, false, rules)); return [...notes, ...ahead].join(" | "); };
-	const page = "* LOOK Mend it\n** Notes\nThe hinge was dry.\n** Passwords\n- Router: Bluebird42\n*** Shed\n- Cabin: Wren\n** Later\nThe oil is in.\nThe wifi password:\n- Bluebird\n- Sparrow\n\nThe latch holds.\n** Password reset page\nThe form has a new button.\n";
-	assert.equal(read(page), "The hinge was dry. | The oil is in. | The latch holds. | The form has a new button.");
+	const page = "* LOOK Mend it\n** Notes\nThe hinge was dry.\n** Passwords\n- Router: Bluebird42\n*** Shed\n- Cabin: Wren\n** Later\nThe oil is in.\nThe wifi password:\n- Bluebird\n- Sparrow\n\nThe latch holds.\nWhat changed in the code:\n- The spring\n- The bolt\n** Password reset page\nThe form has a new button.\n";
+	assert.equal(read(page), "The hinge was dry. | The oil is in. | The latch holds. | What changed in the code: | The spring | The bolt | The form has a new button.");
 });
 
 test("two jobs with the same words in their reports are each told", async (t) => {

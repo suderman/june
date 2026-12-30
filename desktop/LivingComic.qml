@@ -68,7 +68,7 @@ Item {
   readonly property var channels: {
     const r = shell.radio, a = r.about;
     if (present || past !== null || !r.able) return [];
-    const out = [{ id: "june", name: "June, live", note: air !== null ? "Your chat with her, and the radio off" : "Your chat with her", on: air === null, lit: air === null }];
+    const out = [{ id: "june", name: "June, live", note: r.mine || r.wanted ? "Your chat with her, and the radio off" : "Your chat with her", on: !r.mine && !r.wanted, lit: air === null }];
     out.push({ id: "radio", name: "Workshop Radio", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + " now; pick it to bring it here" : a.title || "On the air", on: air !== null, lit: r.playing });
     return out;
   }
