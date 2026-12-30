@@ -19,6 +19,7 @@ import * as talk from "../../desktop/stage-talk.mjs";
 import * as show from "../../desktop/slides.mjs";
 import * as sounds from "../../desktop/sounds.mjs";
 import * as rules from "../../desktop/radio.mjs";
+import * as rooms from "../../desktop/rooms.mjs";
 
 const CELS = "daemon:cels/";
 
@@ -373,6 +374,34 @@ export function living(art) {
 		slide(one, pw, ph, width, height, foot, size) {
 			const f = show.frame(one, pw, ph, width, height, foot, size);
 			return Object.assign(f, { loop: f.ring ? show.loop(f.ring).map((p) => [p.x, p.y]) : null, corner: show.corner(f, width, height, foot, size) });
+		},
+		/**
+		 * A poke on the room behind her (rooms.mjs): what answers it, as RoomLife.kt plays it, or null for nothing there. HOW is { where, dark, x, y,
+		 * width, height, t, hour, moment, falling, was, visiting, her, seen, did, notices, rolls }, the point where it is without the camera, HER where she stands, { x, half } or null, WAS the last poke
+		 * on each thing by its id, and NOTICES whether she is free to make something of it.
+		 */
+		touch(how) {
+			const room = scenery.roomNamed(art().rooms.rooms, how.where || direct.DESK, how.dark === true), index = cels.rooms;
+			if (!room || !index) return null;
+			const place = scenery.placeRoom(room, how.width, how.height, "right"), at = rooms.pointIn(place, how.x, how.y), thing = rooms.thingAt(rooms.thingsIn(index, room.id, how.dark === true), at[0], at[1], 0.012);
+			let key = "", back = false, one = null;
+			if (thing) {
+				const next = rooms.poked(thing, how.was[thing.id] ?? null, how.t);
+				if (!next) return null;
+				key = `${room.id}/${thing.id}`; back = next.back;
+				one = { thing: { id: thing.id, at: thing.at, each: thing.each || rooms.EACH, stays: thing.stays === true, lit: thing.lit === true, back } };
+			} else {
+				const win = place.window, who = rooms.onGlass(win, how.x, how.y) && !how.visiting ? rooms.visitorOf(index, how.seen, how.rolls[0], how.hour, scenery.season(new Date(how.moment)), how.falling, rooms.dayOf(new Date(how.moment))) : null;
+				if (!who) return null;
+				const film = [], rate = 24, seen = rooms.clearOf(win, how.width, how.her || null);
+				for (let i = 0; i / rate < rooms.lasts(who); i++) { const v = rooms.visitAt(who, i / rate, win.w, win.h, seen); film.push([v.frame, v.x, v.y, v.w, v.h, v.turn].map((n) => Math.round(n * 100) / 100)); }
+				key = who.id; one = { visitor: { id: who.id, rate, film, lit: Number(who.lit || 0) } };
+			}
+			const spec = thing || rooms.visitorIn(index, key);
+			return Object.assign(one, {
+				url: `${CELS}rooms/${spec.file}`, size: spec.size, columns: spec.columns, frames: spec.frames, cues: rooms.soundsOf(key, back),
+				notice: how.notices ? rooms.noticeOf(key, back, direct.ableTo(poses()), how.did, how.rolls[1], how.rolls[2]) : "",
+			});
 		},
 		/** The room she is in at NOW, as direct.mjs has it. */
 		whereabouts(now, hour, alone) { return direct.whereabouts(now, hour, alone.quiet, alone.done, art().rooms.rooms.map((r) => r.id)); },

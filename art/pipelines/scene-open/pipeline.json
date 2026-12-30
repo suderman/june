@@ -1,0 +1,25 @@
+{
+ "status": "experimental",
+ "summary": "As scene-loop, but only FIRST is given and the end is left to the model: a lamp that goes out, a flower that opens.",
+ "graph": "graph.json",
+ "main": "17",
+ "parameters": {
+  "seed": {
+   "type": "number"
+  },
+  "first": {},
+  "width": {
+   "default": 720
+  },
+  "height": {
+   "default": 672
+  },
+  "length": {
+   "default": 33
+  },
+  "positive": {},
+  "negative": {
+   "default": "blurry, morphing, camera movement, zoom, scene change, people, hands, text"
+  }
+ }
+}

@@ -61,3 +61,15 @@ Small grey tears in a sleeve were the packer's: a still bent over on itself has 
 
 ** A mouth drawn by code hangs too high on an open one
 On 2026-12-29 Jon saw her speaking mouth sit too high in =warm-standing-small-wave-front=. The older mouths, drawn by code, were hung from the top of the still's own mouth. Where the still's mouth is open, they covered its upper half and left her real lower lip on her chin. Sixteen poses with open or tilted mouths, then six with small ones, were painted again with =talk.py=. A closed mouth hides the fault, so a pose is only right once every opening has been laid on the still and looked at, enlarged for small mouths.
+
+** Rooms: paint out of the picture and back into it
+On 2026-12-30 the things in June's rooms were painted by Wan from a crop of the room's own picture as first and last frame, about 400,000 pixels, 33 frames, four steps. Nothing had to be cut out: the model leaves what is not named nearly as it was, and =pack.py= keeps only what changed by more than it drifts, after fitting each frame's light to the still parts. Sheets came to 50 to 230 KB. Naming one object and one movement worked first time for most: doors, drawers, cushions, books, a kettle, a plant that flowers.
+
+** Rooms: what fails
+The model puts in people. "Squashes down as if someone had jumped on it" brought a child falling onto the armchair, and a kitchen drawer opened with somebody's hand on it. "Lifts one empty sleeve and waves hello" gave a coat a hand, which was funny enough to keep. Say what the thing does by itself, and cut the frames or try another seed. A lamp that goes out is hard in a dark room, where the glow around it is most of the picture: the light had to go somewhere, and came back as an orange blob on the wall.
+
+** Rooms: at night only the light is bright
+The hour's shade lies over the whole room, so a screen that lights up at night was dull blue. Laying the sheet again above the shade made the cupboard's door shine as well. Now the light alone follows the drawings in the same sheet, and only it is laid above. A visitor shines whole, by a share of its own, behind the window's frame.
+
+** Rooms: June stands before the window
+In three columns and on the phone the room is a tall slice with her in the middle, and a visitor at the centre of the glass waved behind her hair. The window counts from the panel's edge to her head. Look at every one in a wide view and a tall one.

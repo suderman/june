@@ -1,0 +1,27 @@
+"""What in June's rooms answers a poke: id -> (box in fractions of the room, words, loop or open)."""
+S="Anime background art of a quiet room, clean painted style, locked camera, nothing else moves. "
+T={
+"study/monitor":((.105,.445,.295,.655),"The computer monitor switches on: its dark screen lights up with a simple glowing cyan smiley face that blinks and grins, then the screen goes dark again.","loop"),
+"study/books":((.055,.15,.235,.295),"The row of books on the upper shelf topples sideways one after another like dominoes, then the books hop back upright into place.","loop"),
+"study/cupboard":((.03,.66,.27,.92),"The two wooden cupboard doors at the front slowly swing wide open toward the viewer, showing a pitch black empty inside, then swing shut again.","loop"),
+"study/lamp":((.235,.425,.395,.665),"The desk lamp clicks off. Its light goes out completely and the wall behind it falls dark. The lamp stays off.","open"),
+"study/drawers":((.255,.655,.40,.92),"The top drawer slides wide open by itself, rattles, and slides shut again with a bang that shakes the others.","loop"),
+"kitchen/kettle":((.235,.27,.385,.53),"The kettle on the stove shakes and rattles, its lid hopping, and a big puff of white steam shoots out of its spout, then it settles down again.","loop"),
+"kitchen/cupboard":((.70,.045,.80,.345),"The wall cupboard doors swing wide open, showing shelves with stacked white plates and cups that wobble, then the doors swing shut.","loop"),
+"kitchen/plates":((.255,.045,.385,.345),"The wall cupboard door swings wide open, and frying pans and a ladle inside swing and clatter, then the door swings shut.","loop"),
+"kitchen/low":((.615,.485,.755,.765),"The cupboard door under the counter slowly swings wide open toward the viewer, showing a pitch black empty inside, then swings shut again.","loop"),
+"kitchen/drawers":((.735,.47,.85,.80),"The kitchen drawers at the side pop out one after another, rattle, and slide shut again.","loop"),
+"living-room/cushion":((.70,.50,.89,.77),"The single cushion on the sofa bounces high up into the air, turns over once, and flops back down into its place.","loop"),
+"living-room/cushions":((.505,.50,.715,.77),"The two cushions on the sofa hop up into the air and bump into each other, then flop back down into their places.","loop"),
+"living-room/screens":((.445,.295,.72,.465),"The three little screens on the shelf flicker on one after another with bright glowing wavy lines, dance, and go dark again.","loop"),
+"living-room/stand":((.41,.65,.505,.89),"The little drawer of the wooden side table slides out by itself, wiggles, and snaps shut again.","loop"),
+"nook/lamp":((.375,.10,.70,.50),"The floor lamp clicks off. Its shade goes dark, the warm glow on the wall disappears and the corner falls into shadow. The lamp stays off.","open"),
+"nook/books":((.09,.235,.275,.385),"The row of books on the shelf tips over one after another like dominoes, then the books hop back upright into place.","loop"),
+"nook/plant":((.26,.20,.345,.405),"The potted plant wiggles, and a big pink flower grows up out of it and opens its petals. The flower stays open.","open"),
+"nook/chair":((.13,.49,.48,.975),"The armchair squashes down and bounces back up as if someone had jumped on it, wobbles, and a little puff of dust comes out of its seat.","loop"),
+"nook/stool":((.29,.72,.49,.98),"The top book on the stool flies open, its pages flutter and turn quickly, then it claps shut again.","loop"),
+"hallway/coat":((.10,.285,.275,.625),"The coat on the hook comes alive: it lifts one empty sleeve and waves hello, then lets it drop and hangs still again.","loop"),
+"hallway/bags":((.56,.565,.95,.735),"The bags hanging under the shelf bounce up one after another from left to right like piano keys, then hang still again.","loop"),
+"hallway/bag":((.72,.565,.95,.735),"The flap of one hanging bag flies open and a folded white paper plane pops up out of it and drops back in, and the flap falls shut.","loop"),
+"hallway/door":((.0,.10,.125,.93),"The wooden door slowly creaks open, showing a pitch black gap, then closes again.","loop"),
+}

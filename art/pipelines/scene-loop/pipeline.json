@@ -1,0 +1,26 @@
+{
+ "status": "experimental",
+ "summary": "Something in a room moves and comes to rest as FIRST and LAST show it, with the background kept: the inbetween pipeline without the cut-out. For a thing that ends where it began give the same picture twice.",
+ "graph": "graph.json",
+ "main": "17",
+ "parameters": {
+  "seed": {
+   "type": "number"
+  },
+  "first": {},
+  "last": {},
+  "width": {
+   "default": 720
+  },
+  "height": {
+   "default": 672
+  },
+  "length": {
+   "default": 33
+  },
+  "positive": {},
+  "negative": {
+   "default": "blurry, morphing, camera movement, zoom, scene change, people, hands, text"
+  }
+ }
+}

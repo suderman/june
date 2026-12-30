@@ -103,7 +103,7 @@ test("Qt renders artifact beats in both looks, bounds previews and copies full l
 	const dir = await mkdtemp(join(tmpdir(), "june-artifacts-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "ConsolePanel.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "ConsolePanel.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "SceneThings.qml", "SceneVisit.qml", "SceneSheet.qml", "rooms.mjs", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	await copyFile(new URL("../shared/task-states.mjs", import.meta.url), join(dir, "ui", "shared", "task-states.mjs"));
@@ -219,7 +219,7 @@ test("Qt shows still or pulsing typing dots in an empty streaming comic balloon 
 	const dir = await mkdtemp(join(tmpdir(), "june-dots-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "SceneThings.qml", "SceneVisit.qml", "SceneSheet.qml", "rooms.mjs", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -369,7 +369,7 @@ test("Qt caps a long pasted note at about ten lines and shows all of it in the p
 	const dir = await mkdtemp(join(tmpdir(), "june-note-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "SceneThings.qml", "SceneVisit.qml", "SceneSheet.qml", "rooms.mjs", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -1521,7 +1521,7 @@ test("Qt draws a worker's clanker beside June, saying its own headline, at deskt
 	const dir = await mkdtemp(join(tmpdir(), "june-clanker-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "SceneThings.qml", "SceneVisit.qml", "SceneSheet.qml", "rooms.mjs", "FileCard.qml", "Code.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");

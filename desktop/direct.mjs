@@ -490,6 +490,18 @@ export const REACTIONS = {
 	buried: [{ pose: "idle-papers-on-head-front", shot: "waist", s: 3.6, cut: "snap", mark: "dots" }],
 	duster: [{ pose: "skeptical-raised-eyebrow", shot: "anchor", s: 1.6, cut: "blink" }, { pose: "idle-feather-duster-left", shot: "waist", s: 3.4, cut: "snap", move: "sway" }],
 };
+/** What she makes of something in her room that answered a poke (rooms.mjs NOTICES), beside the reactions above. */
+export const NOTICED = {
+	dark: [{ pose: "surprised-startled-front", shot: "anchor", s: 1.2, cut: "snap", mark: "bang" }, { pose: "skeptical-raised-eyebrow", shot: "anchor", s: 2.4, cut: "blink" }],
+	kettled: [{ pose: "surprised-startled-front", shot: "anchor", s: 0.9, cut: "snap", mark: "bang" }, { pose: "idle-blows-on-tea-front", shot: "anchor", s: 4.2, cut: "blink" }],
+	charmed: [{ pose: "delighted-bright-smile-front", shot: "anchor", s: 2.8, cut: "blink", mark: "sparkle" }],
+	beams: [{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1.4, cut: "blink" }, { pose: "delighted-standing-clasped", shot: "waist", s: 2.8, cut: "blink" }],
+	askew: [{ pose: "skeptical-raised-eyebrow", shot: "anchor", s: 1.8, cut: "snap", mark: "dots" }, { pose: "indignant-huffy-front", shot: "anchor", s: 2.4, cut: "blink", mark: "anger" }],
+	approves: [{ pose: "smug-pleased-smirk-front", shot: "anchor", s: 2.8, cut: "blink" }],
+	peers: [{ pose: "idle-attentive-glance-left-front", shot: "anchor", s: 1, cut: "blink" }, { pose: "idle-magnifying-glass-front", shot: "waist", s: 3.4, cut: "snap", mark: "what" }],
+};
+/** Every one of them she has the drawings for. */
+export const ableTo = (poses) => Object.keys(REACTIONS).concat(Object.keys(NOTICED)).filter((name) => (REACTIONS[name] || NOTICED[name]).every((step) => Boolean(poses[step.pose])));
 /** Her answer to a mishap by `roll`, none of the last two (`done`), or "" where she has no drawing for any. */
 export function reactionOf(poses, done, roll) {
 	const able = Object.keys(REACTIONS).filter((name) => REACTIONS[name].every((step) => Boolean(poses[step.pose]))), fresh = able.filter((name) => done.slice(-2).indexOf(name) < 0);
@@ -641,7 +653,7 @@ export function whereabouts(now, hour, quiet, done, rooms) {
 	return rooms.indexOf(where) >= 0 ? where : DESK;
 }
 /** The steps of a routine, of the answer to a poke, or of a walk to another room. */
-export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || REACTIONS[name] || WALKS[name] || []);
+export const stepsOf = (name) => (GAGS[name] ? GAGS[name].steps : FIDGETS[name] || POKES[name] || REACTIONS[name] || NOTICED[name] || WALKS[name] || []);
 /** Whether she is asleep, or nearly, in step AT of routine NAME: a poke then wakes her. */
 export function asleepAt(name, at) {
 	const step = GAGS[name] && GAGS[name].late ? GAGS[name].steps[at] : null;

@@ -1,6 +1,6 @@
 ---
 name: june-animation
-description: Make June move from her finished drawings, with free local models on kit. Covers the drawings between two poses, things she does within a pose (sipping, typing, stretching), mouths that speak, blinks, swaying hair, and how to review them, put them in her library and film the result. Use when adding a pose that has to move like the others, drawing or redrawing any of these, or when June blinks, speaks or changes pose badly. For drawing the poses themselves use june-art. For the clankers use clanker-art.
+description: Make June move from her finished drawings, with free local models on kit. Covers the drawings between two poses, things she does within a pose (sipping, typing, stretching), mouths that speak, blinks, swaying hair, the things in her rooms and at her window that answer a poke, and how to review them, put them in her library and film the result. Use when adding a pose that has to move like the others, drawing or redrawing any of these, when June blinks, speaks or changes pose badly, or when her rooms want another surprise. For drawing the poses themselves use june-art. For the clankers use clanker-art.
 ---
 
 # June animation
@@ -27,6 +27,7 @@ All in the avatar library (`~/org/june/avatar`, synced to every host; the phone 
 | Something she does within a pose | `cels/acts/A-SEED-HASH.webp`, 16 drawings | `acts.A[]` | `all.py`, `act.py` |
 | Mouth, 4 openings | `cels/A/mouth-{small,teeth,mid,wide}.png` | `A.mouth` | `talk.py`, `lips.py` |
 | Blink, 2 lids | `cels/A/eyes-{half,shut}.png` | `A.eyes` | `talk.py`, `lids.py` |
+| A thing in a room, or a visitor at the window | `cels/rooms/NAME-HASH.webp` | `rooms.things.ROOM.dark[]`, `.light[]`, `rooms.window[]` | `rooms/` |
 | Head, hair and breath | `cels/A/motion.png` | none, found by name | `motion-map.py` |
 
 - `desktop/moves.mjs` picks the way between poses: the drawn movement, the same one backward, or by way of `idle-attentive`. So draw `idle-attentive` to every pose first, then direct ways between poses that follow each other in a routine (`desktop/direct.mjs`).
@@ -97,6 +98,30 @@ A new pose also needs `python3 $S/motion-map.py POSE`, copied to `cels/POSE/moti
 ## The poke
 
 The pen flicks where a poke lands are painted by `scripts/poke.py OUT.webp` (numpy, OpenCV and Pillow, a few seconds, no GPU) into `desktop/pow.webp`: three ways it lands, seven drawings each, twelve a second. Keep `POW` in `desktop/marks.mjs` in step with the sheet's size. Jon turned down a coloured star with an outline: it looked like clip art and like an explosion.
+
+## Things to poke in her rooms
+
+Jon, 2026-12-29: "make the whole workspace come alive with easter eggs to poke. like a "fidget" for me." They are found, never announced. `desktop/rooms.mjs` has the rules for both apps: what a poke finds, how each sounds and what June makes of it. A new id needs a line in `TRAITS` there, and nothing else in the apps.
+
+The scripts are in `scripts/rooms/`. Run them from a work folder set up as above, with its art run in `run/` (`node art/june-art.mjs run init run --budget 400 --group-limit 12`), and `R=$S/rooms`.
+
+A **thing** is painted moving out of the room's own picture and back into it, for the dark room and the light one. Only the pixels that change are kept.
+
+1. **Say it** in `tricks.py`: `"ROOM/ID": (box, words, "loop" or "open")`, the box in fractions of the 3200x2000 room picture. `loop` ends as it began. `open` stays as it ended until it is poked again.
+2. **Draw**: `python3 $R/draw.py SEED [ROOM/ID[:dark|:light]...]`, about 33 s each. `python3 $R/strip.py look.png LABEL...` shows ten frames of each.
+3. **Pack**: `python3 $R/pack.py LABEL...`, then `pack.py check look.png LABEL...` lays the sheets over the room as the app will. `fix.json` says what to leave out: `{"LABEL": {"skip": [frames], "edge": 40}}`.
+4. **Somebody in the dark of it**: `python3 $R/eyes.py LABEL X Y SIZE FROM TO [DARK [x0 y0 x1 y1]]` puts a clanker in what has opened, with its eye alight, before packing.
+5. Pictures that swing on a nail, and whoever comes up behind the sofa, are made without a model by `made.py`. `off.py` puts a lamp out from its own picture: the model lit the wall as the lamp went dark. `fr.py` shows single frames whole.
+
+A **visitor** is a sheet of drawings and a path over the glass, the same in every room. It comes to the middle of the part of the window that shows beside her (`clearOf`), so a tall view and a phone get it whole.
+
+1. Clankers: `win.mjs` poses them with acts of its own and `win.py` paints the drawings into `frames/`. Both run in a `clanker-art` work folder called `clanker` inside this one, with that skill's scripts on `PYTHONPATH`. Animals and flying things: `objects.py SEED [ID...]` paints each alone on plain ground, `motion.py SEED ID=STILL_SEED...` has it move there and back, `mstrip.py` shows the frames, and `cutout.py ID=SEED` cuts out one that only travels. `lines.py` draws light and fog in code.
+2. `visit.py ID...` packs them. Its `V` has the timing, the path, `sits` for one on the sill, `when` (night, seasons, weather, dates) and `lit`, how much of it keeps its light at night.
+3. `node $R/glass.mjs CHECKOUT ID... | python3 $R/glass.py look.png [night]` plays them on a wide and a tall window with the app's own rule.
+
+Then list what is good in `chosen.json` and run `promote.py stage`, which fills `art/` with links to the library and the new sheets, for a private stage to play. `promote.py go` puts them in the library: files first, the index last, the one before kept in `index/`.
+
+Refuse one where the room beside it shifts, the light jumps, or somebody who does not belong walks in. Judge a visitor by poking the real stage: one called past `pokeRoom` stands behind her.
 
 ## See her move
 

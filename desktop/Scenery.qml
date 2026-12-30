@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 import "light.mjs" as Light
+import "rooms.mjs" as Rooms
 
 Item {
   id: scene
@@ -20,6 +21,13 @@ Item {
   property var windowLights: null
   required property var light
   property int seed: 0
+  // What a poke has set going (rooms.mjs), by the stage's clock: the things in this room, the last poke on each by its id,
+  // and who is at the window, { spec, from }, or null. Their pictures are in `rooms/` beside the ones in SHEETS.
+  property real time: 0
+  property var things: []
+  property var poked: ({})
+  property var visit: null
+  property string sheets: ""
   // Out of focus behind a close framing (focusBlur), 0 to 1.
   property real blur: 0
 
@@ -90,6 +98,9 @@ Item {
       }
     }
 
+    // Who came to the window: outside, or on the glass, so behind the frame.
+    SceneVisit { of: scene }
+
     Image {
       id: roomImage
       source: scene.room ? scene.room.url : ""
@@ -108,6 +119,9 @@ Item {
       onStatusChanged: if (status === Image.Ready) readySource = String(source)
       readonly property bool shown: status === Image.Ready || (status === Image.Loading && readySource === String(source))
     }
+
+    // The things in it that are moving, or stay as a poke left them.
+    SceneThings { of: scene; anchors.fill: parent }
 
     Repeater {
       model: scene.props
@@ -133,6 +147,51 @@ Item {
     blur: scene.blur
     blurMax: 24
     layer.enabled: scene.blur > 0
+  }
+
+  // A screen or an eye that is lit is as bright by night.
+  SceneThings { of: scene; lit: true; anchors.fill: parent }
+  // So is one at the window, with the frame and what stands on the sill laid over them again.
+  Repeater {
+    model: scene.visit && scene.visit.spec.lit && scene.light.gradeAmount > 0 && roomImage.shown ? 1 : 0
+    delegate: Item {
+      anchors.fill: parent
+      SceneVisit { of: scene; lit: true }
+      Item {
+        id: pane
+        x: scene.win ? scene.win.x : 0; y: scene.win ? scene.win.y : 0
+        width: scene.win ? scene.win.w : 0; height: scene.win ? scene.win.h : 0
+        visible: false
+        layer.enabled: true
+        Image {
+          source: roomImage.source
+          x: roomImage.x - pane.x; y: roomImage.y - pane.y; width: roomImage.width; height: roomImage.height
+          mirror: roomImage.mirror
+          sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+          asynchronous: true
+        }
+        Repeater {
+          model: scene.props
+          delegate: Image {
+            required property var modelData
+            source: modelData.url
+            x: modelData.x - pane.x; y: modelData.y - pane.y; width: modelData.w; height: modelData.h
+            sourceSize: Qt.size(Math.ceil(width), Math.ceil(height))
+            asynchronous: true
+          }
+        }
+      }
+      MultiEffect {
+        anchors.fill: pane
+        source: pane
+        autoPaddingEnabled: false
+        colorization: scene.light.gradeAmount
+        colorizationColor: scene.light.grade
+        blurEnabled: scene.blur > 0
+        blur: scene.blur
+        blurMax: 24
+      }
+    }
   }
 
   Item {

@@ -13,6 +13,7 @@ import "light.mjs" as Light
 import "scenery.mjs" as Scenery
 import "sounds.mjs" as Sounds
 import "moves.mjs" as Moves
+import "rooms.mjs" as Rooms
 
 Item {
   id: stage
@@ -24,6 +25,8 @@ Item {
   property var moves: ({})
   property var acts: ({})
   property string sheets: ""
+  // What answers a poke in her rooms, and who comes to their windows (rooms.mjs), as cels.json lists them.
+  property var nooks: ({})
   property var marksArt: ({})
   property var scenery: ({ rooms: [], plates: [], props: [] })
   property var clankers: null
@@ -181,7 +184,7 @@ Item {
   // Out of sight she has moved on by herself, and is found where she is.
   onVisibleChanged: if (visible) Qt.callLater(found)
   function found() { if (!visible || !idling || belongs() === where) return; stopGag(); if (pose !== Stage.LISTENING) turn(Stage.LISTENING); where = belongs(); }
-  onIdlingChanged: { stopGag(); where = Direct.DESK; if (idling) { where = belongs(); idleFrom = time; gagAt = time + Direct.settle(Math.random(), hour, quiet(), done); } }
+  onIdlingChanged: { stopGag(); touched = {}; visit = null; heard = []; where = Direct.DESK; if (idling) { where = belongs(); idleFrom = time; gagAt = time + Direct.settle(Math.random(), hour, quiet(), done); } }
   /** Seconds since anyone said anything. */
   function quiet() { return said > 0 ? (Date.now() - said) / 1000 : time - idleFrom; }
   onToilingChanged: {
@@ -238,6 +241,53 @@ Item {
     if (hits === 0) return;
     sounded("poke", true);
     bursts.itemAt(pows++ % bursts.count).land(atX, atY, hits - 1, view.face * 0.8);
+  }
+  // ---- Things to poke in the room (rooms.mjs) ----
+  readonly property var things: room ? Rooms.thingsIn(nooks, room.id, Theme.neon) : []
+  // The last poke on each thing in this room by its id, who is at the window, those who were, and what she made of the last few.
+  property var touched: ({})
+  property var visit: null
+  property var visitors: []
+  property var noticed: []
+  // Another room, or something to say: she has put it all straight.
+  readonly property string roomKey: (room ? room.id : "") + Theme.neon
+  onRoomKeyChanged: { touched = {}; visit = null; }
+  function notice(key, back) {
+    if (absent || pending !== "" || Direct.POKES[gag] || Direct.WALKS[gag] || Direct.asleepAt(gag, step)) return;
+    const name = Rooms.noticeOf(key, back, Direct.ableTo(poses), noticed, Math.random(), Math.random());
+    if (name === "") return;
+    noticed = noticed.concat([name]).slice(-3);
+    stopGag(); drop(); routine(name); stepAt = time + 0.7;
+  }
+  /** A poke at (X, Y) of the stage, on the room behind her: what is there answers. Whether anything did. */
+  function pokeRoom(atX, atY) {
+    const scene = rooms.itemAt(rooms.front);
+    if (!idling || !scene || !scene.place) return false;
+    const at = scene.mapFromItem(stage, atX, atY), f = Rooms.pointIn(scene.place, at.x, at.y), thing = Rooms.thingAt(things, f[0], f[1]);
+    let key = "", back = false;
+    if (thing) {
+      const next = Rooms.poked(thing, touched[thing.id] ?? null, time);
+      if (!next) return false;
+      const now = Object.assign({}, touched); now[thing.id] = next; touched = now;
+      key = room.id + "/" + thing.id; back = next.back;
+    } else if (Rooms.onGlass(scene.place.window, at.x, at.y) && visit === null) {
+      const day = moment > 0 ? new Date(moment) : new Date(), who = Rooms.visitorOf(nooks, visitors, Math.random(), hour, Scenery.season(day), sky.falling, Rooms.dayOf(day));
+      if (!who) return false;
+      visit = { spec: who, from: time, seen: Rooms.clearOf(scene.place.window, width, absent ? null : { x: view.faceX, half: view.face * 0.95 }) }; visitors = visitors.concat([who.id]).slice(-12); key = who.id;
+    } else return false;
+    sounded("poke", true);
+    bursts.itemAt(pows++ % bursts.count).land(atX, atY, 0, view.face * 0.7);
+    notice(key, back);
+    for (const c of Rooms.soundsOf(key, back)) heard = heard.concat([{ name: c[0], at: time + c[1], answer: true }]);
+    return true;
+  }
+  // What a room is still to be heard doing: her own routines come and go meanwhile.
+  property var heard: []
+  onTimeChanged: {
+    if (visit !== null && time >= visit.from + Rooms.lasts(visit.spec)) visit = null;
+    if (heard.length === 0) return;
+    const due = heard.filter(c => c.at <= time);
+    if (due.length > 0) { heard = heard.filter(c => c.at > time); for (const c of due) sounded(c.name, c.answer); }
   }
   function direct() {
     if (toiling && pending === "" && time >= shiftAt) {
@@ -560,6 +610,11 @@ Item {
           sky: stage.sky
           light: stage.light
           blur: stage.view.blur
+          time: now ? stage.time : 0
+          things: now && stage.idling ? stage.things : []
+          poked: stage.touched
+          visit: now && stage.idling ? stage.visit : null
+          sheets: stage.sheets
         }
       }
       SequentialAnimation {
@@ -640,12 +695,21 @@ Item {
       Behavior on scale { enabled: stage.full; NumberAnimation { duration: 170; easing.type: Easing.OutBack } }
     }
   }
+  // The room behind her answers too, where there is something to find: it says so by nothing but doing it.
+  MouseArea {
+    objectName: "roomPoke"
+    enabled: stage.idling && stage.full
+    width: stage.width; height: Math.max(0, stage.height - stage.foot)
+    onPressed: mouse => { mouse.accepted = stage.pokeRoom(mouse.x, mouse.y); }
+  }
   // Only on her, and only while she has nothing better to do.
   MouseArea {
     objectName: "stagePoke"
     enabled: stage.idling && !stage.absent
-    x: stage.view.faceX - stage.view.face * 0.9; y: Math.max(0, stage.view.faceY - stage.view.face * 0.9)
-    width: stage.view.face * 1.8; height: Math.max(0, stage.height - stage.foot - y)
+    id: her
+    x: stage.view.faceX - stage.view.face; y: Math.max(0, stage.view.faceY - stage.view.face * 0.9)
+    width: stage.view.face * 2; height: Math.max(0, stage.height - stage.foot - y)
+    containmentMask: QtObject { function contains(point: point): bool { return point.y >= 0 && point.y < her.height && Rooms.onHer((her.x + point.x - stage.view.faceX) / stage.view.face, (her.y + point.y - stage.view.faceY) / stage.view.face); } }
     cursorShape: Qt.PointingHandCursor
     Accessible.role: Accessible.Button; Accessible.name: "Poke June"
     Accessible.onPressAction: stage.poke()

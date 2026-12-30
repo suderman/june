@@ -1236,7 +1236,7 @@ private val STARS = listOf(0.12f to 0.2f, 0.44f to 0.1f, 0.7f to 0.26f, 0.3f to 
  * of focus behind a close framing; then the mounted lights and the lamp's warm pool after dark.
  */
 @Composable
-internal fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
+internal fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int, life: RoomLife? = null) {
     val density = LocalDensity.current.density
     val backdrop = scene.optJSONObject("backdropArt")
     val backdropUrl = backdrop?.getString("url")
@@ -1331,6 +1331,7 @@ internal fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
                             if (sky.optString("falling") == "snow") drawPath(falling, Color.White) else drawPath(falling, Color(0xFFC9D6E8), style = Stroke(2f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                         }
                     }
+                    life?.run { visitor(wx, wy, d) }
                 }
             }
             roomImage?.let { img ->
@@ -1340,12 +1341,30 @@ internal fun SceneView(scene: JSONObject, avatar: Avatar, artVersion: Int) {
                 val h = place.getDouble("h").toFloat() * d
                 scale(if (place.optBoolean("mirror")) -1f else 1f, 1f, pivot = Offset(x + w / 2, y + h / 2)) {
                     drawImage(img, dstOffset = IntOffset(x.toInt(), y.toInt()), dstSize = IntSize(w.toInt(), h.toInt()))
+                    life?.run { things(androidx.compose.ui.geometry.Rect(x, y, x + w, y + h)) }
                 }
             }
             for (i in 0 until props.length()) {
                 val prop = props.getJSONObject(i)
                 val img = propImages[prop.optString("url")] ?: continue
                 drawImage(img, dstOffset = IntOffset((prop.getDouble("x") * d).toInt(), (prop.getDouble("y") * d).toInt()), dstSize = IntSize((prop.getDouble("w") * d).toInt(), (prop.getDouble("h") * d).toInt()))
+            }
+        }
+        // A screen or an eye that is lit is as bright by night (rooms.mjs glowOf).
+        if (life?.shines == true && amount > 0) Canvas(Modifier.fillMaxSize()) {
+            val box = androidx.compose.ui.geometry.Rect(Offset(place.getDouble("x").toFloat() * density, place.getDouble("y").toFloat() * density), androidx.compose.ui.geometry.Size(place.getDouble("w").toFloat() * density, place.getDouble("h").toFloat() * density))
+            scale(if (place.optBoolean("mirror")) -1f else 1f, 1f, pivot = box.center) { life.run { things(box, (amount * 1.6f).coerceAtMost(0.85f)) } }
+        }
+        // So is one at the window, less what of the frame and the sill is before them.
+        if (life?.beams == true && amount > 0 && win != null) Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)) {
+            val d = density
+            val glass = androidx.compose.ui.geometry.Rect(Offset(win.getDouble("x").toFloat() * d, win.getDouble("y").toFloat() * d), androidx.compose.ui.geometry.Size(win.getDouble("w").toFloat() * d, win.getDouble("h").toFloat() * d))
+            clipRect(glass.left, glass.top, glass.right, glass.bottom) {
+                life.run { visitor(glass.left, glass.top, d, (amount * 1.6f).coerceAtMost(0.85f)) }
+                fun cut(img: ImageBitmap, at: JSONObject) = drawImage(img, dstOffset = IntOffset((at.getDouble("x") * d).toInt(), (at.getDouble("y") * d).toInt()), dstSize = IntSize((at.getDouble("w") * d).toInt(), (at.getDouble("h") * d).toInt()), blendMode = androidx.compose.ui.graphics.BlendMode.DstOut)
+                val x = place.getDouble("x").toFloat() * d; val y = place.getDouble("y").toFloat() * d
+                scale(if (place.optBoolean("mirror")) -1f else 1f, 1f, pivot = Offset(x + place.getDouble("w").toFloat() * d / 2, y + place.getDouble("h").toFloat() * d / 2)) { roomImage?.let { cut(it, place) } }
+                for (i in 0 until props.length()) propImages[props.getJSONObject(i).optString("url")]?.let { cut(it, props.getJSONObject(i)) }
             }
         }
         val lights = scene.optJSONObject("windowLights")

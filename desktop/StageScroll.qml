@@ -32,6 +32,7 @@ FocusScope {
   property var moves: ({})
   property var acts: ({})
   property string sheets: ""
+  property var nooks: ({})
   property var marksArt: ({})
   property var scenery: ({ rooms: [], plates: [], props: [] })
   property var clankers: null
@@ -872,7 +873,7 @@ FocusScope {
     voice: talk.voice
     mouths: talk.mouths
     poses: talk.poses
-    moves: talk.moves; acts: talk.acts; sheets: talk.sheets
+    moves: talk.moves; acts: talk.acts; sheets: talk.sheets; nooks: talk.nooks
     marksArt: talk.marksArt
     scenery: talk.scenery
     clankers: talk.clankers

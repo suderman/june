@@ -201,7 +201,7 @@ Item {
       resting: !comic.showing
       lingers: comic.tells || comic.air !== null
       poses: comic.cast
-      moves: comic.shell.cels.moves ?? ({}); acts: comic.shell.cels.acts ?? ({}); sheets: comic.shell.celsBase
+      moves: comic.shell.cels.moves ?? ({}); acts: comic.shell.cels.acts ?? ({}); sheets: comic.shell.celsBase; nooks: comic.shell.cels.rooms ?? ({})
       marksArt: comic.marksArt
       scenery: comic.shell.scenery
       clankers: comic.shell.scenery.clankers ?? null

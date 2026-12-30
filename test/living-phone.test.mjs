@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { living } from "../android/js/living.mjs";
 import { radio } from "../android/js/radio.mjs";
+import { placeRoom } from "../desktop/scenery.mjs";
 
 const still = (id, expression) => ({ id, url: `daemon:poses/${id}.webp`, width: 100, height: 200, expression, face: { x: 0.4, y: 0.2, w: 0.2, h: 0.1 } });
 const art = { poses: [still("idle-attentive", "idle"), still("grin", "wry")], rooms: { rooms: [], plates: [], props: [] }, companions: null };
@@ -288,4 +289,22 @@ test("the phone's player is the shared rules, and tells of what was heard only w
 	const held = player.step("hold", 60, ["june", true]);
 	assert.deepEqual([held.held, held.paused, held.reason], [true, false, "June has the floor"]);
 	assert.equal(player.step("off", 70).wanted, false);
+});
+
+test("a tap on the room behind her asks for what answers there, a thing in it or somebody at its window", () => {
+	const room = { id: "study", settings: ["desk"], url: "daemon:rooms/study.webp", width: 3200, height: 2000, window: { x: 0.1, y: 0.1, w: 0.3, h: 0.4 } };
+	const comic = living(() => ({ ...art, rooms: { rooms: [room], plates: [], props: [] } })), place = placeRoom(room, 400, 300, "right");
+	const point = (fx, fy) => ({ x: place.x + (place.mirror ? 1 - fx : fx) * place.w, y: place.y + fy * place.h });
+	const how = { where: "study", dark: true, width: 400, height: 300, t: 5, hour: 12, moment: at(12, 0), falling: "", was: {}, visiting: false, seen: [], did: [], notices: true, rolls: [0, 0, 0] };
+	comic.setCels(CELS);
+	assert.equal(comic.touch({ ...how, ...point(0.6, 0.6) }), null, "a library without any");
+	comic.setCels({ ...CELS, rooms: { things: { study: { dark: [{ id: "lamp", file: "lamp-1.webp", at: [0.5, 0.5, 0.2, 0.2], size: [20, 30], columns: 2, frames: 4, stays: true }] } }, window: [{ id: "bird", file: "bird-1.webp", size: [10, 10], columns: 1, frames: 1, lit: 0.5, path: [[0, 0.5, 0.5, 0.5, 0], [1, 0.5, 0.5, 0.5, 0]] }] } });
+	const lamp = comic.touch({ ...how, ...point(0.6, 0.6) });
+	assert.deepEqual([lamp.url, lamp.frames, lamp.thing.id, lamp.thing.stays, lamp.thing.back, lamp.cues[0][0]], ["daemon:cels/rooms/lamp-1.webp", 4, "lamp", true, false, "bulb"]);
+	assert.equal(comic.touch({ ...how, ...point(0.6, 0.6), t: 9, was: { lamp: { id: "lamp", from: 5, back: false } } }).thing.back, true);
+	assert.equal(comic.touch({ ...how, ...point(0.6, 0.6), t: 5.1, was: { lamp: { id: "lamp", from: 5, back: false } } }), null, "not while it moves");
+	const bird = comic.touch({ ...how, ...point(0.25, 0.3) });
+	assert.deepEqual([bird.url, bird.visitor.id, bird.visitor.lit, bird.visitor.film.length], ["daemon:cels/rooms/bird-1.webp", "bird", 0.5, bird.visitor.rate]);
+	assert.equal(comic.touch({ ...how, ...point(0.25, 0.3), visiting: true }), null, "one at a time");
+	assert.equal(comic.touch({ ...how, ...point(0.9, 0.9) }), null);
 });

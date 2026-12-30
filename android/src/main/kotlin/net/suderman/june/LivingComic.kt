@@ -696,6 +696,28 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         pokes[1] = acting.time; if (!asleep) pokes[0]++
         poking.launch { perform(JSONObject().put("poke", n).put("asleep", asleep).put("roll", Math.random())) }
     }
+    // What a poke on the room behind her sets going (RoomLife.kt). It is put straight as she leaves the room, or has something to say.
+    val life = remember { RoomLife { acting.tick; acting.time } }
+    LaunchedEffect(idling, acting.where, palette.neon) { life.clear() }
+    val reach: (Offset, IntSize) -> Unit = { at, size ->
+        val zoom = frame?.zoom ?: 1.06f
+        val how = JSONObject().put("where", acting.where).put("dark", palette.neon).put("width", size.width / density.toDouble()).put("height", size.height / density.toDouble())
+            .put("x", (faceX + (at.x - faceX) / zoom) / density.toDouble()).put("y", (faceY + (at.y - faceY) / zoom) / density.toDouble())
+            .put("t", acting.time.toDouble()).put("hour", hour()).put("moment", System.currentTimeMillis()).put("falling", room.optJSONObject("sky")?.optString("falling").orEmpty())
+            .put("her", if (acting.absent) JSONObject.NULL else JSONObject().put("x", faceX / density.toDouble()).put("half", face * 0.95 / density))
+            .put("was", life.was()).put("visiting", life.visiting).put("seen", JSONArray(life.seen)).put("did", JSONArray(life.did)).put("notices", !acting.asleep && !acting.absent && !acting.gag.startsWith("to-") && acting.time > pokes[1] + 4).put("rolls", JSONArray(List(3) { Math.random() }))
+        poking.launch {
+            val found = puppets("touch", arrayOf(how)) ?: return@launch
+            acting.sound("poke", true)
+            pows.add(floatArrayOf(at.x, at.y, acting.time, 0f)); if (pows.size > 4) pows.removeAt(0)
+            life.begin(found, avatar.sheet(found.getString("url")) ?: return@launch)
+            runs++
+            val cues = found.getJSONArray("cues")
+            for (i in 0 until cues.length()) launch { delay((cues.getJSONArray(i).getDouble(1) * 1000).toLong()); if (idling) acting.sound(cues.getJSONArray(i).getString(0), true) }
+            val notice = found.optString("notice")
+            if (notice.isNotEmpty()) { delay(700); if (perform(JSONObject().put("gag", notice))) { life.did.add(notice); if (life.did.size > 3) life.did.removeAt(0) } }
+        }
+    }
     val minded = remember { mutableListOf<String>() }
     // What she makes of a clanker's mishap: not in the middle of a routine of her own, nor every time; but one Jon threw she always hears, unless she is asleep.
     val mishap: (Boolean) -> Unit = { thrown ->
@@ -707,7 +729,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         if (!moving) { acting.rest(); return@LaunchedEffect }
         var was = 0L
         val from = acting.time
-        while (awake && (busy || acting.time < from + IdleSeconds || !acting.restful)) {
+        while (awake && (busy || acting.time < from + IdleSeconds || !acting.restful || life.lively)) {
             // Twenty-four drawings a second, however fast the screen is, and none while it is off.
             delay(38)
             withFrameNanos { now ->
@@ -730,6 +752,9 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         if (besideIt || !acting.absent && down > -0.75f && across < (if (down < 0.5f) 0.6f else 1.1f)) -1
         else hand.over(Offset(faceX + (at.x - faceX) / near, faceY + (at.y - faceY) / near), 48 * density / near)
     }
+    val onSomeone by androidx.compose.runtime.rememberUpdatedState { at: Offset -> !acting.absent && ((at.y - faceY) / face).let { dy -> dy > -0.9f && abs(at.x - faceX) < face * (0.68f + (dy - 0.8f) * 0.5f).coerceIn(0.68f, 1f) } }
+    val idlingNow by androidx.compose.runtime.rememberUpdatedState(idling)
+    val reaches by androidx.compose.runtime.rememberUpdatedState(reach)
     val strike by androidx.compose.runtime.rememberUpdatedState { which: Int, at: Offset, size: IntSize ->
         hand.now()?.let { (errand, t) ->
             acting.sound("poke", true)
@@ -743,7 +768,13 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
             val which = clankerAt(down)
-            if (which < 0) return@awaitEachGesture
+            if (which < 0) {
+                // The room behind her, where neither she nor the clanker beside her is; a tap goes on to whatever else would have it.
+                if (!idlingNow || onSomeone(down)) return@awaitEachGesture
+                val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+                if ((up.position - down).getDistance() <= viewConfiguration.touchSlop) reaches(down, size)
+                return@awaitEachGesture
+            }
             val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
             if ((up.position - down).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
             up.consume(); strike(which, down, size)
@@ -771,7 +802,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         val left by remember(shown) { androidx.compose.runtime.derivedStateOf { leaving.value > 0f } }
         Box(Modifier.fillMaxSize().graphicsLayer { val near = frame?.zoom ?: 1.06f; scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) }) {
             for ((name, look) in listOfNotNull(rooms[0], rooms[1].takeIf { left })) androidx.compose.runtime.key(name) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (name == shown) 1f else leaving.value }) { SceneView(look, avatar, artVersion) }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (name == shown) 1f else leaving.value }) { SceneView(look, avatar, artVersion, life.takeIf { name == shown }) }
             }
         }
         // The floor going on behind her, as near as the camera has the room.
