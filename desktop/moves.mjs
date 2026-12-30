@@ -62,5 +62,5 @@ export function nextAct(acts, poses, name, last, roll) {
 
 /** Seconds until the next: soon while she is at something, now and then while she only waits. */
 export function pause(waiting, roll) {
-	return waiting ? 5 + roll * 12 : 0.4 + roll * 1.1;
+	return waiting ? 3 + roll * 8 : 0.4 + roll * 1.1;
 }

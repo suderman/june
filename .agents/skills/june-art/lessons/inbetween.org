@@ -1,6 +1,6 @@
 * Lessons for the drawings between two poses
 ** Status
-Works. The =inbetween= pipeline (Wan 2.2 14B image to video, first and last frame, four steps) draws June moving from one finished pose to another in about 30 s on kit, and keeps her likeness, clothes and line art. The first 47 movements from =idle-attentive= on 2026-12-29 needed one second try.
+Works. The =inbetween= pipeline (Wan 2.2 14B image to video, first and last frame, four steps) draws June moving from one finished pose to another in about 30 s on kit, and keeps her likeness, clothes and line art. Of the first 115 movements from =idle-attentive= on 2026-12-29, six needed a second try.
 
 ** Put both poses in one frame first
 Give both stills the same canvas and the same face height, with her face centre in the same place, on flat grey (150,160,168). The stage keeps her face still, so the movement must too. Cut the canvas at the shorter pose's foot: asked to invent legs, the model draws a different figure. About 176 px of face height is enough for a drawing that is up for 40 ms.
@@ -9,7 +9,19 @@ Give both stills the same canvas and the same face height, with her face centre 
 One short sentence of action ("She lifts the mug to her lips") gives better hands and props than a description of the last pose. Props slide in from below the frame, which reads well.
 
 ** Fit the colours from the two ends
-The model lightens and greys her. Its first and last frames are the same drawings as the two stills, so fit a small colour change from each pair and blend the two along the movement. Give each colour an equal say, or skin loses to a blanket.
+The model lightens and greys her. Its first and last frames are the same drawings as the two stills, so fit a small colour change from each pair and blend the two along the movement. Give each colour an equal say, or skin loses to a blanket. The light can still creep up in the middle and turn her yellow. So once a still is bent to where she is in a frame, fit that frame's colours to it as well. This saved three pieces that looked spoiled.
+
+** Keep the finished drawings' detail
+The model's own pictures are soft beside a finished still, and she looks blurred as she moves. Take each frame only for where things are: measure the optical flow from it to each still (OpenCV's DIS, medium, on the grey-backed pictures), bend the full-size still by it, and lay that over the enlarged frame wherever the two agree within about 34 of 255. Only what no still has, such as a hand on its way up or a page turning, stays the model's. Over nine tenths of each drawing then comes from finished art. Along her outline allow more difference, so the still's clean edge wins.
+
+** Something she does within a pose
+Give the same still as first and last picture, ask for 33 frames and say one small action that ends where it began. Sixteen drawings at a tenth of a second each look right.
+
+** Pick drawings by how much changes
+Ten drawings evenly spaced in time spend half of them on a figure that has not moved yet. Space them by the change between frames, with a quarter of the weight on time.
+
+** Size
+Lossless-looking alpha is most of a sheet's weight. WebP at quality 82 with =alpha_quality= 70 halves it with no visible change on a dark ground. Android will not draw a picture over about 100 MB unpacked, so hold a sheet to 64 MB, width by height by four.
 
 ** Clean the rim
 ToonOut leaves the grey mixed into hair edges. Take the grey out by its alpha, then hold the outer six pixels to no brighter than what is just inside them.
@@ -18,4 +30,10 @@ ToonOut leaves the grey mixed into hair edges. Take the grey out by its alpha, t
 Half dissolving the last drawing into the finished still doubles her eyes and mouth. A clean cut looks like animation.
 
 ** What fails
-Hands raised past the top of the frame come back detached (=idle-party-hat-front=, seed 1). Try another seed. Speckle is worse on a light ground than a dark one, so look at both.
+A blink in the middle of a movement can smear one eye where an open eye is bent onto a closed one, and asked to blow, she makes smoke (=idle-party-hat-front= and a puff at her hair). Hands raised past the top of the frame come back detached (=idle-party-hat-front=, seed 1). Try another seed. Speckle is worse on a light ground than a dark one, so look at both.
+
+** Paint her talking to get a mouth that moves
+Drawing a mouth by code fails where a pen, a hand or a frown is near her lips. On 2026-12-29 her face alone, cropped to 768 square with the face 470 tall, was given as first and last picture with "She talks to the viewer, saying a whole sentence, her mouth opening wide and closing again and again" for 33 frames. The pen, the hand and the microphone kept still. Four mouths are cut from it: bring each frame's skin back to the still's first, since the light drifts, leave out frames that are smudged on the way, and order them by how much inside of a mouth shows. Lay in only what changed around the lips, with a soft edge.
+
+** Write a cel's boxes for the size the index names
+Ten poses' files are smaller than the =size= in =manifest.json=. Their cels were written for the file's own size, the app left them out as not belonging, and those ten never blinked. Compare =size= in =cels.json= with the manifest for every pose.

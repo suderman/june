@@ -57,6 +57,13 @@ test("a short reaction gets a panel, an ordinary or crowded one does not", () =>
 	assert.deepEqual(History.beatsOf(day(items)).filter((b) => b.still).map((b) => b.id), ["1", "11"]);
 });
 
+test("a short dry line gets a panel too, but not soon after another", () => {
+	const items = [june("1", 9, 0, "Ha.", { expression: "laughing" })];
+	for (let i = 2; i < 30; i++) items.push(june(String(i), 9, i, "Of course you did.", { expression: "wry" }));
+	assert.deepEqual(History.beatsOf(day(items)).filter((b) => b.still).map((b) => b.id), ["1", "13", "25"]);
+	assert.deepEqual(History.beatsOf(day([june("1", 9, 0, "x".repeat(121), { expression: "wry" }), june("2", 9, 1, "Smug? Me?", { expression: "smug" })])).filter((b) => b.still).map((b) => b.id), ["2"]);
+});
+
 test("the live view goes by its own times, and past midnight is still June's today", () => {
 	const items = [user("1", 23, 50), june("2", 24, 20)];
 	assert.deepEqual(History.beatsOf(day(items, ""), { today: "2026-12-26" }).map((b) => [b.day, b.time]), [["2026-12-26", "23:50"], ["2026-12-26", "0:20"]]);

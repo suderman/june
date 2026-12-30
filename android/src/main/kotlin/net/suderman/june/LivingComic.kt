@@ -272,7 +272,7 @@ private class Acting {
             val n = ((time - doneFrom) / act.each).toInt()
             if (quiet && n < act.frames) { passing = act to n; return }
             doing = null; passing = null; blinkAt = max(blinkAt, time + 0.8f)
-            doAt = time + if (waiting) 5f + Math.random().toFloat() * 12f else 0.4f + Math.random().toFloat() * 1.1f
+            doAt = time + if (waiting) 3f + Math.random().toFloat() * 8f else 0.4f + Math.random().toFloat() * 1.1f
             return
         }
         if (!quiet || absent || going != null || pending != null || lids.isNotEmpty() || time < doAt || waiting && drawing != idle) return
@@ -601,6 +601,9 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
     val level = androidx.compose.runtime.rememberUpdatedState { since: Float ->
         telling.level ?: if (june) cue?.murmur?.getOrNull((since * 12).toInt()) ?: 0 else 0
     }
+    // Her words begin: a drawing with no mouth to move gives way to one that has it, as on the desktop (Stage.qml).
+    val begun by remember(telling) { androidx.compose.runtime.derivedStateOf { telling.level != null || telling.up >= 0 } }
+    LaunchedEffect(line, begun) { if (begun && moving && june && scene.optJSONObject("speaks") != null) acting.turn(listening, true) }
     val speaks = androidx.compose.runtime.rememberUpdatedState(scene.optBoolean("crewSpeaks"))
     var since by remember { mutableStateOf(0f) }
     LaunchedEffect(telling.up, line) { since = acting.time }
@@ -736,13 +739,22 @@ private fun Stage(floorCrew: String, floor: suspend (String) -> JSONObject?, str
         val figure = room.getJSONObject("figure")
         val filter = remember(room.getString("grade"), figure.toString()) { figureFilter(room) }
         Box(Modifier.fillMaxSize().then(if (slides.isEmpty()) Modifier else Modifier.drawWithContent { her.record { this@drawWithContent.drawContent() }; drawLayer(her) })) {
-        Box(Modifier.fillMaxSize().graphicsLayer { val near = frame?.zoom ?: 1.06f; scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) }) { SceneView(room, avatar, artVersion) }
-        // One room gives way to the next through the light of the page.
-        val shown = acting.where
-        var before by remember { mutableStateOf(shown) }
-        val dip = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(shown) { if (moving && shown.ifEmpty { "study" } != before.ifEmpty { "study" }) { before = shown; dip.snapTo(1f); delay(200); dip.animateTo(0f, tween(420)) } else before = shown }
-        if (dip.value > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = dip.value }.background(Style.color(room.getString("ground"))))
+        // One room dissolves into the next: the one she left stays over it, its pictures still loaded, until it has faded.
+        val shown = room.optJSONObject("room")?.optString("url").orEmpty()
+        val rooms = remember { arrayOfNulls<Pair<String, JSONObject>>(2) }
+        if (rooms[0]?.first != shown) rooms[1] = rooms[0].takeIf { moving }
+        rooms[0] = shown to room
+        val leaving = remember(shown) { androidx.compose.animation.core.Animatable(if (rooms[1] == null) 0f else 1f) }
+        LaunchedEffect(shown) {
+            if (rooms[1] != null) avatar.image(shown)
+            delay(120); leaving.animateTo(0f, tween(480)); rooms[1] = null
+        }
+        val left by remember(shown) { androidx.compose.runtime.derivedStateOf { leaving.value > 0f } }
+        Box(Modifier.fillMaxSize().graphicsLayer { val near = frame?.zoom ?: 1.06f; scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) }) {
+            for ((name, look) in listOfNotNull(rooms[0], rooms[1].takeIf { left })) androidx.compose.runtime.key(name) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (name == shown) 1f else leaving.value }) { SceneView(look, avatar, artVersion) }
+            }
+        }
         // The floor going on behind her, as near as the camera has the room.
         StageFloor(floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, hand, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
