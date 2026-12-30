@@ -10,6 +10,7 @@ import type { ModelChoice } from "./config.ts";
 import { type Exchange, exchangesBefore, saidBefore } from "./expression.ts";
 import type { Reply } from "./protocol.ts";
 import type { Logger } from "./runtime.ts";
+import { brief } from "../desktop/flags.mjs";
 import { applyChanges, type Offer, type ViewItem, type ViewState } from "./transcript.ts";
 import { user } from "./user.ts";
 
@@ -51,6 +52,62 @@ Reply with JSON only: {"answers": [{"label": "...", "text": "..."}]}`;
 export function offerRequest(said: string, reply: string, earlier: readonly Exchange[]): string {
 	const before = earlier.map((e) => `${user()}: ${e.said}\nJune: ${e.replied}`).join("\n\n");
 	return `${before ? `Earlier:\n${before}\n\n` : ""}Now.\n${user()}: ${said}\nJune: ${reply}`;
+}
+
+/** A message the user has marked to answer (desktop/flags.mjs): who said it, when, and its words. */
+export type Marked = { name: string; at: string; text: string };
+/** What the user asks suggestions for: the messages MARKED, if any, and not again those he has SEEN. */
+export type Ask = { marked: readonly Marked[]; seen: readonly string[] };
+/** The latest messages read for suggestions, and the most of each; the last one is read further. */
+const LATEST = 16;
+const EACH = 700;
+const LAST = 4000;
+
+/** What a client sent as an Ask: only what it should hold, and no more than an answer takes. */
+export function askOf(request: { flags?: unknown; not?: unknown }): Ask {
+	const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : "");
+	const list = (value: unknown, max: number) => (Array.isArray(value) ? value.slice(0, max) : []);
+	return {
+		marked: list(request.flags, 12).map((f) => ({ name: text(f?.name, 60), at: text(f?.at, 20), text: text(f?.text, 800) })).filter((f) => f.text !== ""),
+		seen: list(request.not, 12).map((t) => text(t, TEXT_MAX)).filter(Boolean),
+	};
+}
+
+export function suggestRules(marked: boolean): string {
+	const name = user();
+	return `${name} is about to write to June, their assistant, and asked for suggestions of what to say. You write ${MOST} messages ${name} could send now with one tap: whole messages from ${name} to June, sent exactly as written.
+
+Rules:
+${marked
+	? `- ${name} marked one or more earlier messages to answer. Every suggestion answers those, all of them together when there are several, whatever was said after them; June sees the marked messages quoted above the answer, so never quote or describe them. The rest of the conversation is only background: use it to know what has been settled since.
+- When a marked message asks something, the suggestions are the real answers to it, declining or waiting included. When it only tells something, they are what ${name} would do about it: follow it up, ask for the detail that matters, change it, or hand it on. "Me" marks ${name}'s own words: there they take it further, correct it or ask how it went.`
+	: `- When June's last message asks something, the suggestions answer it. Otherwise they take the conversation on: the next step in what is under way, something June named and left open, or a question ${name} would likely have.
+- With no conversation yet, they are ways ${name} might begin the day with her.`}
+- They differ in what they decide or ask for, the likeliest first. Only what an assistant like June could act on or answer from here.
+- Each reads as ${name} types: match the length, tone, casing and punctuation of their own messages. One or two short sentences, at most ${TEXT_MAX - 40} characters, clear on its own about what is meant.
+- Never ask for something the conversation already says.
+- Never make up a fact, date, time, amount, name or reason that only ${name} would know. Never merely thank or praise.
+- "label" is the message in one to three words, at most ${LABEL_MAX} characters. No two alike.
+
+Reply with JSON only: {"answers": [{"label": "...", "text": "..."}]}`;
+}
+
+/** The latest of ITEMS as a script, then what is MARKED and what was SEEN already. */
+export function suggestRequest(items: readonly ViewItem[], { marked, seen }: Ask): string {
+	const lines = items.flatMap((item) => {
+		if ("private" in item && item.private) return [];
+		if (item.kind === "user") return [{ who: user(), text: brief(item.text) }];
+		if (item.kind === "assistant" && !item.error) return [{ who: "June", text: item.text }];
+		if (item.kind === "worker") return [{ who: `${item.clanker || item.harness || "a"} (an agent, reporting)`, text: item.text }];
+		return [];
+	}).filter((l) => l.text.trim() !== "").slice(-LATEST);
+	const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+	const script = lines.map((l, i) => `${l.who}: ${cut(l.text.trim(), i === lines.length - 1 ? LAST : EACH)}`).join("\n\n");
+	return [
+		script ? `The conversation, up to now:\n${script}` : "Nothing has been said yet today.",
+		...(marked.length > 0 ? [`Marked to answer:\n${marked.map((m) => `${m.name}, ${m.at}: ${m.text}`).join("\n\n")}`] : []),
+		...(seen.length > 0 ? [`Already suggested, and passed over. Suggest something else:\n${seen.map((t) => `- ${t}`).join("\n")}`] : []),
+	].join("\n\n---\n\n");
 }
 
 /** The answers worth offering from the model's TEXT: whole, short, all different. */
@@ -112,7 +169,7 @@ export function startOffers(options: {
 	attach: (send: (reply: Reply) => void) => Promise<{ stop(): Promise<unknown> }>;
 	log: Logger;
 	timeoutMs?: number;
-}): { stop(): Promise<void>; settled(id: string, ms: number): Promise<Offer[]> } {
+}): { stop(): Promise<void>; settled(id: string, ms: number): Promise<Offer[]>; suggest(ask: Ask): Promise<Offer[]> } {
 	const { models, log } = options;
 	let items: ViewItem[] = [];
 	let state: ViewState | undefined;
@@ -126,14 +183,14 @@ export function startOffers(options: {
 		for (const go of waiting.get(id) ?? []) go();
 		waiting.delete(id);
 	};
-	const prepare = async (said: string, reply: string, earlier: readonly Exchange[]): Promise<Offer[]> => {
+	const write = async (rules: string, words: string): Promise<Offer[]> => {
 		const model = models.getModel(options.model.provider, options.model.modelId);
 		if (model === undefined) throw new Error(`Unknown model ${options.model.provider}/${options.model.modelId}`);
 		const now = Date.now();
 		const request: ModelContext = {
 			messages: [
-				{ role: "system", content: offerRules(), timestamp: now } as Message,
-				{ role: "user", content: offerRequest(said, reply, earlier), timestamp: now } as Message,
+				{ role: "system", content: rules, timestamp: now } as Message,
+				{ role: "user", content: words, timestamp: now } as Message,
 			],
 		};
 		// Little to work out, and the user may be looking at the question already.
@@ -151,7 +208,7 @@ export function startOffers(options: {
 		const started = Date.now();
 		let offers: Offer[] = [];
 		try {
-			offers = await prepare(next.said, next.reply.text, next.earlier);
+			offers = await write(offerRules(), offerRequest(next.said, next.reply.text, next.earlier));
 			// Answered meanwhile: nothing to offer any more.
 			const still = state && replyToOffer(items, state)?.reply;
 			if (stopped || still?.id !== id || still.text !== next.reply.text) offers = [];
@@ -179,6 +236,15 @@ export function startOffers(options: {
 		void consider();
 	});
 	return {
+		/** What the user might say to June now, whenever he asks. Nothing is kept: only who asked sees it. */
+		async suggest(ask) {
+			await view;
+			const started = Date.now();
+			const seen = new Set(ask.seen.map((t) => t.toLowerCase()));
+			const offers = (await write(suggestRules(ask.marked.length > 0), suggestRequest(items, ask))).filter((o) => !seen.has(o.text.toLowerCase()));
+			log.info("suggestions_made", { offers: offers.length, marked: ask.marked.length, again: ask.seen.length > 0, ms: Date.now() - started });
+			return offers;
+		},
 		/** What was prepared for reply ID, waiting up to MS while it is still being looked at. */
 		async settled(id, ms) {
 			if (made.has(id)) return made.get(id)!;

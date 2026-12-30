@@ -2612,7 +2612,7 @@ test("Qt offers a suggestion over an empty reply box: its arrow or Ctrl+Enter se
 	const dir = await mkdtemp(join(tmpdir(), "june-suggest-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "Prompts.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -2626,6 +2626,11 @@ Item {
   width: 500; height: 300
   property var sent: []
   Composer { id: bar; width: 480; canAttach: false; send: (text) => { root.sent = root.sent.concat([text]); return true; } }
+  property var asked: []
+  property var marks: []
+  property string newest: "1"
+  Prompts { id: prompts; able: true; about: root.newest + root.marks.length; flags: root.marks; offered: ["go on"]; rid: () => "r" + root.asked.length; send: r => { root.asked = root.asked.concat([r]); return true; } }
+  SignalSpy { id: failures; target: prompts; signalName: "failed" }
   QtObject {
     id: ear
     property bool able: true
@@ -2736,6 +2741,39 @@ Item {
       keyClick(Qt.Key_Return, Qt.ControlModifier);
       compare(root.sent, ["term:looks good, ship it"]);
       verify(root.find(term, "suggestionStrip") === null);
+    }
+    function test_prompts() {
+      verify(root.find(bar, "composerPrompts") === null, "nobody to ask, no pencil");
+      bar.prompts = prompts; bar.ear = ear;
+      const pencil = root.find(bar, "composerPrompts"), mic = root.find(bar, "composerMic");
+      verify(pencil !== null && pencil.x + pencil.width === mic.x, "beside the microphone");
+      bar.text = "a"; verify(!pencil.visible, "only while the box is empty"); bar.clear();
+      const plain = bar.height;
+      mouseClick(pencil); mouseClick(pencil);
+      compare(root.asked.length, 1, "one at a time");
+      compare(root.asked[0], { op: "suggest", requestId: "r0", not: ["go on"] });
+      verify(!prompts.answered({ type: "error", requestId: "other" }));
+      verify(prompts.answered({ type: "suggest", requestId: "r0", answers: [{ label: "a", text: "how did it go?" }, { label: "b", text: "start the next one" }] }));
+      tryVerify(() => root.find(bar, "offer1") !== null && bar.height > plain);
+      keyClick(Qt.Key_G, Qt.ControlModifier);
+      compare(root.asked[1].not, ["go on", "how did it go?", "start the next one"], "others");
+      root.newest = "2";
+      verify(root.find(bar, "offerStack") === null, "something was said");
+      verify(prompts.answered({ type: "suggest", requestId: "r1", answers: [{ text: "late" }] }));
+      compare(prompts.texts, [], "an answer about before is dropped");
+      root.marks = [{ id: "7", name: "June", at: "2026-12-29 23:43", text: "Close it?" }]; bar.flags = root.marks;
+      mouseClick(root.find(bar, "composerPrompts"));
+      compare(root.asked[2], { op: "suggest", requestId: "r2", flags: [{ name: "June", at: "2026-12-29 23:43", text: "Close it?" }], not: ["go on"] });
+      prompts.answered({ type: "suggest", requestId: "r2", answers: [{ text: "close it" }, { text: "keep it" }] });
+      tryVerify(() => root.find(bar, "offer1") !== null, 2000, "with what is marked");
+      verify(root.find(bar, "offerStack").y >= bar.flagTray, "under its chip");
+      keyClick(Qt.Key_2, Qt.ControlModifier);
+      compare(root.sent, ["keep it"]);
+      root.newest = "3";
+      mouseClick(root.find(bar, "composerPrompts"));
+      prompts.answered({ type: "error", requestId: "r3", message: "no" });
+      compare(failures.count, 1); verify(!prompts.asking);
+      bar.flags = []; root.marks = []; bar.prompts = null; bar.ear = null;
     }
     function test_stack() {
       const plain = bar.height;

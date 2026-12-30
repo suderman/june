@@ -792,7 +792,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     },
     {
@@ -831,7 +832,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": true,
    "outcome": {
@@ -899,7 +901,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     },
     {
@@ -938,7 +941,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": true,
    "outcome": {
@@ -984,7 +988,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     },
     {
@@ -1028,7 +1033,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": true,
    "outcome": {
@@ -1091,7 +1097,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     },
     {
@@ -1131,7 +1138,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": true,
    "outcome": {
@@ -1186,7 +1194,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     }
    ],
@@ -1221,7 +1230,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": true,
    "outcome": {
@@ -1286,7 +1296,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     }
    ],
@@ -1320,7 +1331,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": false,
    "outcome": {
@@ -1371,7 +1383,8 @@
       "notice",
       "radio",
       "radio-more",
-      "read"
+      "read",
+      "suggest"
      ]
     },
     {
@@ -1410,7 +1423,8 @@
     "notice",
     "radio",
     "radio-more",
-    "read"
+    "read",
+    "suggest"
    ],
    "sent": true,
    "outcome": {

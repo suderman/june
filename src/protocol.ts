@@ -122,6 +122,8 @@ export type Request =
 	/** FLOOR: the phone also takes floor pushes (its notification, android FloorNotice.kt); older apps leave it out. */
 	/** REPLIES: it is also told the number of a reply it is notified of, to speak it with the app closed. */
 	| { op: "push"; requestId: string; endpoint: string; floor?: boolean; replies?: boolean; notices?: boolean }
+	/** What the user might say to June now (answers.ts): answers to the messages FLAGS marks, if any, and none of those in NOT. */
+	| { op: "suggest"; requestId: string; flags?: { name: string; at: string; text: string }[]; not?: string[] }
 	/** Reply ITEM's words for the phone's own notification, with the answers prepared for it, once they are (ntfy.ts, answers.ts). */
 	| { op: "notice"; requestId: string; item: string }
 	/** The user's edit of a task the boards show, by key (see board-edit.ts); answered with what org-edit printed. */
@@ -200,9 +202,9 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
  * the speech request's `cast`), `radio` (that request: Workshop Radio), `radio-more` (its `more`), `read` (the speech request's
- * `read`).
+ * `read`), `suggest` (that request).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more", "read"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more", "read", "suggest"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 
@@ -300,6 +302,7 @@ export type Reply =
 	| { type: "taskbar"; requestId: string; taskbar: TaskbarState }
 	| { type: "push"; requestId: string }
 	/** Without `text` when the reply is gone or already went to ntfy: nothing to show. */
+	| { type: "suggest"; requestId: string; answers: Offer[] }
 	| { type: "notice"; requestId: string; item: string; text?: string; at?: number; answers?: Offer[] }
 	| { type: "accepted"; requestId: string; submissionId: number }
 	| { type: "settled"; requestId: string; status: "done" | "unanswered"; text?: string; reason?: string }

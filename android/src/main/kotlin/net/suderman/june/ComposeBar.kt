@@ -142,6 +142,9 @@ object RecentGallery {
  * OFFERS are the answers to a question (src/answers.ts; Jon, 2026-12-28, from Muse), stacked there in the suggestion's place:
  * a tap sends one, a long press puts it in the box. TURN is the question, so another one's are offered afresh.
  *
+ * PROMPTS puts a pencil beside the microphone while the field is empty, and what it brings (Prompts.kt) in the offers' place;
+ * ON_PROMPT asks.
+ *
  * With DICTATING and an empty field, the microphone has Send's place, and the page puts Send beside what is attached
  * (SendArrow; Jon, 2026-12-28). A recording takes the whole bar.
  *
@@ -166,6 +169,8 @@ internal fun ComposeBar(
     suggestion: String = "",
     onSendSuggestion: ((String) -> Unit)? = null,
     offers: List<String> = emptyList(),
+    prompts: Prompts? = null,
+    onPrompt: () -> Unit = {},
     turn: String = "",
     speech: Link? = null,
     dictating: Dictating? = null,
@@ -176,8 +181,10 @@ internal fun ComposeBar(
     val haptics = LocalHapticFeedback.current
     // This turn's suggestion once sent, answered or put away; the next turn's comes back.
     var putAway by remember(turn) { mutableStateOf("") }
+    val prompted = prompts?.texts.orEmpty()
+    @Suppress("NAME_SHADOWING") val offers = prompted.ifEmpty { offers }
     val first = offers.firstOrNull() ?: suggestion
-    val offered = onSendSuggestion != null && first.isNotEmpty() && first != putAway && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
+    val offered = onSendSuggestion != null && first.isNotEmpty() && (prompted.isNotEmpty() || first != putAway) && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
@@ -228,7 +235,7 @@ internal fun ComposeBar(
     androidx.compose.animation.AnimatedVisibility(
         offered && offers.isNotEmpty(), enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeOut(),
-    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { putAway = first; onSendSuggestion?.invoke(it) }, edit) { putAway = first } }
+    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { if (prompted.isEmpty()) putAway = first; onSendSuggestion?.invoke(it) }, edit) { if (prompted.isEmpty()) putAway = first else prompts?.drop() } }
     if (offered && offers.isEmpty()) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -313,6 +320,7 @@ internal fun ComposeBar(
         )
         Row(Modifier.layoutId("after")) {
         val microphone = dictating != null && value.text.isEmpty()
+        if (prompts?.able == true && value.text.isEmpty()) PromptPencil(prompts.asking, muted, action, onPrompt)
         if (microphone) Box(
             Modifier
                 .size(SLOT)
@@ -329,6 +337,26 @@ internal fun ComposeBar(
         if (!microphone) SendArrow(palette, canSend) { if (value.text.isNotBlank()) putAway = suggestion; onSend() }
         }
     }
+    }
+}
+
+/** The pencil that brings suggestions of what to say, writing while they are thought of. */
+@Composable
+private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, onClick: () -> Unit) {
+    val hand = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(asking) {
+        if (asking) while (true) {
+            hand.animateTo(1f, androidx.compose.animation.core.tween(420))
+            hand.animateTo(0f, androidx.compose.animation.core.tween(200))
+        } else hand.snapTo(0f)
+    }
+    Box(
+        Modifier.size(SLOT).clickable(enabled = !asking, onClickLabel = "Suggest what to say", role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(PencilIcon, if (asking) "Thinking of something to say" else "Suggest what to say", Modifier.size(20.dp).graphicsLayer {
+            if (asking) { translationX = (hand.value * 6 - 3).dp.toPx(); rotationZ = kotlin.math.sin(hand.value * 18f) * 9f }
+        }, tint = if (asking) busy else quiet)
     }
 }
 
@@ -664,6 +692,7 @@ internal val PlayIcon by lazy { composeIcon("Replay", "M7 4.5V19.5L19.5 12Z") }
 internal val PauseIcon by lazy { composeIcon("Pause", "M6.5 5H10V19H6.5Z M14 5H17.5V19H14Z") }
 internal val SelectIcon by lazy { composeIcon("Select text", "M5 4H19V7.5H17V6H13V18H15.5V20H8.5V18H11V6H7V7.5H5Z") }
 internal val ChipCross by lazy { composeIcon("Remove", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
+private val PencilIcon by lazy { composeIcon("Pencil", "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z") }
 private val UpArrowIcon by lazy { composeIcon("SendUp", "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z") }
 private val MicrophoneIcon by lazy {
     composeIcon("Microphone", "M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z")

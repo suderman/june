@@ -103,7 +103,7 @@ import { createPhoneExtension, Phones } from "./tools/phone.ts";
 import { createMail } from "./mail.ts";
 import { createRecall } from "./recall.ts";
 import { estimate, readClock, writtenNote } from "./written.ts";
-import { startOffers } from "./answers.ts";
+import { askOf, startOffers } from "./answers.ts";
 import { loadManifest, startExpressions } from "./expression.ts";
 import { TEMPLATES } from "./init.ts";
 import { CreatedTasks } from "./created.ts";
@@ -866,6 +866,10 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				if (typeof request.endpoint !== "string") throw new Error("push needs an endpoint");
 				scope.pushes.register(device, request.endpoint, request.floor === true, request.replies === true, request.notices === true);
 				return send({ type: "push", requestId: request.requestId });
+			}
+			case "suggest": {
+				if (!scope.offers) throw new Error("June has no model to write suggestions with");
+				return send({ type: "suggest", requestId: request.requestId, answers: await scope.offers.suggest(askOf(request)) });
 			}
 			case "notice": {
 				if (typeof request.item !== "string") throw new Error("notice needs a reply");

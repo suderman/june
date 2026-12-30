@@ -442,6 +442,12 @@ export function noteText(item, pictures = true, files = true) {
 	return lines.join("\n");
 }
 
+/** The id of the newest of ITEMS that somebody said, "" for none. */
+export function newestSaid(items) {
+	for (let i = (items ?? []).length - 1; i >= 0; i--) if (["user", "assistant", "worker"].includes(items[i].kind) && !items[i].private) return String(items[i].id);
+	return "";
+}
+
 /** What the user said to June in ITEMS, newest first and each once, for Up in the compose bar (keys.mjs recallStep). */
 export function youSaid(items, max = 50) {
 	const out = [];

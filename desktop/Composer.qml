@@ -165,16 +165,22 @@ Rectangle {
   onTurnChanged: putAway = ""
   property string suggestion: ""
   property string putAway: ""
-  readonly property bool stacked: suggestions.length > 0
-  readonly property bool suggestionShown: suggestion !== "" && suggestion !== putAway && input.text === "" && attachments.length === 0 && flags.length === 0 && enabled
+  // Those the user asked for with the pencil (Prompts.qml), which answer what is marked as well. They come first.
+  property var prompts: null
+  readonly property bool prompted: prompts !== null && prompts.texts.length > 0
+  readonly property bool prompting: prompts !== null && prompts.able && !memo && !speaking && input.text === "" && attachments.length === 0 && enabled
+  readonly property var choices: prompted ? prompts.texts : suggestions
+  readonly property bool stacked: choices.length > 0
+  readonly property bool suggestionShown: (prompted || suggestion !== "" && suggestion !== putAway && flags.length === 0) && input.text === "" && attachments.length === 0 && enabled
+  function dismissSuggestions() { if (prompted) prompts.drop(); else putAway = suggestion; }
   function sendSuggestion(words) {
     putAway = suggestion;
-    input.text = words ?? suggestion;
+    input.text = words ?? choices[0] ?? suggestion;
     recallAt = -1;
     if (send(input.text, false)) input.clear();
   }
   function editSuggestion(words) {
-    input.text = words ?? suggestion;
+    input.text = words ?? choices[0] ?? suggestion;
     input.cursorPosition = input.length;
     input.forceActiveFocus();
   }
@@ -196,12 +202,13 @@ Rectangle {
   OfferStack {
     id: offerView
     visible: composer.suggestionShown && composer.stacked
-    x: 12; y: 10
+    // Under what they answer.
+    x: 12; y: 10 + composer.flagTray
     width: composer.width - 24
-    answers: composer.suggestions
+    answers: composer.choices
     onSend: words => composer.sendSuggestion(words)
     onEdit: words => composer.editSuggestion(words)
-    onDismiss: composer.putAway = composer.suggestion
+    onDismiss: composer.dismissSuggestions()
   }
   SuggestionStrip {
     visible: composer.suggestionShown && !composer.stacked
@@ -367,6 +374,43 @@ Rectangle {
     MouseArea { id: micArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.ear.start(composer) }
   }
 
+  // What to say next: a pencil, writing while June's daemon thinks of it.
+  Item {
+    id: promptButton
+    objectName: "composerPrompts"
+    readonly property bool busy: composer.prompts?.asking === true
+    visible: composer.prompting
+    width: 36; height: 36
+    anchors.right: parent.right; anchors.rightMargin: 5 + (voiceButton.visible ? 36 : 0) + (micButton.visible ? 36 : 0)
+    anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+    Accessible.role: Accessible.Button
+    Accessible.name: "Suggest what to say"
+    Accessible.description: composer.flags.length > 0 ? "Answers to the marked messages, or press Ctrl+G" : "Messages to send June next, or press Ctrl+G"
+    Accessible.onPressAction: composer.prompts.ask()
+    ToolTip.text: busy ? "Thinking of something to say" : composer.prompted ? "Suggest others" : composer.flags.length > 0 ? "Suggest an answer" : "Suggest what to say"
+    ToolTip.visible: promptArea.containsMouse
+    Shape {
+      id: pencil
+      anchors.centerIn: parent
+      width: 24; height: 24
+      scale: 0.8
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath { strokeWidth: -1; fillColor: promptArea.containsMouse || promptButton.busy ? Theme.accent : Theme.muted; PathSvg { path: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" } }
+      transform: Translate { id: stroke }
+      SequentialAnimation {
+        running: promptButton.busy && promptButton.visible
+        loops: Animation.Infinite
+        onRunningChanged: if (!running) { stroke.x = 0; pencil.rotation = 0; }
+        ParallelAnimation {
+          NumberAnimation { target: stroke; property: "x"; from: -3; to: 3; duration: 420; easing.type: Easing.InOutSine }
+          SequentialAnimation { loops: 3; NumberAnimation { target: pencil; property: "rotation"; to: 9; duration: 70 } NumberAnimation { target: pencil; property: "rotation"; to: -9; duration: 70 } }
+        }
+        NumberAnimation { target: stroke; property: "x"; to: -3; duration: 200; easing.type: Easing.InOutSine }
+      }
+    }
+    MouseArea { id: promptArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { composer.prompts.ask(); input.forceActiveFocus(); } }
+  }
+
   Button {
     id: voiceButton
     objectName: "composerVoice"
@@ -455,7 +499,7 @@ Rectangle {
   ScrollView {
     anchors.fill: parent
     anchors.leftMargin: composer.canAttach ? 5 + 36 + 6 : 18
-    anchors.rightMargin: (voiceButton.visible ? 46 : 18) + (micButton.visible ? 36 : 0)
+    anchors.rightMargin: (voiceButton.visible ? 46 : 18) + (micButton.visible ? 36 : 0) + (promptButton.visible ? 36 : 0)
     anchors.topMargin: composer.tray + composer.suggestTray
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     TextArea {
@@ -498,6 +542,8 @@ Rectangle {
         }
         // Ctrl+I: the newest picture, as its button; one further back each press.
         if (event.key === Qt.Key_I && (event.modifiers & Qt.ControlModifier) && composer.hasRecent) { composer.attachRecent(); event.accepted = true; return; }
+        // Ctrl+G: suggestions of what to say, as the pencil; others each press.
+        if (event.key === Qt.Key_G && (event.modifiers & Qt.ControlModifier) && composer.prompting) { composer.prompts.ask(); event.accepted = true; return; }
         // Backspace before any words takes the last file off, then the last message it answers.
         if (event.key === Qt.Key_Backspace && input.text === "" && composer.attachments.length > 0) { composer.unattach(composer.attachments.length - 1); event.accepted = true; return; }
         if (event.key === Qt.Key_Backspace && input.text === "" && composer.flags.length > 0) { composer.unflag(composer.flags[composer.flags.length - 1].id); event.accepted = true; return; }
@@ -509,15 +555,15 @@ Rectangle {
         }
         // A suggestion over the empty box: Ctrl+Enter sends it, Right puts it in the box (keys.mjs suggestionStep).
         if (composer.suggestionShown && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right)) {
-          const step = KeyNav.suggestionStep(input.text, composer.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
+          const step = KeyNav.suggestionStep(input.text, composer.choices[0] ?? composer.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
             { ctrl: (event.modifiers & Qt.ControlModifier) !== 0, shift: (event.modifiers & Qt.ShiftModifier) !== 0, alt: (event.modifiers & Qt.AltModifier) !== 0, meta: (event.modifiers & Qt.MetaModifier) !== 0 });
           if (step === "send") { composer.sendSuggestion(); event.accepted = true; return; }
           if (step === "edit") { composer.editSuggestion(); event.accepted = true; return; }
         }
         if (composer.suggestionShown && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
-          const nth = KeyNav.offerStep(input.text, composer.suggestions, event.key - Qt.Key_0,
+          const nth = KeyNav.offerStep(input.text, composer.choices, event.key - Qt.Key_0,
             { ctrl: (event.modifiers & Qt.ControlModifier) !== 0, shift: (event.modifiers & Qt.ShiftModifier) !== 0, alt: (event.modifiers & Qt.AltModifier) !== 0, meta: (event.modifiers & Qt.MetaModifier) !== 0 });
-          if (nth >= 0) { composer.sendSuggestion(composer.suggestions[nth]); event.accepted = true; return; }
+          if (nth >= 0) { composer.sendSuggestion(composer.choices[nth]); event.accepted = true; return; }
         }
         // Up in the empty box, or on the first line of one recalled and unchanged; Down on its last line.
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier)) && composer.history.length > 0) {

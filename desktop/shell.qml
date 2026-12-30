@@ -1245,6 +1245,9 @@ ShellRoot {
       }
     }
     history: root.youSaid
+    prompts: root.prompts
+    flags: root.flags
+    unflag: id => root.unflag(id)
     activity: root.activity
     poses: root.poses
     now: root.now
@@ -1857,6 +1860,7 @@ ShellRoot {
     if (reply.type === "heading" && headingAsks[reply.requestId] !== undefined) { headingAnswered(reply.requestId, reply); return; }
     if ((reply.type === "document" || reply.type === "error") && reply.requestId !== undefined && documentAsks[reply.requestId] !== undefined) { documentAnswered(reply.requestId, reply); return; }
     if ((reply.type === "activity" || reply.type === "error") && reply.requestId !== undefined && activityAsks[reply.requestId] !== undefined) { activityAnswered(reply.requestId, reply); return; }
+    if (promptKeeper.answered(reply)) return;
     if ((reply.type === "thread" || reply.type === "error") && reply.requestId !== undefined && threadAsks[reply.requestId] !== undefined) { threadAnswered(reply.requestId, reply); return; }
     if ((reply.type === "say" || reply.type === "error") && reply.requestId !== undefined && sayAsks[reply.requestId] !== undefined) {
       const a = Object.assign({}, sayAsks); const ask = a[reply.requestId]; delete a[reply.requestId]; sayAsks = a;
@@ -2041,6 +2045,18 @@ ShellRoot {
   // Answers June has ready for what she just asked (src/answers.ts), one tap each over the compose bar.
   readonly property var offers: view.state?.offers ?? null
   readonly property var offered: linked && offers ? offers.answers.map(o => o.text) : []
+  // And what the user might say to her, when the pencil in the compose bar asks.
+  readonly property alias prompts: promptKeeper
+  Prompts {
+    id: promptKeeper
+    able: root.linked && (root.features ?? []).indexOf("suggest") >= 0
+    about: Strip.newestSaid(root.view.items) + "|" + root.flags.map(f => f.id + ":" + f.text.length).join()
+    flags: root.flags
+    offered: root.offered
+    send: request => root.send(request)
+    rid: () => root.rid()
+    onFailed: root.say("no suggestions just now")
+  }
   // A message has gone into the outbox.
   signal submitted()
   function submit(text, followUp, voice) {
@@ -2054,6 +2070,7 @@ ShellRoot {
     if (!outboxKeeper.loaded || outboxKeeper.newer) { say("the outbox is not ready; your balloon is kept"); return false; }
     if (!handoff.send(Flags.answer(flags, input.kind === "empty" ? "" : input.text), outbox, followUp, voice)) return false;
     submitted();
+    promptKeeper.drop();
     setFlags([]); answering = false;
     if (!linked) say(refused ? "saved; it waits until this device is paired again" : "saved; June gets it when she is reachable");
     // Sent from a past day, the message joins today's conversation, so the strip follows it there.

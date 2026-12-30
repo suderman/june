@@ -826,6 +826,7 @@ FloatingWindow {
       turn: win.shell.offers?.for ?? ""
       suggestions: win.shell.offered
       suggestion: win.shell.offered[0] ?? ""
+      prompts: win.shell.prompts
       draft: win.shell.draft
       setDraft: text => win.shell.draft = text
       attachments: win.shell.outbox

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { asks, labelFor, OFFERS, offerRules, parseOffers, replyToOffer, startOffers } from "../src/answers.ts";
+import { askOf, asks, labelFor, OFFERS, offerRules, parseOffers, replyToOffer, startOffers, suggestRequest, suggestRules } from "../src/answers.ts";
 import { createNtfy } from "../src/ntfy.ts";
 import type { Reply } from "../src/protocol.ts";
 import { silentLogger } from "../src/runtime.ts";
@@ -75,6 +75,34 @@ test("answers are prepared once for each new question, and who waits for them is
 	const before = Date.now();
 	assert.deepEqual(await pass.settled("6", 5000), []);
 	assert.ok(Date.now() - before < 1000, "a reply that asks nothing is not waited for");
+	await pass.stop();
+});
+
+test("suggestions are made when asked, from what was said and what is marked, and never the same twice", async () => {
+	const items = [ask("1", "> June, 2026-12-29 23:43: Close it?\n\nyes, close"), say("2", "Closed. A few ideas are queued."), { ...say("3", "Aside"), private: true } as ViewItem, { kind: "worker", id: "4#w0", text: "Frame rate is up.", title: "", signal: "LOOK", harness: "codex", clanker: "ada" } as ViewItem];
+	const words = suggestRequest(items, { marked: [], seen: [] });
+	assert.match(words, /↩ June 23:43: Close it\?\nyes, close/, "an earlier answer's quote is cut down");
+	assert.match(words, /June: Closed\..*\n\nada \(an agent, reporting\): Frame rate is up\./s);
+	assert.doesNotMatch(words, /Aside|Marked|Already/);
+	assert.match(suggestRequest([], { marked: [], seen: [] }), /Nothing has been said yet/);
+
+	const wish = askOf({ flags: [{ name: "June", at: "2026-12-29 23:43", text: "Close it, or keep it open?" }, { text: 7 }, null], not: ["Close it.", 3] });
+	assert.deepEqual(wish, { marked: [{ name: "June", at: "2026-12-29 23:43", text: "Close it, or keep it open?" }], seen: ["Close it."] });
+	assert.match(suggestRequest(items, wish), /Marked to answer:\nJune, 2026-12-29 23:43: Close it, or keep it open\?.*Already suggested.*- Close it\./s);
+	assert.match(suggestRules(true), /marked one or more/);
+	assert.doesNotMatch(suggestRules(false), /marked/);
+
+	const asked: string[] = [], written: unknown[] = [];
+	const pass = startOffers({
+		root: { submit: async (input: unknown) => void written.push(input) } as never,
+		models: { getModel: () => ({}), completeSimple: async (_m: unknown, r: { messages: { content: string }[] }) => { asked.push(r.messages[0]!.content); return { stopReason: "stop", content: [{ type: "text", text: '{"answers":[{"label":"Close","text":"close it."},{"label":"Keep","text":"Keep it open for now."}]}' }] }; } } as never,
+		model: { provider: "p", modelId: "m", thinkingLevel: "low" },
+		attach: async (s) => { s({ type: "view", reset: true, items, state: { running: true, compacting: false } as ViewState, earlier: false }); return { stop: async () => {} }; },
+		log: silentLogger,
+	});
+	assert.deepEqual((await pass.suggest(wish)).map((o) => o.text), ["Keep it open for now."], "while June works too, without what was passed over");
+	assert.equal(asked[0], suggestRules(true));
+	assert.deepEqual(written, [], "nothing is kept");
 	await pass.stop();
 });
 

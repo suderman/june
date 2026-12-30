@@ -36,6 +36,11 @@ PanelWindow {
   // What the user said to June, newest first, for Up in the compose bar.
   property var history: []
   property var stop: () => {}
+  // Suggestions of what to say (Prompts.qml).
+  property var prompts: null
+  // The messages what is sent will answer.
+  property var flags: []
+  property var unflag: id => {}
   property var attachments: []
   // Her bar is too small to show a picture in: June's window opens with it.
   property var preview: null
@@ -198,6 +203,9 @@ PanelWindow {
         send: win.send
         history: win.history
         stop: win.stop
+        prompts: win.prompts
+        flags: win.flags
+        unflag: win.unflag
         draft: win.draft
         setDraft: win.setDraft
         attachments: win.attachments

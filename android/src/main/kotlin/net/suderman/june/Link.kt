@@ -884,6 +884,7 @@ class Link(private val context: Context) {
     }
 
     val speech = Speech(context, send = { request, id -> send(request, id) })
+    internal val prompts = Prompts { request, id -> status is LinkStatus.Linked && send(request, id) }
     /** Counts the times the link came up, so whoever listens starts again on each. */
     var links by mutableStateOf(0)
         private set
@@ -1173,6 +1174,8 @@ class Link(private val context: Context) {
                             voice.supported = (0 until features.length()).any { features.optString(it) == "voice" }
                             speech.castSupported = (0 until features.length()).any { features.optString(it) == "cast" }
                             voice.castSupported = speech.castSupported
+                            prompts.drop()
+                            prompts.able = (0 until features.length()).any { features.optString(it) == "suggest" }
                             speech.readSupported = (0 until features.length()).any { features.optString(it) == "read" }
                             speech.linesSupported = (0 until features.length()).any { features.optString(it) == "lines" }
                             Workshop.linked(context, this@Link, (0 until features.length()).any { features.optString(it) == "radio" })
@@ -1407,6 +1410,7 @@ class Link(private val context: Context) {
                         }
                         "heading" -> headingAnswered(reply.optString("requestId"), reply)
                         "document" -> documentAnswered(reply.optString("requestId"), reply)
+                        "suggest" -> prompts.answered(reply)
                         "thread" -> threadAnswered(reply.optString("requestId"), reply)
                         "activity" -> activityAnswered(reply.optString("requestId"), reply)
                         "say" -> sayAsks.remove(reply.optString("requestId"))?.let { (t, done) -> done(true, ""); fetchThread(t) }
@@ -1446,7 +1450,7 @@ class Link(private val context: Context) {
                             settleMoves()
                         }
                         "reply" -> notice = reply.optString("text")
-                        "error" -> {
+                        "error" -> if (!prompts.answered(reply)) {
                             val reqId = reply.optString("requestId")
                             val bufferAsk = if (reqId.isNotEmpty()) buffersAsks.remove(reqId) else null
                             if (bufferAsk != null) {
