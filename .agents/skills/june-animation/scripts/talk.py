@@ -13,7 +13,7 @@ def crop(n):
     """Where the close-up lies in the still, in its pixels: x, y, side."""
     f=P[n]["face"]; W,H=P[n]["size"]; u=f[3]*H; side=u*SIDE/FACE; return (f[0]+f[2]/2)*W-side/2,(f[1]+f[3]*.56)*H-side/2,side
 def close(n):
-    x,y,s=crop(n); whole=clean(n); whole=whole if list(whole.size)==P[n]["size"] else whole.resize(P[n]["size"],Image.Resampling.LANCZOS); im=whole.transform((SIDE*2,SIDE*2),Image.Transform.AFFINE,(s/SIDE/2,0,x,0,s/SIDE/2,y),Image.Resampling.BICUBIC).resize((SIDE,SIDE),Image.Resampling.LANCZOS); a=np.asarray(im).astype(np.float32); return Image.fromarray(np.round(a[...,:3]+np.array(BG)*(1-a[...,3:]/255)).clip(0,255).astype(np.uint8),"RGB")
+    x,y,s=crop(n); whole=Image.fromarray(np.round(clean(n)).clip(0,255).astype(np.uint8),"RGBA"); whole=whole if list(whole.size)==P[n]["size"] else whole.resize(P[n]["size"],Image.Resampling.LANCZOS); im=whole.transform((SIDE*2,SIDE*2),Image.Transform.AFFINE,(s/SIDE/2,0,x,0,s/SIDE/2,y),Image.Resampling.BICUBIC).resize((SIDE,SIDE),Image.Resampling.LANCZOS); a=np.asarray(im).astype(np.float32); return Image.fromarray(np.round(a[...,:3]+np.array(BG)*(1-a[...,3:]/255)).clip(0,255).astype(np.uint8),"RGB")
 def go(n,seed=1,say="She talks to the viewer, saying a whole sentence, her mouth opening wide and closing again and again, showing her upper teeth. Her head and her hands keep perfectly still, her face keeps its expression.",length=33):
     l=f"talk-{n}-{seed}"
     if (Path("run2")/l/f"node-17-{length-1}.png").exists(): return l,"had"

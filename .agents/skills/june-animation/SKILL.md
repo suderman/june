@@ -80,6 +80,8 @@ Always zoom on hands that moved (`TOP=0,.6 python3 $S/zoom-act.py z.jpg LABEL 3 
 
 One smeared blink in an otherwise good movement needs no new drawing. Find its number under `picked` in `out/LABEL.json`, write `{"LABEL": [14]}` in `omit.json`, and run `python3 $S/act.py LABEL` again: the sheet comes out one drawing shorter.
 
+The model's frames stay in `run2/`, so when the packing gets better, old drawings need no new painting. Link the old folder's `run2`, `keys`, `omit.json` and `plain.txt` into an empty one, run `pack-all.sh` there, look at the worst of `python3 $S/compare.py look.jpg 0 24` (library left, new right), and promote.
+
 ## Mouths and blinks
 
 Both come from a close-up of her face, 768 px square, drawn from the still back to itself.

@@ -91,3 +91,18 @@ With both forearms raised in front of her blouse =steady()= fitted her skin to t
 
 ** What she does when she has finished talking
 Until 2026-12-30 the desktop played acts only in her waiting pose, in routines and at work, so an act for a pose she speaks in was hardly ever seen: she held the pose for up to six minutes and breathed. She now does one 1.5 to 4 seconds after a line, and then every 9 to 27 seconds. A line said full length is no obstacle: the camera steps in to her waist first, since acts are drawn that far down. When adding art, check what plays it.
+
+** Look at the picture that goes in
+Until 2026-12-30 04:00 every movement was drawn from a spoiled still. =clean()= in =keys.py= gave each see-through pixel the colour of the nearest solid one, to take off a pale rim, but her thin strands of hair are see-through from end to end, so they came out in light and dark blocks. The model copied the blocks, =carry.py= laid them back over its frames, and =tidy.py= then cut the strands up. It was blamed on the model for a day. It now recolours only what is paler and greyer than the hair beside it. When something is wrong in every drawing, enlarge =keys/LABEL-a.png= first.
+
+** Her hair is the still's
+Along her outline, wherever the still has brown hair, =rim()= in =carry.py= takes the still and not the model's frame. It moves with the flow measured further in, since the flow at the edge itself is scrambled, and it gives way where the two differ from a little further off, so a hand passing by still wins. =tidy.py= leaves those strands alone. Old drawings need no new painting for this: run =act.py= on them again.
+
+** The light correction and her props
+=steady()= in =act.py= takes out the light the model lets creep in, by fitting the drawing's colours to the stills. It knows only the colours it was fitted on, so a prop that is in the drawing and in neither still got a made-up one: a white mug came out pink, a notebook melted into her skirt, and hair turned blue. =known()= now holds it to colours that were in the fit, and leaves near-white alone, since cream china is almost the colour of her skin and went peach on 2026-12-30. A pair of patches that differ by more than any light would is left out of the fit. Look at the props first when these lines change.
+
+** Repack old drawings, and compare
+A better =act.py= is worth running over every drawing in the library, since the model's frames are kept in the work folders. Do it into new folders, then run =compare.py=: it lists the sheets that changed most against the library, worst first, and lays them side by side. Two faults that no single sheet had shown were found that way on 2026-12-30.
+
+** Packing is slow for want of memory pages, not processors
+Many =act.py= at once spent a quarter of their time in the kernel, tidying memory for the huge pages numpy asks for, and more workers made it no faster. =NUMPY_MADVISE_HUGEPAGE=0= and one thread each cured it: a sheet takes about a minute, and sixteen run side by side in 24 GB. =pack-all.sh= sets it.
