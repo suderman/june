@@ -54,7 +54,7 @@ function lines(entries: readonly Entry[], most: number): string[] {
 
 /** The same for a screen. */
 const rows = (entries: readonly Entry[]): Show => ({ look: "list", rows: entries.slice(0, 4).map((e) => ({ when: e.at === undefined ? "" : hhmm(e.at), what: titled(e.task) })), ...(entries.length > 4 ? { more: entries.length - 4 } : {}) });
-const hhmm = (at: number) => { const d = new Date(at); return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const hhmm = (at: number) => { const d = new Date(at); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
 const base = (key: string, now: number, title: string, facts: string[], more: Partial<Card> = {}): Card => ({ key: `life:${key}`, kind: "aside", own: true, title, facts, at: now, ...more });
 
 /** Whether there are bookings today in each diary, and when the first begins; gone once the last has begun. */

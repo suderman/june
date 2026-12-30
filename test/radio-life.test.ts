@@ -326,6 +326,6 @@ test("what RADIO.org keeps off the air is kept off by the code", async () => {
 test("a graphic shows no more than may be said", async () => {
 	const write = async (l: Lives, start: string) => (await new Writer({ names: () => [] }).write(find(lifeOf(l), start)!)).card.show;
 	assert.deepEqual(await write(lives([on(task("s", "Swimming lesson"), 29, at(29, 16, 50))]), "soon"), { look: "clock", at: at(29, 16, 50), what: "Swimming lesson" });
-	assert.deepEqual(await write(lives([on(task("s", "Dinner with the Ferns"), 29, at(29, 18, 30)), on(task("k", "The password is hunter22"), 29, at(29, 19))]), "today"), { look: "list", rows: [{ when: "6:30", what: "Dinner with the Ferns" }] });
+	assert.deepEqual(await write(lives([on(task("s", "Dinner with the Ferns"), 29, at(29, 18, 30)), on(task("k", "The password is hunter22"), 29, at(29, 19))]), "today"), { look: "list", rows: [{ when: "18:30", what: "Dinner with the Ferns" }] });
 	assert.deepEqual(await write(lives([], { waiting: [waits()] }), "msg"), { look: "letter", from: "Priya", by: "on Slack", at: NOW - 2 * HOUR });
 });

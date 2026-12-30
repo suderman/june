@@ -200,10 +200,12 @@ export function askModels(models: Models, choices: Record<Role, ModelChoice | un
 const human = (card: Card) => ({ kind: "human story", about: card.title, facts: card.facts, ...(card.message ? { "what they wrote": card.message } : {}) });
 
 const RESTS = 240_000;
+/** A time of day in figures, which looks like a code to the ear. */
+const TIME = /^\d?\d:\d\d$/;
 /** SHOW with every word on it put through SAY, undefined when what it is about may not be shown. */
 export function shown(show: Show, say: (text: string) => string): Show | undefined {
 	if (show.look === "list") {
-		const rows = show.rows.map((r) => ({ when: say(r.when), what: say(r.what) })).filter((r) => r.what !== "");
+		const rows = show.rows.map((r) => ({ when: TIME.test(r.when) ? r.when : say(r.when), what: say(r.what) })).filter((r) => r.what !== "");
 		return rows.length > 0 ? { ...show, rows } : undefined;
 	}
 	if (show.look === "letter") return { ...show, from: say(show.from) || "Somebody" };
@@ -235,7 +237,7 @@ export class Writer {
 	/** LINES as they may run along the top of the picture. */
 	headlines(lines: readonly Headline[]): Omit<Headline, "own">[] {
 		const rules = this.#rules();
-		return lines.map(({ tag, text, own }) => ({ tag: sayable(tag, true, rules), text: short(sayable(text, own, rules), 90).replace(/\.$/, "") })).filter((l) => l.text !== "");
+		return lines.map(({ tag, text, own }) => ({ tag: TIME.test(tag) ? tag : sayable(tag, true, rules), text: short(sayable(text, own, rules), 90).replace(/\.$/, "") })).filter((l) => l.text !== "");
 	}
 	/** The next card of DECK. The producer orders several at once, so it is asked only now and then. */
 	async choose(deck: readonly Card[], signal?: AbortSignal): Promise<Card | undefined> {

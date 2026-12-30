@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Reply, Request } from "./protocol.ts";
-import { boxesOf, type Card, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, urgency } from "./radio-desk.ts";
+import { boxesOf, type Card, type Bump, bumpOf, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, urgency } from "./radio-desk.ts";
 import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp } from "./radio-life.ts";
 import type { Rules } from "./radio-rules.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
@@ -36,6 +36,11 @@ export type RadioAbout = {
 	cut?: true;
 	/** The look around it is, by its key. */
 	look?: string;
+	/** The part of the programme it is in, by its sting: what it is coloured by. */
+	part?: string;
+	/** Its first line: how it is announced. AFTER: a sting once its last is said. */
+	bump?: Bump;
+	after?: string;
 	/** What there is to draw for it. */
 	show?: Show;
 	/** The story this tells more of, for a listener who asked; ACK is June's word that she will. */
@@ -126,6 +131,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	let owed: { story: number; key: string; told: Set<string> } | undefined;
 	/** Since when nothing of it is heard. */
 	let still: number | undefined;
+	/** Stories told that were not news. */
+	let plain = 0;
 	/** What runs along the top of the picture. */
 	let headlines: Omit<Headline, "own">[] = [];
 	const boxes = new Map<string, { revision?: string; boxes: Job["boxes"] }>();
@@ -153,7 +160,10 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		desk.tell(card, now());
 		// A look around has new figures each time, and so more to tell.
 		if (card.kind === "aside" || card.kind === "opening") dug.delete(card.kind === "aside" ? card.key : "opening");
-		return lines.map((l, i) => item(l, { ...about, ...(i === lines.length - 1 ? { rest: desk.gap() } : {}) }));
+		const part = bumpOf(card, now())?.sting;
+		// The programme says its own name now and then, but not over news.
+		const bump = urgency(card) === 0 && ++plain % 8 === 0 ? { name: "Workshop Radio", sting: "ident" } : bumpOf(card, now());
+		return lines.map((l, i) => item(l, { ...about, ...(part ? { part } : {}), ...(i === 0 && bump ? { bump } : {}), ...(i === lines.length - 1 ? { rest: desk.gap(), ...(card.key === "bit" ? { after: "rimshot" } : {}) } : {}) }));
 	}
 
 	async function jobs(agenda: Agenda): Promise<Job[]> {
@@ -237,7 +247,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		const { rest: _, ...about } = current.radio;
 		if (current.radio.kind === "bridge") { queue = [...lines, { ...current, id: `r${++last}`, radio: { ...about, again: current.id } }, ...queue]; return; }
 		const bridge = item({ who: "june", text: BACK[Math.floor(random() * BACK.length)]! }, { ...about, kind: "bridge" });
-		const again: RadioItem = { ...current, id: `r${++last}`, radio: { ...current.radio, again: current.id } };
+		const again = repeat(current);
 		queue = [...lines, bridge, again, ...queue];
 	}
 
@@ -266,7 +276,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		wanted = id;
 		const from = history.findLast((i) => i.id === id) ?? history.findLast((i) => i.id === at);
 		if (!from) return;
-		const { story: of, rest: _, cut: __, again: ___, ack: ____, facts: _____, ...about } = from.radio;
+		const { story: of, rest: _, cut: __, again: ___, ack: ____, facts: _____, bump: ______, after: _______, ...about } = from.radio;
 		// Asked again, as after a lost connection, while it is on its way.
 		if (digging && (digging.of === of || digging.story === of) || queue.some((q) => q.radio.of === of)) return;
 		undig();
@@ -342,7 +352,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 						// Everything has been told. She says so once, and is quiet until something moves.
 						if (!signed && queue.length === 0) {
 							signed = true;
-							queue.push(item({ who: "june", text: DONE[Math.floor(random() * DONE.length)]! }, { story: ++story, kind: "signoff", title: "", facts: [], rest: 0 }));
+							queue.push(item({ who: "june", text: DONE[Math.floor(random() * DONE.length)]! }, { story: ++story, kind: "signoff", title: "", facts: [], rest: 0, bump: { name: "All caught up", sting: "close" } }));
 							tell();
 						}
 						continue;
@@ -364,6 +374,11 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		if (asked && on) setTimeout(() => void fill(), 1000).unref();
 	}
 
+	/** LINE once more from its beginning, unannounced. */
+	function repeat(line: RadioItem): RadioItem {
+		const { bump: _, ...radio } = line.radio;
+		return { ...line, id: `r${++last}`, radio: { ...radio, again: line.id } };
+	}
 	/** Drop what is queued, which was then never told. */
 	function clear() {
 		undig();
@@ -416,7 +431,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		if (again && device !== me.device) {
 			// Somewhere else from here: the line under way there is said from its beginning.
 			const current = history.findLast((i) => i.id === at);
-			if (current && !queue.some((i) => i.radio.again === current.id)) queue.unshift({ ...current, id: `r${++last}`, radio: { ...current.radio, again: current.id } });
+			if (current && !queue.some((i) => i.radio.again === current.id)) queue.unshift(repeat(current));
 		} else if (again && line !== undefined) began(line, false);
 		listener = me;
 		device = me.device;

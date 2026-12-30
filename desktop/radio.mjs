@@ -5,6 +5,7 @@
 // A state is a plain object, never changed in place. Each step returns the next one, with what has to be done in `todo`:
 //   { say, lines }   have line `say` heard, with those likely to follow it made ready
 //   { stop }         be silent
+//   { sting }        play that sting (BUMPS), or "" to break one off
 //   { pause } { resume }   hold the sound where it is, and go on
 //   { send }         a request for the daemon
 //   { wake }         call `tick` this many ms from now, and in place of an earlier one; without it that one stands
@@ -24,19 +25,48 @@ const GRACE = 4500, SEEN = 2000;
 /** One asked for this long ago is not asked for again once the connection is back, ms. */
 const ASKED = 60_000;
 
+/**
+ * The stings a story is announced with (src/radio-desk.ts bumpOf), by name: how long the picture has the stage before the
+ * voice begins, ms, which the tail of the sound may outlast, and the colours it is in.
+ */
+export const BUMPS = {
+	open: { ms: 4300, tone: "sun" }, ident: { ms: 2350, tone: "sun" }, breaking: { ms: 1350, tone: "alarm" }, justin: { ms: 1100, tone: "leaf" }, bench: { ms: 950, tone: "sky" }, recap: { ms: 950, tone: "plum" },
+	coming: { ms: 1300, tone: "sky" }, mail: { ms: 950, tone: "coral" }, weather: { ms: 1300, tone: "sun" }, traffic: { ms: 1050, tone: "leaf" }, gauge: { ms: 1100, tone: "alarm" }, zoo: { ms: 1450, tone: "coral" }, close: { ms: 2100, tone: "plum" },
+};
+/** The programme's colours: a ground, its shade, and what stands out on both. The same by day and by night, as a broadcast is. */
+export const TONES = {
+	sun: { ground: "#ffc93c", deep: "#ef8a1f", pop: "#e5352b" }, alarm: { ground: "#e5352b", deep: "#8f1220", pop: "#ffe27a" }, leaf: { ground: "#5dbb63", deep: "#1f6b4a", pop: "#ffe27a" },
+	sky: { ground: "#53b1e6", deep: "#1d4f91", pop: "#ffc93c" }, plum: { ground: "#9a7be0", deep: "#47307f", pop: "#ffc93c" }, coral: { ground: "#ff7f5e", deep: "#b92f45", pop: "#ffe27a" },
+};
+export const toneOf = (radio) => TONES[(BUMPS[(radio && radio.part) || ""] || BUMPS.recap).tone];
+// A word that bursts onto the picture as a line ends, for what deserves one.
+const POPS = { bit: ["Ba-dum tss!", "Ha!", "Boom boom!"], finish: ["Ta-da!", "Nailed it!", "Boom!"], tick: ["Tick!", "One more!"], start: ["Ding ding!", "And they're off!"], quota: ["Uh-oh!", "Yikes!"], soon: ["Tick tock!"], late: ["Whoops!"] };
+/** The burst LINE ends on, "" for none: { word } by its story, so it is the same when said again. Only June's last line of a story that has one. */
+export function popOf(line) {
+	const radio = line && line.radio;
+	if (!radio || line.kind !== "assistant" || radio.rest === undefined || radio.kind === "more") return "";
+	const from = radio.look === "bit" ? "bit" : radio.look ? { "life:quota": "quota", "life:soon": "soon", "life:late": "late" }[radio.look.split(":").slice(0, 2).join(":")] : radio.kind;
+	const words = POPS[from];
+	return words ? words[radio.story % words.length] : "";
+}
+/** From the last word of a story to the sting of the next. */
+const TURN = 420;
 export const isRadio = (id) => /^r\d+$/.test(String(id || ""));
-export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, asked: null, todo: [] });
+export const start = () => ({ on: false, mine: false, wanted: false, device: "", paused: false, why: "", heard: [], next: [], line: null, phase: "", mute: false, rests: false, back: null, again: [], passed: {}, holds: {}, until: 0, fails: 0, asked: null, bumper: null, headlines: [], pop: null, todo: [] });
 const step = (s, more) => Object.assign({}, s, { todo: [] }, more);
 const add = (s, ...todo) => Object.assign({}, s, { todo: s.todo.concat(todo) });
 const say = (s, line, more) => {
 	const lines = [line].concat(s.again, s.again.length === 0 && s.back ? [s.back] : [], s.next).slice(0, READY + 1).map((i) => i.id);
 	return add(Object.assign({}, s, { line, phase: "saying", mute: false }, more), { say: line.id, lines });
 };
+/** An announcement is over, as when what it was for does not come now. */
+const hush = (s) => (s.bumper ? add(Object.assign({}, s, { bumper: null, until: 0 }), { sting: "" }) : s);
 const sounding = (s) => s.phase === "saying" || s.phase === "paused";
 export const holding = (s) => Object.keys(s.holds).some((k) => s.holds[k]);
 /** Whether an older line is being said again. */
 export const replaying = (s) => s.line !== null && s.line !== undefined && s.phase !== "" && (s.again.length > 0 || s.back !== null || s.line.replayed === true);
 
+/** LINE begins. Where its story is announced, that comes first and the voice waits for it, as after a hold. */
 function begin(s, line, cut, now) {
 	const heard = s.heard.filter((i) => i.id !== line.radio.again).concat([Object.assign({}, line, { at: now })]);
 	const next = s.next.slice(s.next.findIndex((i) => i.id === line.id) + 1);
@@ -45,21 +75,24 @@ function begin(s, line, cut, now) {
 	const asked = s.asked && !told && (line.radio.story === s.asked.story || ["more", "question", "bridge"].indexOf(line.radio.kind) >= 0) ? (line.radio.ack ? Object.assign({}, s.asked, { at: now }) : s.asked) : null;
 	// What is said again here is not the programme's own line, which it broke into only if that still had to be said.
 	const broke = cut && (s.back !== null || !s.line || s.line.replayed !== true || s.line.live === true);
-	return say(add(Object.assign({}, s, { heard, next, asked, again: [], back: null }), { send: Object.assign({ action: "at", item: line.id }, broke ? { cut: true } : {}) }), line);
+	const begun = add(Object.assign({}, s, { heard, next, asked, again: [], back: null, bumper: null }), { send: Object.assign({ action: "at", item: line.id }, broke ? { cut: true } : {}) });
+	const bump = line.radio.bump, look = bump ? BUMPS[bump.sting] : undefined;
+	if (!look) return say(begun, line);
+	return add(Object.assign(begun, { line, phase: "held", mute: false, rests: false, bumper: { story: line.radio.story, name: bump.name, sting: bump.sting, tone: look.tone, ms: look.ms, at: now }, until: now + look.ms }), { sting: bump.sting }, { wake: look.ms });
 }
 /** What follows from how things stand. */
 function run(s, now) {
 	if (!s.on || !s.mine) {
-		const quiet = sounding(s) ? add(s, { stop: true }) : s;
+		const quiet = hush(sounding(s) ? add(s, { stop: true }) : s);
 		return Object.assign({}, quiet, { phase: "", again: [], back: null, line: s.on ? (s.heard.length > 0 ? s.heard[s.heard.length - 1] : null) : null });
 	}
-	if (holding(s)) return s.phase === "saying" || s.phase === "paused" ? add(Object.assign({}, s, { phase: "held" }), { stop: true }) : s;
-	if (s.paused) return s.phase === "saying" ? add(Object.assign({}, s, { phase: "paused" }), { pause: true }) : s;
+	if (holding(s)) return s.phase === "saying" || s.phase === "paused" ? add(Object.assign({}, s, { phase: "held" }), { stop: true }) : hush(s);
+	if (s.paused) return s.phase === "saying" ? add(Object.assign({}, s, { phase: "paused" }), { pause: true }) : hush(s);
 	const first = s.next[0], breaks = first !== undefined && first.radio.cut === true;
 	if (s.phase === "paused") return add(Object.assign({}, s, { phase: "saying" }), { resume: true });
 	if (s.phase === "saying") return breaks ? begin(add(s, { stop: true }), first, true, now) : s;
-	if (now < s.until && !(breaks && s.phase !== "held")) return add(s, { wake: s.until - now });
-	if (s.phase === "held") return breaks ? begin(s, first, true, now) : say(s, s.line);
+	if (now < s.until && !(breaks && (s.phase !== "held" || s.bumper !== null))) return add(s, { wake: s.until - now });
+	if (s.phase === "held") return breaks ? begin(hush(s), first, true, now) : say(Object.assign({}, s, { bumper: null }), s.line);
 	if (s.again.length > 0) return say(Object.assign({}, s, { again: s.again.slice(1) }), Object.assign({}, s.again[0], { replayed: true }));
 	if (s.back) return say(Object.assign({}, s, { back: null }), s.back);
 	return first ? begin(s, first, breaks && s.phase === "", now) : s;
@@ -90,7 +123,7 @@ export function take(s, reply, now) {
 	const passed = {};
 	for (const i of reply.next || []) if (s.passed[i.radio.story]) passed[i.radio.story] = true;
 	const lost = s.mine && !mine;
-	return run(step(s, { on: reply.on, mine, wanted: mine || (s.wanted && !lost && !reply.requestId), device: reply.device || "", paused: mine && s.mine ? s.paused : reply.paused, heard, next, passed, asked, why: !reply.on || lost ? "" : s.why }), now);
+	return run(step(s, { on: reply.on, mine, wanted: mine || (s.wanted && !lost && !reply.requestId), device: reply.device || "", paused: mine && s.mine ? s.paused : reply.paused, heard, next, passed, asked, headlines: reply.on ? reply.headlines || s.headlines : [], why: !reply.on || lost ? "" : s.why }), now);
 }
 export const tick = (s, now) => run(step(s), now);
 
@@ -106,11 +139,13 @@ const again = (s, now) => s.asked !== null && now - s.asked.at < ASKED;
 export const linked = (s, now) => step(s, { holds: Object.assign({}, s.holds, { link: false }), until: 0, asked: again(s, now) ? Object.assign({}, s.asked, { got: false }) : null, todo: !s.wanted ? [{ send: { action: "get" } }] : !s.mine ? [{ send: { action: "on" } }]
 	: [{ send: Object.assign({ action: "on", back: true }, s.line && s.phase !== "" ? { item: s.line.id } : {}) }, { send: { action: s.paused ? "pause" : "resume" } }].concat(again(s, now) ? [{ send: { action: "more", item: s.asked.id } }] : []) });
 
+/** Whether what comes next has a sting of its own to fill the rest with. */
+const announced = (s) => s.next.length > 0 && s.next[0].radio.bump !== undefined && BUMPS[s.next[0].radio.bump.sting] !== undefined && s.line.radio.after === undefined;
 /** The line in hand was heard to its end. */
 export function ended(s, now) {
 	if (s.phase !== "saying" && s.phase !== "paused") return step(s);
 	const rest = s.line.replayed ? (s.again.length > 0 ? undefined : 600) : s.line.radio.rest;
-	return run(step(s, { phase: "over", mute: false, rests: rest !== undefined && rest > 700, fails: s.mute ? s.fails : 0, until: now + (rest === undefined ? BREATH : rest) }), now);
+	return run(step(s, { phase: "over", mute: false, pop: s.line.replayed || popOf(s.line) === "" ? null : { word: popOf(s.line), id: s.line.id }, rests: rest !== undefined && rest > 700, fails: s.mute ? s.fails : 0, until: now + (rest === undefined ? BREATH : announced(s) ? Math.min(rest, TURN) : rest), todo: s.line.radio.after && !s.line.replayed && !s.mute ? [{ sting: s.line.radio.after }] : [] }), now);
 }
 /** The user has read the line in hand and wants what follows it. */
 export function pass(s, now) {
@@ -149,7 +184,7 @@ const silent = (s) => (sounding(s) ? add(s, { stop: true }) : s);
 /** On to the next story; from one said again, back to the programme. */
 export function skip(s, now) {
 	if (!s.on || !s.mine) return step(s);
-	const quiet = Object.assign(silent(step(s)), { until: 0, paused: false, why: "", mute: false });
+	const quiet = Object.assign(silent(step(s)), { until: 0, paused: false, why: "", mute: false }, { bumper: null });
 	const woken = s.paused ? add(quiet, { send: { action: "resume" } }) : quiet;
 	if (replaying(s)) return run(Object.assign(woken, { again: [], phase: "over" }), now);
 	const from = s.line && s.phase !== "" ? s.line.radio.story : s.next.length > 0 ? s.next[0].radio.story : 0;
@@ -181,7 +216,7 @@ export function more(s, now, seen) {
 	const line = coming(s) ? null : meant(s, now, seen);
 	if (!line) return step(s);
 	const asked = { id: line.id, story: line.radio.story, at: now, got: false };
-	const woken = Object.assign(step(s), { next: untold(s.next, asked, s.line), asked, until: 0, paused: false, why: "" });
+	const woken = Object.assign(hush(step(s)), { next: untold(s.next, asked, s.line), asked, until: 0, paused: false, why: "" });
 	return run(add(s.paused ? add(woken, { send: { action: "resume" } }) : woken, { send: { action: "more", item: line.id } }), now);
 }
 /** Line ID again, and the rest of its story after it; then on from where it was. */
@@ -191,7 +226,7 @@ export function replay(s, id, now) {
 	const story = s.heard[at].radio.story;
 	const live = replaying(s) ? s.back : s.phase === "saying" || s.phase === "paused" || s.phase === "held" ? s.line : null;
 	const again = s.heard.slice(at).filter((i) => i.radio.story === story && !(live && i.id === live.id && i.id !== id)).map((i) => (live && i.id === live.id ? Object.assign({}, i, { live: true }) : i));
-	const quiet = Object.assign(silent(step(s)), { again, back: live && live.id !== id ? live : null, phase: "over", until: 0, paused: false, why: "", mute: false });
+	const quiet = Object.assign(silent(hush(step(s))), { again, back: live && live.id !== id ? live : null, phase: "over", until: 0, paused: false, why: "", mute: false });
 	return run(s.paused ? add(quiet, { send: { action: "resume" } }) : quiet, now);
 }
 /** This story from its beginning, or at its beginning the one before it. */
@@ -229,7 +264,7 @@ export function third(line) {
 	const steps = radio.steps ? { done: radio.done || 0, all: radio.steps } : null;
 	return {
 		story: radio.story, task: radio.task || "", title: titleOf(radio), who: radio.who || "", state: radio.kind === "question" ? "has a question" : STATES[radio.state] || "", steps,
-		urgent: radio.kind === "question", facts: radio.kind === "aside" || radio.kind === "opening" ? radio.facts || [] : [],
+		urgent: radio.kind === "question", show: radio.show || null, tone: toneOf(radio), facts: radio.kind === "aside" || radio.kind === "opening" ? radio.facts || [] : [],
 	};
 }
 /**
@@ -238,13 +273,14 @@ export function third(line) {
  */
 export function cutaway(line, heard) {
 	const about = third(line);
-	if (!about || line.kind !== "assistant" || about.title === "" || line.radio.kind === "bridge" || !(line.radio.task || line.radio.kind === "aside" && about.facts.length > 0)) return null;
-	const words = line.text.trim().split(/\s+/).length;
-	if (words < 13) return null;
-	for (const i of heard) { if (i.id === line.id) break; if (i.radio.story === line.radio.story && i.kind === "assistant" && i.text.trim().split(/\s+/).length >= 13) return null; }
+	if (!about || line.kind !== "assistant" || about.title === "" || line.radio.kind === "bridge" || !(line.radio.task || about.show !== null || line.radio.kind === "aside" && about.facts.length > 0) || line.radio.look === "bit") return null;
+	// What is drawn is taken in faster than what has to be read.
+	const words = line.text.trim().split(/\s+/).length, least = about.show !== null ? 9 : 13;
+	if (words < least) return null;
+	for (const i of heard) { if (i.id === line.id) break; if (i.radio.story === line.radio.story && i.kind === "assistant" && i.text.trim().split(/\s+/).length >= least) return null; }
 	const slide = (word, file) => ({ word, file, how: "", box: null });
 	// June begins it, and is back for how it ends.
-	return { file: { preview: "picture", name: about.title, ticket: Object.assign({ harness: line.radio.harness || "", org: line.radio.state || "" }, about) }, slides: [slide(4, 0), slide(Math.min(words - 4, 26), -1)] };
+	return { file: { preview: "picture", name: about.title, ticket: Object.assign({ harness: line.radio.harness || "", org: line.radio.state || "" }, about) }, slides: [slide(words < 13 ? 2 : 4, 0), slide(Math.min(words - (words < 13 ? 2 : 4), 26), -1)] };
 }
 /** How the line in hand stands, for whoever draws it: "playing", "paused", or "done" while the programme rests. */
 export function stands(s) {

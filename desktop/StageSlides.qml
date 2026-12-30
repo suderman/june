@@ -14,6 +14,8 @@ Item {
   property string pictures: ""
   // Where the media keys end and how large the words are, which stand under the picture.
   property real foot: 0
+  // What the headlines along the top take of it.
+  property real head: 0
   property real size: 20
   // For a job card held up in a picture's place (StageTicket.qml): a file with a `ticket` and no url.
   property var clankers: null
@@ -69,7 +71,14 @@ Item {
       visible: z > 0 && (z === show.turn || show.pushing)
       Rectangle { anchors.fill: parent; color: "#17131d" }
       // A job card stands on one of the comic's own panel grounds.
-      Rectangle { visible: slip.active; anchors.fill: parent; color: Theme.tints[card.file?.ticket?.urgent ? 1 : (card.file?.ticket?.story ?? 0) % 4 === 1 ? 4 : (card.file?.ticket?.story ?? 0) % 4] }
+      Rectangle {
+        visible: slip.active; anchors.fill: parent; clip: true
+        readonly property var tone: card.file?.ticket?.tone ?? ({ ground: "#53b1e6", deep: "#1d4f91" })
+        color: tone.ground
+        // A broad slant of its shade across it, and the printer's dots.
+        Rectangle { width: parent.width * 1.6; height: parent.height * 0.5; x: -parent.width * 0.3; y: parent.height * 0.36; rotation: -14; color: parent.tone.deep; opacity: 0.9 }
+        StageDots { anchors.fill: parent; ink: parent.tone.deep; opacity: 0.6; pitch: 19 }
+      }
       // The picture itself, blurred to nothing but its colours, behind it.
       Image { anchors.fill: parent; source: card.url; sourceSize.width: 14; asynchronous: true; smooth: true; fillMode: Image.PreserveAspectCrop; opacity: 0.42 }
       Item {
@@ -77,7 +86,7 @@ Item {
         anchors.fill: parent
         property real near: 1
         onPlaceChanged: if (card.up) show.place = place
-        readonly property var place: slip.item ? Slides.held(slip.item.implicitWidth, slip.item.implicitHeight, show.width, show.height, show.foot, show.size) : Slides.frame(card.slide, Math.max(1, art.implicitWidth), Math.max(1, art.implicitHeight), show.width, show.height, show.foot, show.size)
+        readonly property var place: slip.item ? Slides.held(slip.item.implicitWidth, slip.item.implicitHeight, show.width, show.height, show.foot, show.size, show.head) : Slides.frame(card.slide, Math.max(1, art.implicitWidth), Math.max(1, art.implicitHeight), show.width, show.height, show.foot, show.size)
         transform: Scale {
           origin.x: card.slide.box ? scene.place.x + scene.place.w * (card.slide.box[0] + card.slide.box[2] / 2) / 100 : show.width / 2
           origin.y: card.slide.box ? scene.place.y + scene.place.h * (card.slide.box[1] + card.slide.box[3] / 2) / 100 : (show.height - show.foot) / 2
@@ -103,7 +112,9 @@ Item {
           scale: item ? scene.place.w / item.implicitWidth : 1
           rotation: -1.2
           transformOrigin: Item.TopLeft
-          sourceComponent: StageTicket { card: file.ticket; clankers: show.clankers; time: show.time; readonly property var file: show.files[modelData]?.ticket ? show.files[modelData] : ({ ticket: { title: "", who: "", state: "", org: "", harness: "", steps: null, facts: [], urgent: false } }) }
+          sourceComponent: card.file?.ticket?.show ? drawn : printed
+          Component { id: drawn; StageBoard { card: show.files[modelData]?.ticket ?? ({}); clankers: show.clankers; time: show.time; moves: show.moves; up: show.on && show.slide.file === modelData } }
+          Component { id: printed; StageTicket { moves: show.moves; up: show.on && show.slide.file === modelData; card: file.ticket; clankers: show.clankers; time: show.time; readonly property var file: show.files[modelData]?.ticket ? show.files[modelData] : ({ ticket: { title: "", who: "", state: "", org: "", harness: "", steps: null, facts: [], urgent: false } }) } }
         }
         Shape {
           id: ring
@@ -130,7 +141,7 @@ Item {
   // June, looking on: the stage behind, round her face, in a panel of her own.
   Rectangle {
     id: inset
-    readonly property var spot: Slides.corner(show.place, show.width, show.height, show.foot, show.size)
+    readonly property var spot: Slides.corner(show.place, show.width, show.height, show.foot, show.size, show.head)
     width: spot.w; height: spot.h
     z: 1000000
     x: spot.x; y: spot.y
@@ -138,6 +149,9 @@ Item {
     Behavior on y { enabled: show.moves && show.opacity === 1; NumberAnimation { duration: 420; easing.type: Easing.OutBack } }
     rotation: x < show.width / 2 ? -2.5 : 2.5
     color: "#1b1a1f"; radius: 3
+    // On the radio her picture is framed in the story's own colour.
+    readonly property var tone: show.files[show.upper]?.ticket?.tone ?? null
+    Rectangle { visible: inset.tone !== null; z: -1; anchors { fill: parent; margins: -5 } color: inset.tone?.pop ?? "#1b1a1f"; border.color: "#1b1a1f"; border.width: 3; radius: 4 }
     scale: show.on ? 1 : 0.6
     Behavior on scale { enabled: show.moves; NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
     ShaderEffectSource {

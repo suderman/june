@@ -77,10 +77,12 @@ export function frame(slide, pw, ph, w, h, foot, size) {
 	return { x, y, w: width, h: height, part, ring };
 }
 
-/** Where a job card CW by CH is held up, in place of a picture: under the corner June looks on from, clear of the words. */
-export function held(cw, ch, w, h, foot, size) {
-	const top = 14 + Math.min(150, Math.min(w, h) * 0.25) * 0.72, room = Math.max(1, h - foot - size * 3.1 - 10 - top);
-	const scale = Math.min(w * 0.88 / cw, room / ch, 1.25), at = { x: (w - cw * scale) / 2, y: top + (room - ch * scale) / 2, w: cw * scale, h: ch * scale };
+/** Where a job card CW by CH is held up, in place of a picture, HEAD taken along the top by headlines: under the corner June looks on from, or beside it where that leaves more of it to read, clear of the words. */
+export function held(cw, ch, w, h, foot, size, head) {
+	const wide = looker(w, h), low = h - foot - size * 3.1 - 10, under = 14 + (head || 0) + wide * 0.72, high = 12 + (head || 0), aside = w - wide - 14;
+	const fit = (width, top) => Math.min(width / cw, Math.max(1, low - top) / ch, 1.25), below = fit(w * 0.88, under), beside = fit(aside - 24, high);
+	const next = beside > below * 1.1, scale = next ? beside : below, top = next ? high : under;
+	const at = { x: ((next ? aside : w) - cw * scale) / 2, y: top + (Math.max(1, low - top) - ch * scale) / 2, w: cw * scale, h: ch * scale };
 	return Object.assign(at, { part: null, ring: null });
 }
 /** A ring drawn by hand round RING: points of a loop that goes a little past where it began. */
@@ -94,11 +96,13 @@ export function loop(ring) {
 }
 
 const covers = (a, b) => (b === null ? 0 : Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)));
+/** How wide the panel is that June looks on from. */
+const looker = (w, h) => Math.max(76, Math.min(150, Math.min(w, h) * 0.25));
 /** Where June looks on from while a picture is up at PLACE (frame): the corner that covers least of the part she points at, then of the picture. */
-export function corner(place, w, h, foot, size) {
-	const wide = Math.max(76, Math.min(150, Math.min(w, h) * 0.25)), tall = wide * 1.08, low = h - foot - size * 3.1 - tall;
+export function corner(place, w, h, foot, size, head) {
+	const wide = looker(w, h), tall = wide * 1.08, low = h - foot - size * 3.1 - tall;
 	let best = null, least = Infinity;
-	for (const [x, y] of [[w - wide - 14, 14], [14, 14], [w - wide - 14, low], [14, low]]) {
+	for (const [x, y] of [[w - wide - 14, 14 + (head || 0)], [14, 14 + (head || 0)], [w - wide - 14, low], [14, low]]) {
 		const at = { x, y, w: wide, h: tall }, cost = Math.round(covers(at, place.part) * 20 + covers(at, place) * 0.2 + (y === low ? wide * 6 : 0));
 		if (cost < least) { least = cost; best = at; }
 	}

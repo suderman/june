@@ -57,6 +57,13 @@ Item {
   property var covering: null
   // The listener asked to be told more of it.
   property bool wantsMore: false
+  // Its headlines along the top, whether they run, what it announces (radio.mjs bumper), and the word a line ends on.
+  property var headlines: []
+  property bool runs: true
+  property var bumper: null
+  property var tone: null
+  function pop(word) { if (moving) popper.land(word); }
+  readonly property real head: crawl.visible ? crawl.height : 0
   signal open(var item)
   signal rest()
   /** The words up have been read: on to the next. */
@@ -713,7 +720,7 @@ Item {
     sourceComponent: StageSlides {
       objectName: "stageSlides"
       slides: stage.slides; at: stage.slide; files: stage.files; pictures: stage.pictures
-      foot: stage.foot; size: stage.place.size; moves: stage.moving
+      foot: stage.foot; size: stage.place.size; moves: stage.moving; head: stage.head
       clankers: stage.clankers; time: stage.full ? stage.time : 0
       her: camera; faceX: stage.view.faceX; faceY: stage.view.faceY; face: stage.view.face ?? stage.place.face
       onOpen: item => stage.open(item)
@@ -723,7 +730,7 @@ Item {
   // What Workshop Radio is covering, in the corner, unless its card is up.
   StageCaption {
     objectName: "stageCaption"
-    x: 14; y: 14
+    x: 14; y: 14 + stage.head
     most: Math.max(150, Math.min(340, stage.width * 0.5))
     moves: stage.moving
     property var last: null
@@ -733,6 +740,18 @@ Item {
     asked: stage.wantsMore
     onOpen: stage.open({ ticket: now })
   }
+
+  StageBurst {
+    id: popper
+    objectName: "stageBurst"
+    tone: stage.tone; moves: stage.full
+    size: Math.max(24, Math.min(46, stage.width * 0.055))
+    // Beside her head, on whichever side has the room.
+    readonly property real beside: stage.view.faceX > stage.width / 2 ? stage.view.faceX - stage.view.face * 0.8 - width : stage.view.faceX + stage.view.face * 0.8
+    x: Math.max(8, Math.min(stage.width - width - 8, beside)); y: Math.max(stage.head + 10, stage.view.faceY - stage.view.face * 0.5 - height / 2)
+  }
+  StageBumper { objectName: "stageBumper"; anchors.fill: parent; on: stage.bumper; moves: stage.moving; head: stage.head; foot: stage.foot }
+  StageCrawl { id: crawl; objectName: "stageCrawl"; anchors { left: parent.left; right: parent.right; top: parent.top } visible: any && stage.height > 260; headlines: stage.headlines; runs: stage.runs; moves: stage.full; tone: stage.tone }
 
   // ---- The subtitles ----
   // Each speaker in their own hand and colour, over the same dusk in both schemes. They keep to one place and are never
@@ -759,7 +778,8 @@ Item {
   readonly property alias subtitleBox: subs
   Text {
     id: subs
-    visible: stage.words !== ""
+    // What was said last is over once the next thing is announced.
+    visible: stage.words !== "" && stage.bumper === null
     // Two lines come out about even, with no word left alone on the second.
     width: implicitWidth <= stage.place.slot.w ? stage.place.slot.w : Math.min(stage.place.slot.w, Math.ceil(implicitWidth * 0.6))
     x: stage.place.slot.x + (stage.place.slot.w - width) / 2
@@ -785,7 +805,7 @@ Item {
   // What she is at work on, once her last words have gone by.
   Row {
     id: thought
-    visible: stage.working !== "" && !subs.visible
+    visible: stage.working !== "" && !subs.visible && stage.bumper === null
     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: stage.foot + 12 }
     spacing: 10
     Text {

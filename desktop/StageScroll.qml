@@ -213,6 +213,9 @@ FocusScope {
     if (resting) return;
     take(next);
   }
+  // A word bursts out as a line that deserves one ends.
+  readonly property var burst: air?.s.pop ?? null
+  onBurstChanged: if (burst !== null && !resting) june.pop(burst.word)
   function leadOf(now) { return air ? t.beats[now.at].who === "june" ? guest : null : now.lead >= 0 ? t.beats[now.lead] : null; }
 
   /** Take up a state and carry out what changed: rows, chime, voice, June. */
@@ -858,6 +861,10 @@ FocusScope {
     slides: talk.slides; slide: talk.slide
     covering: talk.covering
     wantsMore: talk.air?.asked ?? false
+    headlines: talk.air?.s.headlines ?? []; runs: talk.air !== null && !talk.air.s.paused
+    bumper: talk.air?.s.bumper ?? null
+    // Of the story in hand, or of the one announced.
+    tone: talk.air === null ? null : talk.air.s.bumper ? Radio.TONES[talk.air.s.bumper.tone] : talk.air.line ? Radio.toneOf(talk.air.line.radio) : Radio.TONES.sun
     onOpen: item => { if (item.ticket) talk.link(item.ticket.task); else talk.preview(item); }
     onSkip: talk.skip()
     // Only some of them fit: the rest are with her words in the list.

@@ -283,6 +283,21 @@ export const further = (key: string, around: Around): string[] => key === "openi
 	? around.jobs.filter((j) => j.state === "WORK").slice(0, 5).map((j) => `${j.who ?? "One of the crew"} is on a job to ${low(j.title)}${j.boxes.length > 0 ? `, with ${count(ticked(j))} of ${count(j.boxes.length)} steps done` : ""}.`)
 	: (LOOKS[key]?.more?.(around) ?? []);
 
+/** How a story is announced: what the picture says, and the sting under it (desktop/radio.mjs BUMPS). */
+export type Bump = { name: string; sting: string };
+const PARTS: Partial<Record<CardKind, Bump>> = {
+	question: { name: "Breaking news", sting: "breaking" }, finish: { name: "Just in", sting: "justin" }, start: { name: "New on the bench", sting: "bench" }, tick: { name: "Progress report", sting: "bench" },
+	visit: { name: "Live from the bench", sting: "bench" }, recap: { name: "In case you missed it", sting: "recap" },
+};
+const SLOTS: Record<string, Bump> = {
+	weather: { name: "Weather", sting: "weather" }, capacity: { name: "Traffic report", sting: "traffic" }, queue: { name: "Departures", sting: "traffic" }, tally: { name: "The big number", sting: "traffic" }, bit: { name: "The zoo", sting: "zoo" },
+	"life:soon": { name: "Coming up", sting: "coming" }, "life:booked": { name: "Today", sting: "coming" }, "life:today": { name: "Your day", sting: "coming" }, "life:tomorrow": { name: "Tomorrow", sting: "coming" }, "life:week": { name: "The week ahead", sting: "coming" },
+	"life:duty": { name: "Your to-do", sting: "coming" }, "life:late": { name: "Past due", sting: "gauge" }, "life:msg": { name: "The mailbag", sting: "mail" }, "life:quota": { name: "Fuel gauge", sting: "gauge" },
+};
+export function bumpOf(card: Card, now: number): Bump | undefined {
+	if (card.kind === "opening") { const hour = new Date(now).getHours(); return { name: hour < 5 ? "The night shift" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening", sting: "open" }; }
+	return card.kind === "aside" ? SLOTS[card.key.split(":").slice(0, 2).join(":")] : PARTS[card.kind];
+}
 /** The headlines of the work: questions first, then what is on the go, and what came in within the hour. */
 export function crawl(jobs: readonly Job[], now: number): Headline[] {
 	const who = (j: Job) => j.who ?? "One of the crew", of = (state: string) => jobs.filter((j) => j.state === state);

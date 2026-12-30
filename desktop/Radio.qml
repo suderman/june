@@ -3,6 +3,7 @@
 // (`watching`), shows June's chat, or nothing of June is on the screen at all. It never opens the microphone, and gives way
 // to June's own voice, to the user speaking or writing, and to the sound going to another output.
 import QtQuick
+import QtMultimedia
 import "radio.mjs" as Rules
 
 Item {
@@ -40,6 +41,7 @@ Item {
       else if (t.resume) { if (teller.beat !== "") teller.resume(); else tell(s.line.id, [s.line.id]); }
       else if (t.send) shell.send(Object.assign({ op: "radio", requestId: shell.rid() }, t.send));
       else if (t.say) tell(t.say, t.lines);
+      else if (t.sting !== undefined) { if (t.sting === "") sting.stop(); else { sting.stop(); sting.source = Qt.resolvedUrl("sounds/radio/" + t.sting + ".ogg"); sting.play(); stings++; } }
       else if (t.read !== undefined) { reading.interval = t.read; reading.restart(); }
     }
     const wake = next.todo.find(t => t.wake !== undefined);
@@ -55,6 +57,9 @@ Item {
     if (teller.coming[0] !== id) { teller.stop(); teller.open(id, lines, false); }
     teller.say(id);
   }
+  // Its jingles, to the same output as anything else of this computer's.
+  property int stings: 0
+  MediaPlayer { id: sting; audioOutput: AudioOutput {} }
   Timer { id: waking; onTriggered: radio.carry(Rules.tick(radio.s, Date.now())) }
   Timer { id: reading; onTriggered: radio.carry(Rules.ended(radio.s, Date.now())) }
   // The helper keeps a held player five minutes, and then lets go of the output's setting with it.

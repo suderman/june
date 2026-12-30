@@ -181,7 +181,8 @@ test("June's own words are named before another app's sound, and a voice being t
 
 test("what is on is told in words, with the work it is about", () => {
 	const line = item(1, 1, { who: "Moss", state: "WORK", steps: 9, done: 5 });
-	assert.deepEqual(Radio.third(line), { story: 1, task: "", title: "Job 1", who: "Moss", state: "at work", steps: { done: 5, all: 9 }, urgent: false, facts: [] });
+	assert.deepEqual(Radio.third(line), { story: 1, task: "", title: "Job 1", who: "Moss", state: "at work", steps: { done: 5, all: 9 }, urgent: false, show: null, tone: Radio.TONES.plum, facts: [] });
+	assert.equal(Radio.third(item(1, 1, { part: "weather" })).tone, Radio.TONES.sun, "in the colours of its part");
 	assert.deepEqual(Radio.third(item(2, 1, { kind: "aside", title: "", facts: ["It is snowing."] })).facts, ["It is snowing."]);
 	assert.equal(Radio.third(item(3, 1, { kind: "signoff", title: "" })), null);
 	assert.equal(Radio.about(Radio.start()).state, "off");
@@ -363,4 +364,48 @@ test("a skip over June's word that she will tells her not to", () => {
 	s = Radio.tick(Radio.ended(s, 7000), 8000);
 	s = Radio.skip(s, 8500);
 	assert.deepEqual([s.asked, did(s)], [null, ["stop", "skip"]]);
+});
+
+const bump = (sting, name = sting) => ({ bump: { sting, name } });
+const wakes = (s) => s.todo.find((t) => t.wake !== undefined)?.wake;
+test("a story is announced once, its sting filling the rest before it", () => {
+	const all = [item(1, 1, { ...bump("open"), rest: 3000 }), item(2, 2, bump("weather", "Weather")), item(3, 2)];
+	let s = Radio.take(Radio.tune(Radio.start()), next(...all), 0);
+	assert.deepEqual(did(s), ["at r1", "sting", "wake"], "it has begun, and the voice waits"); assert.deepEqual([s.bumper.name, s.bumper.tone, s.phase], ["open", "sun", "held"]);
+	s = Radio.take(s, next(...all.slice(1)), 1000);
+	assert.deepEqual([did(s), wakes(s)], [["wake"], Radio.BUMPS.open.ms - 1000], "a reply meanwhile starts it over no more than it cuts it short");
+	s = Radio.tick(s, Radio.BUMPS.open.ms);
+	assert.deepEqual([did(s), s.bumper], [["say r1"], null]);
+	s = Radio.ended(s, 10_000);
+	assert.ok(wakes(s) < 1000, "no long silence before a sting"); s = Radio.tick(s, 10_000 + wakes(s));
+	assert.deepEqual([did(s), s.bumper.name], [["at r2", "sting", "wake"], "Weather"]);
+	s = Radio.tick(s, 20_000); assert.deepEqual(did(s), ["say r2"]);
+	assert.deepEqual(did(Radio.tick(Radio.ended(s, 21_000), 22_000)), ["at r3", "say r3"], "the story's other lines are not announced");
+});
+
+test("an announcement gives way: to a pause, to June, to being skipped, to a question, to more being asked for", () => {
+	const open = () => { let s = onAir(item(1, 1, { rest: 2000 }), item(2, 2, bump("weather")), item(3, 3, bump("mail"))); s = Radio.ended(s, 1000); return Radio.tick(s, 1000 + wakes(s)); };
+	assert.equal(open().bumper.story, 2);
+	let s = Radio.press(open(), 1500); assert.deepEqual([did(s), s.bumper], [["pause", "sting"], null]); assert.equal(s.todo[1].sting, "");
+	s = Radio.press(s, 9000); assert.deepEqual([did(s), s.bumper], [["resume", "say r2"], null], "and then she just goes on");
+	s = Radio.hold(open(), "june", true, 1500); assert.deepEqual([did(s), s.bumper], [["sting"], null]);
+	s = Radio.skip(open(), 1500); assert.deepEqual([did(s), s.bumper.story], [["skip", "at r3", "sting", "wake"], 3], "what was announced is what is skipped");
+	s = Radio.take(open(), next(item(9, 9, { kind: "question", cut: true, ...bump("breaking") }), item(2, 2, { again: "r2" })), 1500);
+	assert.deepEqual([did(s), s.bumper.story], [["sting", "at r9 cut", "sting", "wake"], 9], "at once");
+	s = Radio.tick(s, 1500 + wakes(s)); assert.deepEqual(did(s), ["say r9"]);
+	s = Radio.more(open(), 1500, true); assert.deepEqual([did(s).slice(0, 2), s.bumper], [["sting", "more r1"], null]);
+	s = Radio.off(open(), 1500); assert.deepEqual([did(s), s.bumper], [["off", "sting"], null]);
+});
+
+test("a question cuts into a line under its own sting, and a joke has its drum after it", () => {
+	const asks = item(9, 9, { kind: "question", cut: true, ...bump("breaking") });
+	let s = Radio.take(onAir(item(1, 1, { rest: 2000, after: "rimshot" })), next(asks), 500);
+	assert.deepEqual([did(s), s.bumper.name], [["stop", "at r9 cut", "sting", "wake"], "breaking"], "the daemon hears that it cut in, to say the rest again");
+	assert.deepEqual(did(Radio.tick(s, 500 + wakes(s))), ["say r9"]);
+	s = Radio.ended(onAir(item(1, 1), item(2, 2)), 100); s = Radio.tick(s, 100 + wakes(s));
+	s = Radio.replay(s, "r1", 1000); assert.deepEqual([s.line.id, s.back.id], ["r1", "r2"]);
+	s = Radio.take(s, next(asks), 1200); s = Radio.tick(s, 1200 + wakes(s));
+	assert.deepEqual(did(s), ["say r9"], "also into one said again, and not after the way back from that");
+	s = Radio.ended(onAir(item(1, 1, { rest: 2000, after: "rimshot" }), item(2, 2, bump("mail"))), 1000);
+	assert.equal(s.todo[0].sting, "rimshot"); assert.equal(wakes(s), 2000, "with room for it");
 });

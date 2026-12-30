@@ -744,6 +744,37 @@ test("the device's rules and the daemon's together: whatever is pressed, more co
 	assert.ok(asks > 40 && before > 3, `${asks} asked, ${before} of the story before`);
 });
 
+test("a story skipped while it is announced is left by the daemon too, and the programme goes on", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, ["a", "b", "c", "d"].map((k) => told(k)));
+	const wire: RadioReply[] = [], said: string[] = [], session = s.radio.session((r) => wire.push(r as RadioReply), "desk");
+	let p = Player.start(), now = NOW, n = 0, wake = 0, skipped = 0;
+	const carry = (after: typeof p) => {
+		p = after;
+		for (const todo of p.todo) {
+			if (todo.wake !== undefined) wake = now + todo.wake;
+			if (todo.send?.action === "at") said.push(todo.send.item);
+			if (todo.send) session.handle({ op: "radio", requestId: `q${++n}`, ...todo.send });
+		}
+	};
+	carry(Player.tune(p));
+	for (let i = 0; i < 200 && (skipped === 0 || said.length < 8); i++) {
+		await sleep(1);
+		while (wire.length > 0) carry(Player.take(p, wire.shift(), now));
+		if (p.bumper && said.length > 2 && skipped === 0) {
+			skipped = p.bumper.story;
+			carry(Player.skip(p, now));
+			assert.ok(wire.length > 0 && !wire.at(-1)!.next?.some((l) => l.radio.story === skipped), "no longer on its way");
+			continue;
+		}
+		now = Math.max(now + 1000, wake);
+		carry(p.phase === "saying" ? Player.ended(p, now) : Player.tick(p, now));
+	}
+	assert.ok(skipped > 0, "one was announced");
+	assert.ok(said.length >= 8, `it stands still after ${said.length} lines`);
+	s.radio.off();
+});
+
 test("a radio line is said when asked for, and gives way to a reply on Automatic", async () => {
 	const out: Extract<Reply, { type: "speech" }>[] = [];
 	const hub = speechHub(async () => "AAAA", (w) => w, (item) => (item.kind === "worker" ? ["robot"] : undefined));
