@@ -346,6 +346,8 @@ test("a sender whose name gives it away is somebody, in words, on the card and w
 	const w = new Writer({ names: () => [], ask: async (_, __, card) => { seen.push(card); return "It can wait, they say."; } });
 	const told = await w.deepen({ ...hers, ...lifeMore(hers.key, l), key: `more:${hers.key}`, facts: ["Priya is waiting to hear from you.", "The doctor rang too."] }, []);
 	assert.doesNotMatch(JSON.stringify([told, seen]), /can wait, they say[^\]]*$|doctor/); assert.match(told[0]!.text, /Priya is waiting/);
+	const { card } = await w.write({ ...hers, facts: [...hers.facts, "Moss is on a job for the same project right now, to print the invoice."] });
+	assert.match(card.facts.join(" "), /Priya is waiting/); assert.doesNotMatch(JSON.stringify([card, seen]), /invoice/, "nor by a job that is for the same project");
 });
 
 test("what RADIO.org keeps off the air is kept off by the code", async () => {
@@ -360,6 +362,7 @@ test("what RADIO.org keeps off the air is kept off by the code", async () => {
 	assert.equal(gistOf("You owe me ten.", rules).trim(), ""); assert.equal(gistOf("The door code is hunter22, keep it.", rules).trim(), "", "a secret never was on it");
 	assert.equal(gistOf("Here it is. The password is hunter22. Use it twice. The gate is oiled.").trim(), "The gate is oiled.", "nor what stands beside one");
 	assert.equal(sayable("Paint the walrus for Project Walrus", false, rules), ""); assert.equal(sayable("The walrus is painted", false, rules), "The walrus is painted");
+	assert.equal(sayable("It went on the credit_card.", false, rules), "", "marks do not hide it");
 });
 
 test("a graphic shows no more than may be said", async () => {
