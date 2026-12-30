@@ -22,6 +22,8 @@ export function filesOf(name) { const out = [name]; for (let n = 2; n <= (TAKES[
 // ---- Her own voice, without words (Jon, 2026-12-29: "more like vocal sound effects vs speech") ----
 /** Every sound of hers there may be a clip for. The clips are private, as her drawings are: beside those in cels/voice/, by name in cels.json's `voice`. Without them she is as silent as before. */
 export const VOICE = ["ah", "argh", "aww", "giggle", "groan", "hey", "hmm", "huh", "knowing", "laugh", "mhm", "nngh", "oh", "ohno", "oof", "ooh", "pfff", "sigh", "ugh", "umm", "yawn"];
+/** All that is only in the private set: hers, and an effect that is not ours to give away. */
+export const PRIVATE = VOICE.concat(["duck"]);
 // By drawing, as she takes it up in a routine. Each suits the mouth she is drawn with.
 const SAID = {
 	"surprised-startled-front": ["oh", "ah"], "surprised-hands-up-front": ["ooh"], "surprised-standing-hands-up-front": ["ah"], "delighted-bright-smile-front": ["ooh"],
@@ -59,7 +61,7 @@ const GOES_ON = {
 };
 const ONCE = {
 	"idle-headset-adjust-front": ["headset", 0.5], "determined-sleeve-adjust-front-s73004": ["sleeve", 0.5], "idle-blanket-burrito-front": ["blanket", 0.2], "idle-twirls-front": ["twirl", 0.1],
-	"idle-too-cool-shades-front": ["shades", 0.3], "exasperated-facepalm": ["palm", 0.3], "exasperated-standing-facepalm": ["palm", 0.3],
+	"idle-consults-duck-left": ["duck", 1.2], "idle-too-cool-shades-front": ["shades", 0.3], "exasperated-facepalm": ["palm", 0.3], "exasperated-standing-facepalm": ["palm", 0.3],
 	"delighted-standing-clasped": ["clap", 0.2], "gentle-offering-mug-front": ["clink", 0.4], "idle-game-over-left": ["over", 0.1],
 };
 /** What her hands sound like for SECONDS in the drawing POSE, taken up from BEFORE. */

@@ -33,7 +33,7 @@ All in the avatar library (`~/org/june/avatar`, synced to every host; the phone 
 - A pose's parts are used only while `size` in the index equals `size` in `manifest.json`. A wrong size fails silently: she just never blinks or speaks.
 - Nothing new is needed in the apps for new drawings. The desktops notice the index by themselves.
 - Taking `moves` or `acts` out of `cels.json` takes them all away.
-- `voice` in `cels.json` lists June's wordless sounds (`{ "ugh": ["ugh-HASH.wav", ...] }`, files in `cels/voice/`). A new take gets a new name; which drawing utters what is `SAID` in `desktop/sounds.mjs`.
+- `voice` in `cels.json` lists June's wordless sounds and the duck's squeak (`{ "ugh": ["ugh-HASH.wav", ...] }`, files in `cels/voice/`). A new take gets a new name; which drawing utters what is `SAID` in `desktop/sounds.mjs`.
 
 ## Models
 

@@ -14,7 +14,7 @@ test("the setting starts on answers, and only everything lets June and the clank
 });
 
 test("every sound has its file, and falls within the step or errand it belongs to", () => {
-	const used = new Set(["poke", "send", "slide"]), known = (name, where) => { assert.ok(Sounds.EFFECTS.includes(name) || Sounds.VOICE.includes(name), `${name} in ${where}`); used.add(name); };
+	const used = new Set(["poke", "send", "slide"]), known = (name, where) => { assert.ok(Sounds.EFFECTS.includes(name) || Sounds.PRIVATE.includes(name), `${name} in ${where}`); used.add(name); };
 	for (const file of Sounds.EFFECTS.flatMap(Sounds.filesOf)) assert.ok(existsSync(new URL(`../desktop/sounds/${file}.wav`, import.meta.url)), file);
 	assert.deepEqual(readdirSync(new URL("../desktop/sounds/", import.meta.url)).filter((file) => !file.startsWith("tape-")).sort(), Sounds.EFFECTS.flatMap(Sounds.filesOf).map((name) => `${name}.wav`).sort(), "and no file is left over");
 	for (const name of Object.keys({ ...Direct.GAGS, ...Direct.FIDGETS, ...Direct.REACTIONS, ...Direct.POKES, ...Direct.WALKS })) Direct.stepsOf(name).forEach((step, i, all) => {
@@ -31,7 +31,7 @@ test("every sound has its file, and falls within the step or errand it belongs t
 	}
 	for (const roll of [0, 0.2, 0.45]) for (const [sound] of Sounds.ofWait(roll > 0.3 ? 3 : 0, roll).concat(Sounds.ofWait(1, roll))) known(sound, "waiting");
 	for (const mood of ["exasperated", "laughing", "surprised", "confused", "indignant", "smug"]) for (const roll of [0, 0.2, 0.49]) { const name = Sounds.ofReply(mood, roll); known(name, mood); assert.ok(Sounds.lasts(name) > 0 && Sounds.lasts(name) < 1.5, `her words wait for ${name}`); }
-	assert.deepEqual(Sounds.EFFECTS.concat(Sounds.VOICE).filter((name) => !used.has(name)), [], "none is there for nothing");
+	assert.deepEqual(Sounds.EFFECTS.concat(Sounds.PRIVATE).filter((name) => !used.has(name)), [], "none is there for nothing");
 	assert.ok(Sounds.ofErrand(Floor.errand(2, [], [0, 0.5, 0], "mug")).some(([sound]) => sound === "mug"), "a mug breaks like a mug");
 	assert.deepEqual(Sounds.ofStep("gum", 3, "bang"), [["gum", 0]], "the bubble bursts, and nobody gasps over it");
 	assert.deepEqual(Sounds.ofStep("fly", 2, "bang"), [["startle", 0.05]]);
