@@ -140,6 +140,23 @@ test("unheard, subtitles pass at reading speed and light nothing; what only the 
 	assert.deepEqual(Talk.subtitleAt([], 0), { at: -1, lit: -1 });
 });
 
+test("a link in a subtitle is its label, however the line is cut and while it is still being written", () => {
+	const text = "There was a new sign-in at 4:21. If not you, check [[https://account.example.com/notifications][Example security and sign-in activity]] and the [[file:~/data/In order/list.txt][kit: list]].";
+	const words = (t, most) => Talk.subtitles(t, null, most).map((p) => p.words).join(" ");
+	const read = "There was a new sign-in at 4:21. If not you, check Example security and sign-in activity and the kit: list.";
+	for (const most of [24, 40, 72]) {
+		assert.equal(words(text, most), read);
+		for (let i = 0; i <= text.length; i++) for (const p of Talk.subtitles(text.slice(0, i), null, most).slice(0, -1)) assert.doesNotMatch(p.words, /[[\]]|https:|file:/, text.slice(0, i));
+	}
+	const table = {
+		"See [[https://example.com/a]].": "See https://example.com/a.",
+		"See [Example](https://example.com/a) and [[id:1][*this* one]].": "See Example and this one.",
+		"[[https://a.example][One]], [[https://b.example][two]]": "One, two",
+		"Use [[ -f x ]] or a[0][1], or [[ alone": "Use [[ -f x ]] or a[0][1], or [[ alone",
+	};
+	for (const [org, plain] of Object.entries(table)) assert.equal(Talk.plain(org), plain);
+});
+
 test("a line going by unheard holds nothing up", () => {
 	const news = (s, id) => Talk.arrive(s, [b(id, "10:00")], false);
 	let s = news(Talk.open([b("a0", "9:00")], false), "a1");

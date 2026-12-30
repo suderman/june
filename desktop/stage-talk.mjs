@@ -284,9 +284,12 @@ export function dayName(day, today) {
 }
 
 // ---- Words as they are heard ----
-/** A beat's words without their markup, in one line. */
+/** A beat's words without their markup, in one line. A link is its label, and one still being written what there is of that. */
 export function plain(text) {
-	return text.replace(/\n*```[^`]*```\n*/g, " ").replace(/^[ \t]*\|.*$/gm, "").replace(/^#+ /gm, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "")
+	return text.replace(/\n*```[^`]*```\n*/g, " ").replace(/^[ \t]*\|.*$/gm, "").replace(/^#+ /gm, "")
+		.replace(/\[\[([^\]\s][^\]\n]*)\](?:\[([^\]\n]+)\])?\]/g, (_, url, label) => label ?? url)
+		.replace(/\[\[(?:[a-z][\w+-]*:|[~/.#*])[^\]\n]*(?:\]\[?([^\]\n]*)\]?)?$/i, (_, label) => label ?? "")
+		.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "")
 		.replace(/:\s+- /g, ": ").replace(/\n- /g, ", ").replace(/([^.:!?"])\n\n/g, "$1. ").replace(/\s+/g, " ").trim();
 }
 function turns(s, most) {
