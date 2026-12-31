@@ -550,9 +550,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
-        // Asked for from a sheet, it is what the user wants to see, so even a short sheet makes way.
-        if (taskbar.toTerminal) taskbar.minimize() else if (taskbar.source != "terminalTask") taskbar.leavePage()
-        taskbar.toTerminal = false
+        taskbar.forTerminal()
         link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
     }

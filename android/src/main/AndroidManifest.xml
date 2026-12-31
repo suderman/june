@@ -63,7 +63,8 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <activity android:name=".ConversationActivity" android:exported="true"
+        <!-- singleTop: a june:// link from another app comes to the screen already open, with its drafts. -->
+        <activity android:name=".ConversationActivity" android:exported="true" android:launchMode="singleTop"
             android:showWhenLocked="true" android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize"

@@ -1730,9 +1730,12 @@ test("Task sheets keep drafts, header state and geometry across gathering and la
 import QtQuick
 import QtTest
 import "ui"
+import "ui/hints.mjs" as Hints
 Item {
  id: root
  width: 1450; height: 940
+ property var watchHeld: ({})
+ property var watchedIds: []
  property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"projects/june/june.org",path:[]}, b:{key:"b",state:"WORK",title:"Check the release",project:"A project with a name far too long for half of a sheet header",file:"projects/long.org",path:[]}, "id:4f2a9c00-1111-4222-8333-444455556666":{key:"id:4f2a9c00-1111-4222-8333-444455556666",id:"4f2a9c00-1111-4222-8333-444455556666",state:"TODO",title:"Buy stamps",project:"Todo",file:"todo.org",path:[]}}})
  property var agentsBoard: null
  property var replyAttach: null
@@ -1858,7 +1861,7 @@ Item {
     compare(root.edits.length,0)
     mw.destroy(); wait(50)
   }
-  // A narrow sheet pulled short is folded, however often, and again after its ticket was opened there by hand.
+  // A narrow sheet pulled short is folded, however often. Asked open there, its ticket brings the sheet up, and stays open.
   function test_shortSheetsFold() {
     root.stored=""
     const mw=restart.createObject(root); mw.wide=false
@@ -1868,7 +1871,48 @@ Item {
       pull(400); verify(c.lowered && c.page.folded)
       pull(-400); verify(!c.lowered && !c.page.folded)
     }
-    pull(350); c.page.folded=false; pull(60); verify(c.page.folded)
+    // Folded by its reader before the sheet went short, then opened there: the last word is the reader's.
+    const words=() => { const r=findChild(c,"taskDetailHeader"); mouseClick(r,160,60); wait(300) }
+    c.page.folded=true; pull(400); verify(c.lowered && c.page.folded)
+    words(); verify(!c.lowered,"the sheet comes up with it"); verify(!c.page.folded)
+    pull(400); pull(-400); verify(!c.lowered && !c.page.folded,"open before, open again")
+    c.page.folded=true; pull(400); pull(-400); verify(c.page.folded,"folded before, folded again")
+    // Scrolled back to its top, a short sheet stays as it is, and another task opens on it folded too.
+    pull(400); c.page.unfoldUp(); c.page.followFold(); verify(c.lowered && c.page.folded)
+    const other=mw.open("b","desk"); wait(200); verify(other.compact && other.page.folded)
+    mw.destroy(); wait(50)
+  }
+  // A pull taken away before it is let go closes nothing, and leaves nothing faint.
+  function test_interruptedPullLeavesNothingBehind() {
+    root.stored=""
+    const mw=restart.createObject(root)
+    for (const wide of [true,false]) {
+      mw.wide=wide; mw.split=0
+      const c=mw.open("a","floor"); wait(250)
+      const g=findChild(c,"taskGrip").mapToItem(mw,28,17), end=mw.height-6
+      mousePress(mw,g.x,g.y,Qt.LeftButton)
+      mouseMove(mw,g.x,g.y+30,10); mouseMove(mw,g.x,end-40,10); mouseMove(mw,g.x,end,10)
+      compare(c.opacity,0.5,"it says letting go would close it")
+      c.minimize(); mouseRelease(mw,g.x,end,Qt.LeftButton); wait(300)
+      verify(mw.cards.includes(c) && c.minimized,"put aside, not closed")
+      mw.raise(c); wait(300)
+      compare(c.opacity,1); verify(!c.closes); compare(mw.split,0)
+      // Qt says a window that loses the pointer has let go too, but its point is not released.
+      const from=c.mapToItem(null,c.width/2,17), to=Qt.point(from.x,mw.mapToItem(null,0,end).y)
+      const pull=() => { c.startMove(from,from); c.moveBy(0,to.y-from.y); compare(c.opacity,0.5) }
+      pull(); c.letGo({state:EventPoint.Updated,velocity:Qt.vector2d(0,0),scenePosition:to}); wait(200)
+      verify(mw.cards.includes(c)); compare(c.opacity,1); compare(mw.split,0)
+      pull(); c.letGo({state:EventPoint.Released,velocity:Qt.vector2d(0,0),scenePosition:to}); wait(200); verify(!mw.cards.includes(c),"let go there, it closes")
+      mw.dismiss(c); wait(200)
+    }
+    mw.destroy(); wait(50)
+  }
+  // m's letters name the header's marks by what each does.
+  function test_headerMarksHaveTheirNames() {
+    root.stored=""
+    const mw=restart.createObject(root), c=mw.open("a","floor"); wait(250)
+    const names=Hints.clickables(c,mw).map(x => x.label)
+    for (const name of ["Minimize","Close"]) compare(names.filter(x => x===name).length,1,name)
     mw.destroy(); wait(50)
   }
   // The strip follows the pointer, finishes the way it went, and letting go is no click.
@@ -1895,7 +1939,8 @@ Item {
     compare([c.x,c.y,c.width],at)
     mw.destroy(); wait(50)
   }
-  // A click on the card of what a session is doing opens that session's terminal, but for its steps.
+  // A click on the card of what a session is doing opens that session's terminal, but for its steps, and every sheet over
+  // the terminal makes way.
   function test_liveCardOpensItsTerminal() {
     root.stored=""; root.opened=[]
     const at=Date.now(), worker=(terminal,agent) => ({host:"kit",terminal,agent,status:"working",taskKey:"a",changedAt:at,herdrLink:"herdr:kit/"+agent+":"+terminal,tail:["at work"]})
@@ -1909,15 +1954,50 @@ Item {
       for (const i of [1,0]) {
         mw.raise(c); c.page.threadPick=i; wait(350)
         const card=findChild(c,"taskDetailLive"), link=c.page.threadList[i].link; root.opened=[]
+        const shut=card.height
         mouseClick(findChild(c,"taskDetailLiveCount")); verify(c.page.stepsOpen); compare(root.opened.length,0)
+        tryVerify(() => card.height>shut+10); wait(50)
+        mouseClick(card,60,card.height-12); compare(root.opened.length,0,"a step is there to be read"); verify(c.visible)
         mouseClick(findChild(c,"taskDetailLiveCount")); wait(50)
+        const beside=wide ? mw.open("b","desk") : null; if (wide) { mw.raise(c); wait(200) }
         mouseClick(card,60,12)
         compare(root.opened,[link])
-        wait(250); compare(c.visible,wide,"only a sheet over the whole window makes way")
+        wait(250); verify(!c.visible && !beside?.visible,"the terminal is clear"); verify(mw.listed.includes(c))
+        if (beside) mw.dismiss(beside)
       }
       mw.dismiss(c); wait(200)
     }
+    // A session with no link of its own opens nothing, rather than the heading's newest.
+    root.agentsBoard={workers:[worker("t1","claude"),Object.assign(worker("t2","codex"),{herdrLink:""})]}
+    mw.wide=true
+    const c=mw.open("a","floor"); wait(250); c.page.threadPick=c.page.threadList.findIndex(x => x.terminal==="t2"); wait(350)
+    root.opened=[]; mouseClick(findChild(c,"taskDetailLive"),60,12); compare(root.opened,[])
+    verify(!findChild(c,"taskDetailLiveOpen").visible); verify(c.visible)
+    // At the least width, with a long count, nothing in the card runs into its neighbour, and the arrow down keeps off it.
+    root.agentsBoard={workers:[worker("t1","claude")]}
+    root.activities={"kit/t1":Object.assign(seen("t1"),{count:128})}
+    Theme.consoleStyle=true; mw.wide=false; mw.anchors.fill=null; mw.width=340; mw.height=520; wait(300)
+    const count=findChild(c,"taskDetailLiveCount"), go=findChild(c,"taskDetailLiveOpen"), end=findChild(c,"taskDetailToEnd"), view=findChild(c,"taskDetailScroll")
+    c.page.threadPick=0; wait(300)
+    verify(count.visible && go.visible); verify(count.x+count.width<=go.x-8,(count.x+count.width)+" "+go.x)
+    c.page.settleScroll(); view.contentY=view.contentHeight-view.height-24; wait(250)
+    verify(end.wanted); const a=go.mapToItem(view,0,0), b=end.mapToItem(view,0,0)
+    verify(b.y+end.height<=a.y || b.y>=a.y+go.height || b.x>=a.x+go.width,"the arrow is off the words"); Theme.consoleStyle=false
     mw.destroy(); root.agentsBoard=null; root.activities={}; wait(50)
+  }
+  // Watch says what it is now, and takes nothing where the task takes nothing.
+  function test_watchKey() {
+    const board=root.agendaBoard; root.stored=""
+    root.agendaBoard={tasks: {w:{key:"w",id:"w1",state:"TODO",title:"Watch the kettle",project:"June",file:"projects/june/june.org",path:[]}, l:{key:"l",id:"l1",protected:true,state:"TODO",title:"Kept by another program",project:"June",file:"feeds/x.org",path:[]}}}
+    const mw=restart.createObject(root), c=mw.open("w","floor"); wait(250)
+    const key=findChild(c,"taskDetailWatch"); verify(key.visible)
+    root.edits=[]; mouseClick(key); compare(root.edits.length,1); compare(root.edits[0].action,"watch")
+    const was=key.says; root.watchedIds=["w1"]; verify(key.says!==was)
+    mw.dismiss(c); wait(200)
+    const d=mw.open("l","floor"); wait(250); verify(d.page.locked)
+    const shut=findChild(d,"taskDetailWatch"); verify(shut.opacity<0.5)
+    root.edits=[]; mouseClick(shut); compare(root.edits.length,0)
+    root.watchedIds=[]; mw.destroy(); root.agendaBoard=board; wait(50)
   }
   function test_cards() {
     mousePress(row,40,20)
@@ -2558,7 +2638,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 13 passed, 0 failed/);
+	assert.match(output, /Totals: 16 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

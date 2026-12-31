@@ -223,7 +223,7 @@ Item {
         enabled: page.sheet !== null
         onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition)
         onGrabChanged: (transition, point) => {
-          if (transition === PointerDevice.UngrabExclusive && page.sheet) page.sheet.settle(point.velocity, point.scenePosition);
+          if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive) page.sheet?.letGo(point);
         }
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }

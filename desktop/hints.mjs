@@ -12,7 +12,8 @@ function meet(a, b) {
 const holds = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 const plain = (s) => String(s).replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]*>/g, "").replace(/&[a-z]+;/g, " ").replace(/\s+/g, " ").trim();
 
-// The words nearest ITEM, for the legend: its own, else the first drawn in it or beside it.
+// The words nearest ITEM, for the legend: its own, else the first drawn in it or beside it. A tool drawn as a mark has
+// its name in LABEL (TaskTool.qml), since what stands beside it is another tool.
 function wordsIn(item, depth) {
 	if (!item || item.visible === false) return "";
 	if (typeof item.text === "string" && plain(item.text) !== "") return plain(item.text);
@@ -63,7 +64,7 @@ export function clickables(root, target, skip) {
 		const isArea = item.containsMouse !== undefined && item.pressedButtons !== undefined;
 		if (shows && isArea && item.enabled && item.acceptedButtons !== 0) {
 			areas.push({ rect: seen, n: areas.length });
-			if (item.cursorShape === HAND) found.push({ rect: seen, over: areas.length, label: wordsIn(item.parent, 4) || named(item.parent?.objectName), press: () => item.clicked(null) });
+			if (item.cursorShape === HAND) found.push({ rect: seen, over: areas.length, label: plain(item.label ?? "") || wordsIn(item.parent, 4) || named(item.parent?.objectName), press: () => item.clicked(null) });
 		}
 		if (shows && typeof item.hintPress === "function" && item.enabled) found.push({ rect: seen, over: areas.length, label: wordsIn(item, 4), press: () => item.hintPress() });
 		if (shows && typeof item.linkAt === "function" && /<a\s/i.test(String(item.text ?? "")))

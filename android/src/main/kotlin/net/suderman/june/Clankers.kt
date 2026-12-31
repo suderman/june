@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -152,7 +153,7 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
     val p = LocalPalette.current
     if (p.console) {
         // The glyph follows its mood, as desktop/Clanker.qml's: (!) wanting the user, (-) at rest.
-        Text(if (mood == "alert" || mark.isNotEmpty()) "(!)" else if (mood == "rest") "(-)" else "(o)", style = p.type.number.copy(color = if (mood == "alert" || mark.isNotEmpty()) markColour else p.muted), modifier = Modifier.width(size.dp))
+        Text(if (mood == "alert" || mark.isNotEmpty()) "(!)" else if (mood == "rest") "(-)" else "(o)", style = p.type.number.copy(color = if (mood == "alert" || mark.isNotEmpty()) markColour else p.muted), modifier = Modifier.widthIn(min = size.dp), maxLines = 1, softWrap = false)
         return
     }
     val (eye, band) = colours.clanker(harness)

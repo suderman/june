@@ -99,7 +99,8 @@ internal class Ticket(key: String, var source: String, var from: String, media: 
         val fold = tabs.fold
         fold.startCompact = compact && fold.range == 0f
         if (compact) previousFold = fold.progress
-        fold.px.floatValue = if (compact) fold.range else previousFold * fold.range
+        // Already open, it stays open: never shut by the sheet growing.
+        fold.px.floatValue = if (compact) fold.range else minOf(previousFold, fold.progress) * fold.range
     }
 }
 
@@ -303,8 +304,15 @@ internal class Taskbar(
         }
     }
 
-    /** Set as a sheet's own link asks for a terminal: the sheet makes way for it, wherever it was opened from. */
-    var toTerminal = false
+    /** The sheet whose own link asked for a terminal. The link may be down, so it can be a while coming, or never come. */
+    var toTerminal: Ticket? = null
+
+    /** A terminal comes on show: the sheet that asked for it makes way, however short; any other only as for a page. */
+    fun forTerminal() {
+        val asked = toTerminal
+        toTerminal = null
+        if (asked != null && asked === current) minimize() else if (source != "terminalTask") leavePage()
+    }
 
     // Both ends of the grip row are full-height sheets for navigation and compact mode.
     fun settleSheet(position: Float, room: Float, grip: Float, ime: Boolean) {

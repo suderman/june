@@ -113,7 +113,9 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -344,11 +346,17 @@ private fun TicketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Un
                 if (i == 1) Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { watch() }
                 val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
                 Row(
-                    Modifier.width(cell).fillMaxHeight().semantics { role = Role.Tab; selected = on; contentDescription = name }
+                    Modifier.width(cell).fillMaxHeight()
+                        // One node says all of it: Compose gives a described row with words in it a second one, without its being selected.
+                        .clearAndSetSemantics {
+                            role = Role.Tab; selected = on; contentDescription = if (i == 0 && asked) "$name, a question waiting" else name
+                            onClick { pick(i); true }
+                        }
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pick(i) },
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val label = if (p.console && on) "[$name]" else name
+                    // The console's brackets go where they would run over the folder tab's edge, which says the same.
+                    val label = if (p.console && on && cell >= 96.dp) "[$name]" else name
                     Text(label, style = p.type.button.copy(color = if (on) p.pageInk else p.muted), maxLines = 1, softWrap = false)
                     if (i == 0 && asked) Text(
                         "?", Modifier.padding(start = 4.dp).background(p.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 5.dp),
@@ -475,6 +483,7 @@ internal class Fold(val px: MutableFloatState) {
     val folded get() = range > 0f && px.floatValue >= range - 0.5f
     val progress get() = if (range <= 0f) 0f else (px.floatValue / range).coerceIn(0f, 1f)
     private var gliding: kotlinx.coroutines.Job? = null
+    val moving get() = gliding?.isActive == true
 
     fun stop() { gliding?.cancel(); gliding = null }
 
@@ -506,9 +515,9 @@ internal fun pulledFold(start: Float, open: Float, then: Float, now: Float): Flo
  * Scrolling a view folds the ticket at the scroll's pace: moving away from the view's top folds it before the view
  * moves, while HIDDEN says the view has more below to show (Jon, 2026-12-14: no folding for nothing), and coming back
  * unfolds it once the view is back at its top. Every view, Dialog too, starts at its top. A scroll that ends partway
- * leaves it to the nearer end (TaskSheet), never half folded over its own words.
+ * leaves it to the nearer end (TaskSheet), never half folded over its own words. While SHORT, it stays folded.
  */
-private class FoldScroll(val fold: Fold, val hidden: () -> Boolean) : NestedScrollConnection {
+private class FoldScroll(val fold: Fold, val short: () -> Boolean, val hidden: () -> Boolean) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         val away = -available.y
         if (source == NestedScrollSource.UserInput) fold.stop()
@@ -520,7 +529,7 @@ private class FoldScroll(val fold: Fold, val hidden: () -> Boolean) : NestedScro
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         val back = available.y
-        if (back <= 0f || fold.px.floatValue <= 0f) return Offset.Zero
+        if (back <= 0f || fold.px.floatValue <= 0f || short()) return Offset.Zero
         val used = minOf(back, fold.px.floatValue)
         fold.px.floatValue -= used
         return Offset(0f, used)
@@ -711,24 +720,30 @@ internal fun TaskSheet(
     }
     val fold = tabs.fold
     val scope = rememberCoroutineScope()
-    // The view back at its top, then the ticket open: never open over a view scrolled down, even when a touch stops it.
-    val openTicket: () -> Unit = {
-        scope.launch {
-            val list = lists[pager.currentPage]
-            if (list.firstVisibleItemIndex > 3) list.scrollToItem(0) else list.animateScrollToItem(0)
-            fold.glide(scope) { fold.px.floatValue = 0f }
+    // A short sheet has no room for the open ticket: asked for there, it brings the sheet up with it.
+    val unfold: () -> Unit = {
+        fold.glide(scope) {
+            if (taskbar.top >= ShortSheet) taskbar.resize(0f)
+            fold.px.floatValue = 0f
         }
     }
+    val toTop: suspend () -> Unit = {
+        val list = lists[pager.currentPage]
+        if (list.firstVisibleItemIndex > 3) list.scrollToItem(0) else list.animateScrollToItem(0)
+    }
+    // The view back at its top, then the ticket open: never open over a view scrolled down, even when a touch stops it.
+    val openTicket: () -> Unit = { scope.launch { toTop(); unfold() } }
     LaunchedEffect(fold, pager.currentPage, deskList) {
         val list = lists[pager.currentPage]
         androidx.compose.runtime.snapshotFlow { list.isScrollInProgress }.collect { moving ->
-            if (!moving && fold.progress > 0f && fold.progress < 1f) fold.glide(scope) { fold.px.floatValue = if (fold.progress < 0.5f) 0f else fold.range }
+            if (!moving && !fold.moving && fold.progress > 0f && fold.progress < 1f) fold.glide(scope) { fold.px.floatValue = if (fold.progress < 0.5f) 0f else fold.range }
         }
     }
     // Going to the view already showing takes it back to its top, as the boards' sections do.
     val go: (Int) -> Unit = { i ->
         val to = i.coerceIn(0, views.size - 1)
-        if (to == pager.settledPage && to == pager.targetPage) openTicket() else scope.launch { pager.animateScrollToPage(to) }
+        if (to != pager.settledPage || to != pager.targetPage) scope.launch { pager.animateScrollToPage(to) }
+        else if (taskbar.top >= ShortSheet) scope.launch { toTop() } else openTicket()
     }
     val step: (Int) -> Unit = { dir -> go(pager.targetPage + dir) }
     // The sheet puts itself away on a pull down only when the view showing was already at its very top, ticket open.
@@ -1012,52 +1027,56 @@ internal fun TaskSheet(
                     val taps = if (expand == null) Modifier else Modifier.pointerInput(taskbar) {
                         detectTapGestures(onDoubleTap = { expand() })
                     }
-                    Column(Modifier.fillMaxWidth()) {
-                        // Equal sides keep the middle centred, however long the project's name or the number.
-                        Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            // What it is at the left, what can be done with the sheet at the right: out to its own window,
-                            // aside to its tab, and its tab closed. Neither of the last two touches the task.
-                            SlipLabel(
-                                Modifier.weight(1f),
-                                name = {
-                                    val file = d.optString("projectFile")
-                                    val go = actions.project?.takeIf { file.isNotEmpty() }
-                                    // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
-                                    Text(
-                                        if (p.console) "┌─ ${project.lowercase()}" else project.uppercase(),
-                                        if (go == null) Modifier.padding(start = 10.dp)
-                                        else Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button }
-                                            .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
-                                        style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                // The short number copies the whole ID, for links and Emacs.
-                                number = {
-                                    Text(
-                                        if (p.console) number else "№ $number",
-                                        Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
-                                            .clickable {
-                                                if (id.isNotEmpty()) copy(context, "ID", id)
-                                                else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
-                                            }.padding(horizontal = 6.dp, vertical = 16.dp),
-                                        style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
-                                    )
-                                },
-                                tags = {
-                                    if (tags.isNotEmpty()) Text(tags.joinToString(" ").let { if (p.console) it.lowercase() else it.uppercase() }, style = t.label.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                },
-                            )
-                            if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Drag to resize, tap to minimize", onDoubleTap = expand)
-                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                WindowButton(key, view = view)
-                                if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
-                                else {
-                                    TaskbarButton("Minimize", "−") { taskbar.minimize() }
-                                    TaskbarButton("Close", "×") { sheetPull?.dismiss?.invoke() }
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val wide = maxWidth
+                        Column {
+                            // Equal sides keep the middle centred, however long the project's name or the number.
+                            Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // What it is at the left, what can be done with the sheet at the right: out to its own window,
+                                // aside to its tab, and its tab closed. Neither of the last two touches the task.
+                                SlipLabel(
+                                    Modifier.weight(1f),
+                                    name = {
+                                        val file = d.optString("projectFile")
+                                        val go = actions.project?.takeIf { file.isNotEmpty() }
+                                        // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
+                                        Text(
+                                            if (p.console) "┌─ ${project.lowercase()}" else project.uppercase(),
+                                            if (go == null) Modifier.padding(start = 10.dp)
+                                            else Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button }
+                                                .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
+                                            style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    // The short number copies the whole ID, for links and Emacs.
+                                    number = {
+                                        Text(
+                                            if (p.console || wide < 380.dp) number else "№ $number",
+                                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
+                                                .clickable {
+                                                    if (id.isNotEmpty()) copy(context, "ID", id)
+                                                    else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
+                                                }.padding(horizontal = 6.dp, vertical = 16.dp),
+                                            style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
+                                        )
+                                    },
+                                    tags = {
+                                        if (tags.isNotEmpty()) Text(tags.joinToString(" ").let { if (p.console) it.lowercase() else it.uppercase() }, style = t.label.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    },
+                                )
+                                // On a narrow screen the grip gives way first, so the three buttons keep their size.
+                                if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.width((wide - 144.dp * 2).coerceIn(24.dp, 52.dp)), "Drag to resize, tap to minimize", onDoubleTap = expand)
+                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                    WindowButton(key, view = view)
+                                    if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
+                                    else {
+                                        TaskbarButton("Minimize", "−") { taskbar.minimize() }
+                                        TaskbarButton("Close", "×") { sheetPull?.dismiss?.invoke() }
+                                    }
                                 }
                             }
+                            Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
                         }
-                        Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
                     }
                 },
                 main = {
@@ -1176,7 +1195,7 @@ internal fun TaskSheet(
                         }
                         Row(
                             Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Unfold the ticket" }
-                                .clickable { fold.glide(scope) { fold.px.floatValue = 0f } }
+                                .clickable(onClick = unfold)
                                 .padding(start = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1215,7 +1234,7 @@ internal fun TaskSheet(
             }
 
             // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
-            val scroll = remember(fold, deskList) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
+            val scroll = remember(fold, deskList) { FoldScroll(fold, { taskbar.top >= ShortSheet }) { lists[pager.currentPage].canScrollForward } }
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     pager,
@@ -1807,7 +1826,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
 }
 
 /** What the session is doing now, styled like the floor's working card with its live TUI screen snapshot. A tap on it
- * opens that session's terminal, but for its steps, which fold and open in place. */
+ * opens that session's terminal, but for its steps, which fold and open in place, to be read. */
 @Composable
 private fun LiveLine(
     line: JSONObject,
@@ -1831,51 +1850,57 @@ private fun LiveLine(
             .clip(shape)
             .background(if (p.console) androidx.compose.ui.graphics.Color.Transparent else p.surface.copy(alpha = 0.72f))
             .border(1.dp, border, shape)
-            .then(if (onOpenTerminal != null) Modifier.clickable(onClickLabel = "Open its terminal", role = Role.Button, onClick = onOpenTerminal) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
             .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Clanker(harness, colours, 22, claws = false, mood = if (blocked) "alert" else "work")
-            Text(
-                "${line.optString("who")} ${line.optString("head")}",
-                style = p.type.number.copy(color = if (blocked) p.accent else if (p.console) p.pageInk else colours.frame(harness, p)),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (where.isNotEmpty()) Text("· $where", Modifier.weight(1f), style = p.type.number.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            else Spacer(Modifier.weight(1f))
-            if (clock.isNotEmpty()) Text((if (p.console) "" else "● ") + clock, style = p.type.number.copy(color = if (blocked) p.accent else p.tone("AUTO")), maxLines = 1)
-        }
-        if (step.isNotEmpty()) Text(step, style = p.type.body.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        else if (quote.isNotEmpty()) Text("“$quote”", style = p.type.lettering.copy(color = p.pageInk.copy(alpha = 0.9f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (tail.isNotEmpty()) Column(
-            Modifier.fillMaxWidth().clip(p.corner(6.dp))
-                .background(if (p.console) p.pageInk.copy(alpha = 0.06f) else if (p.neon) androidx.compose.ui.graphics.Color(0xFF0E0B18) else androidx.compose.ui.graphics.Color(0xFF1B1A1F))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (onOpenTerminal != null) Modifier.clickable(onClickLabel = "Open its terminal", role = Role.Button, onClick = onOpenTerminal) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for (t in tail) Text(
-                t,
-                style = p.type.number.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, letterSpacing = 0.sp, color = if (p.console) p.muted else androidx.compose.ui.graphics.Color(0xFFC9C3DA)),
-                maxLines = 1,
-                overflow = TextOverflow.Clip,
-                softWrap = false,
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Clanker(harness, colours, 22, claws = false, mood = if (blocked) "alert" else "work")
+                Text(
+                    "${line.optString("who")} ${line.optString("head")}",
+                    style = p.type.number.copy(color = if (blocked) p.accent else if (p.console) p.pageInk else colours.frame(harness, p)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (where.isNotEmpty()) Text("· $where", Modifier.weight(1f), style = p.type.number.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Spacer(Modifier.weight(1f))
+                if (clock.isNotEmpty()) Text((if (p.console) "" else "● ") + clock, style = p.type.number.copy(color = if (blocked) p.accent else p.tone("AUTO")), maxLines = 1)
+            }
+            if (step.isNotEmpty()) Text(step, style = p.type.body.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            else if (quote.isNotEmpty()) Text("“$quote”", style = p.type.lettering.copy(color = p.pageInk.copy(alpha = 0.9f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (tail.isNotEmpty()) Column(
+                Modifier.fillMaxWidth().clip(p.corner(6.dp))
+                    .background(if (p.console) p.pageInk.copy(alpha = 0.06f) else if (p.neon) androidx.compose.ui.graphics.Color(0xFF0E0B18) else androidx.compose.ui.graphics.Color(0xFF1B1A1F))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                for (t in tail) Text(
+                    t,
+                    style = p.type.number.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, letterSpacing = 0.sp, color = if (p.console) p.muted else androidx.compose.ui.graphics.Color(0xFFC9C3DA)),
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    softWrap = false,
+                )
+            }
+            if (count.isNotEmpty() || onOpenTerminal != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (count.isNotEmpty()) Text(
+                    (if (opened) (if (p.console) "[-] " else "▾ ") else (if (p.console) "[+] " else "▸ ")) + count,
+                    Modifier.clickable(onClickLabel = if (opened) "Fold its steps" else "Show its steps") { opened = !opened }.heightIn(min = 40.dp).wrapContentHeight(),
+                    style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.weight(1f))
+                if (onOpenTerminal != null) Text("open terminal ›", Modifier.padding(vertical = 4.dp), style = p.type.label.copy(color = p.accent), maxLines = 1, softWrap = false)
+            }
+        }
+        if (opened) Column(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            for (x in line.optJSONArray("steps").objects()) Text(
+                if (x.optString("kind") == "note") "“${x.optString("text")}”" else (if (p.console) "> " else "∴ ") + x.optString("text"),
+                style = p.type.meta.copy(color = p.muted),
             )
         }
-        if (count.isNotEmpty() || onOpenTerminal != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (count.isNotEmpty()) Text(
-                (if (opened) (if (p.console) "[-] " else "▾ ") else (if (p.console) "[+] " else "▸ ")) + count,
-                Modifier.clickable(onClickLabel = if (opened) "Fold its steps" else "Show its steps") { opened = !opened }.heightIn(min = 40.dp).wrapContentHeight(),
-                style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.weight(1f))
-            if (onOpenTerminal != null) Text("open terminal ›", Modifier.padding(vertical = 4.dp), style = p.type.label.copy(color = p.accent), maxLines = 1, softWrap = false)
-        }
-        if (opened) for (x in line.optJSONArray("steps").objects()) Text(
-            if (x.optString("kind") == "note") "“${x.optString("text")}”" else (if (p.console) "> " else "∴ ") + x.optString("text"),
-            Modifier.padding(start = 12.dp, bottom = 3.dp), style = p.type.meta.copy(color = p.muted),
-        )
     }
 }
 

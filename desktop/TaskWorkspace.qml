@@ -52,7 +52,7 @@ Item {
     if (!c.isMedia && c.page) {
       c.savedView = c.page.view ?? "";
       c.savedTrail = c.page.trail ?? "";
-      c.savedFolded = Boolean(c.page.folded);
+      c.savedFolded = c.compact ? c.previousFold : Boolean(c.page.folded);
     }
     c.warm = false;
   }
@@ -422,12 +422,15 @@ Item {
   // A project named on a sheet opens on the desk. Sheets that would cover it there go to the taskbar.
   function openProject(file) {
     const desk = wide ? (width + centerWidth) / 2 + Board.GAP : 0;
-    for (const c of cards.filter(c => c.visible && !c.minimized && c.x + c.width > desk)) minimize(c);
+    makeWay(desk);
     projectOpened(file);
   }
+  // Every sheet that reaches past FROM goes to its tab.
+  function makeWay(from = 0) { for (const c of cards.filter(c => c.visible && !c.minimized && c.x + c.width > from)) minimize(c); }
   function minimize(c, animate = true) {
     if (!c || c.minimized) return;
     c.stopMotion();
+    c.closes = false;
     if (animate && motion && c.visible) {
       const index = listed.indexOf(c);
       list.positionViewAtIndex(index, ListView.Contain);
@@ -726,6 +729,12 @@ Item {
           moveBy(pointer.x - press.x, pointer.y - press.y);
         }
       }
+      // The grab ends. Taken away with the button still down (the window lost it, or a key put the sheet aside), the drag was
+      // not let go: nothing it was about to do happens.
+      function letGo(point) { if (point.state === EventPoint.Released) settle(point.velocity, point.scenePosition); else dropMove(); }
+      function dropMove() { closes = false; if (!wide) workspaceRoot.split = originalInset; }
+      // Up to full height with its ticket open.
+      function stretch() { previousFold = false; if (lowered) toggleSize(); }
       function dismissed() { workspaceRoot.dismiss(card); }
       function openProject(file) { workspaceRoot.openProject(file); }
       function flip(delta) {
@@ -739,6 +748,7 @@ Item {
         } else if (wide) workspaceRoot.minimize(card, false);
       }
       function moveBy(dx, dy) {
+        if (minimized) return;
         peakY = Math.max(peakY, pressY + dy);
         closes = bottomRelease(pressY + dy);
         travel = Qt.point(dx, dy);
@@ -767,6 +777,8 @@ Item {
         return fromGrip && y - pressY >= 96 && peakY - y <= 8 && surface.mapFromItem(null, 0, y).y >= workspaceRoot.room - 24;
       }
       function settle(velocity, release) {
+        // Put aside by a key while it was held: letting go is nothing more.
+        if (minimized) { dropMove(); return; }
         const closing = release !== undefined && release !== null && bottomRelease(release.y);
         if (!closing) closes = false;
         if (closing) {
@@ -779,7 +791,7 @@ Item {
           if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
             workspaceRoot.split = originalInset;
             workspaceRoot.cycle(dx < 0 ? 1 : -1);
-          } else if (compact && page && !isMedia) page.folded = true; // Left short, open it would take all the room.
+          }
           return;
         }
         if (!floating) return;
@@ -841,7 +853,8 @@ Item {
           if (!card.isMedia && item) {
             if (card.savedView !== "") item.view = card.savedView;
             if (card.savedTrail !== "") item.trail = card.savedTrail;
-            if (card.savedFolded) item.folded = true;
+            card.previousFold = card.savedFolded;
+            if (card.savedFolded || card.compact) item.folded = true;
           }
         }
       }
@@ -883,8 +896,8 @@ Item {
             if (opened && opened !== card) workspaceRoot.minimize(card);
           }
           onBack: card.dismissed()
-          // A sheet across the whole window makes way for the terminal its own link opens.
-          onOpen: link => { threads.openLink(link, true, card.column); if (card.full && threads.embeddedTerminal && link.startsWith("herdr:")) card.minimize(); }
+          // The terminal a sheet's own link opens fills the window, so the sheets over it make way.
+          onOpen: link => { threads.openLink(link, true, card.column); if (threads.embeddedTerminal && link.startsWith("herdr:")) workspaceRoot.makeWay(); }
           onCopyText: text => workspaceRoot.copyText(text)
           onRestoreFocus: card.focusKeys()
           onEdit: change => workspaceRoot.edited(threads.editTask(taskPage.detail?.key ?? card.key, change))

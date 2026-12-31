@@ -116,6 +116,42 @@ class TaskbarTest {
         assertEquals(0f, pulledFold(0f, 1f, 1f, 0.5f), 0f)
     }
 
+    @Test fun aTicketOpenedOnAShortSheetStaysOpenAsTheSheetGrows() {
+        val ticket = Ticket("a", "deskTask", "")
+        val fold = ticket.tabs.fold.apply { range = 100f; px.floatValue = 100f }
+        ticket.setCompact(true)
+        ticket.setCompact(false)
+        assertEquals("folded by its reader before, it is folded again", 100f, fold.px.floatValue, 0f)
+        ticket.setCompact(true)
+        fold.px.floatValue = 0f
+        ticket.setCompact(false)
+        assertEquals("opened since, it is not shut", 0f, fold.px.floatValue, 0f)
+        // Open before, it opens again.
+        ticket.setCompact(true)
+        assertEquals(100f, fold.px.floatValue, 0f)
+        ticket.setCompact(false)
+        assertEquals(0f, fold.px.floatValue, 0f)
+    }
+
+    @Test fun onlyTheSheetThatAskedForATerminalMakesWay() {
+        val taskbar = Taskbar(Nav())
+        taskbar.resize(0.5f)
+        taskbar.open("a", "deskTask")
+        taskbar.toTerminal = taskbar.current
+        taskbar.forTerminal()
+        assertNull("the short sheet that asked goes to its tab", taskbar.active)
+        // The link was down, so its terminal never came, and another sheet is up when some other terminal does.
+        taskbar.open("a", "deskTask")
+        taskbar.toTerminal = taskbar.current
+        taskbar.open("b", "deskTask")
+        taskbar.forTerminal()
+        assertEquals("b", taskbar.active)
+        assertNull(taskbar.toTerminal)
+        taskbar.open("a", "deskTask")
+        taskbar.forTerminal()
+        assertEquals("asked for once, not again", "a", taskbar.active)
+    }
+
     @Test fun gatheringAndReturningFromOtherTabs() {
         val nav = Nav()
         val taskbar = Taskbar(nav)

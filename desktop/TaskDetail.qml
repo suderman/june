@@ -151,7 +151,10 @@ Item {
   property var sheet: null
   // Shared by both views. Loading a thread or restoring a reading position leaves the ticket alone.
   property bool folded: false
-  function unfold() { folded = false; flick.contentY = 0; }
+  // A short sheet has no room for the open ticket: asked for there, it brings the sheet up with it.
+  readonly property bool cramped: sheet?.compact ?? false
+  function openTicket() { if (cramped) sheet.stretch(); folded = false; }
+  function unfold() { openTicket(); flick.contentY = 0; }
   // Whether June watches the task: as last asked until the
   // daemon answers, else whether her follows name its ID. THREADS is the shell, which sends the ask.
   readonly property bool watchable: (detail?.id ?? "") !== "" && threads !== null && threads.watchHeld !== undefined
@@ -261,9 +264,9 @@ Item {
   // The header belongs to the task. Only the reader's movement changes it, never a restored tab or a new reply.
   function followFold() {
     if (flick.contentY > 56) folded = true;
-    else if (flick.contentY < 4 && flick.contentHeight > flick.height + 4) folded = false;
+    else if (flick.contentY < 4 && flick.contentHeight > flick.height + 4) folded = cramped;
   }
-  function unfoldUp() { if (folded && flick.contentY < 4) folded = false; }
+  function unfoldUp() { if (folded && flick.contentY < 4) folded = cramped; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
   Timer { id: cursorSettle; interval: 300; onTriggered: if (page.cursorWanted >= 0 && page.cursorWanted < page.navItems.length) page.cursorTo(page.cursorWanted) }
   // The task's agent sessions (board.mjs taskThreads) and the thread of the one picked, read by the shell (THREADS,
@@ -275,7 +278,7 @@ Item {
   property var openWork: ({})
   readonly property var threadList: detail?.threads ?? []
   readonly property int threadIndex: Math.max(0, Math.min(threadPick, threadList.length - 1))
-  readonly property var thread: threadList.length > 0 ? threadList[threadIndex] : null
+  readonly property var thread: threadList[threadIndex] ?? null
   // What the terminal's door opens: the session the thread shows, else the heading's newest link.
   readonly property string terminalLink: (thread?.link ?? "") || (detail?.herdr && detail.herdr !== "null" ? detail.herdr : "")
   // The :SESSIONS: links the run bar does not already stand for (a harness June does not know, or no boards yet).
@@ -914,7 +917,7 @@ Item {
       if (lastDetailKey !== "") keepDraft(lastDetailKey, reply.text);
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorTo(0); stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = cramped; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorTo(0); stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -941,8 +944,8 @@ Item {
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
       changing = false; stateKeys = false; assignOpen = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
-      // Every task opens with its ticket open, until its view is scrolled (followFold).
-      folded = false;
+      // Every task opens with its ticket open, until its view is scrolled (followFold), but on a short sheet.
+      folded = cramped;
       openSections = threads?.openSections?.[k] ?? ({});
       trail = "";
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
@@ -1378,7 +1381,7 @@ Item {
         enabled: page.sheet !== null
         onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition)
         onGrabChanged: (transition, point) => {
-          if (transition === PointerDevice.UngrabExclusive && page.sheet) page.sheet.settle(point.velocity, point.scenePosition);
+          if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive) page.sheet?.letGo(point);
         }
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
@@ -1929,7 +1932,7 @@ Item {
           }
         }
         Words { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; role: "row"; color: unfoldArea.containsMouse ? Theme.accent : Theme.surfaceMuted; text: Theme.consoleStyle ? "[+]" : "▾" }
-        MouseArea { id: unfoldArea; x: foldedWords.x; width: parent.width - x; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.folded = false }
+        MouseArea { id: unfoldArea; x: foldedWords.x; width: parent.width - x; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.openTicket() }
       }
     }
     // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the
@@ -1977,7 +1980,9 @@ Item {
             Words {
               anchors.verticalCenter: parent.verticalCenter
               role: "button"
-              text: tab.modelData.id === "dialog" ? (Theme.consoleStyle && tab.on ? "[session]" : "session") : (Theme.consoleStyle && tab.on ? "[outline]" : "outline")
+              // The console's brackets go where they would run over the folder tab's edge, which says the same.
+              readonly property string name: tab.modelData.id === "dialog" ? "session" : "outline"
+              text: Theme.consoleStyle && tab.on && tabRow.cell >= 96 ? "[" + name + "]" : name
               color: tab.on ? Theme.pageInk : Theme.muted
             }
             // A question waiting is the floor's, as the boards count what needs the user.
@@ -1993,7 +1998,7 @@ Item {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             // The tab showing takes its view back to its top, as the boards' sections do.
-            onClicked: { if (tab.on) page.unfold(); else page.view = tab.modelData.id; }
+            onClicked: { if (!tab.on) page.view = tab.modelData.id; else if (page.cramped) flick.contentY = 0; else page.unfold(); }
           }
           Accessible.role: Accessible.PageTab
           Accessible.name: tab.modelData.id === "dialog" ? "session" : "outline"
@@ -2011,6 +2016,10 @@ Item {
         y: 5
         width: 60; height: 31
         radius: Theme.consoleStyle ? 0 : 8
+        // Another program's file takes no change.
+        enabled: !page.locked
+        opacity: enabled ? 1 : 0.4
+        readonly property string says: page.watched ? "June is watching this task; stop" : "Ask June to watch this task"
         readonly property color gold: Theme.consoleStyle ? "#ffd36b" : Theme.dark ? "#ffc247" : "#ffd257"
         // On gold the marks are dark in every scheme.
         readonly property color ink: page.watched ? "#2a1f00" : watchHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
@@ -2049,10 +2058,10 @@ Item {
         MouseArea { id: watchHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleWatch() }
         ToolTip.visible: watchHover.containsMouse
         ToolTip.delay: 500
-        ToolTip.text: Accessible.name
+        ToolTip.text: says
         Accessible.role: Accessible.CheckBox
         Accessible.checked: page.watched
-        Accessible.name: page.watched ? "June is watching this task; stop" : "Ask June to watch this task"
+        Accessible.name: says
       }
       BandLink { x: tabRow.cell * 4 + (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "editor"; name: "emacs"; link: page.detail?.emacs ?? "" }
     }
@@ -2864,7 +2873,7 @@ Item {
       }
 
       // What the session is doing now, styled like the floor's working card with its live TUI screen snapshot. A click
-      // on it opens that session's terminal, but for its steps so far, which open under it.
+      // on it opens that session's terminal, but for its steps so far, which open under it to be read.
       Rectangle {
         id: liveRow
         objectName: "taskDetailLive"
@@ -2876,16 +2885,19 @@ Item {
         border.width: 1
         border.color: page.live?.blocked || liveHover.containsMouse ? Theme.accent : Qt.alpha(Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")), 0.55)
         onHeightChanged: page.keepEnd()
+        // Its own session's alone. The door on the tab falls back to the heading's newest, which can be another's.
+        readonly property string link: page.thread?.link ?? ""
         MouseArea {
           id: liveHover
-          anchors.fill: parent
+          width: parent.width
+          height: page.stepsOpen ? liveInner.y + liveFoot.y + liveFoot.height : parent.height
           hoverEnabled: true
-          enabled: page.terminalLink !== ""
+          enabled: liveRow.link !== ""
           cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
           Accessible.role: Accessible.Button
           Accessible.name: "Open its terminal"
           Accessible.onPressAction: clicked(null)
-          onClicked: page.follow(page.terminalLink)
+          onClicked: page.follow(liveRow.link)
         }
         readonly property var tail: Array.isArray(page.thread?.tail) ? page.thread.tail.slice(-6) : []
         readonly property string quoteLine: (page.live?.text ?? "") === "" ? (page.thread?.line ?? "") : ""
@@ -2901,15 +2913,24 @@ Item {
               id: liveWhoRow
               spacing: 6
               Clanker { anchors.verticalCenter: parent.verticalCenter; size: 22; claws: false; harness: Board.harnessOf(page.thread?.agent ?? ""); mood: page.live?.blocked ? "rest" : "work" }
-              Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; color: page.live?.blocked ? Theme.accent : Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")); text: (page.live?.who ?? "") + (page.live?.head ? " " + page.live.head : "") }
+              // Both keep off the clock, the terminal's number last to go.
+              readonly property real room: parent.width - (liveClock.text === "" ? 0 : liveClock.width + 10)
+              Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; width: Math.min(implicitWidth, liveWhoRow.room - x); elide: Text.ElideRight; color: page.live?.blocked ? Theme.accent : Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")); text: (page.live?.who ?? "") + (page.live?.head ? " " + page.live.head : "") }
               Words {
+                id: livePlace
                 anchors.verticalCenter: parent.verticalCenter
                 visible: (page.thread?.host ?? "") !== "" && (page.thread?.terminal ?? "") !== ""
+                // Too narrow for both, the host goes and the terminal stays.
+                readonly property string whole: "· " + (page.thread?.host ?? "") + "/" + (page.thread?.terminal ?? "")
+                TextMetrics { id: placeSize; font: livePlace.font; text: livePlace.whole }
+                width: Math.max(0, Math.min(implicitWidth, liveWhoRow.room - x))
+                elide: Text.ElideRight
                 role: "number"; color: Theme.surfaceMuted
-                text: "· " + (page.thread?.host ?? "") + "/" + (page.thread?.terminal ?? "")
+                text: placeSize.advanceWidth + 2 <= liveWhoRow.room - x ? whole : "· " + (page.thread?.terminal ?? "")
               }
             }
             Words {
+              id: liveClock
               anchors.right: parent.right; anchors.verticalCenter: liveWhoRow.verticalCenter
               role: "number"
               color: page.live?.blocked ? Theme.accent : Theme.tone("AUTO")
@@ -2953,14 +2974,17 @@ Item {
             }
           }
           Item {
+            id: liveFoot
             width: parent.width
             height: Math.max(liveCount.implicitHeight, liveOpen.implicitHeight)
-            visible: liveCount.text !== "" || page.terminalLink !== ""
+            visible: liveCount.text !== "" || liveRow.link !== ""
             Words {
               id: liveCount
               objectName: "taskDetailLiveCount"
               visible: text !== ""
               topPadding: 2
+              width: Math.min(implicitWidth, parent.width - (liveOpen.visible ? liveOpen.width + 12 : 0))
+              elide: Text.ElideRight
               role: "meta"
               color: stepsArea.containsMouse ? Theme.accent : Theme.muted
               readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
@@ -2972,7 +2996,10 @@ Item {
             Words {
               id: liveOpen
               objectName: "taskDetailLiveOpen"
-              visible: page.terminalLink !== ""
+              visible: liveRow.link !== ""
+              // The to-end arrow keeps off it, as off any link's button.
+              Component.onCompleted: page.addLinkButton(liveOpen)
+              Component.onDestruction: page.dropLinkButton(liveOpen)
               anchors.right: parent.right; anchors.bottom: parent.bottom
               role: "label"
               color: Theme.accent
