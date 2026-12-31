@@ -443,7 +443,8 @@ internal fun TerminalPage(
     Column(Modifier.fillMaxSize().background(termBg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
         // The line, as the desktop's (Jon, 2026-12-10): what is on show at the left, a tap listing the others (the sessions,
         // or the editor's buffers); at the right, the editor's save and step out to Emacs, or the session's Close pane.
-        Row(Modifier.fillMaxWidth().background(barBg).padding(horizontal = 10.dp, vertical = if (landscape) 1.dp else 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        val header = if (bar != null && !landscape) Modifier.dragTaskbar(LocalTaskbar.current) else Modifier
+        Row(header.fillMaxWidth().background(barBg).padding(horizontal = 10.dp, vertical = if (landscape) 1.dp else 3.dp), verticalAlignment = Alignment.CenterVertically) {
             val buffers = if (editor) (0 until link.editorBuffers.length()).mapNotNull { link.editorBuffers.optJSONObject(it) } else emptyList()
             val shownBuffer = buffers.firstOrNull { it.optBoolean("current") }
             Box(Modifier.weight(1f)) {

@@ -1024,7 +1024,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().dragTaskbar(taskbar).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk))
                         val summary = v?.optString("summary") ?: ""
@@ -1532,7 +1532,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
             }
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().dragTaskbar(taskbar).padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
                     val s = v?.optJSONObject("summary")

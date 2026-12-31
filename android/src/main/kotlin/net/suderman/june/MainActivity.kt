@@ -114,7 +114,7 @@ private fun Status(resumed: Int) {
             ) {
                 Text((if (p.console) "$ " else "") + "settings", style = p.type.masthead.copy(color = p.pageInk))
                 Section("Connection", p) { PairingForm(p) }
-                Section("Swipes on June's header", p) { SwipeSettings(p) }
+                Section("Assistant sheet swipes", p) { SwipeSettings(p) }
                 Section("Assistant", p) {
                     Setting("June is the assistant app", if (held) "yes" else "no", p)
                     if (requestResult.isNotEmpty()) Text(requestResult, style = MaterialTheme.typography.bodySmall, color = p.accent)
@@ -228,7 +228,7 @@ private fun VoiceSettings(resumed: Int, p: Style.Palette) {
 private fun stamp(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
     .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy · HH:mm", java.util.Locale.CANADA))
 
-/** What a swipe up or down on June's header does (Swipes.kt), in the sheet and the full screen. */
+/** What a swipe up or down on the assistant sheet's header does (Swipes.kt). */
 @Composable
 private fun SwipeSettings(p: Style.Palette) {
     val context = LocalContext.current

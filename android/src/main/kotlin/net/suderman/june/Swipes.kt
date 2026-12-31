@@ -38,11 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/**
- * Swipes up and down on June's header, in the assistant sheet and the full screen. What each does is set in June's
- * settings (MainActivity) and kept in the app's preferences, so both screens agree. Sideways swipes opened the Terminal
- * and Editor apps until Jon let them go (2026-12-11), so the week strip in her header can page by week instead.
- */
+/** Vertical swipes on the assistant sheet. Full-screen page headers control the taskbar. */
 object Swipes {
     /** Which way the finger moves. */
     enum class Direction(val key: String, val label: String) {
@@ -76,9 +72,6 @@ object Swipes {
         }
         prefs(context).edit().putString(direction.key, value).apply()
     }
-
-    /** Whether `action` does anything on a screen: June full screen does nothing on the full screen itself. */
-    fun does(action: Action, fullScreen: Boolean): Boolean = action != Action.None && !(fullScreen && action == Action.Full)
 
     /** The action's name, as a swipe's hint shows it. */
     fun label(context: Context, action: Action): String = when (action) {

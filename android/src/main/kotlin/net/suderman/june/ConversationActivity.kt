@@ -8,7 +8,6 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -24,13 +23,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 
 /**
  * June's conversation full screen, connected while it is in front. Opened from the session's lock-screen prompt, it
@@ -80,42 +75,23 @@ class ConversationActivity : ComponentActivity() {
             androidx.compose.runtime.SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !palette.dark
             }
-            // Swipes up and down on the header (Swipes.kt): close sends June to the back, staying in recents. June full
-            // screen does nothing here.
-            val swipe = remember { Swipe() }
-            val allowed: (Swipes.Direction) -> Boolean = { Swipes.does(Swipes.get(this, it), fullScreen = true) }
-            val act: (Swipes.Direction) -> Unit = { d ->
-                when (val action = Swipes.get(this, d)) {
-                    Swipes.Action.Close -> moveTaskToBack(true)
-                    Swipes.Action.Full, Swipes.Action.None -> {}
-                }
-            }
             MaterialTheme(colorScheme = if (palette.dark) darkColorScheme() else androidx.compose.material3.lightColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = palette.page, contentColor = palette.pageInk) {
-                    Box(Modifier.fillMaxSize()) {
-                        // The page moves with a swipe, so it is painted over what it uncovers.
-                        Box(
-                            Modifier.fillMaxSize().onSizeChanged { swipe.size = it }
-                                .graphicsLayer {
-                                    translationX = swipe.offset.value.x
-                                    translationY = swipe.offset.value.y
-                                }
-                                .background(palette.page)
-                                .statusBarsPadding()
-                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
-                        ) {
-                            if (locked) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Unlock to talk to June", style = MaterialTheme.typography.headlineSmall) }
-                            } else {
-                                androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav, LocalAfloat provides afloat) {
-                                    // Off, or on another device: there is no picture to show over other apps.
-                                    androidx.compose.runtime.LaunchedEffect(afloat?.on, Workshop.airs, Workshop.silent) { afloat?.let { if (it.on && (!Workshop.airs || Workshop.silent)) it.leave() } }
-                                    Sheet(
-                                        link, settings = { startActivity(android.content.Intent(this@ConversationActivity, MainActivity::class.java)) },
-                                        header = Modifier.swipeHandle(swipe, allowed, act),
-                                        summoned = summoned,
-                                    )
-                                }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .statusBarsPadding()
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+                    ) {
+                        if (locked) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Unlock to talk to June", style = MaterialTheme.typography.headlineSmall) }
+                        } else {
+                            androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav, LocalAfloat provides afloat) {
+                                // Off, or on another device: there is no picture to show over other apps.
+                                androidx.compose.runtime.LaunchedEffect(afloat?.on, Workshop.airs, Workshop.silent) { afloat?.let { if (it.on && (!Workshop.airs || Workshop.silent)) it.leave() } }
+                                Sheet(
+                                    link, settings = { startActivity(android.content.Intent(this@ConversationActivity, MainActivity::class.java)) },
+                                    summoned = summoned,
+                                )
                             }
                         }
                     }

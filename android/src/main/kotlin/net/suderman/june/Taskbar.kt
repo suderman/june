@@ -747,33 +747,37 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Bo
 
 // Observe before the grabber's click handler. Accumulate even the motion before touch slop
 // and use local deltas because the grip itself moves with each frame.
-private fun Modifier.dragTaskbar(taskbar: Taskbar, hidden: Boolean) = pointerInput(taskbar, hidden) {
-    val start = if (hidden) 0.dp else TaskbarHeight
-    val slop = viewConfiguration.touchSlop
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        var travel = Offset.Zero
-        try {
-            while (true) {
-                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
-                if (change.isConsumed) break
-                travel += change.positionChange()
-                if (taskbar.draggedHeight == null) {
-                    if (travel.getDistance() <= slop) {
-                        if (!change.pressed) break
-                        continue
+internal fun Modifier.dragTaskbar(taskbar: Taskbar): Modifier {
+    if (taskbar.tickets.isEmpty() || taskbar.overview) return this
+    val hidden = taskbar.retracted
+    return pointerInput(taskbar, hidden) {
+        val start = if (hidden) 0.dp else TaskbarHeight
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var travel = Offset.Zero
+            try {
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                    if (change.isConsumed) break
+                    travel += change.positionChange()
+                    if (taskbar.draggedHeight == null) {
+                        if (travel.getDistance() <= slop) {
+                            if (!change.pressed) break
+                            continue
+                        }
+                        if (abs(travel.x) > abs(travel.y)) break
                     }
-                    if (abs(travel.x) > abs(travel.y)) break
+                    change.consume()
+                    taskbar.draggedHeight = (start + travel.y.toDp()).coerceIn(0.dp, TaskbarHeight)
+                    if (!change.pressed) {
+                        if (abs(travel.y) > slop) taskbar.retracted = travel.y < 0
+                        break
+                    }
                 }
-                change.consume()
-                taskbar.draggedHeight = (start + travel.y.toDp()).coerceIn(0.dp, TaskbarHeight)
-                if (!change.pressed) {
-                    if (abs(travel.y) > slop) taskbar.retracted = travel.y < 0
-                    break
-                }
+            } finally {
+                taskbar.draggedHeight = null
             }
-        } finally {
-            taskbar.draggedHeight = null
         }
     }
 }
@@ -873,7 +877,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
             val hidden = taskbar.retracted
             Grabber({ taskbar.retracted = !hidden },
                 Modifier.align(Alignment.TopCenter).offset(y = tabs)
-                    .width(96.dp).height(TaskbarGripHeight).dragTaskbar(taskbar, hidden),
+                    .width(96.dp).height(TaskbarGripHeight).dragTaskbar(taskbar),
                 if (hidden) "Show taskbar" else "Hide taskbar")
         }
         if (displayed != null) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),

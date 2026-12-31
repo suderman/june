@@ -162,7 +162,7 @@ fun Conversation(link: Link, locked: Boolean, screen: Screen?, dismiss: () -> Un
       // puts the sheet away. While locked, up unlocks and down closes, whatever is set.
       val swipe = remember { Swipe() }
       val allowed: (Swipes.Direction) -> Boolean = { d ->
-          locked || Swipes.does(Swipes.get(context, d), fullScreen = false)
+          locked || Swipes.get(context, d) != Swipes.Action.None
       }
       val act: (Swipes.Direction) -> Unit = { d ->
           if (locked) {
@@ -829,7 +829,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                 }
-            } else Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
+            } else Column(Modifier.fillMaxWidth().then(if (boards) Modifier.dragTaskbar(taskbar) else header ?: Modifier)) {
                 if (header != null && (!boards || landscape || taskbar.tickets.isEmpty())) Box(
                     Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(width = 36.dp, height = 4.dp)
                         .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
