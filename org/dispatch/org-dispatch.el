@@ -870,11 +870,34 @@ file says."
                              (alist-get 'address row)))
                       rows))))
 
+(defun org-dispatch--runs-agent-p (row)
+  "Non-nil when the terminal of ROW, from hc ls, has an agent in it now.
+Labels do not say so: a shell its agent was quit from, or that hc opened where
+it recovered a terminal, keeps them, and text sent there runs as a command. An
+agent reports a status, or is a program hc names as a harness, or as june while
+`june start' brings one up."
+  (let ((program (alist-get 'agent row)))
+    (and (org-dispatch--live-p row)
+         (or (alist-get 'status row)
+             (equal program "june")
+             (seq-some (lambda (entry)
+                         (or (equal program (car entry))
+                             (seq-contains-p (alist-get 'aliases (cdr entry)) program)))
+                       org-dispatch--harnesses))
+         t)))
+
+(defun org-dispatch--forget-session (session)
+  "Take SESSION's label off live terminals no agent runs in any more.
+The session is about to run in a new one, and two must never claim it."
+  (dolist (row (append (org-dispatch--session-terminals session) nil))
+    (when (and (org-dispatch--live-p row) (not (org-dispatch--runs-agent-p row)))
+      (org-dispatch--hc "label" (alist-get 'address row) "org.session="))))
+
 (defun org-dispatch--live-session (session agent)
   "The address of the live local terminal running AGENT's SESSION, if any.
 Ambiguity is an error: two live terminals must never run one session."
   (let ((live (seq-filter (lambda (terminal)
-                            (and (org-dispatch--live-p terminal)
+                            (and (org-dispatch--runs-agent-p terminal)
                                  (equal (org-dispatch--label (org-dispatch--hc "get" (alist-get 'address terminal))
                                                              'org.agent)
                                         agent)))
@@ -2428,9 +2451,14 @@ start, nothing is linked."
 
 (defun org-dispatch--prompt (state text)
   "Send TEXT to STATE's worker after checking its identity.
-hc refuses to type into a blocked dialog."
+Never to a shell left behind by one, which would run it. hc refuses to type
+into a blocked dialog."
   (let ((terminal (org-dispatch--worker state)))
     (unless terminal (error "task %s has no live worker to prompt" (plist-get state :id)))
+    (unless (seq-some (lambda (row) (and (equal (alist-get 'address row) (alist-get 'address terminal))
+                                         (org-dispatch--runs-agent-p row)))
+                      (org-dispatch--session-terminals (plist-get state :session)))
+      (error "no agent runs in terminal %s any more" (alist-get 'address terminal)))
     (org-dispatch--hc "send" (alist-get 'address terminal) text)))
 
 (defun org-dispatch--agent-argv (task command resume session prompt)
@@ -2743,6 +2771,7 @@ project's repository yet, the agent starts in the task file's folder and
                     (setq state (plist-put state :terminal address))
                     (org-dispatch--save-state state)
                     (org-dispatch--prompt state prompt))
+                (when resume (org-dispatch--forget-session resume))
                 (let* ((space (org-dispatch--space (file-name-base (plist-get task :file))))
                        (started (apply #'org-dispatch--hc "run" "--bg" "--no-parent" "--name" name
                                        "--cwd" (plist-get task :dir)

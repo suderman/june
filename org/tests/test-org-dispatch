@@ -663,8 +663,13 @@ cat >"$fixture/launch-tests.el" <<'EOF'
             (all (member "--all" rest)))
        `((terminals . ,(vconcat
                         (mapcar (lambda (pair)
-                                  ;; Rows as hc ls prints them: no labels, but state and where.
+                                  ;; Rows as hc ls prints them: no labels, but state, where, the program it
+                                  ;; runs (its agent label's here, unless PROGRAM says) and a bare status word.
                                   `((address . ,(car pair)) (state . ,(alist-get 'state (cdr pair)))
+                                    (agent . ,(or (alist-get 'program (cdr pair))
+                                                  (alist-get 'org.agent (alist-get 'labels (cdr pair)))))
+                                    ,@(when-let* ((status (alist-get 'state (alist-get 'status (cdr pair)))))
+                                        `((status . ,status)))
                                     (where . ,(alist-get 'where (alist-get 'labels (cdr pair))))))
                                 (seq-filter (lambda (pair)
                                               (and (or all (equal (alist-get 'state (cdr pair)) "live"))
@@ -887,6 +892,57 @@ cat >"$fixture/launch-tests.el" <<'EOF'
    (should-not (org-dispatch--live-session test-session "pi"))
    (test-terminal "t-twin" "claude" test-session)
    (should-error (org-dispatch--live-session test-session "claude"))))
+
+;; What hc leaves where an agent was: the labels stay, on a program that is no agent and reports no status.
+(defun test-leftover (address program)
+  (let ((record (cdr (assoc address test-terminals))))
+    (setf (cdr (assoc address test-terminals))
+          `((program . ,program) (status) ,@(assq-delete-all 'status (copy-sequence record))))))
+
+(ert-deftest resume-never-types-into-a-leftover-shell ()
+  (test-with-hc
+   (dolist (program '("zsh" "bash" "vim"))
+     (setq test-calls nil test-terminals nil)
+     (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id)))
+     (test-terminal "t-old" "claude" test-session)
+     (test-leftover "t-old" program)
+     (should-not (org-dispatch--live-session test-session "claude"))
+     (should (org-dispatch--launch (test-task "claude" t)))
+     (should-not (seq-find (lambda (args) (member (car args) '("send" "keys"))) test-calls))
+     (should (test-run-call))
+     (let ((state (car (org-dispatch--states))))
+       (should (equal (plist-get state :status) "running"))
+       (should-not (equal (plist-get state :terminal) "t-old")))
+     ;; The shell stays open, but no longer claims the session.
+     (should (org-dispatch--live-p (test-hc "get" "t-old")))
+     (should-not (member "t-old" (mapcar (lambda (row) (alist-get 'address row))
+                                         (org-dispatch--session-terminals test-session)))))))
+
+(ert-deftest an-agent-without-a-status-is-still-adopted ()
+  (test-with-hc
+   (dolist (program '("codex" "antigravity" "claude-code" "june"))
+     (setq test-terminals nil)
+     (test-terminal "t-live" "codex" test-session)
+     (test-leftover "t-live" program)
+     (should (equal (org-dispatch--live-session test-session "codex") "t-live")))
+   ;; A shell beside the terminal that runs the session is no second one.
+   (test-terminal "t-old" "codex" test-session)
+   (test-leftover "t-old" "zsh")
+   (should (equal (org-dispatch--live-session test-session "codex") "t-live"))))
+
+(ert-deftest a-worker-that-became-a-shell-is-not-prompted ()
+  (test-with-hc
+   (test-terminal "t-live" "claude" test-session)
+   (should (org-dispatch--launch (test-task "claude" t)))
+   (let ((state (car (org-dispatch--states))))
+     (should (equal (plist-get state :terminal) "t-live"))
+     (setq test-calls nil)
+     (org-dispatch--prompt state "nudge")
+     (should (test-sent "nudge"))
+     (test-leftover "t-live" "zsh")
+     (setq test-calls nil)
+     (should-error (org-dispatch--prompt state "nudge"))
+     (should-not (seq-find (lambda (args) (equal (car args) "send")) test-calls)))))
 
 (ert-deftest a-launch-that-fails-holds-its-own-task-and-the-pass-goes-on ()
   ;; One task's session runs in two terminals; the next task must still launch.
