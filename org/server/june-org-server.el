@@ -41,6 +41,24 @@
         org-dispatch--owners 'unread
         org-dispatch--clanker-hosts 'unread))
 
+(defconst june-org-server--env-allowlist
+  '("ORG_EDIT_CALLER_WORKER" "ORG_EDIT_SESSION" "ORG_EDIT_NO_SESSION" "ORG_EDIT_OWNER_CHECKED" "ORG_EDIT_PROTECTED")
+  "Per-request environment overrides allowed from June's Org authority.")
+
+(defun june-org-server--env (overrides)
+  "Build a `process-environment' copy with allowlisted OVERRIDES applied."
+  (if (null overrides)
+      process-environment
+    (let ((env (copy-sequence process-environment)))
+      (dolist (pair overrides)
+        (let* ((key (symbol-name (car pair)))
+               (val (cdr pair)))
+          (when (member key june-org-server--env-allowlist)
+            (setq env (cl-remove-if (lambda (item) (string-prefix-p (concat key "=") item)) env))
+            (when (stringp val)
+              (push (concat key "=" val) env)))))
+      env)))
+
 (defun june-org-server--run (op args)
   "Run OP with ARGS, as the org-edit wrapper or the agenda export would, and return what it printed."
   (with-output-to-string
@@ -50,8 +68,9 @@
         ("ping" (princ "pong"))
         ("edit"
          (let ((command (pop command-line-args-left)))
-           (unless (member command '("todo" "schedule" "deadline" "date" "update-task" "reschedule-task" "reassign-task" "pause-task" "remove-dependencies" "reply" "checkbox" "live" "archive" "trash" "restore"
-                                     "queue-task" "create-project" "create-task" "add-task" "add-heading" "add-note" "plan"))
+           (unless (member command '("todo" "schedule" "deadline" "date" "id" "session" "update-task" "reschedule-task" "reassign-task" "pause-task" "remove-dependencies" "withdraw-question" "receipt" "reply" "checkbox" "live" "archive" "trash" "restore"
+                                     "queue-task" "create-project" "create-task" "add-task" "add-heading" "add-note" "plan"
+                                     "set-section" "patch-file" "dispatch"))
              (error "not a resident Org command: %s" command))
            (funcall (intern (concat "org-edit-" command)))))
         ("agenda"
@@ -78,8 +97,12 @@
           (condition-case err
               (let* ((op (alist-get 'op request))
                      (args (alist-get 'args request))
+                     (process-environment (june-org-server--env (alist-get 'env request)))
                      (org-dispatch-lock-wait (or (alist-get 'lockWait request) 0))
-                     (out (if (and (equal op "edit") (not (equal (car args) "date")))
+                     (read-only (or (equal (car args) "date")
+                                    (and (equal (car args) "dispatch")
+                                         (member (cadr args) '("task-state" "task-read")))))
+                     (out (if (and (equal op "edit") (not read-only))
                               (or (org-dispatch--with-lock (lambda () (june-org-server--run op args)))
                                   (signal 'june-org-busy nil))
                             (june-org-server--run op args))))

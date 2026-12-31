@@ -97,6 +97,8 @@ import { createWorkExtension, FocusDoc, isFocused, WorkDoc } from "./tools/work.
 import { createOrgExtension, Org } from "./tools/org.ts";
 import { states } from "./task-states.ts";
 import { type LiveEdits, LiveTags } from "./live.ts";
+import { OrgAuthority, type OrgCaller, type OrgRequest } from "./org-authority.ts";
+import { OrgJournal } from "./org-journal.ts";
 import { createOrgWriteExtension } from "./tools/write.ts";
 import { Browser, createBrowserExtension } from "./tools/browser.ts";
 import { createHomeAssistantExtension, homeAssistantFrom } from "./tools/home-assistant.ts";
@@ -210,14 +212,30 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			expect: { configDir: paths.config, protected: protectedOf(config.org).join(":") },
 			log,
 		});
-		const taskCommands = new TaskCommands(undefined, orgWorker, [`JUNE_CONFIG_DIR=${paths.config}`, `ORG_EDIT_PROTECTED=${protectedOf(config.org).join(":")}`]);
+		const orgJournal = new OrgJournal(paths.database);
+		const baseEnv = [`JUNE_CONFIG_DIR=${paths.config}`, `ORG_EDIT_PROTECTED=${protectedOf(config.org).join(":")}`];
+		const rawTaskCommands = new TaskCommands(undefined, orgWorker, baseEnv);
+		const taskCommands = new TaskCommands(undefined, orgWorker, baseEnv, {
+			journal: orgJournal,
+			orgRoot: config.org.root,
+			host: config.herdr.host,
+			onOutOfBand: (file, expectedSha256, actualSha256, op) =>
+				log.warn("org_out_of_band_write", { file, op, host: config.herdr.host, expectedSha256, actualSha256 }),
+		});
+		const orgAuthority = new OrgAuthority({
+			config,
+			commands: rawTaskCommands,
+			journal: orgJournal,
+			log,
+			onWrite: () => void boards?.refresh().catch(() => {}),
+		});
 		const quotaOf = (refresh: boolean) => hostQuotas(`${paths.config}/config.json`, paths.data, paths.state, { maxAge: 600, force: refresh });
 		// The other dispatch hosts' runners dial in here (src/runners.ts): the owners of their own tasks' commands, their
 		// run logs and their quota snapshots.
 		const remoteRunners = config.dispatch.hosts.filter((h) => h !== config.herdr.host);
 		const cast = castKeeper({ dir: join(paths.state, "voice"), dataDir: paths.data, runners: () => runners, log });
 		const voice = voiceKeeper({ dir: join(paths.state, "voice"), runners: () => runners, log, cast });
-		const runners: RunnerHub | undefined = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, speechOffline: () => speech.offline(), voiceConnected: (host, id) => voice.connected(host, id), castConnected: (host) => cast.connected(host), ...options.runnerTiming }) : undefined;
+		const runners: RunnerHub | undefined = remoteRunners.length > 0 ? createRunnerHub({ host: config.herdr.host, hosts: config.dispatch.hosts, state: paths.state, log, quota: quotaOf, org: (req, host, caller) => orgAuthority.handle(req, { ...(caller ?? {}), host }), speechOffline: () => speech.offline(), voiceConnected: (host, id) => voice.connected(host, id), castConnected: (host) => cast.connected(host), ...options.runnerTiming }) : undefined;
 		// The TODOs June created, so she may close them (src/created.ts).
 		const created = new CreatedTasks(paths.database);
 		const watcher: Watcher = options.watcher ?? {};
@@ -532,9 +550,16 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			env: { JUNE_CONFIG_DIR: paths.config }, seenFile: `${paths.state}/seen.json`, log, org: orgWorker, clearSchedule: (task) => edits.apply(task, { action: "schedule", when: "none" }, "snooze-ended"), dataDir: paths.data, stateDir: paths.state, configFile: `${paths.config}/config.json` });
 		const taskEdits = new TaskEdits(config, undefined, undefined, paths.data, taskCommands, runners);
 		const edits = options.edits ?? taskEdits;
-		// June's :live: tag on the WORK tasks agent sessions hold (src/live.ts): with the daemon's own boards, or a test's clock.
+		// June's :live: tag and active-turn WORK overlay on the boards (src/live.ts): in-memory + local stateFile, never writing synced .org files.
 		const liveTags = options.boards === undefined || options.liveClock
-			? new LiveTags({ boards, edits: options.liveClock?.edits ?? taskEdits, log, ...(options.liveClock ? { tickMs: options.liveClock.tickMs, settleMs: options.liveClock.settleMs, now: options.liveClock.now } : {}) })
+			? new LiveTags({
+				boards,
+				edits: options.liveClock?.edits ?? taskEdits,
+				onOverlay: (overlay) => boards!.setLiveOverlay(overlay),
+				stateFile: `${paths.state}/live-overlay.json`,
+				log,
+				...(options.liveClock ? { tickMs: options.liveClock.tickMs, settleMs: options.liveClock.settleMs, now: options.liveClock.now } : {}),
+			})
 			: undefined;
 		const stopLive = liveTags?.start();
 		// A phone's push address: the agenda changed, so its widget and reminders refresh at once (src/push.ts).
@@ -564,7 +589,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			if (!runners) throw new Error("Speech offline");
 			return runners.command("kit", "speech", { text }, undefined, signal);
 		}, (words) => aloud(words, paths.data), cast.voices, log);
-		const scope: Scope = { speech, voice, radio, liveTags, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), ...(expression ? { quickModel: `${expression.provider}/${expression.modelId}` } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}), ...(recall ? { faces: recall.faces } : {}) };
+		const scope: Scope = { speech, voice, radio, liveTags, orgAuthority, page, wake: config.rhythm.wake, appViews, harness, root, ...(offers ? { offers } : {}), ...(expression ? { quickModel: `${expression.provider}/${expression.modelId}` } : {}), timeline, hidden, models: options.models, status, reload: prompt.reload, relax, log, inbox, devices, phones, remote: () => remote, sky: situation, follows, watcher, boards, edits, org, orgRoot: config.org.root, ownHost: config.herdr.host, ...(runners ? { runners } : {}), edited: new Map(), dataDir: paths.data, pushes, taskbar, ...(expressions ? { expressions } : {}), ...(immich ? { immich } : {}), ...(recall ? { faces: recall.faces } : {}) };
 		const clients = new Set<Socket>();
 		const server = await listen(paths.socket, (socket) => {
 			clients.add(socket);
@@ -587,7 +612,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		if (config.remote) {
 			try {
 				const reopenSession = reopener(herdr);
-				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: async (host, path) => host === "immich" ? photoFile(path, join(paths.state, "media-cache")) : mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), evidence: (path, line) => { const file = evidenceFile(path); return file === undefined ? undefined : readEvidence(file, line); }, terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host), reopen: reopenSession }), quota: quotaOf, ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
+				remote = await startRemote({ port: config.remote.port, devices, log, session: (send, device) => session(send, scope, device), avatar: `${paths.data}/avatar`, attachment: (id, n) => attachment(root, id, n, hidden), file: (id, n) => inboxFile(root, inbox, id, n, hidden), media: async (host, path) => host === "immich" ? photoFile(path, join(paths.state, "media-cache")) : mediaOn(host, path, config.herdr.host, runners, join(paths.state, "media-cache"), log), evidence: (path, line) => { const file = evidenceFile(path); return file === undefined ? undefined : readEvidence(file, line); }, terminal: (hello, device, socket) => openTerminal(hello, device, socket, { log, host: config.herdr.host, ssh: Object.fromEntries(Object.entries(config.herdr.hosts).map(([h, v]) => [h, v.ssh])), agents: (host) => herdr.agents(host), editors: (host) => editors(herdr, host), native: (host) => herdr.native(host), reopen: reopenSession }), quota: quotaOf, org: (req, dev, caller) => orgAuthority.handle(req as OrgRequest, { ...(caller && typeof caller === "object" ? (caller as Partial<OrgCaller>) : {}), host: dev }), ...(runners ? { runner: (hello, device, socket) => runners.accept(hello, device, socket) } : {}), ...options.remoteTiming });
 			} catch (error) {
 				remoteError = (error as Error).message;
 				log.error("remote_listen_failed", { port: config.remote.port, error: remoteError });
@@ -662,7 +687,7 @@ function listen(path: string, onConnection: (socket: Socket) => void): Promise<S
 
 /** June's page for the clients: what she gathers, and her identity files with where each lives. */
 type PageSource = { gather(): Promise<JunePage>; files(): ReturnType<typeof identityFiles> };
-type Scope = CommandScope & { radio: Radio; speech: ReturnType<typeof speechHub>; voice: ReturnType<typeof voiceKeeper>; liveTags?: LiveTags; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; faces?: (picture: Buffer) => Promise<Alike | undefined>; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create"> & Partial<Pick<TaskEdits, "hostOf">>; org: Pick<Org, "page" | "findTasks" | "grep">;
+type Scope = CommandScope & { radio: Radio; speech: ReturnType<typeof speechHub>; voice: ReturnType<typeof voiceKeeper>; liveTags?: LiveTags; orgAuthority?: OrgAuthority; page?: PageSource; wake: string; immich?: { server: Immich; visual: ReturnType<typeof visualIndex>; watch: ImmichWatch }; faces?: (picture: Buffer) => Promise<Alike | undefined>; appViews: { count: number }; timeline: Timeline; hidden: Hidden; log: Logger; inbox: string; devices: Devices; phones: Phones; remote: () => Remote | undefined; sky?: SkySource; follows?: FollowSource; watcher: Watcher; boards: BoardSource; edits: Pick<TaskEdits, "apply" | "restore" | "create"> & Partial<Pick<TaskEdits, "hostOf">>; org: Pick<Org, "page" | "findTasks" | "grep">;
 	/** The runner hosts, which read their own documents, and this host's name among them. */
 	runners?: RunnerHub;
 	ownHost?: string;
@@ -682,7 +707,7 @@ type Scope = CommandScope & { radio: Radio; speech: ReturnType<typeof speechHub>
 /** The sky a view sends with its state, and how it learns of a change. */
 type SkySource = Pick<Situation, "sky" | "onSky">;
 /** The boards' revisions a view sends with its state, and their contents for the requests. */
-type BoardSource = Pick<Boards, "suggestFor" | "revisions" | "onChange" | "agenda" | "agents" | "seen" | "snooze" | "isSnoozed" | "settle" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr">;
+type BoardSource = Pick<Boards, "suggestFor" | "revisions" | "onChange" | "agenda" | "agents" | "seen" | "snooze" | "isSnoozed" | "settle" | "subscribe" | "refresh" | "refreshClankers" | "watchAgenda" | "herdr"> & Partial<Pick<Boards, "diskTask">>;
 /** How many followed tasks are still going, and how a view learns of a change. */
 export type FollowSource = { following(): number; follows(): Followed[]; onFollowing(listener: () => void): () => void; refresh?(): Promise<void> };
 
@@ -921,7 +946,12 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				const task = value.tasks[request.key];
 				if (task === undefined) throw new Error("That task is no longer on the agenda; the board will catch up");
 				scope.log.info("board_edit", { key: request.key, action: request.edit.action, device: device ?? "socket" });
-				const { text, key, warning } = await scope.edits.apply(task, request.edit, `board:${request.requestId}`);
+				const diskTask = scope.boards.diskTask?.(request.key);
+				const { text, key, warning } = await scope.edits.apply(task, request.edit, `board:${request.requestId}`, diskTask);
+				if (request.edit.action === "state" || (request.edit.action === "reply" && (request.edit.close || request.edit.resume))) {
+					scope.liveTags?.settle(request.key);
+					if (key !== request.key) scope.liveTags?.settle(key);
+				}
 				// Answered once org-edit has saved; the boards follow a few seconds later, and clients show the edit until then.
 				send({ type: "task", requestId: request.requestId, key, ...(key !== request.key ? { from: request.key } : {}), text: text.trim(), ...(warning !== undefined ? { warning } : {}) });
 				const refreshed = scope.boards.refresh();
@@ -1286,6 +1316,16 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				const live = scope.remote()?.connections() ?? new Map<string, number>();
 				const devices: DeviceInfo[] = scope.devices.list().map(({ name, createdAt }) => ({ name, createdAt, connections: live.get(name) ?? 0 }));
 				return send({ type: "devices", requestId: request.requestId, devices, ...(token ? { token } : {}), ...(closed !== undefined ? { closed } : {}) });
+			}
+			case "org": {
+				if (!local) throw new Error("Local Org authority requests use the Unix socket (remote hosts use /runner or POST /org)");
+				if (!scope.orgAuthority) throw new Error("Org authority is not configured");
+				const caller: OrgCaller = {
+					...(request.caller ?? {}),
+					host: scope.ownHost ?? "local",
+				};
+				const result = await scope.orgAuthority.handle(request.request, caller);
+				return send({ type: "org", requestId: request.requestId, result });
 			}
 			case "hands": {
 				if (device === undefined) throw new Error("Hands are offered over the WebSocket");

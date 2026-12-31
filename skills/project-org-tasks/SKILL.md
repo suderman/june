@@ -391,6 +391,45 @@ For manual work, use `org-edit todo FILE HEADING LOOK --report "your line"`, cho
 
 Do not claim the record is synchronized until this pass is done.
 
+## Single-writer Org on bot
+
+`bot` is the single locked writer for all automated and agent Org changes. On
+non-`bot` hosts (`kit`, `cog`), never write directly to local `~/org/**/*.org`
+files (Syncthing replicas); harness guards block direct writes to prevent
+Syncthing conflict copies.
+
+- Read authoritatively from `bot` (avoiding Syncthing sync lag):
+
+  ```sh
+  june org read projects/june/june.org id:UUID --json
+  june org read projects/june/notes.org --json
+  ```
+
+- Update a task section (`Scope`, `Checklist`, `Context`, `Decisions`,
+  `Verification`, `Runtime`, `Outcome`, `Progress YYYY-MM-DD`) with heading-level
+  CAS revision (parallel clankers editing different headings in the same file
+  never collide):
+
+  ```sh
+  june org set-section projects/june/june.org id:UUID Outcome \
+    --revision <HEADING_REV> --text "Summary line."
+  ```
+
+- Patch freeform Org files (`notes.org`, `areas/*.org`, `todo.org`, or create a
+  new `.org` file with `--create --base-sha256 none`) with file-level CAS:
+
+  ```sh
+  june org patch projects/june/notes.org --base-sha256 <FILE_SHA256> \
+    --old "exact old text" --new "exact new text"
+  ```
+
+- `org-edit` and `org-dispatch` automatically route to `bot` on non-`bot` hosts,
+  carrying your session link (`herdr-link stamp`) and access controls without
+  SSH or manual `ORG_EDIT_SESSION`. If `bot` is unreachable, commands fail
+  closed rather than writing locally; wait for `bot` and retry.
+- Jon's Emacs on `kit`, `cog`, and `gem` still edits local `~/org` normally,
+  including offline.
+
 ## Session links
 
 When working in an hc terminal (`HC_TERMINAL_ID` is set) and `herdr-link` is

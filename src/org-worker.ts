@@ -68,8 +68,8 @@ export class OrgWorker {
 	}
 
 	/** One org-edit command (ARGS as the wrapper takes them), under the dispatcher's lock; resolves with what it printed. */
-	edit(args: readonly string[], lockWaitS: number): Promise<string> {
-		return this.#serial(() => this.#request("edit", args, lockWaitS));
+	edit(args: readonly string[], lockWaitS: number, env?: Record<string, string | null>): Promise<string> {
+		return this.#serial(() => this.#request("edit", args, lockWaitS, env));
 	}
 
 	/** The agenda export's JSON for the agenda files listed in LIST, for DAYS days from today. */
@@ -132,7 +132,7 @@ export class OrgWorker {
 		}
 	}
 
-	#request(op: string, args: readonly string[], lockWait = 0): Promise<string> {
+	#request(op: string, args: readonly string[], lockWait = 0, env?: Record<string, string | null>): Promise<string> {
 		if (this.#stopped) throw new OrgWorkerDown("June's Org worker is stopped");
 		if (this.#child && this.#served >= this.#o.recycleAfter) {
 			this.#child.stdin?.end();
@@ -149,7 +149,9 @@ export class OrgWorker {
 				child.kill("SIGKILL");
 			}, this.#o.timeoutMs + lockWait * 1000);
 			this.#pending.set(id, { resolve, reject, timer });
-			child.stdin!.write(`${Buffer.from(JSON.stringify({ id, op, args, lockWait }), "utf8").toString("base64")}\n`);
+			const payload: Record<string, unknown> = { id, op, args, lockWait };
+			if (env && Object.keys(env).length > 0) payload.env = env;
+			child.stdin!.write(`${Buffer.from(JSON.stringify(payload), "utf8").toString("base64")}\n`);
 		});
 	}
 }

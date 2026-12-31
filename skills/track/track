@@ -29,7 +29,7 @@ org_edit() {
 	if [[ $writer == "$here" ]]; then
 		ORG_EDIT_SESSION=$link org-edit "$@"
 	else
-		ssh -o BatchMode=yes -o ConnectTimeout=5 "$writer" "ORG_EDIT_SESSION=$(printf '%q' "$link") org-edit$(printf ' %q' "$@")"
+		ssh -o BatchMode=yes -o ConnectTimeout=5 "$writer" "JUNE_LOCAL=1 ORG_EDIT_SESSION=$(printf '%q' "$link") org-edit$(printf ' %q' "$@")"
 	fi
 }
 

@@ -698,16 +698,19 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
             ;; Cross-host continuation is a fresh handoff from the Org record.
             (progn
               (org-dispatch--drop-state id)
-              (org-dispatch--edit file id
-                (lambda ()
-                  (org-entry-put nil "AGENT" new-slug)
-                  (org-entry-put nil "HOST" new-host)
-                  (org-entry-delete nil "ASKED")
-                  (org-todo "AUTO")
-                  (org-dispatch--say "Dispatcher"
-                    (format "%s could not continue (%s); handed off to %s on %s (re-queued AUTO for %s)."
-                            current reason new-slug new-host new-host)))
-                heading)
+              (let ((msg (format "%s could not continue (%s); handed off to %s on %s (re-queued AUTO for %s)."
+                                 current reason new-slug new-host new-host)))
+                (if (org-dispatch--remote-writer-p)
+                    (org-dispatch--remote-call "handoff"
+                      (list :file file :id id :heading heading :crossHost t :newSlug new-slug :newHost new-host :note msg))
+                  (org-dispatch--edit file id
+                    (lambda ()
+                      (org-entry-put nil "AGENT" new-slug)
+                      (org-entry-put nil "HOST" new-host)
+                      (org-entry-delete nil "ASKED")
+                      (org-todo "AUTO")
+                      (org-dispatch--say "Dispatcher" msg))
+                    heading)))
               (org-dispatch--log "%s: handed off from %s to %s on %s (%s)" id current new-slug new-host reason)
               t)
           ;; Same-host handoff: start a fresh session on the new agent immediately.
@@ -758,15 +761,20 @@ re-queue the task AUTO for that host. Returns non-nil if handed off."
                     (setq new-state (org-dispatch--await-session new-state new-harness (plist-get state :dir) (plist-get new-state :started))))
                   (setq new-state (plist-put new-state :status "running"))
                   (org-dispatch--save-state new-state)
-                  (org-dispatch--edit file id
-                    (lambda ()
-                      (org-entry-put nil "AGENT" new-slug)
-                      (when-let* ((session (org-dispatch--known-session new-state)))
-                        (org-dispatch--add-session (org-dispatch--session-link new-harness session address)))
-                      (org-dispatch--say "Dispatcher"
-                        (format "%s could not continue (%s); handed off to %s in hc terminal %s."
-                                current reason new-slug address)))
-                    heading)
+                  (let* ((session (org-dispatch--known-session new-state))
+                         (link (and session (org-dispatch--session-link new-harness session address)))
+                         (msg (format "%s could not continue (%s); handed off to %s in hc terminal %s."
+                                      current reason new-slug address)))
+                    (if (org-dispatch--remote-writer-p)
+                        (org-dispatch--remote-call "handoff"
+                          (append (list :file file :id id :heading heading :crossHost :false :newSlug new-slug :note msg)
+                                  (when link (list :link link))))
+                      (org-dispatch--edit file id
+                        (lambda ()
+                          (org-entry-put nil "AGENT" new-slug)
+                          (when link (org-dispatch--add-session link))
+                          (org-dispatch--say "Dispatcher" msg))
+                        heading)))
                   (org-dispatch--record-run "start" new-state)
                   (org-dispatch--log "%s: handed off from %s to %s in %s (%s)" id current new-slug address reason)
                   t)
@@ -835,11 +843,13 @@ Sessions are shared between a harness's accounts, so the agent carries on."
       (setq state (plist-put state :idle 0))
       (setq state (plist-put state :switches (1+ (or (plist-get state :switches) 0))))
       (org-dispatch--save-state state)
-      (org-dispatch--edit (plist-get state :file) (plist-get state :id)
-        (lambda ()
-          (org-dispatch--say "Dispatcher"
-            (format "%s ran out of quota (%s); the session continues on another account in hc terminal %s." slot reason address)))
-        (plist-get state :heading))
+      (let ((msg (format "%s ran out of quota (%s); the session continues on another account in hc terminal %s." slot reason address)))
+        (if (org-dispatch--remote-writer-p)
+            (org-dispatch--remote-call "note"
+              (list :file (plist-get state :file) :id (plist-get state :id) :heading (plist-get state :heading) :who "Dispatcher" :text msg))
+          (org-dispatch--edit (plist-get state :file) (plist-get state :id)
+            (lambda () (org-dispatch--say "Dispatcher" msg))
+            (plist-get state :heading))))
       (org-dispatch--log "%s: %s ran out of quota; continued in %s" (plist-get state :id) slot address))))
 
 (defun org-dispatch--agent-status (state)
@@ -1064,10 +1074,57 @@ rotates into), or a Syncthing conflict copy."
                        (re-search-forward "^\\*+ AUTO " nil t))))
               (or agenda (org-dispatch--agenda-files))))
 
+(defun org-dispatch--remote-writer-p ()
+  "Return the remote single-writer host when local Org writes are disallowed."
+  (unless (or (equal (getenv "JUNE_LOCAL") "1")
+              (equal (getenv "JUNE_ORG_SINGLE_WRITER") "off"))
+    (let* ((raw (or (getenv "ORG_DISPATCH_WRITER_HOST") (getenv "JUNE_DAEMON_HOST")))
+           (host (and raw (not (string-empty-p (string-trim raw)))
+                      (car (last (split-string (string-trim raw) "@"))))))
+      (when (and host (not (equal host org-dispatch-host)))
+        host))))
+
+(defun org-dispatch--remote-call (subcmd payload)
+  "Send remote dispatcher Org operation SUBCMD with JSON PAYLOAD to bot.
+Calls `june org dispatch' and fails closed; never falls back to local writes."
+  (let* ((june (or (executable-find org-dispatch-june)
+                   (error "cannot route %s to %s: %s not found" subcmd (org-dispatch--remote-writer-p) org-dispatch-june)))
+         (json-arg (org-dispatch--json payload))
+         (stderr-file (make-temp-file "org-dispatch-remote-err-")))
+    (unwind-protect
+        (with-temp-buffer
+          (let ((status (call-process june nil (list t stderr-file) nil "org" "dispatch" subcmd json-arg)))
+            (unless (eql status 0)
+              (let ((err (with-temp-buffer
+                           (insert-file-contents stderr-file)
+                           (string-trim (buffer-string)))))
+                (error "%s" (if (string-empty-p err)
+                                (format "remote Org %s failed on %s (exit %s)" subcmd (org-dispatch--remote-writer-p) status)
+                              err))))
+            (let ((line (car (last (split-string (string-trim (buffer-string)) "\n" t)))))
+              (when (and line (not (string-empty-p line)))
+                (json-parse-string line :object-type 'plist :array-type 'list :null-object nil :false-object nil)))))
+      (ignore-errors (delete-file stderr-file)))))
+
+(defun org-dispatch--check-local-caller (state)
+  "Validate local worker terminal ownership before routing finish/retry."
+  (let ((status (plist-get state :status))
+        (caller (getenv "HC_TERMINAL_ID")))
+    (when (equal status "launch-uncertain")
+      (error "launch ownership is uncertain; Jon must inspect the task, hc and child processes before recovery"))
+    (when (equal status "stopping")
+      (error "task stop is pending or completed; inspect before resuming, never finish or retry this run"))
+    (when (and caller state (plist-get state :terminal)
+               (member status '("starting" "running"))
+               (not (equal caller (plist-get state :terminal))))
+      (error "this worker is not the task's current dispatcher terminal"))))
+
 (defun org-dispatch--edit (file id function &optional heading)
   "Call FUNCTION at the heading with ID in FILE, then save.
 Without an ID in the file yet, find the HEADING by its text instead. Visit
-the file fresh so concurrent edits by agents are not overwritten."
+the file fresh so concurrent edits by agents are not overwritten.
+On non-writer hosts (`org-dispatch--remote-writer-p'), any buffer modification
+is refused so automated code can never write to a local Syncthing Org replica."
   (let ((buffer (find-file-noselect file t)))
     (unwind-protect
         (with-current-buffer buffer
@@ -1078,7 +1135,12 @@ the file fresh so concurrent edits by agents are not overwritten."
             (unless position (error "no heading %s in %s" (or heading id) file))
             (goto-char position)
             (prog1 (funcall function)
-              (when (buffer-modified-p) (save-buffer)))))
+              (when (buffer-modified-p)
+                (when-let* ((writer (org-dispatch--remote-writer-p)))
+                  (set-buffer-modified-p nil)
+                  (error "refusing local Org write to %s on %s; all automated Org writes must go through %s"
+                         file org-dispatch-host writer))
+                (save-buffer)))))
       (kill-buffer buffer))))
 
 (defun org-dispatch--org-root ()
@@ -2438,32 +2500,50 @@ without leading links. TEXT is nil for a change logged without a note."
                 (when (string-empty-p text) (setq text nil)))
               (list :state state :at at :text text))))))))
 
-(defun org-dispatch--claim (task terminal session)
+(defun org-dispatch--claim (task terminal session &optional run-id reclaim)
   "Mark TASK in progress and link SESSION in TERMINAL, in one edit.
 Without a TERMINAL or SESSION, as when a launcher or harness could not
 start, nothing is linked."
-  (let* ((agent (plist-get task :agent))
-         (link (format "herdr:%s/%s:%s" org-dispatch-host agent session)))
-    (org-dispatch--edit
-     (plist-get task :file) (plist-get task :id)
-     (lambda ()
-       (org-entry-put nil "ID" (plist-get task :id))
-       ;; Written once, so tags no longer decide where or how the task runs.
-       (pcase-dolist (`(,property . ,value) (plist-get task :fill))
-         (unless (org-entry-get nil property) (org-entry-put nil property value)))
-       (pcase-dolist (`(,property . ,value) (plist-get task :set))
-         (org-entry-put nil property value))
-       ;; Org resets a repeat to TODO, which is Jon's; keep it AUTO. Also trim
-       ;; here: a reviewed repeat is closed in Emacs, not by finish.
-       (when (plist-get task :repeat)
-         (org-entry-put nil "REPEAT_TO_STATE" "AUTO")
-         (org-dispatch--trim-log (plist-get task :id)))
-       (org-todo "WORK")
-       (org-toggle-tag "live" 'on)
-       (unless (or (null terminal) (null session)
-                   (string-search (concat link "@" terminal) (or (org-dispatch--sessions-text) "")))
-         (org-dispatch--add-session (org-dispatch--session-link agent session terminal))))
-     (plist-get task :heading))))
+  (if (org-dispatch--remote-writer-p)
+      (org-dispatch--remote-call
+       "claim"
+       (append
+        (list :file (plist-get task :file)
+              :heading (plist-get task :heading)
+              :host org-dispatch-host
+              :agent (plist-get task :agent)
+              :repeat (if (plist-get task :repeat) t :false)
+              :reclaim (if reclaim t :false))
+        (when (plist-get task :id) (list :id (plist-get task :id)))
+        (when terminal (list :terminal terminal))
+        (when session (list :session session))
+        (when run-id (list :runId run-id))
+        (when (plist-get task :fill)
+          (list :fill (vconcat (mapcar (lambda (p) (vector (car p) (cdr p))) (plist-get task :fill)))))
+        (when (plist-get task :set)
+          (list :set (vconcat (mapcar (lambda (p) (vector (car p) (cdr p))) (plist-get task :set)))))))
+    (let* ((agent (plist-get task :agent))
+           (link (format "herdr:%s/%s:%s" org-dispatch-host agent session)))
+      (org-dispatch--edit
+       (plist-get task :file) (plist-get task :id)
+       (lambda ()
+         (org-entry-put nil "ID" (plist-get task :id))
+         ;; Written once, so tags no longer decide where or how the task runs.
+         (pcase-dolist (`(,property . ,value) (plist-get task :fill))
+           (unless (org-entry-get nil property) (org-entry-put nil property value)))
+         (pcase-dolist (`(,property . ,value) (plist-get task :set))
+           (org-entry-put nil property value))
+         ;; Org resets a repeat to TODO, which is Jon's; keep it AUTO. Also trim
+         ;; here: a reviewed repeat is closed in Emacs, not by finish.
+         (when (plist-get task :repeat)
+           (org-entry-put nil "REPEAT_TO_STATE" "AUTO")
+           (org-dispatch--trim-log (plist-get task :id)))
+         (org-todo "WORK")
+         (org-toggle-tag "live" 'on)
+         (unless (or (null terminal) (null session)
+                     (string-search (concat link "@" terminal) (or (org-dispatch--sessions-text) "")))
+           (org-dispatch--add-session (org-dispatch--session-link agent session terminal))))
+       (plist-get task :heading)))))
 
 (defun org-dispatch--prompt (state text)
   "Send TEXT to STATE's worker after checking its identity.
@@ -2646,10 +2726,13 @@ Each pass, and the worker's own finish, looks again until it shows."
           (setq state (org-dispatch--adopt-session state found))
           (org-dispatch--save-state state)
           (org-dispatch--log "%s: found its %s session %s" (plist-get state :id) agent found)
-          (org-dispatch--edit (plist-get state :file) (plist-get state :id)
-            (lambda ()
-              (org-dispatch--add-session (org-dispatch--session-link agent found (plist-get state :terminal))))
-            (plist-get state :heading)))
+          (let ((link (org-dispatch--session-link agent found (plist-get state :terminal))))
+            (if (org-dispatch--remote-writer-p)
+                (org-dispatch--remote-call "session"
+                  (list :file (plist-get state :file) :id (plist-get state :id) :heading (plist-get state :heading) :link link))
+              (org-dispatch--edit (plist-get state :file) (plist-get state :id)
+                (lambda () (org-dispatch--add-session link))
+                (plist-get state :heading)))))
       (error (org-dispatch--log "%s: could not record its session: %s" (plist-get state :id) (org-dispatch--reason err)))))
   state)
 
@@ -2772,6 +2855,9 @@ project's repository yet, the agent starts in the task file's folder and
           ;; Adopt the running terminal: it becomes this run's worker. It gets no
           ;; org.launch label, so one Jon opened is never closed as the dispatcher's own.
           (setq state (plist-put state :session resume)))
+        (when (org-dispatch--remote-writer-p)
+          ;; Atomic pre-claim on bot under bot's single lock BEFORE starting hc: prevents double claims and pause/reschedule races.
+          (org-dispatch--claim task nil nil run))
         (org-dispatch--save-state state)
         (condition-case err
             (progn
@@ -2812,7 +2898,7 @@ project's repository yet, the agent starts in the task file's folder and
                   (when (and (org-dispatch--awaits-session-p agent) (not (and resume (not fresh))))
                     (setq state (org-dispatch--await-session state agent (plist-get task :dir) (plist-get state :started)))
                     (org-dispatch--save-state state))))
-              (org-dispatch--claim task address (org-dispatch--known-session state))
+              (org-dispatch--claim task address (org-dispatch--known-session state) run)
               (setq state (plist-put state :status "running"))
               (org-dispatch--save-state state)
               (org-dispatch--record-run "start" state)
@@ -2841,7 +2927,11 @@ project's repository yet, the agent starts in the task file's folder and
                (org-dispatch--claim task nil nil)
                (org-dispatch--park state (format "%s could not start on %s: %s" command org-dispatch-host reason)))
               ;; hc itself failing, such as a stopped core, leaves the task AUTO for a later run.
-              (t (org-dispatch--drop-state id)))
+              (t
+               (when (org-dispatch--remote-writer-p)
+                 (ignore-errors
+                   (org-dispatch--park state (format "hc failed to launch on %s after claim: %s" org-dispatch-host reason))))
+               (org-dispatch--drop-state id)))
              (org-dispatch--log "launch failed for %s: %s" (plist-get task :heading) reason))
            nil))))))
 
@@ -2850,10 +2940,13 @@ project's repository yet, the agent starts in the task file's folder and
 (defun org-dispatch--park (state reason)
   "Hand STATE's task to Jon: LOOK, ASKED, and a Dispatcher entry giving REASON.
 Not HOLD, which means the task waits on something outside."
-  (org-dispatch--edit (plist-get state :file) (plist-get state :id)
-                      (lambda ()
-                        (org-todo "LOOK")
-                        (org-dispatch--ask "Dispatcher" reason)))
+  (if (org-dispatch--remote-writer-p)
+      (org-dispatch--remote-call "park"
+        (list :file (plist-get state :file) :id (plist-get state :id) :heading (plist-get state :heading) :reason reason))
+    (org-dispatch--edit (plist-get state :file) (plist-get state :id)
+                        (lambda ()
+                          (org-todo "LOOK")
+                          (org-dispatch--ask "Dispatcher" reason))))
   (org-dispatch--drop-state (plist-get state :id))
   (org-dispatch--record-run "end" state "parked" reason)
   (org-dispatch--notify (concat "LOOK · " (plist-get state :heading)) reason)
@@ -2861,29 +2954,31 @@ Not HOLD, which means the task waits on something outside."
 
 (defun org-dispatch--todo-state (state)
   "Current unique TODO keyword across live files and archives, else nil.
-The original file may still exist after its heading has been archived.
-Every file is read, but only one whose text holds the ID, or builds an ID
-with an :ID+: line, can hold its heading, so only those are parsed; a
-missing or duplicate ID still reads as nil."
+On non-writer hosts, reads authoritatively from bot to avoid sync lag."
   (when-let* ((id (plist-get state :id)))
-    (plist-get (gethash id (org-dispatch--dependency-index
-                            nil (lambda ()
-                                  (goto-char (point-min))
-                                  (or (let ((case-fold-search nil)) (search-forward id nil t))
-                                      (let ((case-fold-search t)) (re-search-forward "^[ \t]*:ID\\+:" nil t))))))
-               :todo)))
+    (if (org-dispatch--remote-writer-p)
+        (plist-get (org-dispatch--remote-call "task-state" (list :id id)) :state)
+      (plist-get (gethash id (org-dispatch--dependency-index
+                              nil (lambda ()
+                                    (goto-char (point-min))
+                                    (or (let ((case-fold-search nil)) (search-forward id nil t))
+                                        (let ((case-fold-search t)) (re-search-forward "^[ \t]*:ID\\+:" nil t))))))
+                 :todo))))
 
 (defun org-dispatch--uncertain-launch (state reason)
   "Reserve STATE's worktree before parking an uncertain review-loop startup."
   (org-dispatch--save-state (plist-put state :status "launch-uncertain"))
-  (org-dispatch--edit (plist-get state :file) (plist-get state :id)
-    (lambda ()
-      (unless (equal (org-dispatch-heading-state) "HOLD")
-        (org-todo "HOLD")
-        ;; HOLD stays, since recovery checks depend on it, but this is Jon's to inspect.
-        (org-entry-put nil "ASKED" (org-dispatch--stamp))
-        (org-dispatch--say "Dispatcher"
-          (concat "Review-loop launch ownership is uncertain; directory/slot remain reserved and no relaunch or terminal input is allowed. Jon must inspect hc, this receipt and child processes before recovery. " reason)))))
+  (if (org-dispatch--remote-writer-p)
+      (org-dispatch--remote-call "uncertain"
+        (list :file (plist-get state :file) :id (plist-get state :id) :heading (plist-get state :heading) :reason reason))
+    (org-dispatch--edit (plist-get state :file) (plist-get state :id)
+      (lambda ()
+        (unless (equal (org-dispatch-heading-state) "HOLD")
+          (org-todo "HOLD")
+          ;; HOLD stays, since recovery checks depend on it, but this is Jon's to inspect.
+          (org-entry-put nil "ASKED" (org-dispatch--stamp))
+          (org-dispatch--say "Dispatcher"
+            (concat "Review-loop launch ownership is uncertain; directory/slot remain reserved and no relaunch or terminal input is allowed. Jon must inspect hc, this receipt and child processes before recovery. " reason))))))
   (org-dispatch--log-event "task-changed" state "--state" "HOLD" "--note" reason)
   (org-dispatch--notify (concat "HOLD · " (plist-get state :heading)) reason))
 
@@ -2947,12 +3042,13 @@ missing or duplicate ID still reads as nil."
       ;; here would let this pass launch a second worker beside the first.
       (org-dispatch--claim (list :file (plist-get state :file) :id id :agent (plist-get state :agent)
                                  :heading (plist-get state :heading))
-                           (plist-get state :terminal) (org-dispatch--known-session state))
+                           (plist-get state :terminal) (org-dispatch--known-session state) (plist-get state :run) t)
       (org-dispatch--log "reclaimed %s: back at AUTO while its worker in %s is %s"
                          id (plist-get state :terminal) status))
      ((not (equal todo "WORK"))
       ;; A state change made elsewhere is not permission to interrupt the worker.
-      (ignore-errors (org-dispatch--edit (plist-get state :file) id #'org-dispatch--untag-live))
+      (unless (org-dispatch--remote-writer-p)
+        (ignore-errors (org-dispatch--edit (plist-get state :file) id #'org-dispatch--untag-live)))
       (org-dispatch--drop-state id)
       (org-dispatch--record-run "end" state
                                 (if (member todo (org-dispatch-task-states "reportable")) (downcase todo) "stopped")
@@ -3130,10 +3226,12 @@ kept in DEV_REVIEW."
 
 (defun org-dispatch--review-park (file id reason)
   "Hand the development task ID to Jon, once, with REASON."
-  (org-dispatch--edit file id
-                      (lambda ()
-                        (unless (org-entry-get nil "ASKED")
-                          (org-dispatch--ask "Dispatcher" (format "Agent review stopped: %s. Jon decides how to continue." reason)))))
+  (if (org-dispatch--remote-writer-p)
+      (org-dispatch--remote-call "review-park" (list :file file :id id :reason reason))
+    (org-dispatch--edit file id
+                        (lambda ()
+                          (unless (org-entry-get nil "ASKED")
+                            (org-dispatch--ask "Dispatcher" (format "Agent review stopped: %s. Jon decides how to continue." reason))))))
   (org-dispatch--log-event "task-changed" (list :id id) "--note" (concat "agent review stopped: " reason))
   (org-dispatch--notify (concat "Question · " id) (concat "Agent review stopped: " reason))
   (org-dispatch--log "agent review of %s stopped: %s" id reason))
@@ -3609,19 +3707,21 @@ already started."
         (heading (plist-get task :heading)))
     (org-dispatch--log "launch failed for %s: %s" heading reason)
     (unless (eq (car err) 'org-dispatch-hc)
-      (condition-case err
-          (progn
-            (org-dispatch--edit (plist-get task :file) (plist-get task :id)
-                                (lambda ()
-                                  (org-todo "LOOK")
-                                  (org-dispatch--ask
-                                   "Dispatcher"
-                                   (format "Could not launch on %s: %s. Other tasks still launched. Fix the cause, then set this task to AUTO again."
-                                           org-dispatch-host reason)))
-                                heading)
-            (org-dispatch--log-event "task-changed" task "--state" "LOOK" "--note" reason)
-            (org-dispatch--notify (concat "LOOK · " heading) reason))
-        (error (org-dispatch--log "could not hold %s: %s" heading (org-dispatch--reason err)))))))
+        (condition-case err
+            (progn
+              (let ((msg (format "Could not launch on %s: %s. Other tasks still launched. Fix the cause, then set this task to AUTO again."
+                                 org-dispatch-host reason)))
+                (if (org-dispatch--remote-writer-p)
+                    (org-dispatch--remote-call "park"
+                      (list :file (plist-get task :file) :id (plist-get task :id) :heading heading :reason msg))
+                  (org-dispatch--edit (plist-get task :file) (plist-get task :id)
+                                      (lambda ()
+                                        (org-todo "LOOK")
+                                        (org-dispatch--ask "Dispatcher" msg))
+                                      heading)))
+              (org-dispatch--log-event "task-changed" task "--state" "LOOK" "--note" reason)
+              (org-dispatch--notify (concat "LOOK · " heading) reason))
+          (error (org-dispatch--log "could not hold %s: %s" heading (org-dispatch--reason err)))))))
 
 (defun org-dispatch-scan ()
   (dolist (task (org-dispatch--eligible (org-dispatch--tasks) (org-dispatch--states) t))
@@ -3647,7 +3747,8 @@ LOOK)."
                      (org-dispatch--validate-headline (cadr flag))))
          (note (string-trim (string-join
                              (if flag (butlast command-line-args-left 2) command-line-args-left) " ")))
-         (file (or (org-dispatch--find id) (error "no heading with ID %s" id)))
+         (file (unless (org-dispatch--remote-writer-p)
+                 (or (org-dispatch--find id) (error "no heading with ID %s" id))))
          (state-file (org-dispatch--state-file id))
          (state (and (file-exists-p state-file)
                      (with-temp-buffer
@@ -3663,32 +3764,44 @@ LOOK)."
       (error "HOLD needs what the task waits for"))
     ;; The worker is still here to say which session it is; after this its run is over.
     (when state (setq state (org-dispatch--resolve-session state)))
-    (setq result
-          (org-dispatch--edit
-           file id
-           (lambda ()
-             (org-dispatch--check-stopped-task t)
-             (let ((task (org-dispatch--task))
-                   (ask (equal todo "ASK")))
-               (when (and (equal todo "DONE")
-                          (or (plist-get task :review) (org-dispatch--in-loop-p)
-                              (org-entry-get nil "REVIEW_PARENT")))
-                 (setq todo "LOOK"))
-               (when ask (setq todo "LOOK"))
-               ;; The note is the worker's word in LOGBOOK; a repeat's run is its state entry there.
-               (cond
-                (ask nil)
-                ((and (equal todo "DONE") (plist-get task :repeat))
-                 ;; What was said in this run goes with it to the run log.
-                 (org-dispatch--trim-words t)
-                 (org-dispatch--log-run id "DONE" (plist-get task :todo) note))
-                ((not (string-empty-p note))
-                 (org-dispatch--say (org-dispatch--state-worker-name state) note)))
-               (org-dispatch--todo todo headline)
-               ;; A plain LOOK is ready for review; only a question asks Jon.
-               (org-entry-delete nil "ASKED")
-               (when ask (org-dispatch--ask (org-dispatch--state-worker-name state) note))
-               (if ask "LOOK (asked)" (org-dispatch-heading-state))))))
+    (if (org-dispatch--remote-writer-p)
+        (progn
+          (when state (org-dispatch--check-local-caller state))
+          (let* ((remote-res (org-dispatch--remote-call
+                              "finish"
+                              (append
+                               (list :id id :todo todo :note note :workerName (org-dispatch--state-worker-name state))
+                               (when headline (list :report headline)))))
+                 (remote-result (plist-get remote-res :result)))
+            (setq result remote-result)
+            (when (and (not (plist-get state :heading)) (plist-get remote-res :heading))
+              (setq state (plist-put (copy-sequence state) :heading (plist-get remote-res :heading))))))
+      (setq result
+            (org-dispatch--edit
+             file id
+             (lambda ()
+               (org-dispatch--check-stopped-task t)
+               (let ((task (org-dispatch--task))
+                     (ask (equal todo "ASK")))
+                 (when (and (equal todo "DONE")
+                            (or (plist-get task :review) (org-dispatch--in-loop-p)
+                                (org-entry-get nil "REVIEW_PARENT")))
+                   (setq todo "LOOK"))
+                 (when ask (setq todo "LOOK"))
+                 ;; The note is the worker's word in LOGBOOK; a repeat's run is its state entry there.
+                 (cond
+                  (ask nil)
+                  ((and (equal todo "DONE") (plist-get task :repeat))
+                   ;; What was said in this run goes with it to the run log.
+                   (org-dispatch--trim-words t)
+                   (org-dispatch--log-run id "DONE" (plist-get task :todo) note))
+                  ((not (string-empty-p note))
+                   (org-dispatch--say (org-dispatch--state-worker-name state) note)))
+                 (org-dispatch--todo todo headline)
+                 ;; A plain LOOK is ready for review; only a question asks Jon.
+                 (org-entry-delete nil "ASKED")
+                 (when ask (org-dispatch--ask (org-dispatch--state-worker-name state) note))
+                 (if ask "LOOK (asked)" (org-dispatch-heading-state)))))))
     (when state
       (org-dispatch--save-state (plist-put state :status "finished"))
       (org-dispatch--record-run "end" state
@@ -3711,7 +3824,8 @@ LOOK)."
   (let* ((id (pop command-line-args-left))
          (when-text (string-trim (or (pop command-line-args-left) "")))
          (note (string-trim (string-join command-line-args-left " ")))
-         (file (or (org-dispatch--find id) (error "no heading with ID %s" id)))
+         (file (unless (org-dispatch--remote-writer-p)
+                 (or (org-dispatch--find id) (error "no heading with ID %s" id))))
          (state-file (org-dispatch--state-file id))
          (state (and (file-exists-p state-file)
                      (with-temp-buffer
@@ -3731,23 +3845,29 @@ LOOK)."
       (error "retry needs a note saying what the task waits for"))
     (when (time-less-p time (time-add nil org-dispatch-retry-min))
       (error "<%s> is less than %d minutes away" stamp (/ org-dispatch-retry-min 60)))
-    (org-dispatch--edit
-     file id
-     (lambda ()
-       (org-dispatch--check-stopped-task t)
-       (let ((task (org-dispatch--task)))
-         (unless (equal (plist-get task :todo) "WORK")
-           (error "only a running task can retry; this one is %s" (plist-get task :todo)))
-         (when (plist-get task :repeat)
-           (error "a repeating task recurs on its own; finish it with DONE"))
-         (when (< (plist-get task :retry) 1)
-           (error "Jon allowed no more retries; finish with ASK or HOLD instead"))
-         (setq left (1- (plist-get task :retry)))
-         (org-entry-put nil "RETRY" (number-to-string left))
-         ;; A string keeps the time; a time value loses it when nothing was scheduled.
-         (org-entry-put nil "SCHEDULED" (format "<%s>" stamp))
-         (org-dispatch--log-run id "AUTO" "WORK" (format "Retry <%s>: %s" stamp note))
-         (org-todo "AUTO"))))
+    (if (org-dispatch--remote-writer-p)
+        (progn
+          (when state (org-dispatch--check-local-caller state))
+          (let ((remote-res (org-dispatch--remote-call "retry" (list :id id :when when-text :note note))))
+            (setq left (plist-get remote-res :left)
+                  stamp (or (plist-get remote-res :stamp) stamp))))
+      (org-dispatch--edit
+       file id
+       (lambda ()
+         (org-dispatch--check-stopped-task t)
+         (let ((task (org-dispatch--task)))
+           (unless (equal (plist-get task :todo) "WORK")
+             (error "only a running task can retry; this one is %s" (plist-get task :todo)))
+           (when (plist-get task :repeat)
+             (error "a repeating task recurs on its own; finish it with DONE"))
+           (when (< (plist-get task :retry) 1)
+             (error "Jon allowed no more retries; finish with ASK or HOLD instead"))
+           (setq left (1- (plist-get task :retry)))
+           (org-entry-put nil "RETRY" (number-to-string left))
+           ;; A string keeps the time; a time value loses it when nothing was scheduled.
+           (org-entry-put nil "SCHEDULED" (format "<%s>" stamp))
+           (org-dispatch--log-run id "AUTO" "WORK" (format "Retry <%s>: %s" stamp note))
+           (org-todo "AUTO")))))
     (when state
       (org-dispatch--save-state (plist-put state :status "finished"))
       (org-dispatch--record-run "end" state "retry" note))

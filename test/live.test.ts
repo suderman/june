@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { Agenda, Agents, Task } from "../src/board.ts";
-import { liveChanges, LiveTags } from "../src/live.ts";
+import { applyLiveOverlay, EMPTY_LIVE_OVERLAY, liveChanges, LiveTags, type LiveOverlay } from "../src/live.ts";
 import { createLogger } from "../src/runtime.ts";
 
 const task = (key: string, state: string | undefined, extra: Partial<Task> = {}): Task =>
@@ -9,6 +12,15 @@ const task = (key: string, state: string | undefined, extra: Partial<Task> = {})
 const worker = (taskKey: string, status = "working") => ({ host: "kit", terminal: "t1", agent: "claude", status, taskKey }) as unknown as Agents["workers"][number];
 const tasks = (...list: Task[]) => Object.fromEntries(list.map((t) => [t.key, t]));
 const kit = [{ host: "kit", ok: true }, { host: "cog", ok: false }] as Agents["hosts"];
+const mkAgenda = (...list: Task[]): Agenda => ({
+	generatedAt: 0,
+	today: "2026-12-30",
+	overdue: [],
+	days: [],
+	tasks: tasks(...list),
+	counts: {},
+	projects: [{ file: "projects/demo/demo.org", title: "Demo", area: "projects", counts: {} }],
+});
 
 test("a WORK task a session holds is live; one whose session ended, or that left WORK, is not", () => {
 	const changes = liveChanges(
@@ -28,62 +40,64 @@ test("a WORK task a session holds is live; one whose session ended, or that left
 		"an idle session still holds its task; a TODO is never live; a session on a host out of reach cannot be seen ended; a rebuilt file is left alone");
 });
 
-test("a tag changes once its change has held for a minute, once, and a refusal is not tried again", async () => {
+test("Layer 1 overlay toggles :live: in memory after settleMs with zero Org disk writes and no flapping", async () => {
 	let now = 0;
-	let agenda = { tasks: tasks(task("held", "WORK"), task("gone", "WORK", { tags: ["live"] }), task("bad", "WORK")) } as Agenda;
-	let workers = [worker("held"), worker("bad")];
-	const made: string[] = [];
+	let raw = mkAgenda(task("held", "WORK"), task("gone", "WORK", { tags: ["live"] }), task("mirror", "WORK", { protected: true }));
+	let overlay: LiveOverlay = EMPTY_LIVE_OVERLAY;
+	let workers = [worker("held"), worker("mirror")];
+	const diskWrites: string[] = [];
 	const boards = {
 		agents: async () => ({ value: { workers, hosts: kit } as Agents, revision: "a", at: now }),
-		agenda: async () => ({ value: agenda, revision: "g", at: now }),
+		agenda: async () => ({ value: applyLiveOverlay(raw, overlay), revision: "g", at: now }),
+		rawAgenda: async () => ({ value: raw, revision: "r", at: now }),
 		onChange: () => () => {},
 		watchAgenda: () => () => {},
 	};
 	const edits = {
-		live: async (t: Task, on: boolean) => {
-			if (t.key === "bad") throw new Error("not a writable live Org file");
-			made.push(`${t.key}:${on ? "on" : "off"}`);
-			return "ok";
-		},
-		turn: async () => "ok",
+		live: async (t: Task, on: boolean) => { diskWrites.push(`live:${t.key}:${on}`); return "ok"; },
+		turn: async (t: Task, w: boolean) => { diskWrites.push(`turn:${t.key}:${w}`); return "ok"; },
 	};
-	const live = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
+	const live = new LiveTags({ boards, edits, onOverlay: (o) => { overlay = o; }, log: createLogger({ sink: () => {} }), now: () => now });
 	await live.tick();
-	assert.deepEqual(made, [], "a change first seen waits");
+	assert.deepEqual(overlay.tags.size, 0, "a change first seen waits");
 	now = 30_000;
 	await live.tick();
-	assert.deepEqual(made, [], "half a minute is not enough");
+	assert.deepEqual(overlay.tags.size, 0, "half a minute is not enough");
 	now = 61_000;
 	await live.tick();
-	assert.deepEqual(made.sort(), ["gone:off", "held:on"]);
-	now = 120_000;
-	await live.tick();
-	assert.deepEqual(made.length, 2, "a change made is not made again before the agenda shows it, and a refused one is not retried");
-	// The agenda catches up; then the session closes and comes back within the minute: the tag stays.
-	agenda = { tasks: tasks(task("held", "WORK", { tags: ["live"] }), task("gone", "WORK"), task("bad", "WORK")) } as Agenda;
-	workers = [worker("bad")];
+	const effective = applyLiveOverlay(raw, overlay);
+	assert.ok(effective.tasks.held!.tags.includes("live"), "held gains :live: in board overlay");
+	assert.ok(!effective.tasks.gone!.tags.includes("live"), "gone loses legacy :live: in board overlay");
+	assert.ok(!effective.tasks.mirror!.tags.includes("live"), "protected task is never overlaid");
+	assert.deepEqual(diskWrites, [], "Layer 1 writes zero :live: updates to synced .org files");
+	// Session closes briefly and returns within settleMs: tag does not flap.
+	workers = [worker("mirror")];
 	now = 130_000;
 	await live.tick();
-	workers = [worker("held"), worker("bad")];
-	now = 200_000;
+	workers = [worker("held"), worker("mirror")];
+	now = 170_000;
 	await live.tick();
-	assert.deepEqual(made.length, 2, "a session that comes back within the minute does not flap its tag");
+	assert.ok(applyLiveOverlay(raw, overlay).tasks.held!.tags.includes("live"), "a session that comes back within the minute does not flap its tag");
+	assert.deepEqual(diskWrites, []);
 });
 
-test("only a delivered reply on the completed heading reopens it for that session's turn", async () => {
+test("only a delivered reply on the completed heading reopens it in the overlay for that session's turn", async () => {
 	let now = 0;
 	const session = "040bd076-128e-42de-86a9-7e68de752c32";
-	const target = task("answered", "DONE", { sessions: [`herdr:kit/claude:${session}@t1`] });
-	const agenda = { tasks: tasks(target, task("other", "DONE"), task("unlinked", "DONE")) } as Agenda;
+	const target = task("answered", "DONE", { closed: "[2026-12-15 Tue 07:00]", sessions: [`herdr:kit/claude:${session}@t1`] });
+	const raw = mkAgenda(target, task("other", "DONE"), task("unlinked", "DONE"));
+	let overlay: LiveOverlay = EMPTY_LIVE_OVERLAY;
 	const w = { ...worker("other", "idle"), session };
-	const edits: string[] = [];
+	const diskWrites: string[] = [];
 	const live = new LiveTags({
 		boards: {
 			agents: async () => ({ value: { workers: [w], hosts: kit } as Agents, revision: "a", at: now }),
-			agenda: async () => ({ value: agenda, revision: "g", at: now }),
+			agenda: async () => ({ value: applyLiveOverlay(raw, overlay), revision: "g", at: now }),
+			rawAgenda: async () => ({ value: raw, revision: "r", at: now }),
 			onChange: () => () => {}, watchAgenda: () => () => {},
 		},
-		edits: { live: async () => "ok", turn: async (t, working) => { edits.push(`${t.key}:${working}`); return "ok"; } },
+		edits: { live: async () => { diskWrites.push("live"); return "ok"; }, turn: async () => { diskWrites.push("turn"); return "ok"; } },
+		onOverlay: (o) => { overlay = o; },
 		now: () => now, log: createLogger({ sink: () => {} }),
 	});
 	const tick = async (s: number) => { now = s * 1000; await live.tick(); };
@@ -92,107 +106,129 @@ test("only a delivered reply on the completed heading reopens it for that sessio
 	w.status = "working";
 	await tick(1);
 	await tick(22);
-	assert.deepEqual(edits, ["answered:true"]);
-	target.state = "WORK";
-	target.liveFrom = "DONE [2026-12-15 Tue 07:00]";
-	await tick(25);
+	let eff = applyLiveOverlay(raw, overlay);
+	assert.equal(eff.tasks.answered!.state, "WORK");
+	assert.equal(eff.tasks.answered!.liveFrom, "DONE [2026-12-15 Tue 07:00]");
+	assert.equal(eff.tasks.answered!.closed, undefined, "reopened DONE hides closed while working");
+	assert.ok(eff.tasks.answered!.tags.includes("live"));
 	await tick(50);
-	assert.deepEqual(edits, ["answered:true"], "the shared session is still working on the selected task");
+	assert.equal(applyLiveOverlay(raw, overlay).tasks.answered!.state, "WORK", "the shared session is still working on the selected task");
 	w.status = "idle";
 	await tick(51);
 	await tick(72);
-	assert.deepEqual(edits, ["answered:true", "answered:false"]);
-	target.state = "DONE";
-	delete target.liveFrom;
+	eff = applyLiveOverlay(raw, overlay);
+	assert.equal(eff.tasks.answered!.state, "DONE");
+	assert.equal(eff.tasks.answered!.liveFrom, undefined);
+	assert.equal(eff.tasks.answered!.closed, "[2026-12-15 Tue 07:00]");
+	// Another turn in the same terminal without a new reply does not reopen DONE.
 	w.status = "working";
 	await tick(80);
 	await tick(300);
-	assert.equal(edits.length, 2, "another turn in the same terminal is not a new reply");
+	assert.equal(applyLiveOverlay(raw, overlay).tasks.answered!.state, "DONE");
+	// Unrelated headings and replacement sessions cannot reopen DONE.
 	live.followUp(w, "unlinked");
 	await tick(301);
 	await tick(325);
+	assert.equal(applyLiveOverlay(raw, overlay).tasks.unlinked!.state, "DONE");
 	live.followUp(w, target.key);
 	w.session = "replacement";
 	await tick(330);
 	await tick(360);
-	assert.equal(edits.length, 2, "unrelated headings and replacement sessions cannot reopen the task");
+	assert.equal(applyLiveOverlay(raw, overlay).tasks.answered!.state, "DONE");
+	assert.deepEqual(diskWrites, [], "zero Org disk writes for followUp reopen/rest");
 });
 
-test("a task an agent is at is WORK until its turn ends, then what it was, unless the agent said otherwise", async () => {
-	let now = 0;
-	let list: Task[] = [];
-	let workers: Agents["workers"] = [];
-	const made: string[] = [];
-	const boards = {
-		agents: async () => ({ value: { workers, hosts: kit } as Agents, revision: "a", at: now }),
-		agenda: async () => ({ value: { tasks: tasks(...list) } as Agenda, revision: "g", at: now }),
-		onChange: () => () => {},
-		watchAgenda: () => () => {},
-	};
-	const edits = { live: async () => "ok", turn: async (t: Task, working: boolean) => { made.push(`${t.key}:${working ? "working" : "rest"}`); return "ok"; } };
-	const live = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
-	const at = async (seconds: number) => { now = seconds * 1000; await live.tick(); };
-	list = [task("look", "LOOK"), task("done", "DONE"), task("auto", "AUTO"), task("loop", "LOOK", { devReview: true }), task("mirror", "TODO", { protected: true })];
-	workers = list.map((t) => worker(t.key, "idle"));
-	await at(0);
-	// Words typed to the session: it works, and a moment later the task follows. The rest are not June's to move.
-	workers = list.map((t) => worker(t.key));
-	await at(10);
-	await at(25);
-	assert.deepEqual(made, [], "a short turn moves nothing");
-	await at(31);
-	assert.deepEqual(made, ["look:working"]);
-	await at(40);
-	assert.equal(made.length, 1, "asked once, until the agenda shows it");
-	// Its own dialog is still its turn; then it stops, with nothing said about the task.
-	list = [task("look", "WORK", { liveFrom: "LOOK" })];
-	workers = [worker("look", "blocked")];
-	await at(100);
-	workers = [worker("look", "idle")];
-	await at(200);
-	await at(210);
-	assert.equal(made.length, 1);
-	await at(221);
-	assert.deepEqual(made.slice(1), ["look:rest"]);
-	// The agent's own LOOK, and its last words after it: left alone, unless it goes on for minutes.
-	made.length = 0;
-	list = [task("look", "WORK")];
-	workers = [worker("look")];
-	await at(300);
-	list = [task("look", "LOOK")];
-	await at(400);
-	await at(500);
-	assert.deepEqual(made, []);
-	await at(581);
-	assert.deepEqual(made, ["look:working"]);
-	// Finishing one task, a session linked from another too is at that one, still in the same turn.
-	made.length = 0;
-	list = [task("look", "LOOK"), task("second", "LOOK")];
-	workers = [worker("second")];
-	await at(583);
-	await at(604);
-	assert.deepEqual(made, []);
-	// A state set meanwhile by an org-edit that does not know LIVE_FROM is kept, and the note taken off.
-	made.length = 0;
-	list = [task("look", "HOLD", { liveFrom: "LOOK" })];
-	workers = [worker("look", "idle")];
-	await at(605);
-	await at(626);
-	assert.deepEqual(made, ["look:rest"]);
-	// A session on a host out of reach cannot be seen to stop.
-	made.length = 0;
-	list = [task("far", "WORK", { liveFrom: "LOOK", sessions: ["herdr:cog/claude:040bd076-128e-42de-86a9-7e68de752c32@t2"] })];
-	workers = [];
-	await at(700);
-	await at(800);
-	assert.deepEqual(made, []);
-	// A daemon started in the middle of a turn cannot tell a LOOK just set from one the turn began in.
-	const later = new LiveTags({ boards, edits, log: createLogger({ sink: () => {} }), now: () => now });
-	list = [task("look", "LOOK")];
-	workers = [worker("look")];
-	now = 900_000; await later.tick();
-	now = 1_000_000; await later.tick();
-	assert.deepEqual(made, []);
-	now = 1_081_000; await later.tick();
-	assert.deepEqual(made, ["look:working"]);
+test("a task an agent is at is WORK in the overlay until its turn ends, survives restart, and yields to disk changes", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "june-live-overlay-"));
+	try {
+		const stateFile = join(dir, "live-overlay.json");
+		let now = 0;
+		let list: Task[] = [];
+		let workers: Agents["workers"] = [];
+		let overlay: LiveOverlay = EMPTY_LIVE_OVERLAY;
+		const diskWrites: string[] = [];
+		const boards = {
+			agents: async () => ({ value: { workers, hosts: kit } as Agents, revision: "a", at: now }),
+			agenda: async () => ({ value: applyLiveOverlay(mkAgenda(...list), overlay), revision: "g", at: now }),
+			rawAgenda: async () => ({ value: mkAgenda(...list), revision: "r", at: now }),
+			onChange: () => () => {},
+			watchAgenda: () => () => {},
+		};
+		const edits = { live: async () => { diskWrites.push("live"); return "ok"; }, turn: async (t: Task, w: boolean) => { diskWrites.push(`${t.key}:${w ? "working" : "rest"}`); return "ok"; } };
+		const live = new LiveTags({ boards, edits, onOverlay: (o) => { overlay = o; }, stateFile, log: createLogger({ sink: () => {} }), now: () => now });
+		const at = async (seconds: number) => { now = seconds * 1000; await live.tick(); };
+
+		list = [
+			task("look", "LOOK", { asked: "[2026-12-30 Wed 12:00]" }),
+			task("done", "DONE"),
+			task("auto", "AUTO"),
+			task("loop", "LOOK", { devReview: true }),
+			task("mirror", "TODO", { protected: true }),
+		];
+		workers = list.map((t) => worker(t.key, "idle"));
+		await at(0);
+		workers = list.map((t) => worker(t.key));
+		await at(10);
+		await at(25);
+		assert.equal(overlay.turns.size, 0, "a short turn moves nothing");
+		await at(31);
+		let eff = applyLiveOverlay(mkAgenda(...list), overlay);
+		assert.equal(eff.tasks.look!.state, "WORK");
+		assert.equal(eff.tasks.look!.liveFrom, "LOOK [2026-12-30 Wed 12:00]");
+		assert.equal(eff.counts.WORK, 1);
+		assert.equal(eff.counts.LOOK, 1, "only loop stays LOOK; look moved to WORK in counts");
+		assert.equal(eff.tasks.done!.state, "DONE");
+		assert.equal(eff.tasks.auto!.state, "AUTO");
+		assert.equal(eff.tasks.loop!.state, "LOOK");
+		assert.equal(eff.tasks.mirror!.state, "TODO");
+
+		// Daemon restart mid-turn: a new LiveTags instance loads stateFile and keeps the overlay seamlessly.
+		let restartedOverlay: LiveOverlay = EMPTY_LIVE_OVERLAY;
+		const restarted = new LiveTags({ boards, edits, onOverlay: (o) => { restartedOverlay = o; }, stateFile, log: createLogger({ sink: () => {} }), now: () => now });
+		restartedOverlay = restarted.overlay();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.state, "WORK", "restart restores active turn overlay from stateFile");
+		workers = [worker("look", "blocked")];
+		now = 100_000;
+		await restarted.tick();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.state, "WORK", "blocked dialog stays in turn across restart");
+		// Worker rests: returns to LOOK after turnMs.
+		workers = [worker("look", "idle")];
+		now = 200_000; await restarted.tick();
+		now = 210_000; await restarted.tick();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.state, "WORK");
+		now = 221_000; await restarted.tick();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.state, "LOOK");
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.liveFrom, undefined);
+
+		// Durable disk state change while overlaid immediately drops the overlay so disk state wins.
+		workers = [worker("look", "working")];
+		now = 300_000; await restarted.tick();
+		now = 325_000; await restarted.tick();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.state, "WORK");
+		list = [task("look", "HOLD")];
+		now = 326_000; await restarted.tick();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), restartedOverlay).tasks.look!.state, "HOLD");
+		assert.equal(restartedOverlay.turns.has("look"), false);
+
+		// Legacy pre-Layer-1 disk LIVE_FROM is still retired once when its turn ends.
+		assert.deepEqual(diskWrites, [], "no disk writes for any overlay turn");
+		list = [task("legacy", "WORK", { liveFrom: "LOOK" })];
+		workers = [worker("legacy", "idle")];
+		now = 400_000; await restarted.tick();
+		now = 421_000; await restarted.tick();
+		assert.deepEqual(diskWrites, ["legacy:rest"], "legacy disk LIVE_FROM is cleaned up once");
+
+		// Cold daemon start mid-turn (no stateFile) uses lateMs so a just-set LOOK is not flipped back immediately.
+		let coldOverlay: LiveOverlay = EMPTY_LIVE_OVERLAY;
+		const cold = new LiveTags({ boards, edits, onOverlay: (o) => { coldOverlay = o; }, log: createLogger({ sink: () => {} }), now: () => now });
+		list = [task("look", "LOOK")];
+		workers = [worker("look")];
+		now = 900_000; await cold.tick();
+		now = 1_000_000; await cold.tick();
+		assert.equal(coldOverlay.turns.size, 0);
+		now = 1_081_000; await cold.tick();
+		assert.equal(applyLiveOverlay(mkAgenda(...list), coldOverlay).tasks.look!.state, "WORK");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

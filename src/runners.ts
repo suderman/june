@@ -19,6 +19,8 @@
 // Once sent, a command whose answer does not come is uncertain (RunnerLost): it may have been applied on the runner's
 // host, so it is never sent again by itself and never applied to this host's synced copy instead.
 import { randomUUID } from "node:crypto";
+import type { OrgCaller, OrgRequest } from "./org-authority.ts";
+import { OrgEditError } from "./org-worker.ts";
 import { type RunEvent, mirrorFile, mirrorPosition, mirrorRunEvents } from "./runlog.ts";
 import type { Logger } from "./runtime.ts";
 
@@ -26,8 +28,11 @@ export const RUNNER_PROTOCOL = 1;
 /** The commands on a task's owner (src/runner-link.ts ownerCommands). */
 export const OWNER_OPS = ["stop-task", "pause-task", "update-task", "reassign-task", "reschedule-task", "remove-dependencies"] as const;
 export type OwnerOp = (typeof OWNER_OPS)[number];
+/** Terminal/run-state-only ops on a task's owner (Layer 2 single-writer: zero Org writes on runner hosts). */
+export const WORKER_OPS = ["check-worker", "stop-worker"] as const;
+export type WorkerOp = (typeof WORKER_OPS)[number];
 /** The commands a runner may be sent, by the name each takes on the wire. */
-export const RUNNER_OPS = [...OWNER_OPS, "read-media", "read-document", "service-status", "speech", "voice", "cast"] as const;
+export const RUNNER_OPS = [...OWNER_OPS, ...WORKER_OPS, "read-media", "read-document", "service-status", "speech", "voice", "cast"] as const;
 export type RunnerOp = (typeof RUNNER_OPS)[number];
 /** What a runner may say it can do: the commands, and carrying its run log and taking quota snapshots. */
 export const RUNNER_CAPABILITIES: readonly string[] = [...RUNNER_OPS, "run-log", "quota"];
@@ -77,6 +82,8 @@ export type RunnerHubOptions = {
 	log: Logger;
 	/** Every account's quota, as GET /quota answers it; REFRESH asks for a new read. */
 	quota?: (refresh: boolean) => Promise<unknown[]>;
+	/** Single-writer Org authority on bot: executes runner-forwarded Org reads and writes under bot's lock. */
+	org?: (request: OrgRequest, host: string, caller?: Partial<OrgCaller>) => Promise<unknown>;
 	speechOffline?: () => void;
 	/** A runner that takes June's voice connected, holding the recording ID ("" for none given). */
 	voiceConnected?: (host: string, id: string) => void;
@@ -100,7 +107,7 @@ export type RunnerHub = {
 };
 
 /** How long each command may take on the owner: a stop waits for the worker to settle. */
-const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "pause-task": 130_000, "update-task": 130_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "read-media": 60_000, "read-document": 20_000, "service-status": 4000, speech: 48_000, voice: 48_000, cast: 30_000 };
+const COMMAND_MS: Record<RunnerOp, number> = { "stop-task": 150_000, "pause-task": 130_000, "update-task": 130_000, "reassign-task": 130_000, "reschedule-task": 130_000, "remove-dependencies": 130_000, "check-worker": 20_000, "stop-worker": 150_000, "read-media": 60_000, "read-document": 20_000, "service-status": 4000, speech: 48_000, voice: 48_000, cast: 30_000 };
 
 export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 	const { log } = options;
@@ -134,6 +141,30 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 		for (const [, waiting] of link.pending) waiting.reject(new RunnerLost(why));
 		link.pending.clear();
 		if (link.capabilities.has("speech")) options.speechOffline?.();
+	};
+
+	const onOrgRequest = async (link: Link, value: Record<string, unknown>) => {
+		const id = typeof value.id === "string" ? value.id : "";
+		if (!id) return;
+		const reply = (body: Record<string, unknown>) => {
+			if (!link.closed) link.socket.send({ type: "org-reply", id, ...body });
+		};
+		if (!options.org) return reply({ ok: false, error: "this daemon does not serve Org authority requests" });
+		const request = value.request;
+		if (!request || typeof request !== "object" || Array.isArray(request))
+			return reply({ ok: false, error: "org-request requires a request object" });
+		const caller = value.caller && typeof value.caller === "object" && !Array.isArray(value.caller)
+			? (value.caller as Partial<OrgCaller>)
+			: undefined;
+		try {
+			const result = await options.org(request as OrgRequest, link.host, caller);
+			reply({ ok: true, result });
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const code = error instanceof OrgEditError ? error.exitCode : undefined;
+			log.warn("runner_org_failed", { host: link.host, action: (request as { action?: unknown }).action, error: message.slice(0, 300) });
+			reply({ ok: false, error: message.slice(0, 4000), ...(code !== undefined ? { code } : {}) });
+		}
 	};
 
 	const onRunLog = (link: Link, value: Record<string, unknown>) => {
@@ -189,6 +220,7 @@ export function createRunnerHub(options: RunnerHubOptions): RunnerHub {
 						waiting.resolve(message);
 					} else if (message.type === "run-log") onRunLog(link, message);
 					else if (message.type === "quota-refresh" && typeof message.id === "string") void push(link, true, message.id);
+					else if (message.type === "org-request" && typeof message.id === "string") void onOrgRequest(link, message);
 				},
 				close() {
 					if (link.closed) return;

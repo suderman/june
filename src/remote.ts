@@ -10,6 +10,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Devices } from "./devices.ts";
 import { highlight } from "./highlight.ts";
 import { pdfPage, pdfPages } from "./inbox.ts";
+import { OrgEditError } from "./org-worker.ts";
 import { FEATURES, type Reply } from "./protocol.ts";
 import type { RunnerConnection, RunnerSocket } from "./runners.ts";
 import { type TerminalSocket, type TerminalStream, TOO_MANY } from "./terminal.ts";
@@ -48,6 +49,8 @@ export type RemoteOptions = {
 	/** Every account's quota as the daemon keeps it (accounts.ts sharedQuotas), for a paired device's GET /quota with
 	 * its token as a bearer: how worker hosts get quota without reading providers. REFRESH asks for a new read. */
 	readonly quota?: (refresh: boolean) => Promise<unknown[]>;
+	/** Single-writer Org authority on bot, for a paired host's POST /org with its device token as a bearer. */
+	readonly org?: (request: unknown, device: string, caller?: unknown) => Promise<unknown>;
 	/** A terminal stream at /terminal (src/terminal.ts), after its hello; none without it. */
 	readonly terminal?: (hello: Record<string, unknown>, device: string, socket: TerminalSocket) => TerminalStream;
 	/** A runner host's connection at /runner (src/runners.ts), after its hello; undefined when it was refused. None without it. */
@@ -170,6 +173,53 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 					response.end("quota unavailable\n");
 				},
 			);
+			return;
+		}
+		// Single-writer Org authority on bot for paired hosts (when host.sock is unavailable).
+		if (url === "/org" && request.method === "POST" && options.org !== undefined) {
+			const bearer = /^Bearer (.+)$/.exec(String(request.headers.authorization ?? ""))?.[1];
+			const device = bearer === undefined ? undefined : devices.verify(bearer);
+			if (device === undefined) {
+				response.writeHead(401, { "content-type": "application/json" });
+				return response.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+			}
+			const chunks: Buffer[] = [];
+			let total = 0;
+			let aborted = false;
+			request.on("data", (chunk: Buffer) => {
+				total += chunk.length;
+				if (total > 4 * 1024 * 1024) {
+					aborted = true;
+					response.writeHead(413, { "content-type": "application/json" });
+					response.end(JSON.stringify({ ok: false, error: "Org request body too large" }));
+					request.destroy();
+					return;
+				}
+				chunks.push(chunk);
+			});
+			request.on("end", () => {
+				if (aborted) return;
+				let body: { request?: unknown; caller?: unknown };
+				try {
+					body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+				} catch {
+					response.writeHead(400, { "content-type": "application/json" });
+					return response.end(JSON.stringify({ ok: false, error: "invalid JSON body" }));
+				}
+				void options.org!(body.request, device, body.caller).then(
+					(result) => {
+						response.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-cache" });
+						response.end(JSON.stringify({ ok: true, result }));
+					},
+					(error) => {
+						const message = error instanceof Error ? error.message : String(error);
+						const code = error instanceof OrgEditError ? error.exitCode : undefined;
+						log.warn("remote_org_failed", { device, error: message.slice(0, 200) });
+						response.writeHead(code === 75 ? 503 : 400, { "content-type": "application/json", "cache-control": "private, no-cache" });
+						response.end(JSON.stringify({ ok: false, error: message.slice(0, 4000), ...(code !== undefined ? { code } : {}) }));
+					},
+				);
+			});
 			return;
 		}
 		const picture = /^\/attached\/([\w-]+)\/(\d{1,12})\/(\d)$/.exec(url);

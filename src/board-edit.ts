@@ -89,7 +89,7 @@ export class TaskEdits {
 	readonly #config: Config;
 	readonly #commands: TaskCommands;
 	readonly #dataDir: string | undefined;
-	readonly #runners: Pick<RunnerHub, "command"> | undefined;
+	readonly #runners: (Pick<RunnerHub, "command"> & Partial<Pick<RunnerHub, "connected">>) | undefined;
 
 	/** ORG, June's long-running Emacs, makes the edits when it is up; RUN runs the org-edit wrapper otherwise. */
 	constructor(
@@ -98,7 +98,7 @@ export class TaskEdits {
 		org?: OrgEngine,
 		dataDir?: string,
 		commands = new TaskCommands(run, org),
-		runners?: Pick<RunnerHub, "command">,
+		runners?: Pick<RunnerHub, "command"> & Partial<Pick<RunnerHub, "connected">>,
 	) {
 		this.#config = config;
 		this.#commands = commands;
@@ -142,12 +142,15 @@ export class TaskEdits {
 	}
 
 	/** Apply EDIT to TASK; resolves with what org-edit printed and the task's key afterwards. `request` makes an AUTO
-	 * grant replayable. `warning` says what a reply that was saved did not go on to do (resume or close the task), so
+	 * grant replayable. `diskTask` is the raw disk task behind an in-memory LiveTags overlay (when different from TASK).
+	 * `warning` says what a reply that was saved did not go on to do (resume or close the task), so
 	 * the reply is not sent again. */
-	async apply(task: Task, edit: TaskEdit, request: string): Promise<{ text: string; key: string; warning?: string }> {
+	async apply(task: Task, edit: TaskEdit, request: string, diskTask?: Task): Promise<{ text: string; key: string; warning?: string }> {
 		const file = join(this.#config.org.root, task.file);
 		const heading = headingOf(task);
 		const user = this.#config.user.name ?? "User";
+		const diskState = diskTask ? (diskTask.state ?? "") : (task.state ?? "");
+		const overlaidTurn = diskTask !== undefined && task.liveFrom !== undefined && diskTask.liveFrom === undefined && diskState !== (task.state ?? "");
 		let key = task.key;
 		let warning: string | undefined;
 		if (task.protected && !(edit.action === "state" && states.protected.includes(edit.state))) {
@@ -162,7 +165,9 @@ export class TaskEdits {
 					const name = (s: string) => s || "no state";
 					if (edit.expect !== undefined && edit.expect !== (from || "NONE")) throw new Error(`It is ${name(from)} now, so it is left as it is`);
 					if (!task.protected && !flows(from, edit.state, edit.undo === true)) throw new Error(`${name(from)} does not go to ${name(edit.state)}; its next states are ${next(from).filter((s) => s !== "AUTO").map(name).join(", ")}`);
-					return this.#edit("todo", file, heading, edit.state || "NONE", "--expect", from || "NONE", ...(task.protected ? ["--protected"] : []));
+					// An in-memory LiveTags overlay already rests at diskState; setting that state settles the overlay without a redundant Org write.
+					if (overlaidTurn && edit.state === diskState) return `${task.title}\n`;
+					return this.#edit("todo", file, heading, edit.state || "NONE", "--expect", diskState || "NONE", ...(task.protected ? ["--protected"] : []));
 				}
 				case "assign": {
 					const host = edit.host ?? this.#cardHost(edit.agent) ?? this.hostOf(task);
@@ -189,7 +194,8 @@ export class TaskEdits {
 					if (edit.close && !(task.state && flows(task.state, "DONE", false))) throw new Error(`${task.state ?? "That heading"} does not go to DONE`);
 					// A reply that goes on to resume or close is refused, before anything is written, by the state check the
 					// next write makes, so a task changed since the board read it keeps no reply to be sent twice.
-					const expect = shown !== undefined ? { expect: shown } : {};
+					const expectDisk = shown !== undefined ? (overlaidTurn ? (diskState || "NONE") : shown) : undefined;
+					const expect = expectDisk !== undefined ? { expect: expectDisk } : {};
 					const out = files.length === 0
 						? await this.#edit("reply", file, heading, JSON.stringify({ who: user, text, ...expect }))
 						: await this.#staged(files, (staged) => this.#edit("reply", file, heading, JSON.stringify({ who: user, text, files: staged, ...expect })));
@@ -199,7 +205,10 @@ export class TaskEdits {
 					if (!edit.resume && !edit.close) return out;
 					// Changed in the moment between the two writes: the reply stays saved, and is said to be.
 					try {
-						if (edit.close) return out + await this.#edit("todo", file, id ? key : heading, "DONE", "--expect", task.state!);
+						if (edit.close) {
+							if (overlaidTurn && diskState === "DONE") return out;
+							return out + await this.#edit("todo", file, id ? key : heading, "DONE", "--expect", overlaidTurn ? diskState : task.state!);
+						}
 						const resumed = await this.#assign(task, file, id ? key : heading, agent, host, request, `Resumed with ${agent} on ${host} from June's board.`, user);
 						// A resume gives a heading without an ID one too, and prints it.
 						const given = task.id || id ? undefined : /"id":"([^"]+)"/.exec(resumed)?.[1];
@@ -229,26 +238,40 @@ export class TaskEdits {
 						if (!task.id || !task.revision) throw new Error("A queued task's start moves once the board has its ID and revision; wait for it to refresh");
 						if (!/^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/.test(when)) throw new Error("Pick a date and time for a queued task's new start");
 						const owner = this.hostOf(task);
+						let env: Record<string, string | null> | undefined;
 						if (this.#runners && owner !== this.#config.herdr.host && this.#config.dispatch.hosts.includes(owner)) {
-							try {
-								const moved = await this.#runners.command(owner, "reschedule-task", {
-									file: task.file,
-									heading,
-									revision: task.revision,
-									scheduled: when,
-									note: "Moved from June's board.",
-									key: request,
-								});
-								return JSON.stringify(moved);
-							} catch (error) {
-								if (error instanceof RunnerUnavailable)
-									throw new Error(`${error.message} That queued task runs on ${owner}; ${owner} needs to be awake and connected to reschedule it.`, { cause: error });
-								if (error instanceof RunnerLost)
-									throw new Error(`${error.message}. Wait for ${owner}'s copy to sync before trying again.`, { cause: error });
-								throw error;
+							if (this.#runners.connected?.(owner)?.capabilities.includes("check-worker")) {
+								try {
+									await this.#runners.command(owner, "check-worker", { taskId: task.id });
+									env = { ORG_EDIT_OWNER_CHECKED: owner };
+								} catch (error) {
+									if (error instanceof RunnerUnavailable)
+										throw new Error(`${error.message} That queued task runs on ${owner}; ${owner} needs to be awake and connected to reschedule it.`, { cause: error });
+									if (error instanceof RunnerLost)
+										throw new Error(`${error.message}. Wait for ${owner} to reconnect before trying again.`, { cause: error });
+									throw error;
+								}
+							} else {
+								try {
+									const moved = await this.#runners.command(owner, "reschedule-task", {
+										file: task.file,
+										heading,
+										revision: task.revision,
+										scheduled: when,
+										note: "Moved from June's board.",
+										key: request,
+									});
+									return JSON.stringify(moved);
+								} catch (error) {
+									if (error instanceof RunnerUnavailable)
+										throw new Error(`${error.message} That queued task runs on ${owner}; ${owner} needs to be awake and connected to reschedule it.`, { cause: error });
+									if (error instanceof RunnerLost)
+										throw new Error(`${error.message}. Wait for ${owner}'s copy to sync before trying again.`, { cause: error });
+									throw error;
+								}
 							}
 						}
-						return this.#edit("reschedule-task", file, heading, when, JSON.stringify({ revision: task.revision, request, note: "Moved from June's board.", who: user }));
+						return this.#editEnv(env, "reschedule-task", file, heading, when, JSON.stringify({ revision: task.revision, request, note: "Moved from June's board.", who: user }));
 					}
 					return this.#edit(edit.action, file, heading, this.#when(when));
 				}
@@ -394,8 +417,12 @@ export class TaskEdits {
 
 	/** One org-edit call, waiting its turn behind a dispatcher pass rather than failing. */
 	async #edit(...args: string[]): Promise<string> {
+		return this.#editEnv(undefined, ...args);
+	}
+
+	async #editEnv(env: Record<string, string | null> | undefined, ...args: string[]): Promise<string> {
 		try {
-			return await this.#commands.edit(args, (LOCK_WAIT_S + 60) * 1000, { wait: LOCK_WAIT_S, protected: protectedOf(this.#config.org).join(":") });
+			return await this.#commands.edit(args, (LOCK_WAIT_S + 60) * 1000, { wait: LOCK_WAIT_S, protected: protectedOf(this.#config.org).join(":") }, env);
 		} catch (error) {
 			throw new Error(said(error instanceof OrgEditError ? { stderr: error.message, exitCode: error.exitCode } : error));
 		}

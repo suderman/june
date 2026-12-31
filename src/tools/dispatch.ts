@@ -326,11 +326,11 @@ export class Dispatch {
 	readonly #run: Run;
 
 	readonly #commands: TaskCommands;
-	readonly #runners: Pick<RunnerHub, "command"> | undefined;
+	readonly #runners: (Pick<RunnerHub, "command"> & Partial<Pick<RunnerHub, "connected">>) | undefined;
 	readonly #created: CreatedTasks | undefined;
 
-	/** RUNNERS, the runner channel (src/runners.ts), takes commands for a task another dispatch host owns. */
-	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), runners?: Pick<RunnerHub, "command">, created?: CreatedTasks) {
+	/** RUNNERS, the runner channel (src/runners.ts), checks or stops remote workers on other dispatch hosts. */
+	constructor(org: Org, config: Config, run: Run = runProcess, commands = new TaskCommands(run), runners?: Pick<RunnerHub, "command"> & Partial<Pick<RunnerHub, "connected">>, created?: CreatedTasks) {
 		this.#org = org;
 		this.#config = config;
 		this.#run = run;
@@ -379,13 +379,58 @@ export class Dispatch {
 		}
 	}
 
+	/** Whether remote HOST's connected runner supports terminal-only CAP (Layer 2 single-writer Org). */
+	#remoteSupports(host: string, cap: string): boolean {
+		return this.#runners?.connected?.(host)?.capabilities.includes(cap) === true;
+	}
+
+	/** Verify active run state and session settlement on remote runner hosts (zero Org writes on runner hosts). */
+	async #verifyRemoteWorkers(
+		ownerHost: string,
+		taskId: string | undefined,
+		sessions: readonly { host: string; agent: string; session: string }[],
+	): Promise<string[]> {
+		const hosts = new Set<string>([ownerHost]);
+		for (const s of sessions) {
+			if (s.host !== this.#config.herdr.host && this.#config.dispatch.hosts.includes(s.host)) hosts.add(s.host);
+		}
+		const checked: string[] = [];
+		for (const host of hosts) {
+			if (host === this.#config.herdr.host) continue;
+			try {
+				await this.#runners!.command(host, "check-worker", {
+					...(host === ownerHost && taskId ? { taskId } : {}),
+					sessions: sessions.filter((s) => s.host === host).map(({ agent, session }) => ({ agent, session })),
+				});
+				checked.push(host);
+			} catch (error) {
+				if (error instanceof RunnerUnavailable)
+					throw new Error(`${error.message} The task runs on ${host}, and ${host} must be checked before changing it: do not apply this blindly. Tell ${user()} ${host} needs to be awake and connected.`, { cause: error });
+				if (error instanceof RunnerLost)
+					throw new Error(`${error.message}. Wait until ${host} reconnects before retrying.`, { cause: error });
+				throw error;
+			}
+		}
+		return checked;
+	}
+
 	/** Update only title/Scope under the dispatcher's lock, with revision and replay guards. */
 	async updateTask(request: TaskUpdate) {
 		const path = await this.#target(request.file);
 		const owner = await this.#owner(request.file, request.heading);
-		if (owner) return this.#routed("update-task", owner, request);
+		let env: Record<string, string | null> | undefined;
+		if (owner) {
+			if (this.#remoteSupports(owner.host, "check-worker")) {
+				const read = await this.#org.read(request.file, request.heading);
+				const taskId = request.heading.startsWith("id:") ? request.heading.slice(3) : /^[ \t]*:ID:[ \t]+(\S+)/m.exec(read.text)?.[1];
+				const checked = await this.#verifyRemoteWorkers(owner.host, taskId, read.herdrSessions);
+				env = { ORG_EDIT_OWNER_CHECKED: checked.join(",") };
+			} else {
+				return this.#routed("update-task", owner, request);
+			}
+		}
 		const { file: _, heading, key, ...spec } = request;
-		const out = await this.#commands.edit(["update-task", path, heading, JSON.stringify({ ...spec, request: key })], 120_000).catch((error: Error) => {
+		const out = await this.#commands.edit(["update-task", path, heading, JSON.stringify({ ...spec, request: key })], 120_000, undefined, env).catch((error: Error) => {
 			if (/usage: org-edit/.test(error.message) && !/update-task FILE HEADING JSON/.test(error.message))
 				throw new Error(`The installed org-edit cannot update task content yet and wrote nothing; ${user()} needs to update June's Nix input and activate the updated Org commands. Do not bypass it with text edits.`);
 			throw error;
@@ -591,7 +636,53 @@ export class Dispatch {
 		if (!/^[0-9a-f]{64}$/.test(request.revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!request.note.trim() || /[\n\r]/.test(request.note)) throw new Error(`note must be one non-empty line recording ${user()}'s stop instruction`);
 		const owner = await this.#owner(request.file, request.heading);
-		if (owner) return this.#routed("stop-task", owner, { heading: request.heading, revision: request.revision, note: request.note.trim(), key: request.key });
+		if (owner) {
+			if (this.#remoteSupports(owner.host, "stop-worker")) {
+				const path = await this.#target(request.file);
+				const taskId = request.heading.slice(3);
+				let prep: { owned?: boolean; unowned?: boolean; session?: string; terminal?: string };
+				try {
+					prep = (await this.#runners!.command(owner.host, "stop-worker", { phase: "prepare", taskId, request: request.key, file: owner.file })) as typeof prep;
+				} catch (error) {
+					if (error instanceof RunnerUnavailable)
+						throw new Error(`${error.message} The task runs on ${owner.host}, and only ${owner.host} can stop its worker: tell ${user()} ${owner.host} needs to be awake and connected.`, { cause: error });
+					if (error instanceof RunnerLost)
+						throw new Error(`${error.message}. Wait for ${owner.host} to reconnect and inspect the worker before retrying.`, { cause: error });
+					throw error;
+				}
+				const parkedOut = await this.#commands.edit(
+					["dispatch", "stop-park", JSON.stringify({
+						file: path, heading: request.heading, revision: request.revision, request: request.key, note: request.note.trim(),
+						...(prep.session ? { session: prep.session } : {}),
+						...(prep.unowned ? { unowned: true } : {}),
+					})],
+					120_000,
+				);
+				const parked = JSON.parse(parkedOut.trim().split("\n").at(-1)!) as { id: string; title: string; state: string; replay: boolean; confirmed: boolean };
+				if (prep.unowned) {
+					return { id: parked.id, title: parked.title, state: parked.state, replay: parked.replay, stopped: true, outcome: "unowned", file: this.#org.rel(path) };
+				}
+				if (parked.confirmed) {
+					await this.#runners!.command(owner.host, "stop-worker", { phase: "confirm", taskId, request: request.key }).catch(() => {});
+					return { id: parked.id, title: parked.title, state: parked.state, replay: parked.replay, stopped: true, outcome: "confirmed", file: this.#org.rel(path) };
+				}
+				let stopped: { outcome?: string; terminal?: string };
+				try {
+					stopped = (await this.#runners!.command(owner.host, "stop-worker", { phase: "interrupt", taskId, request: request.key })) as typeof stopped;
+				} catch (error) {
+					throw new Error(`${(error as Error).message}. The task is parked at HOLD on ${this.#config.herdr.host}; inspect the worker on ${owner.host} and retry stop to confirm.`, { cause: error });
+				}
+				const confirmedOut = await this.#commands.edit(
+					["dispatch", "stop-confirm", JSON.stringify({
+						file: path, heading: request.heading, request: request.key, terminal: stopped.terminal ?? prep.terminal ?? "", outcome: stopped.outcome ?? "interrupted",
+					})],
+					120_000,
+				);
+				const confirmed = JSON.parse(confirmedOut.trim().split("\n").at(-1)!) as { id: string; title: string; state: string; stopped: boolean; outcome?: string };
+				return { ...confirmed, replay: parked.replay, file: this.#org.rel(path) };
+			}
+			return this.#routed("stop-task", owner, { heading: request.heading, revision: request.revision, note: request.note.trim(), key: request.key });
+		}
 		if (!this.#config.dispatch.hosts.includes(this.#config.herdr.host)) throw new Error("No allowed local dispatcher");
 		const path = await this.#target(request.file);
 		const out = await this.#run([
@@ -615,11 +706,20 @@ export class Dispatch {
 	async reschedule(request: RescheduleRequest) {
 		const { file, heading, scheduled, revision, key, note } = request;
 		const owner = await this.#owner(file, heading);
-		if (owner) return this.#routed("reschedule-task", owner, { heading, scheduled, revision, key, note });
+		let env: Record<string, string | null> | undefined;
+		if (owner) {
+			if (this.#remoteSupports(owner.host, "check-worker")) {
+				const read = await this.#org.read(file, heading);
+				const checked = await this.#verifyRemoteWorkers(owner.host, heading.startsWith("id:") ? heading.slice(3) : undefined, read.herdrSessions);
+				env = { ORG_EDIT_OWNER_CHECKED: checked.join(",") };
+			} else {
+				return this.#routed("reschedule-task", owner, { heading, scheduled, revision, key, note });
+			}
+		}
 		const path = await this.#target(file);
 		const out = await this.#commands.edit([
 			"reschedule-task", path, heading, scheduled, JSON.stringify({ revision, request: key, note }),
-		], 120_000).catch((error: Error) => {
+		], 120_000, undefined, env).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline/.test(error.message))
 				throw new Error(`The installed org-edit cannot reschedule AUTO tasks and wrote nothing; ${user()} needs to update June's Nix input and activate it. Do not work around the refusal by editing the task directly.`);
 			throw error;
@@ -642,11 +742,20 @@ export class Dispatch {
 		if (!/^[0-9a-f]{64}$/.test(revision)) throw new Error("revision must be the SHA256 returned by org_read_task");
 		if (!note.trim() || /[\n\r]/.test(note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction`);
 		const owner = await this.#owner(file, heading);
-		if (owner) return this.#routed("pause-task", owner, { heading, revision, key, note: note.trim() });
+		let env: Record<string, string | null> | undefined;
+		if (owner) {
+			if (this.#remoteSupports(owner.host, "check-worker")) {
+				const read = await this.#org.read(file, heading);
+				const checked = await this.#verifyRemoteWorkers(owner.host, heading.slice(3), read.herdrSessions);
+				env = { ORG_EDIT_OWNER_CHECKED: checked.join(",") };
+			} else {
+				return this.#routed("pause-task", owner, { heading, revision, key, note: note.trim() });
+			}
+		}
 		const path = await this.#target(file);
 		const out = await this.#commands.edit([
 			"pause-task", path, heading, JSON.stringify({ revision, request: key, note: note.trim() }),
-		], 120_000).catch((error: Error) => {
+		], 120_000, undefined, env).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline|not a resident Org command/.test(error.message))
 				throw new Error(`The installed org-edit cannot pause queued AUTO tasks and wrote nothing; ${user()} needs to update June's Nix input and activate it.`);
 			throw error;
@@ -693,11 +802,20 @@ export class Dispatch {
 		const roster = clankerCards(this.#config);
 		checkAgents(agents, dispatchAgents(this.#config.dispatch), roster);
 		const owner = await this.#owner(file, heading);
-		if (owner) return this.#routed("reassign-task", owner, { heading, revision, key, note: note.trim(), agents: [...agents] });
+		let env: Record<string, string | null> | undefined;
+		if (owner) {
+			if (this.#remoteSupports(owner.host, "check-worker")) {
+				const read = await this.#org.read(file, heading);
+				const checked = await this.#verifyRemoteWorkers(owner.host, heading.slice(3), read.herdrSessions);
+				env = { ORG_EDIT_OWNER_CHECKED: checked.join(",") };
+			} else {
+				return this.#routed("reassign-task", owner, { heading, revision, key, note: note.trim(), agents: [...agents] });
+			}
+		}
 		const path = await this.#target(file);
 		const task = await this.#org.read(file, heading);
 		const host = this.#hostIn(task.text, task.file);
-		if (host !== this.#config.herdr.host) throw new Error(`The task runs on ${host}; only that host's June or ${user()} can reassign it`);
+		if (!env && host !== this.#config.herdr.host) throw new Error(`The task runs on ${host}; only that host's June or ${user()} can reassign it`);
 		// The dispatcher picks only clankers on its own host, so a card elsewhere would leave the task waiting.
 		for (const name of agents) {
 			const card = findCard(roster, name);
@@ -705,7 +823,7 @@ export class Dispatch {
 		}
 		const out = await this.#commands.edit([
 			"reassign-task", path, heading, JSON.stringify({ revision, request: key, note: note.trim(), agents }),
-		], 120_000).catch((error: Error) => {
+		], 120_000, undefined, env).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline/.test(error.message))
 				throw new Error(`The installed org-edit cannot reassign AUTO tasks and wrote nothing; ${user()} needs to update June's Nix input and activate it. Do not park, resume, duplicate or edit the task as a workaround.`);
 			throw error;
@@ -729,7 +847,16 @@ export class Dispatch {
 		if (!request.remove.length || request.remove.some((ref) => !/^id:[0-9A-Za-z][0-9A-Za-z-]{0,63}$/.test(ref))) throw new Error("remove needs selected id:UUID dependency edges");
 		if (!request.note.trim() || /[\n\r]/.test(request.note)) throw new Error(`note must be one non-empty line recording ${user()}'s instruction and any prose gate lifted`);
 		const owner = await this.#owner(request.file, request.heading);
-		if (owner) return this.#routed("remove-dependencies", owner, { heading: request.heading, expected: request.expected, revision: request.revision, remove: [...request.remove], note: request.note.trim(), key: request.key });
+		let env: Record<string, string | null> | undefined;
+		if (owner) {
+			if (this.#remoteSupports(owner.host, "check-worker")) {
+				const read = await this.#org.read(request.file, request.heading);
+				const checked = await this.#verifyRemoteWorkers(owner.host, request.heading.slice(3), read.herdrSessions);
+				env = { ORG_EDIT_OWNER_CHECKED: checked.join(",") };
+			} else {
+				return this.#routed("remove-dependencies", owner, { heading: request.heading, expected: request.expected, revision: request.revision, remove: [...request.remove], note: request.note.trim(), key: request.key });
+			}
+		}
 		const path = await this.#target(request.file);
 		const task = await this.#org.read(request.file, request.heading);
 		const properties = task.text.split(/\n\*+ /, 1)[0]!;
@@ -751,7 +878,7 @@ export class Dispatch {
 		const out = await this.#commands.edit([
 			"remove-dependencies", path, request.heading, "--expect", request.expected,
 			"--revision", request.revision, "--remove", request.remove.join(" "), "--request", request.key, "--note", request.note.trim(),
-		], 120_000).catch((error: Error) => {
+		], 120_000, undefined, env).catch((error: Error) => {
 			if (/usage: org-edit todo\|schedule\|deadline/.test(error.message))
 				throw new Error(`The installed org-edit cannot remove dependencies yet and wrote nothing; ${user()} needs to update June's Nix input and rebuild. Do not edit DEPENDS by hand on an AUTO task.`);
 			throw error;

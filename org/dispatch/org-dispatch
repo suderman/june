@@ -10,6 +10,21 @@ set -euo pipefail
 #   org-dispatch retry ID WHEN NOTE    return a task Jon allowed to retry to AUTO at WHEN
 # The Nix wrapper sets ORG_DISPATCH_EL; from a checkout, use the file beside this one.
 : "${ORG_DISPATCH_EL:=$(dirname "$(readlink -f "$0")")/org-dispatch.el}"
+
+# Layer 2 single-writer Org: resolve whether this host must route Org writes to a remote writer (e.g. bot).
+_remote_writer=""
+if [[ ${JUNE_LOCAL:-} != 1 && ${JUNE_ORG_SINGLE_WRITER:-} != off ]]; then
+  _writer_target=${ORG_DISPATCH_WRITER_HOST:-${JUNE_DAEMON_HOST:-}}
+  if [[ -n $_writer_target ]]; then
+    _writer_host=${_writer_target##*@}
+    _this_host=$(cat /proc/sys/kernel/hostname 2>/dev/null || hostname)
+    _this_host=${_this_host%%.*}
+    if [[ -n $_writer_host && $_writer_host != "$_this_host" ]]; then
+      _remote_writer=$_writer_host
+      export ORG_DISPATCH_WRITER_HOST=$_writer_host
+    fi
+  fi
+fi
 # org-dispatch.el checks the configured zone; without zone data Emacs silently runs in UTC,
 # so evenings would date tomorrow. NixOS keeps zones in /etc/zoneinfo, not the libc default.
 if [[ -z ${TZDIR:-} && ! -d /usr/share/zoneinfo && -d /etc/zoneinfo ]]; then export TZDIR=/etc/zoneinfo; fi
@@ -60,6 +75,9 @@ case ${1:-run} in
   plan)
     [[ $# -eq 2 ]] || { echo "usage: org-dispatch plan SPEC.json" >&2; exit 2; }
     shift
+    if [[ -n $_remote_writer ]]; then
+      exec "${ORG_DISPATCH_JUNE:-june}" org edit plan "$1"
+    fi
     if [[ ${ORG_EDIT_WAIT:-} =~ ^[0-9]+$ ]]; then lockwait=(-w "$ORG_EDIT_WAIT"); else lockwait=(-n); fi
     exec flock --close "${lockwait[@]}" -E 75 "${XDG_RUNTIME_DIR:-/tmp}/org-dispatch.lock" "${batch[@]}" -f org-dispatch-plan "$@"
     ;;

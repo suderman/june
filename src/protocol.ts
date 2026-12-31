@@ -15,6 +15,7 @@ import { connect, type Socket } from "node:net";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import type { FileAttachment } from "./inbox.ts";
+import type { OrgCaller, OrgRequest } from "./org-authority.ts";
 import type { RadioItem } from "./radio.ts";
 import type { TimelineItem } from "./timeline.ts";
 import type { Change, Offer, ViewItem, ViewState } from "./transcript.ts";
@@ -173,6 +174,8 @@ export type Request =
 	| { op: "taskbar"; requestId: string; edit: TaskbarEdit }
 	/** Devices allowed on the WebSocket: Unix socket only. `add` answers with the new token, once. */
 	| { op: "device"; requestId: string; action: "add" | "list" | "revoke"; name?: string }
+	/** Single-writer Org authority on bot: Unix socket only (remote hosts use /runner or POST /org). */
+	| { op: "org"; requestId: string; request: OrgRequest; caller?: Partial<OrgCaller> }
 	/** A device's offer to act on itself for June's `phone` tool, until the connection closes: WebSocket only. */
 	| { op: "hands"; requestId: string }
 	/** A device's answer to an `act`: what it saw or did, or why it could not, and for `capture` the picture it took. */
@@ -314,6 +317,7 @@ export type Reply =
 	| { type: "hello"; requestId: string; device: string; protocol: number; avatar?: string; attached?: string; media?: string; evidence?: string; features?: string[] }
 	/** `token` after add; `closed` after revoke, the connections it closed. */
 	| { type: "devices"; requestId: string; devices: DeviceInfo[]; token?: string; closed?: number }
+	| { type: "org"; requestId: string; result: unknown }
 	/** One action for a device that offered its hands; answered with `acted` and the same requestId. */
 	| ({ type: "act"; requestId: string } & Act);
 

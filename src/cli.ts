@@ -28,6 +28,9 @@ const USAGE = `usage:
   june ask [--json] TEXT  send one message and print the answer ("-" or no text reads stdin)
   june status [--json]    daemon, model, and conversation state, without a model call
   june agenda [--json]    overdue, today and this week from the Org agenda, as June's clients see it
+  june org read|set-section|patch|edit|dispatch|journal|guard ...
+                          authoritative single-writer Org reads, CAS prose/section edits, routed org-edit/dispatch,
+                          monotonic write journal verification, and non-bot write guards
   june org-work [--clean] [--keep PATH]... [--record FILE] [--after-days N] [--json]
                           this host's org-work folders and what the tidy rules make of them; --clean removes those due
   june agents [NAME] [--json]
@@ -185,6 +188,11 @@ async function main(argv: string[]): Promise<number> {
 			return status(p.socket, json);
 		case "agenda":
 			return board(p.socket, "agenda", json);
+		case "org": {
+			const { orgCommand } = await import("./org-cli.ts");
+			const passRaw = rest[0] === "edit" || rest[0] === "dispatch" || rest[0] === "guard";
+			return orgCommand(passRaw ? rest : args, passRaw ? rest.includes("--json") && rest[0] === "guard" : json);
+		}
 		case "tasks":
 			return board(p.socket, "agents", json);
 		case "org-work":
@@ -408,14 +416,15 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 	const daemonAt = daemonHost(process.env, topology);
 	const here = shortHostname();
 	if (daemonAt === undefined || hostOfDestination(daemonAt) === here) return undefined;
-	const { ownerCommands, runnerUrl, startRunnerLink } = await import("./runner-link.ts");
+	const { ownerCommands, runnerUrl, startRunnerLink, workerControlCommands } = await import("./runner-link.ts");
 	let commands: import("./runner-link.ts").OwnerCommands | undefined;
+	let workerControl: import("./runner-link.ts").WorkerControl | undefined;
 	let host = here;
 	try {
 		const config = loadConfig(p);
 		host = config.herdr.host;
 		if (config.dispatch.hosts.includes(host)) {
-			const [{ clankerCards, Dispatch }, { taskOwnerHost }, { Org }, { TaskCommands }, { runProcess }, { isAbsolute, join }] = await Promise.all([
+			const [{ clankerCards, Dispatch }, { taskOwnerHost }, { Org }, { TaskCommands }, { runProcess }, { dirname, isAbsolute, join }] = await Promise.all([
 				import("./tools/dispatch.ts"), import("./clankers.ts"), import("./tools/org.ts"), import("./task-commands.ts"), import("./tools/herdr.ts"), import("node:path"),
 			]);
 			(await import("./user.ts")).setUser(config.user.name);
@@ -424,6 +433,10 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 			const { Herdr } = await import("./tools/herdr.ts");
 			const herdr = new Herdr(config.herdr);
 			const defaultHost = config.dispatch.host ?? config.dispatch.hosts[0]!;
+			workerControl = workerControlCommands({
+				host,
+				dispatchStateDir: process.env.ORG_DISPATCH_STATE || join(dirname(p.state), "org-dispatch"),
+			});
 			commands = ownerCommands({
 				dispatch: { updateTask: (r) => dispatch.updateTask(r), stop: (r) => dispatch.stop(r), pause: (r) => dispatch.pause(r), reassign: (r) => dispatch.reassign(r), reschedule: (r) => dispatch.reschedule(r), removeDependencies: (r) => dispatch.removeDependencies(r, herdr) },
 				read: (file, heading) => org.read(file, heading),
@@ -453,6 +466,7 @@ async function startLink(p: ReturnType<typeof paths>, engine: import("./org-work
 		quotaFile: `${p.state}/quota.json`,
 		media: true,
 		...(commands ? { commands } : {}),
+		...(workerControl ? { workerControl } : {}),
 	});
 }
 

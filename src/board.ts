@@ -18,6 +18,7 @@ import { SAID_AGENTS, type Limit, type Said } from "./said.ts";
 import { type Suggest, suggestionKey, wantsSuggestion } from "./suggest.ts";
 import { orgTime } from "./tools/org.ts";
 import { HARNESS_ALIASES, HARNESSES, LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
+import { applyLiveOverlay, EMPTY_LIVE_OVERLAY, type LiveOverlay } from "./live.ts";
 
 const REPO = dirname(import.meta.dirname);
 
@@ -761,6 +762,8 @@ export class Boards {
 	readonly #resumeTried = new Map<string, number>();
 	#resuming = false;
 	readonly #listeners = new Set<() => void>();
+	#rawAgenda?: Held<Agenda>;
+	#liveOverlay: LiveOverlay = EMPTY_LIVE_OVERLAY;
 	#agenda?: Held<Agenda>;
 	#agents?: Held<Agents>;
 	#workers?: { workers: AgentSummary[]; hosts: Agents["hosts"] };
@@ -819,6 +822,23 @@ export class Boards {
 		const watched = this.#watchedSince !== undefined && held !== undefined && held.at >= this.#watchedSince;
 		if (held && (watched || Date.now() - held.at < maxAgeMs)) return held;
 		return this.#refreshAgenda();
+	}
+
+	/** The raw disk agenda before the in-memory LiveTags overlay. */
+	async rawAgenda(maxAgeMs = 30_000): Promise<Held<Agenda>> {
+		await this.agenda(maxAgeMs);
+		return this.#rawAgenda!;
+	}
+
+	/** The raw disk task for KEY before the in-memory LiveTags overlay, or undefined if absent. */
+	diskTask(key: string): Task | undefined {
+		return this.#rawAgenda?.value.tasks[key];
+	}
+
+	/** Replace the in-memory LiveTags overlay and recompute overlaid boards immediately. */
+	setLiveOverlay(overlay: LiveOverlay): void {
+		this.#liveOverlay = overlay;
+		if (this.#rawAgenda) this.#recompute();
 	}
 
 	/** The herdr-core client the boards read agents through, for starting sessions from them. */
@@ -1268,10 +1288,9 @@ export class Boards {
 				// A watcher left on a moved directory would miss edits until the next poll; recover now, and read again.
 				if (this.#rewatchMoved()) this.#soon();
 				const before = this.revisions();
-				const held = hold(value, this.#agenda);
-				this.#agenda = held;
+				this.#rawAgenda = hold(value, this.#rawAgenda);
 				this.#recompute(before);
-				return held;
+				return this.#agenda!;
 			} catch (error) {
 				this.#o.log.warn("agenda_failed", { error: (error as Error).message.slice(0, 500) });
 				if (this.#agenda) return this.#agenda;
@@ -1476,7 +1495,8 @@ export class Boards {
 
 	/** Join the latest agenda and workers into the agents board, and tell listeners when either board changed. */
 	#recompute(before = this.revisions()): void {
-		if (!this.#agenda) return;
+		if (!this.#rawAgenda) return;
+		this.#agenda = hold(applyLiveOverlay(this.#rawAgenda.value, this.#liveOverlay), this.#agenda);
 		const agenda = this.#agenda.value;
 		const reviews = Object.values(agenda.tasks).filter((t) => t.state === "LOOK").map(reviewKey);
 		if (!this.#seen.started) this.#seen.add(reviews);

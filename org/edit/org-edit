@@ -48,6 +48,21 @@ set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 : "${ORG_EDIT_EL:=$here/org-edit.el}"
 : "${ORG_DISPATCH_EL:=$here/../dispatch/org-dispatch.el}"
+
+# Layer 2 single-writer Org: on non-writer hosts (JUNE_DAEMON_HOST != this host), route every Org command
+# except pure `date` through `june org edit` to bot's single locked writer. Never fall back to local disk writes.
+if [[ ${1:-} != date && ${1:-} != "" && ${JUNE_LOCAL:-} != 1 && ${JUNE_ORG_SINGLE_WRITER:-} != off ]]; then
+  _writer_target=${ORG_DISPATCH_WRITER_HOST:-${JUNE_DAEMON_HOST:-}}
+  if [[ -n $_writer_target ]]; then
+    _writer_host=${_writer_target##*@}
+    _this_host=$(cat /proc/sys/kernel/hostname 2>/dev/null || hostname)
+    _this_host=${_this_host%%.*}
+    if [[ -n $_writer_host && $_writer_host != "$_this_host" ]]; then
+      _june=${ORG_EDIT_JUNE:-${ORG_DISPATCH_JUNE:-june}}
+      exec "$_june" org edit "$@"
+    fi
+  fi
+fi
 # org-dispatch.el checks the configured zone; without zone data Emacs silently runs in UTC,
 # so evenings would date tomorrow. NixOS keeps zones in /etc/zoneinfo, not the libc default.
 if [[ -z ${TZDIR:-} && ! -d /usr/share/zoneinfo && -d /etc/zoneinfo ]]; then export TZDIR=/etc/zoneinfo; fi

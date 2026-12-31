@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Paths } from "./config.ts";
 import { OrgEditError, type OrgEngine, OrgWorkerDown } from "./org-worker.ts";
+import { RunnerLost, RunnerUnavailable } from "./runners.ts";
 import type { Logger } from "./runtime.ts";
 
 /** The runner's socket: JUNE_HOST_SOCKET, else host.sock beside the daemon's socket. */
@@ -35,14 +36,15 @@ export class HostOwned extends Error {}
 /** Which engine settings a caller expects; a runner with others refuses rather than edit under the wrong rules. */
 export type EngineExpect = { configDir: string; protected: string };
 
-type Request = { id?: unknown; op?: unknown; args?: unknown; lockWait?: unknown; expect?: unknown };
-type Answer = { id: unknown; ok: boolean; out?: string; error?: string; code?: number; down?: boolean; mismatch?: boolean; closing?: boolean; status?: HostStatus; quota?: unknown };
+type Request = { id?: unknown; op?: unknown; args?: unknown; lockWait?: unknown; expect?: unknown; env?: unknown; org?: unknown; caller?: unknown; timeoutMs?: unknown };
+type Answer = { id: unknown; ok: boolean; out?: string; result?: unknown; error?: string; code?: number; down?: boolean; mismatch?: boolean; closing?: boolean; unavailable?: boolean; lost?: boolean; status?: HostStatus; quota?: unknown };
 
 /** What the runner serves of its runner channel (src/runner-link.ts), once it has one. */
 export type HostLink = {
 	status(): unknown;
 	quota(): unknown;
 	refreshQuota(timeoutMs?: number): Promise<unknown>;
+	orgRequest?(request: import("./org-authority.ts").OrgRequest, caller?: Partial<import("./org-authority.ts").OrgCaller>, timeoutMs?: number): Promise<unknown>;
 };
 
 export type PassRecord = { startedAt: string; endedAt?: string; exit?: number | null; signal?: string | null; timedOut?: boolean };
@@ -99,7 +101,7 @@ export type Host = {
 	close(): Promise<void>;
 };
 
-const EDIT_OPS = new Set(["edit", "agenda", "ping", "status", "quota", "quota-refresh"]);
+const EDIT_OPS = new Set(["edit", "agenda", "ping", "status", "quota", "quota-refresh", "org"]);
 
 /** Hold LOCK as the Lisp holds org-dispatch.lock: a flock child whose lock goes when this process or its pipe ends. */
 async function holdLock(lock: string, owned: string): Promise<ChildProcess> {
@@ -182,6 +184,26 @@ export async function startHost(options: HostOptions): Promise<Host> {
 				return { id, ok: false, error: error instanceof Error ? error.message : String(error) };
 			}
 		}
+		// Forward single-writer Org requests to bot over the runner channel; fail closed if disconnected.
+		if (op === "org") {
+			const link = options.link?.current;
+			if (!link?.orgRequest) return { id, ok: false, unavailable: true, error: "this host runner has no Org channel to bot" };
+			if (!request.org || typeof request.org !== "object" || Array.isArray(request.org))
+				return { id, ok: false, error: "org request payload must be an object" };
+			const timeoutMs = typeof request.timeoutMs === "number" && request.timeoutMs > 0 ? request.timeoutMs : 130_000;
+			const caller = request.caller && typeof request.caller === "object" && !Array.isArray(request.caller)
+				? (request.caller as Partial<import("./org-authority.ts").OrgCaller>)
+				: undefined;
+			try {
+				const result = await link.orgRequest(request.org as import("./org-authority.ts").OrgRequest, caller, timeoutMs);
+				return { id, ok: true, result };
+			} catch (error) {
+				if (error instanceof RunnerUnavailable) return { id, ok: false, unavailable: true, error: error.message };
+				if (error instanceof RunnerLost) return { id, ok: false, lost: true, error: error.message };
+				if (error instanceof OrgEditError) return { id, ok: false, code: error.exitCode, error: error.message };
+				return { id, ok: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		}
 		if (closing) return { id, ok: false, closing: true, error: "the host runner is stopping" };
 		// Edits and reads say which settings they expect; one that does not is refused, never run on these.
 		const given = request.expect as Partial<EngineExpect> | undefined;
@@ -192,7 +214,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
 		try {
 			if (op === "agenda") return { id, ok: true, out: await engine.agenda(args[0] ?? "", Number(args[1] ?? 14)) };
 			const lockWait = typeof request.lockWait === "number" && request.lockWait >= 0 ? request.lockWait : 0;
-			return { id, ok: true, out: await engine.edit(args, lockWait) };
+			const env = request.env && typeof request.env === "object" && !Array.isArray(request.env)
+				? (request.env as Record<string, string | null>)
+				: undefined;
+			return { id, ok: true, out: await engine.edit(args, lockWait, env) };
 		} catch (error) {
 			if (error instanceof OrgEditError) return { id, ok: false, error: error.message, code: error.exitCode };
 			return { id, ok: false, down: true, error: error instanceof Error ? error.message : String(error) };
@@ -448,8 +473,8 @@ export class PreferredEngine implements OrgEngine {
 		return this.#using;
 	}
 
-	edit(args: readonly string[], lockWaitS: number): Promise<string> {
-		return this.#call({ op: "edit", args, lockWait: lockWaitS }, lockWaitS, () => this.#local.edit(args, lockWaitS));
+	edit(args: readonly string[], lockWaitS: number, env?: Record<string, string | null>): Promise<string> {
+		return this.#call({ op: "edit", args, lockWait: lockWaitS, ...(env ? { env } : {}) }, lockWaitS, () => this.#local.edit(args, lockWaitS, env));
 	}
 
 	agenda(list: string, days: number): Promise<string> {

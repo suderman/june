@@ -55,11 +55,13 @@ self: {
     name = "org-dispatch";
     script = "dispatch/org-dispatch";
     runtimeInputs = [pkgs.coreutils cfg.emacsPackage pkgs.git pkgs.gnugrep pkgs.gnused pkgs.util-linux] ++ hc ++ notify;
-    runtimeEnv = {
-      TZDIR = tzdir;
-      # June picks the roster agent for each task (june agents pick).
-      ORG_DISPATCH_JUNE = lib.getExe cfg.package;
-    };
+    runtimeEnv =
+      {
+        TZDIR = tzdir;
+        # June picks the roster agent for each task (june agents pick) and routes remote Org writes (june org).
+        ORG_DISPATCH_JUNE = lib.getExe cfg.package;
+      }
+      // lib.optionalAttrs (cfg.daemonHost != null) {JUNE_DAEMON_HOST = cfg.daemonHost;};
     files = {
       ORG_DISPATCH_EL = "dispatch/org-dispatch.el";
       ORG_DISPATCH_PROMPTS = "prompts";
@@ -71,7 +73,12 @@ self: {
     name = "org-edit";
     script = "edit/org-edit";
     runtimeInputs = [pkgs.coreutils cfg.emacsPackage pkgs.git pkgs.util-linux] ++ hc;
-    runtimeEnv.TZDIR = tzdir;
+    runtimeEnv =
+      {
+        TZDIR = tzdir;
+        ORG_EDIT_JUNE = lib.getExe cfg.package;
+      }
+      // lib.optionalAttrs (cfg.daemonHost != null) {JUNE_DAEMON_HOST = cfg.daemonHost;};
     files = {
       ORG_EDIT_EL = "edit/org-edit.el";
       ORG_DISPATCH_EL = "dispatch/org-dispatch.el";
