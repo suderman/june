@@ -577,11 +577,14 @@ test("the crew sheet lists every signed-in account in order with its own level, 
 	assert.deepEqual(rows.map((r) => r.harness), ["codex"], "harnesses with a signed-in account only");
 	const [a1, a2, a3, a4, a5] = rows[0]!.accounts;
 	assert.deepEqual(rows[0]!.accounts.map((a) => a.account), ["codex1", "codex2", "codex3", "codex4", "codex5"], "configured order, signed-out accounts left off");
-	assert.deepEqual(a1, { account: "codex1", label: "home", spends: "openai 1", usable: true, weekly: 70, hours: 48, five: 90, fiveHours: 3 }, "with when its five-hour window resets");
-	assert.deepEqual(a2, { account: "codex2", spends: "openai 2", usable: true, weekly: 20, hours: 2, five: 80, fiveHours: 3, next: true }, "the best rate is the one a new session spends");
+	assert.deepEqual(a1, { account: "codex1", label: "home", spends: "openai 1", usable: true, weekly: 70, hours: 48, five: 90, fiveHours: 3, fiveResetAt: s + 10800 }, "with when its five-hour window resets");
+	assert.deepEqual(a2, { account: "codex2", spends: "openai 2", usable: true, weekly: 20, hours: 2, five: 80, fiveHours: 3, fiveResetAt: s + 10800, next: true }, "the best rate is the one a new session spends");
 	assert.equal(a3!.usable, false);
 	assert.match(a3!.reason!, /5 hour/, "a gated account says why, and keeps its level for display");
 	assert.equal(a3!.weekly, 60);
+	assert.equal(a3!.fiveResetAt, s + 10800);
+	const unknown = { ...quotas[0]!, windows: [weekly(70, 48), { name: "5 hour", seconds: 18000, remaining: 90 }] };
+	assert.equal(accountBatteries(logins, [unknown], now)[0]!.accounts[0]!.fiveResetAt, undefined);
 	assert.deepEqual(a4, { account: "codex4", spends: "openai 4", usable: false, reason: "no wrapper on PATH; run june accounts apply" });
 	assert.deepEqual(a5, { account: "codex5", spends: "openai 5", usable: false, reason: "no fresh quota" }, "an unread account is listed, unread");
 });
@@ -650,15 +653,15 @@ test("Crew keeps agy's Gemini windows together even when another pool wins routi
 	const gemini = pool("Gemini Models", 71, 155, 37, 4);
 	const quota = { provider: slot.provider, number: 1, fetched: now / 1000, windows: [...gemini, ...other] };
 	const row = (windows: typeof quota.windows) => accountBatteries([slot], [{ ...quota, windows }], now)[0]!.accounts[0]!;
-	const expected = { account: "agy1", spends: "google 1", usable: true, next: true, weekly: 71, hours: 155, five: 37, fiveHours: 4 };
+	const expected = { account: "agy1", spends: "google 1", usable: true, next: true, weekly: 71, hours: 155, five: 37, fiveHours: 4, fiveResetAt: now / 1000 + 14400 };
 	assert.deepEqual(row(quota.windows), expected);
 	assert.deepEqual(row([...other, ...gemini]), expected);
 	for (const [weekly, five, reason] of [[0, 37, "weekly at 0%"], [71, 3, "5 hour at 3%"]] as const) {
 		const blocked = row([...other, ...pool("Gemini Models", weekly, 155, five, 4)]);
-		assert.deepEqual(blocked, { account: "agy1", spends: "google 1", usable: false, weekly, hours: 155, five, fiveHours: 4, reason });
+		assert.deepEqual(blocked, { account: "agy1", spends: "google 1", usable: false, weekly, hours: 155, five, fiveHours: 4, fiveResetAt: now / 1000 + 14400, reason });
 	}
 	assert.deepEqual(row(other), { account: "agy1", spends: "google 1", usable: false, reason: "Gemini quota unavailable" });
-	assert.deepEqual(row([...other, gemini[1]!]), { account: "agy1", spends: "google 1", usable: true, next: true, weeklyUnread: true, five: 37, fiveHours: 4 });
+	assert.deepEqual(row([...other, gemini[1]!]), { account: "agy1", spends: "google 1", usable: true, next: true, weeklyUnread: true, five: 37, fiveHours: 4, fiveResetAt: now / 1000 + 14400 });
 	assert.equal(row([...other, gemini[0]!]).five, undefined);
 	assert.equal(rank([{ slot, quota }], now)[0]!.budget?.weekly, 94);
 	// The ring follows the actual login choice even when the second account has the better Gemini rate.

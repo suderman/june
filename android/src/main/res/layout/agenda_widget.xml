@@ -51,6 +51,15 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+        <ImageView
+            android:id="@+id/agenda_accounts"
+            android:layout_width="48dp"
+            android:layout_height="match_parent"
+            android:paddingTop="8dp"
+            android:contentDescription="Show account quota"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_accounts" />
+
         <TextView
             android:id="@+id/agenda_add"
             android:layout_width="48dp"

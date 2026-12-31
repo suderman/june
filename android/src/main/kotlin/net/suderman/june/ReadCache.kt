@@ -152,6 +152,11 @@ internal object ReadCache {
     @Synchronized
     fun keep(context: Context, ticket: Stamp, name: String, value: Any, revision: String, day: String? = null): Boolean {
         if (stamp(context) != ticket || !valid(ticket)) return false
+        // A widget job can finish after the app has already received a newer board.
+        if (name == "agents" && value is JSONObject) {
+            val previous = record.optJSONObject(name)?.optJSONObject("value")
+            if (previous != null && previous.optLong("generatedAt") > value.optLong("generatedAt")) return false
+        }
         val part = ReadCacheFile.part(value, revision, System.currentTimeMillis())
         if (day == null) record.put(name, part)
         else {

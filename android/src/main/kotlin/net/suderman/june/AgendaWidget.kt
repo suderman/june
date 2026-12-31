@@ -33,13 +33,31 @@ class AgendaWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         val prefs = views(context).edit()
-        for (id in ids) prefs.remove(id.toString())
+        for (id in ids) {
+            prefs.remove(id.toString()).remove("quota$id")
+            context.getSystemService(android.app.AlarmManager::class.java).cancel(action(context, id, TICK))
+        }
         prefs.apply()
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == REFRESH) {
             AgendaJob.now(context)
+            return
+        }
+        if (intent.action == TOGGLE || intent.action == TICK) {
+            val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+            val manager = AppWidgetManager.getInstance(context)
+            if (id !in manager.getAppWidgetIds(ComponentName(context, AgendaWidget::class.java))) return
+            val toggle = intent.action == TOGGLE
+            val showing = quota(context, id)
+            if (toggle) {
+                views(context).edit().putBoolean("quota$id", !showing).apply()
+                if (!showing) AgendaJob.now(context)
+            } else if (!showing) return
+            val result = render(context, id)
+            if (toggle) result.setScrollPosition(R.id.agenda_list, 0)
+            manager.updateAppWidget(id, result)
             return
         }
         if (intent.action == SWITCH) {
@@ -53,6 +71,23 @@ class AgendaWidget : AppWidgetProvider() {
 
     companion object {
         private const val REFRESH = "net.suderman.june.AGENDA_REFRESH"
+        private const val TOGGLE = "net.suderman.june.AGENDA_QUOTA"
+        private const val TICK = "net.suderman.june.QUOTA_EXPIRED"
+
+        private fun action(context: Context, id: Int, name: String) = PendingIntent.getBroadcast(context, id,
+            Intent(context, AgendaWidget::class.java).setAction(name).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        private fun quota(context: Context, id: Int) = views(context).getBoolean("quota$id", false)
+
+        fun quotaIds(context: Context) = AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(ComponentName(context, AgendaWidget::class.java)).filter { quota(context, it) }
+
+        fun updateQuota(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            for (id in quotaIds(context)) manager.updateAppWidget(id, render(context, id))
+        }
+
         private const val SWITCH = "net.suderman.june.AGENDA_VIEW"
         /** Past this, the header says when the copy was last fresh. */
         private const val STALE_MS = 45 * 60 * 1000L
@@ -63,7 +98,7 @@ class AgendaWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             for (id in manager.getAppWidgetIds(ComponentName(context, AgendaWidget::class.java))) {
                 val views = render(context, id)
-                if (toTop) views.setScrollPosition(R.id.agenda_list, 0)
+                if (toTop && !quota(context, id)) views.setScrollPosition(R.id.agenda_list, 0)
                 manager.updateAppWidget(id, views)
             }
         }
@@ -94,7 +129,7 @@ class AgendaWidget : AppWidgetProvider() {
         fun viewOf(context: Context, id: Int): View_ = viewsById[views(context).getString(id.toString(), "agenda")] ?: menuViews.first()
 
         fun setView(context: Context, id: Int, view: String) {
-            views(context).edit().putString(id.toString(), view).apply()
+            views(context).edit().putString(id.toString(), view).remove("quota$id").apply()
             val manager = AppWidgetManager.getInstance(context)
             manager.updateAppWidget(id, render(context, id).also { it.setScrollPosition(R.id.agenda_list, 0) })
         }
@@ -206,6 +241,16 @@ class AgendaWidget : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.agenda_outbox, openView(15, "chat"))
             }
 
+            val showing = quota(context, widget)
+            views.setViewVisibility(R.id.agenda_chips, if (showing) View.GONE else View.VISIBLE)
+            views.setContentDescription(R.id.agenda_accounts, if (showing) "Return to ${view.name}" else "Show account quota")
+            views.setOnClickPendingIntent(R.id.agenda_accounts, action(context, widget, TOGGLE))
+            val alarm = action(context, widget, TICK)
+            if (showing) {
+                WidgetQuota.render(context, views, alarm)
+                return views
+            }
+            context.getSystemService(android.app.AlarmManager::class.java).cancel(alarm)
             val stored = AgendaStore.load(context)
             if (stored == null) {
                 views.setTextViewText(R.id.agenda_summary, "not fetched yet")

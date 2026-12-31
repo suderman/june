@@ -1466,7 +1466,9 @@ class Link(private val context: Context) {
                             agentsRevision = reply.optString("revision")
                             agentsFetchedAt = System.currentTimeMillis()
                             val current = ticket
-                            if (current != null) cachedAgentsSnapshot?.let { ReadCache.keep(context, current, "agents", it, agentsRevision) }
+                            if (current != null && cachedAgentsSnapshot != null && ReadCache.keep(context, current, "agents", cachedAgentsSnapshot, agentsRevision)) {
+                                AgendaWidget.updateQuota(context)
+                            }
                             agentsFetching = false
                             if (pending.has("seen")) changePending { it.remove("seen") }
                             settlePending()

@@ -554,7 +554,7 @@ export function boardQuota(q: Quota): Quota {
 /** One account's level for the crew sheet: its weekly and five-hour quota left, or why none is known or usable. */
 // SPENDS names the provider account behind the login ("openai 1"), so the boards can tell a harness that spends another's
 // accounts (pi spends codex's) and show those once.
-export type AccountBattery = { account: string; /** When a STALE level was read (epoch s). */ fetched?: number; label?: string; spends?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
+export type AccountBattery = { account: string; /** When a STALE level was read (epoch s). */ fetched?: number; label?: string; spends?: string; usable: boolean; weekly?: number; hours?: number; five?: number; fiveHours?: number; fiveResetAt?: number; reason?: string; stale?: true; weeklyUnread?: true; resetUnknown?: true; next?: true };
 
 /**
  * Every signed-in account of each harness with its level, in their configured order, for the crew sheet. NEXT marks
@@ -584,6 +584,7 @@ export function accountBatteries(logins: readonly SlotStatus[], quotas: readonly
 				...(week?.hours !== undefined ? { hours: week.hours } : {}),
 				...(b?.five !== undefined ? { five: b.five } : {}),
 				...(b?.fiveHours !== undefined ? { fiveHours: b.fiveHours } : {}),
+				...(b?.fiveResetAt ? { fiveResetAt: b.fiveResetAt } : {}),
 				...(r.usable ? {} : { reason: r.reason }),
 				...(row?.stale ? { stale: true as const, ...(row.fetched ? { fetched: row.fetched } : {}) } : {}),
 				...(b?.weeklyMissing ? { weeklyUnread: true as const } : {}),

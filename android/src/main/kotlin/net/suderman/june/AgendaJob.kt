@@ -16,6 +16,7 @@ class AgendaJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Thread {
             val fresh = refresh(this)
+            if (AgendaWidget.quotaIds(this).isNotEmpty()) refreshQuota(this)
             jobFinished(params, !fresh && params.jobId == NOW)
         }.start()
         return true
@@ -48,6 +49,16 @@ class AgendaJob : JobService() {
                     .setExpedited(true)
                     .build(),
             )
+        }
+
+        private fun refreshQuota(context: Context) {
+            val ticket = ReadCache.stamp(context) ?: return
+            val reply = DaemonCall.request(context, JSONObject().put("op", "agents")) ?: return
+            val agents = reply.optJSONObject("agents") ?: return
+            if (ReadCache.keep(context, ticket, "agents", cachedAgents(agents), reply.optString("revision"))) {
+                ReadCache.flush(context)
+                AgendaWidget.updateQuota(context)
+            }
         }
 
         /** Ask the daemon for the agenda and keep it; false when it could not be reached. Blocks. */

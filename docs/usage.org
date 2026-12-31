@@ -364,6 +364,8 @@ On the desktop, Send keeps the message in =$XDG_STATE_HOME/june-desktop/outbox/=
 ** Capacity
 On desktop and Android, *Floor → Capacity* lists services alongside accounts and hosts. Read the status and age together. A ping checks reachability, a sync job reports its last exit, and an accepted notification still has to reach the phone. Stale and offline readings show as unknown. On-demand workers can be idle.
 
+On the Android agenda widget, tap the accounts icon beside + to see each account’s weekly percentage left and the countdown to its five-hour reset. A dash means the reading is missing. Elapsed means the last known reset time has passed. Tap refresh for a new reading or tap accounts again to return to the same agenda filter.
+
 Hosts reads the daemon’s =/etc/nixos/hosts= directories except =sim= and =iso=. Tailnet shows Tailscale presence or when a host was last seen. Offline does not tell you whether a machine is powered off. Uptime comes from system readings on reporting runners. A dash means no current reading. Only the separate runner cards open host details.
 
 ** Separate windows

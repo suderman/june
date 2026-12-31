@@ -1257,7 +1257,7 @@ async function refreshInside(
  * the rate, weekly % per hour, at which the account would have to be spent to use it all before then. RESETAT is that
  * window's provider reset (epoch s); without one, HOURS is the window's nominal length, for scoring only. With no
  * weekly window at all, the 5 hour one stands in for scoring, and WEEKLYMISSING says the weekly figures are not weekly. */
-export type Budget = { weekly?: number; hours?: number; rate: number; five?: number; fiveHours?: number; group?: string; missingGroup?: boolean; resetAt?: number; weeklyMissing?: boolean };
+export type Budget = { weekly?: number; hours?: number; rate: number; five?: number; fiveHours?: number; fiveResetAt?: number; group?: string; missingGroup?: boolean; resetAt?: number; weeklyMissing?: boolean };
 export type BudgetTarget = string | RegExp;
 
 const EFFORT_SUFFIX = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -1362,6 +1362,8 @@ export function budget(read: Quota, now = Date.now(), target?: BudgetTarget): Bu
 			...(weekly.resetAt ? { resetAt: weekly.resetAt } : {}),
 			...(week ? {} : { weeklyMissing: true }),
 			...(five ? { five: five.remaining, fiveHours: hoursTo(five) } : {}),
+			// hoursTo falls back to the window length for ranking. Only a reported instant is a countdown.
+			...(five?.resetAt ? { fiveResetAt: five.resetAt } : {}),
 			...(group ? { group } : {}),
 		};
 	};
