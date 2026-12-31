@@ -1291,12 +1291,19 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         if (airs || !reader.atFoot && Workshop.now.on) { whole(); reader.live(); reader.snap(false) }
     }
     // Only the Chat button asks for a bookmark. Wait for chat rows to replace Radio's.
-    suspend fun resumeChat(mark: ChatPlace?) {
+    suspend fun resumeChat(mark: ChatPlace?, animate: Boolean = false) {
         reader.leave()
         reader.following = false
         val index = if (mark == null) -1 else ids.indexOf(mark.id)
-        if (mark != null && index >= 0) reader.place { list.scrollToItem(index + 1, -mark.offset) }
-        else reader.snap(false)
+        if (mark != null && index >= 0) reader.place {
+            if (animate) {
+                // With only the full-height stage visible, animateScrollToItem estimates
+                // every message at a page. Slide to Chat first, then seek any older line.
+                reader.snap(true)
+                if (list.layoutInfo.visibleItemsInfo.none { it.key == mark.id && it.offset == mark.offset })
+                    list.animateScrollToItem(index + 1, -mark.offset)
+            } else list.scrollToItem(index + 1, -mark.offset)
+        } else reader.snap(animate)
     }
     LaunchedEffect(hold.list, airs, displayedRadio, displayed, landing) {
         val show = hold.list ?: return@LaunchedEffect
@@ -1307,7 +1314,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         show()
         hold.list = null
-        resumeChat(mark)
+        // Clearing hold.list cancels this effect. Let the scroll outlive the request, like leave().
+        scope.launch { resumeChat(mark, moving && past == null && !landscape) }
     }
     fun live() { val runs = !reader.raised; hold.savePlace(); whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving, runs = runs) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current

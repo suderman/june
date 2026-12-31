@@ -184,6 +184,26 @@ Item {
   // Wider than the finds that cover it, it goes out of sight under them and keeps its place.
   opacity: covered ? 0 : shell.linked ? 1 : 0.5
   enabled: !covered
+  // Radio is below Studio. Only the arriving lens is live. The other keeps its last
+  // frame until it leaves the window, even if the next tap reverses the slide.
+  readonly property bool slides: showing && !floats && !present && !covered && scroll.item?.motion === "full"
+  property real channelPosition: air ? 1 : 0
+  Behavior on channelPosition {
+    enabled: comic.slides
+    NumberAnimation { id: travel; duration: 320; easing.type: Easing.OutCubic }
+  }
+  clip: travel.running
+  Repeater {
+    model: 2
+    ShaderEffectSource {
+      required property int index
+      width: comic.width; height: comic.height
+      y: index * height - Math.round(comic.channelPosition * height)
+      live: index === (comic.air ? 1 : 0)
+      sourceItem: comic.slides && (live || travel.running) ? scroll : null
+      hideSource: true
+    }
+  }
   Loader {
     id: scroll
     anchors.fill: parent
