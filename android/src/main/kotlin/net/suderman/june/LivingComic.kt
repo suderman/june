@@ -1498,8 +1498,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                     onDragStart = { dy = 0f },
                     onDragEnd = {
                         when {
-                            dy <= -threshold -> { tick(); if (airs) Workshop.chat() else leave() }
-                            !airs && dy >= threshold -> { tick(); Workshop.watch(context) }
+                            dy >= threshold -> { tick(); if (airs) Workshop.chat() else leave() }
+                            !airs && dy <= -threshold -> { tick(); Workshop.watch(context) }
                         }
                     },
                 ) { _, by -> dy += by }
