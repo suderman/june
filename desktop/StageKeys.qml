@@ -41,6 +41,7 @@ Item {
   // The counter held down: from Just June, to the radio, and back.
   signal swap()
   signal seek(var by)
+  signal stop()
   signal newest()
   signal fold()
   signal more()
@@ -58,10 +59,10 @@ Item {
     StageGlyph {
       id: light
       x: 9; anchors.verticalCenter: parent.verticalCenter
-      visible: keys.live; kind: "live"; ink: "#ff2d2d"
+      visible: keys.live; kind: "live"; ink: keys.airs && !keys.mine ? "#b9b0c4" : "#ff2d2d"
       SequentialAnimation on opacity {
         id: blink
-        running: keys.live && keys.blinks
+        running: keys.live && keys.blinks && (!keys.airs || keys.mine)
         onRunningChanged: if (!running) light.opacity = 1
         loops: Animation.Infinite
         PauseAnimation { duration: 700 }
@@ -70,10 +71,10 @@ Item {
         NumberAnimation { to: 1; duration: 120 }
       }
     }
-    Text { x: keys.live ? 31 : 6; width: parent.width - x - (keys.opens ? 20 : 6); height: parent.height; horizontalAlignment: keys.live ? Text.AlignLeft : Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: keys.live && keys.airs ? "On air" : keys.live ? "Live" : keys.time; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; font.features: ({ tnum: 1 }); color: "#f7f1e3" }
+    Text { x: keys.live ? 31 : 6; width: parent.width - x - (keys.opens ? 20 : 6); height: parent.height; horizontalAlignment: keys.live ? Text.AlignLeft : Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: keys.live && keys.airs ? (keys.mine ? "On air" : "Radio") : keys.live ? "Live" : keys.time; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; font.features: ({ tnum: 1 }); color: "#f7f1e3" }
     Accessible.role: keys.opens ? Accessible.Button : Accessible.StaticText
     Accessible.onPressAction: if (keys.opens) keys.choose()
-    Accessible.name: keys.live && keys.airs ? "Radio June, on the air. What else is on" : keys.live ? "Just June" : (keys.tape === "pause" ? "Paused at " : keys.tape === "play" ? "Playing " : keys.tape === "back" ? "Rewinding to " : "Going on to ") + keys.time + ". The day's messages"
+    Accessible.name: keys.live && keys.airs ? "Radio June. What else is on" : keys.live ? "Just June" : (keys.tape === "pause" ? "Paused at " : keys.tape === "play" ? "Playing " : keys.tape === "back" ? "Rewinding to " : "Going on to ") + keys.time + ". The day's messages"
   }
   Row {
     // In the middle of the page, unless the time needs the room.
@@ -81,9 +82,15 @@ Item {
     y: 10
     StageKey { id: first; onDown: keys.down(); width: keys.across; glyph: "first"; label: keys.airs ? "The first story of the day again" : "To the beginning of the day"; enabled: !keys.airs || keys.mine; onClicked: keys.seek("day") }
     StageKey { id: back; onDown: keys.down(); width: keys.across; glyph: "back"; label: keys.airs ? "This story again, or the one before" : keys.live ? "The last exchange" : "The exchange before"; enabled: keys.before && (!keys.airs || keys.mine); onClicked: keys.seek(-1) }
-    StageKey { id: go; onDown: keys.down(); width: keys.across; glyph: keys.playing ? "pause" : "play"; tone: Theme.keyTone(keys.playing ? "HOLD" : "WORK"); label: keys.playing ? "Pause" : "Play from here"; enabled: keys.airs ? keys.mine : !keys.live || keys.talking; onClicked: keys.press() }
+    StageKey { id: go; onDown: keys.down(); width: keys.across; glyph: keys.playing ? "pause" : "play"; tone: Theme.keyTone(keys.playing ? "HOLD" : "WORK"); label: keys.playing ? "Pause" : "Play from here"; enabled: keys.airs || !keys.live || keys.talking; onClicked: keys.press() }
     StageKey { id: on; onDown: keys.down(); width: keys.across; glyph: "on"; label: keys.airs ? "The next story" : "The exchange after"; enabled: keys.airs ? keys.mine : !keys.live; onClicked: keys.seek(1) }
-    StageKey { id: last; onDown: keys.down(); width: keys.across; glyph: "newest"; count: keys.waiting; label: keys.airs ? "Back to the programme" : keys.waiting > 0 ? keys.waiting + " new from June. Go to the first" : "To live"; enabled: !keys.live || keys.waiting > 0 || keys.again; onClicked: keys.newest() }
+    StageKey { id: last; onDown: keys.down(); width: keys.across
+      readonly property bool stopping: keys.airs && keys.mine && !keys.again
+      glyph: stopping ? "stop" : "newest"; count: keys.waiting
+      label: stopping ? "Turn Radio June off" : keys.airs ? "Back to the programme" : keys.waiting > 0 ? keys.waiting + " new from June. Go to the first" : "To live"
+      enabled: stopping || !keys.live || keys.waiting > 0 || keys.again
+      onClicked: if (stopping) keys.stop(); else keys.newest()
+    }
   }
   StageKey { id: tuck; onDown: keys.down(); width: 42; anchors { right: parent.right; rightMargin: 6 } y: 10; glyph: keys.asks ? "more" : keys.open || keys.live ? "down" : "up"; label: keys.asks ? (keys.asked ? "More on that is coming" : "Tell me more") : keys.open ? "Fold June away" : "Bring June up"; enabled: keys.asks ? keys.tells && !keys.asked : !keys.live; onClicked: if (keys.asks) keys.more(); else keys.fold() }
   Rectangle { anchors.bottom: parent.bottom; width: parent.width * keys.heard; height: 3; color: Theme.accent }

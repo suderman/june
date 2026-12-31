@@ -89,10 +89,9 @@ Item {
     carry(Rules.tune(s));
     silentHere.restart();
   }
-  // The radio is one programme and plays on one device: picked here, it moves here from wherever it was.
-  function watch() { if (mine) watching = true; else start(true); }
-  // It has the stage here.
-  readonly property bool airs: watching && s.on && (s.mine || s.wanted)
+  // Browsing leaves playback and the device playing it alone.
+  function watch() { watching = true; }
+  readonly property bool airs: watching
   function chat() { watching = false; }
   function press() { if (mine) carry(Rules.press(s, Date.now())); else start(false); }
   function skip() { carry(Rules.skip(s, Date.now())); }
@@ -100,7 +99,10 @@ Item {
   function more(seen) { if (tells) carry(Rules.more(s, Date.now(), seen === true)); }
   function back() { carry(Rules.back(s, Date.now())); }
   function pass() { carry(Rules.pass(s, Date.now())); }
-  function replay(id) { carry(Rules.replay(s, id, Date.now())); }
+  function replay(id) {
+    if (!mine) { shell.say("Press Play before choosing an earlier story"); return; }
+    carry(Rules.replay(s, id, Date.now()));
+  }
   function off() { watching = false; if (taking) { taking = false; return; } carry(Rules.off(s, Date.now())); }
   /** The user speaks to June or sends her a message: it waits for them to ask for it again, and her chat is up. Writing one does not stop it (Jon, 2026-12-30). */
   function give() { taking = false; if (s.wanted) carry(Rules.give(s, Date.now())); chat(); }
@@ -115,7 +117,7 @@ Item {
   // ---- What happens around it ----
   function receive(reply) {
     if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); deepens = (reply.features ?? []).includes("radio-more"); if (able) carry(Rules.linked(s, Date.now())); return; }
-    if (reply.type === "radio") { carry(Rules.take(s, reply, Date.now())); if (!s.mine && !s.wanted && !taking) watching = false; }
+    if (reply.type === "radio") { const wasMine = mine; carry(Rules.take(s, reply, Date.now())); if (wasMine && !mine) chat(); }
   }
   function hold(why, on) { carry(Rules.hold(s, why, on, Date.now())); }
   readonly property bool linked: shell.linked

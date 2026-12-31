@@ -216,6 +216,72 @@ async function runQt(t, dir) {
 	assert.equal(code, 0, output);
 }
 
+test("browsing Radio leaves playback alone until Play", { skip: !process.env.JUNE_TEST_QML }, async t => {
+	const dir = await qtFolder(t);
+	const radio = join(dir, "ui", "Radio.qml");
+	await writeFile(radio, (await readFile(radio, "utf8")).replace("import Quickshell\n", ""));
+	await writeFile(join(dir, "ui", "StageSpeech.qml"), `import QtQuick
+Item {
+  property var speech; property bool on; property var others; property var unsaid: ({})
+  property var tracks: ({}); property string beat; property bool playing
+  property real position; property real lag; property int started
+  signal ended(); signal dropped()
+  function stop() {}
+}`);
+	await writeFile(join(dir, "tst_radio.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 600; height: 120
+  property var sent: []
+  property string notice
+  function say(text) { notice = text; }
+  property bool linked: true
+  property var juneVoice: ({ busy: "", playing: false })
+  property var ear: ({ stage: "" })
+  signal submitted()
+  function rid() { return "test"; }
+  function send(m) { sent = sent.concat([m.action]); }
+  QtObject { id: voice; property bool lines: true; property bool active: false; property bool airs; property var status: ({ ready: true }) }
+  Radio { id: radio; shell: root; speech: voice; able: true }
+  StageKeys {
+    id: keys; width: 600; tape: "live"; airs: radio.airs; mine: radio.mine
+    onPress: radio.press()
+    onStop: radio.off()
+  }
+  TestCase {
+    when: windowShown
+    function test_browse() {
+      radio.watch();
+      radio.receive({ type: "radio", on: false, items: [], paused: false });
+      compare([radio.airs, radio.wanted, root.sent], [true, false, []]);
+      radio.replay("r1");
+      verify(root.notice.includes("Play"));
+      compare(keys.parts.press.enabled, true);
+      compare(keys.parts.on.enabled, false);
+      radio.receive({ type: "radio", on: true, mine: false, items: [], paused: false, device: "phone" });
+      radio.chat(); radio.watch();
+      compare(root.sent, [], "browsing cannot take playback from another device");
+      mouseClick(keys.parts.press);
+      compare(root.sent, ["on"]);
+      radio.receive({ type: "radio", on: true, mine: true, items: [], next: [], paused: true });
+      radio.chat(); radio.watch();
+      compare([radio.held, root.sent], [true, ["on"]]);
+      mouseClick(keys.parts.press);
+      compare(root.sent, ["on", "resume"]);
+      radio.chat();
+      compare([radio.mine, radio.held, radio.airs], [true, false, false]);
+      radio.watch();
+      mouseClick(keys.parts.newest);
+      compare(root.sent, ["on", "resume", "off"]);
+    }
+  }
+}`);
+	await runQt(t, dir);
+});
+
 test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 30000 }, async t => {
 	const dir = await qtFolder(t);
 	// No pilot audio clips in this test.

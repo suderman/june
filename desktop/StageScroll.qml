@@ -947,6 +947,7 @@ FocusScope {
       onSwap: talk.turnTo({ id: talk.air !== null ? "june" : "radio", on: false })
       onPress: talk.press()
       onSeek: by => talk.seekBy(by)
+      onStop: talk.air?.off()
       onNewest: talk.newest()
       onFold: talk.fold()
       onMore: talk.air?.more(true)
@@ -1006,7 +1007,7 @@ FocusScope {
   Row {
     id: corner
     objectName: "radioCorner"
-    visible: talk.air !== null && talk.atFoot && talk.handy && !talk.choosing
+    visible: talk.air !== null && talk.air.mine && talk.atFoot && talk.handy && !talk.choosing
     z: 4
     spacing: 6
     x: body.width - width - 10

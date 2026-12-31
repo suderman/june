@@ -974,7 +974,7 @@ Item {
     onFindDone: { field.text = ""; find.filter = ""; field.letGo(); }
     property bool gliding: false
     onLiveWanted: if (!gliding) reading = false
-    onRadioWanted: { fake.past = null; fake.calls = fake.calls.concat(["radio on"]); radio = true; }
+    onRadioWanted: { fake.past = null; fake.calls = fake.calls.concat(["radio lens"]); radio = true; }
     onRadioLeft: radio = false
   }
   JuneDays {
@@ -1100,7 +1100,7 @@ Item {
       compare(fake.calls.filter(c => c.startsWith("radio")), [], "the bracket keys never start it");
       masthead.stepDay(-1);
       at(2);
-      compare(fake.calls[fake.calls.length - 1], "radio on");
+      compare(fake.calls[fake.calls.length - 1], "radio lens");
       compare(masthead.radio, true);
       compare([lenses().current, masthead.onDays, lenses().sections[2].dot], ["radio", false, false]);
       masthead.reading = true;

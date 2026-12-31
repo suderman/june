@@ -245,7 +245,7 @@ internal fun DeckKey(kind: String, does: String, across: Dp, p: Style.Palette, e
 /**
  * The living comic's media keys, as desktop/StageKeys.qml: one row in one place just above the bottom bar, whether June is
  * live, the reader is back among what was said, or something is replayed. Nothing in it moves or changes size (Jon,
- * 2026-12-28). On the left is the tape's counter, a light for live, or the time it stands at, which opens the day's messages to choose another (LIST draws them). It is not drawn as a key. DOING is what the tape does: live, pause, play, back or on. TALKING is "playing" or "paused" while June says something live, which the play key then holds. ACT takes "day", "before", "press", "after", "now", "fold" and "list".
+ * 2026-12-28). On the left is the tape's counter, a light for live, or the time it stands at, which opens the day's messages to choose another (LIST draws them). It is not drawn as a key. DOING is what the tape does: live, pause, play, back or on. TALKING is "playing" or "paused" while June says something live, which the play key then holds. ACT also handles the radio’s "stop" and "tell" keys.
  */
 @Composable
 internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, open: Boolean, folds: Boolean, blinks: Boolean, share: () -> Float, p: Style.Palette, modifier: Modifier = Modifier, talking: String = "", airs: Boolean = false, mine: Boolean = true, again: Boolean = false, held: Boolean = false, tells: Boolean = false, asked: Boolean = false, turns: Boolean = false, list: @Composable () -> Unit = {}, act: (String) -> Unit) {
@@ -262,28 +262,31 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
         val status = (maxWidth - tuck - 218.dp).coerceIn(34.dp, 98.dp)
         val across = ((maxWidth - status - tuck - 14.dp) / 5).coerceIn(38.dp, 50.dp)
         Row(Modifier.fillMaxSize().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            val glow = if (live && blinks && !held) rememberInfiniteTransition(label = "live").animateFloat(1f, 1f, infiniteRepeatable(keyframes { durationMillis = 1400; 1f at 0; 1f at 700; 0.12f at 820; 0.12f at 1280; 1f at 1400 }, RepeatMode.Restart), label = "light") else null
+            val glow = if (live && blinks && !held && (!airs || mine)) rememberInfiniteTransition(label = "live").animateFloat(1f, 1f, infiniteRepeatable(keyframes { durationMillis = 1400; 1f at 0; 1f at 700; 0.12f at 820; 0.12f at 1280; 1f at 1400 }, RepeatMode.Restart), label = "light") else null
             val shape = RoundedCornerShape(5.dp)
             Box { list(); Row(
                 Modifier.width(status).height(38.dp).clip(shape).background(Color(0xD91B1820))
                     .combinedClickable(enabled = opens, onClickLabel = if (live) "What else is on" else "The day's messages", role = if (opens) Role.Button else null, onLongClickLabel = if (!turns) null else if (airs) "Just June" else "Radio June", onLongClick = if (turns) ({ hold.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); act("swap") }) else null) { act("list") }
-                    .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> if (airs) "Radio June, on the air" else "Just June"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
+                    .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> if (airs) "Radio June" else "Just June"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {
                 val room = status >= 60.dp
-                if (live) Transport("live", Color(0xFFFF2D2D), 18.dp, Modifier.graphicsLayer { alpha = glow?.value ?: 1f })
+                val compact = asks && room && status < 88.dp
+                if (live && !compact) Transport("live", if (airs && !mine) p.muted else Color(0xFFFF2D2D), 18.dp, Modifier.graphicsLayer { alpha = glow?.value ?: 1f })
                 // Where there is little room, the clock without its day.
-                if (room || !live) Text(if (live && airs) "On air" else if (live) "Live" else if (room) time else time.substringAfterLast(' '), Modifier.clearAndSetSemantics { }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (!room) 11.sp else 15.sp, fontFeatureSettings = "tnum", color = Color(0xFFF7F1E3)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+                if (room || !live) Text(if (live && airs) (if (mine) "On air" else "Radio") else if (live) "Live" else if (room) time else time.substringAfterLast(' '), Modifier.clearAndSetSemantics { }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = if (!room) 11.sp else if (compact) 13.sp else 15.sp, fontFeatureSettings = "tnum", color = Color(0xFFF7F1E3)), maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                 if (opens && room) Transport("up", Color(0xFFB9B0C4), 11.dp)
             } }
             Box(Modifier.weight(1f))
             val playing = doing == "play" || talking == "playing"
             DeckKey("first", if (airs) "The first story of the day again" else "To the beginning of the day", across, p, !airs || mine) { act("day") }
             DeckKey("back", if (airs) "This story again, or the one before" else if (live) "The last exchange" else "The exchange before", across, p, before && (!airs || mine)) { act("before") }
-            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, if (airs) mine else !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
+            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, airs || !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
             DeckKey("on", if (airs) "The next story" else "The exchange after", across, p, if (airs) mine else !live) { act("after") }
-            if (asks && !folds && !again) more(across) else DeckKey("newest", if (airs) "Back to the programme" else if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0 || again, count = waiting) { act("now") }
+            if (asks && !folds && !again) more(across)
+            else if (asks && mine && !again) DeckKey("stop", "Turn Radio June off", across, p) { act("stop") }
+            else DeckKey("newest", if (airs) "Back to the programme" else if (waiting > 0) "$waiting new from June. Go to the first" else "To live", across, p, !live || waiting > 0 || again, count = waiting) { act("now") }
             Box(Modifier.weight(1f))
             if (asks && folds) more(tuck) else if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
         }

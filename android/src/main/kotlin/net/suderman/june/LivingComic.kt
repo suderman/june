@@ -927,7 +927,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         val words = if (airs && Workshop.now.bumper != null) "" else if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
         if (airs) Bumper(Workshop.now.bumper, moving, head, Modifier.fillMaxSize())
         // Its picture in a window over the other apps (Afloat.kt), where the desktop has the same key.
-        LocalAfloat.current?.let { if (airs && !it.on) FloatKey(Modifier.align(Alignment.TopEnd).padding(top = head.dp + 2.dp, end = 4.dp), it.enter) }
+        LocalAfloat.current?.let { if (airs && Workshop.now.mine && !it.on) FloatKey(Modifier.align(Alignment.TopEnd).padding(top = head.dp + 2.dp, end = 4.dp), it.enter) }
         if (head > 0) Crawl(Workshop.now.headlines, Workshop.now.tone, moving, awake && !Workshop.now.paused, Modifier.align(Alignment.TopCenter).fillMaxWidth().height(head.dp))
         if (words.isNotEmpty() || working.isNotEmpty() && !(airs && Workshop.now.bumper != null)) {
             Box(
@@ -1144,7 +1144,34 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     }
     val past = link.past
     // Radio June has her stage, and what was heard of it her list (Workshop.kt); her chat is as it was when it is back.
-    val airs = Workshop.airs && past == null
+    // Both channels use the same actor and voice. Keep just the departing picture while the
+    // next scene loads, then move the two pictures together.
+    val channel = Workshop.airs && past == null
+    var airs by remember { mutableStateOf(channel) }
+    val frame = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var departing by remember { mutableStateOf<ImageBitmap?>(null) }
+    val travel = remember { Animatable(0f) }
+    LaunchedEffect(channel) {
+        if (channel == airs) return@LaunchedEffect
+        val slide = moving && !afloat && reader.atFoot && past == null && !covered && frame.size != IntSize.Zero
+        val picture = if (slide) try {
+            frame.toImageBitmap()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // A lost surface must not prevent changing channels.
+        } else null
+        travel.snapTo(0f)
+        departing = picture
+        airs = channel
+    }
+    // A direct jump to Chat can remove the stage before the new scene arrives.
+    LaunchedEffect(departing, reader.atFoot, past) {
+        if (departing != null) {
+            if (reader.atFoot && past == null) delay(2000)
+            departing = null
+        }
+    }
     val nowAirs by androidx.compose.runtime.rememberUpdatedState(airs)
     var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     // Anything but the present, with nothing over it: what comes then waits.
@@ -1330,12 +1357,13 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
 
     /** What a key of the deck does, wherever the reader is. */
     fun press(what: String) {
-        if (what == "swap") return Workshop.swap(context)
+        if (what == "swap") return Workshop.swap()
         if (airs) return when (what) {
             "list" -> { scope.launch { moments = decisions.callOrNull("living.moments", screen, spot)?.takeIf { it != "null" }?.let(::JSONObject) ?: JSONObject().put("day", "").put("list", JSONArray()) }; Unit }
             // The last key goes back to where the programme was, and folding her away only leaves the list for her.
             "now", "fold" -> if (reader.atFoot) { wind(1); Workshop.skip() } else toNow()
-            "press" -> Workshop.press()
+            "press" -> if (Workshop.now.mine) Workshop.press() else Workshop.start(context)
+            "stop" -> Workshop.off()
             "tell" -> Workshop.more(seen = true)
             else -> { wind(if (what == "after") 1 else -1); act(what) }
         }
@@ -1359,7 +1387,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     fun pick(to: JSONObject) {
         moments = null
         val id = to.getString("id")
-        if (airs) act("replay:$id")
+        if (airs && !Workshop.now.mine) android.widget.Toast.makeText(context, "Press Play before choosing an earlier story", android.widget.Toast.LENGTH_SHORT).show()
+        else if (airs) act("replay:$id")
         else if (!holding) { whole(); goingTo = id }
         else if (!to.optBoolean("on")) { reader.following = true; wind(if (ids.indexOf(id) < ids.indexOf(spot)) -1 else 1); act((if (scene?.optString("on") == "paused") "hold:" else "replay:") + id) }
     }
@@ -1454,7 +1483,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                 airs = airs, mine = Workshop.now.mine, again = airs && Workshop.now.again, held = airs && Workshop.now.paused, tells = Workshop.tells, asked = Workshop.now.asked, turns = Workshop.able && past == null,
                 before = (if (airs) Workshop.now.any else if (reader.atFoot) scene != null else if (holding) scene?.optBoolean("first") != true else spot != ids.firstOrNull()),
                 waiting = waiting, open = reader.raised, folds = !landscape, blinks = moving && seen, share = { if (holding || airs) stage.share else 0f }, p = palette, modifier = mod,
-                talking = if (airs) (if (Workshop.now.mine) (if (Workshop.now.paused) "paused" else "playing") else "") else if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, if (past == null) channels(context) { moments = null } else emptyList(), { moments = null }) { m -> pick(m) } } }, act = { press(it) },
+                talking = if (airs) (if (Workshop.now.mine) (if (Workshop.now.paused) "paused" else "playing") else "") else if (reader.atFoot && !band && scene?.optBoolean("aloud") == true) scene.optString("on") else "", list = { moments?.let { Moments(it, palette, if (past == null) channels { moments = null } else emptyList(), { moments = null }) { m -> pick(m) } } }, act = { press(it) },
             )
         }
         val sky = link.state.raw.optJSONObject("sky")
@@ -1499,10 +1528,14 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                     onDragEnd = {
                         when {
                             dy >= threshold -> { tick(); if (airs) Workshop.chat() else leave() }
-                            !airs && dy <= -threshold -> { tick(); Workshop.watch(context) }
+                            !airs && dy <= -threshold -> { tick(); Workshop.watch() }
                         }
                     },
                 ) { _, by -> dy += by }
+            }
+            if (departing != null && stand != null && scene != null) LaunchedEffect(departing) {
+                travel.animateTo(1f, tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+                departing = null
             }
             Box(mod.then(swipe)) {
                 if (scene != null && stand != null) Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (airs) Workshop.chat() else if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
@@ -1521,9 +1554,30 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
         }
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
+        // Slide the whole lens. Studio extends into the side margins in portrait and
+        // includes the chat beside June in landscape. Radio keeps its own margins.
+        val previous = departing
+        val lens = if (afloat || !moving || !reader.atFoot || past != null) modifier else modifier.drawWithContent {
+            val margin = bleed.roundToPx()
+            val bounds = IntSize(size.width.toInt() + 2 * margin, size.height.toInt())
+            frame.clip = true
+            // Record the composite so a reversal starts from exactly what was visible.
+            frame.record(size = bounds) {
+                var incoming = 0
+                if (previous != null) {
+                    // Join the two pictures without stretching either one.
+                    val height = if (airs) previous.height else bounds.height
+                    val y = ((if (airs) -height else height) * travel.value).toInt()
+                    drawImage(previous, dstOffset = IntOffset(0, y))
+                    incoming = if (airs) y + height else y - height
+                }
+                withTransform({ translate(margin.toFloat(), incoming.toFloat()) }) { this@drawWithContent.drawContent() }
+            }
+            withTransform({ translate(-margin.toFloat(), 0f) }) { drawLayer(frame) }
+        }
         val floats = LocalAfloat.current
-        if (afloat) Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, modifier.onGloballyPositioned { seen = true })
-        else if (airs) Box(modifier.onGloballyPositioned {
+        if (afloat) Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, lens.onGloballyPositioned { seen = true })
+        else if (airs) Box(lens.onGloballyPositioned {
             val page = it.boundsInWindow()
             seen = page.width > it.size.width / 2f
             floats?.from = page
@@ -1532,8 +1586,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, Modifier)
             deck(Modifier.align(Alignment.BottomCenter))
         }
-        else if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
+        else if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), lens.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), lens.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }

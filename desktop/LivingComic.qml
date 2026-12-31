@@ -73,11 +73,10 @@ Item {
   readonly property var channels: {
     const r = shell.radio, a = r.about;
     if (present || floats || past !== null || !r.able) return [];
-    const out = [{ id: "june", name: "Just June", note: air !== null ? "Your chat with her, and the radio goes on" : "Your chat with her", on: air === null, lit: air === null }];
-    out.push({ id: "radio", name: "Radio June", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + " now; pick it to bring it here" : a.title || "On the air", on: air !== null, lit: r.playing });
+    const out = [{ id: "june", name: "Just June", note: air !== null && r.mine ? "Your chat with her, and the radio goes on" : "Your chat with her", on: air === null, lit: air === null }];
+    out.push({ id: "radio", name: "Radio June", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + " now; press Play to bring it here" : a.title || "On the air", on: air !== null, lit: r.playing });
     return out;
   }
-  // The radio goes on under Just June, in the small bar, which has the key to end it (Jon, 2026-12-30).
   function turnTo(id) { const r = shell.radio; if (id === "radio") r.watch(); else r.chat(); }
   /** What was heard of the programme, as lines for the stage. */
   function heard(about) {

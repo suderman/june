@@ -785,7 +785,7 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
             androidx.compose.material3.HorizontalDivider()
             if (Workshop.able) androidx.compose.material3.DropdownMenuItem(
                 leadingIcon = room, text = { androidx.compose.material3.Text("Radio June" + if (Workshop.now.wanted) " ✓" else "") },
-                onClick = { open = false; if (Workshop.now.wanted) Workshop.off() else Workshop.start(context, watch = false) },
+                onClick = { open = false; if (Workshop.now.wanted) Workshop.off() else Workshop.start(context) },
             )
             androidx.compose.material3.DropdownMenuItem(
                 leadingIcon = room, text = { androidx.compose.material3.Text("Speak patter" + if (voice.patter) " ✓" else "") },

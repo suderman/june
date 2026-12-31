@@ -35,7 +35,7 @@ FloatingWindow {
   readonly property var layout: Board.boardLayout(width)
   // What shows the conversation: the comic, or the living comic while this device has it on.
   readonly property var talk: shell.livingShown ? living : strip
-  readonly property var belowTalk: radioBar.visible ? radioBar.top : searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
+  readonly property var belowTalk: searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
   // The bottom bar talks to June wherever she is read, and searches only when asked to: its magnifier, a swipe on it, / or
   // d (Jon, 2026-12-30). The lens at the top is no part of it.
   property bool seeking: false
@@ -771,17 +771,6 @@ FloatingWindow {
       onActed: win.shell.undoToast()
     }
 
-    // Radio June, while it is on and not what the living comic shows.
-    RadioBar {
-      id: radioBar
-      objectName: "radioBar"
-      radio: win.shell.radio
-      shows: win.shell.livingShown
-      visible: (win.shell.radio.mine || win.shell.radio.wanted) && !(living.visible && living.air !== null) && (win.layout.columns || win.tab === "chat")
-      anchors { left: composer.left; right: composer.right; bottomMargin: 8 }
-      anchors.bottom: win.searchBar ? juneField.top : pendingList.visible ? pendingList.top : composer.top
-      onWatch: { if (win.shell.past !== null) win.shell.backToToday(); win.shell.radio.watch(); }
-    }
     // What waits to go to June, just above the compose bar.
     PendingList {
       id: pendingList

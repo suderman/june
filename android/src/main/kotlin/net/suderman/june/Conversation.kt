@@ -425,7 +425,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The masthead's lenses slide by one, and the bar at the bottom between June and the search by the other.
     val juneSwipe = rememberBarSwipe()
     val seekSwipe = rememberBarSwipe()
-    // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): leaving it keeps it playing in the small bar.
+    // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): leaving it keeps it playing.
     val juneSwitch: @Composable () -> Unit = {
         val able = Workshop.able && StyleChoice.living && !StyleChoice.console
         LensSwitch(
@@ -433,7 +433,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             dot = if (able && !onAir && Workshop.now.on && !Workshop.now.paused) 2 else -1,
         ) { i ->
             when {
-                i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch(context) }
+                i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch() }
                 onAir -> { if (i == 0) living.list = { juneLens = "days" }; Workshop.chat() }
                 i == 1 -> juneToChat()
                 else -> juneToDays()
@@ -1075,10 +1075,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 if (Outbox.notice.isNotEmpty()) Text("not attached: ${Outbox.notice}", color = palette.accent, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        val radioBar: @Composable () -> Unit = {
-            val shows = StyleChoice.living && !StyleChoice.console && ready != null && avatar != null && link.past == null
-            androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) { WorkshopBar(palette, shows, Modifier.padding(top = 8.dp)) }
-        }
         val chatComposeBar: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
             ComposeBar(
                 // Cleared with the draft, not a frame after it: the page may turn from the bar in between.
@@ -1292,15 +1288,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 drawRect(palette.page, androidx.compose.ui.geometry.Offset(-margin, 0f), androidx.compose.ui.geometry.Size(size.width + 2 * margin, size.height))
                             },
                     ) {
-                        // Radio June while it is only heard (Workshop.kt), over the words to send.
-                        if (chatWeight > 0.001f && (Workshop.now.on || Workshop.now.wanted)) Box(
-                            Modifier.fillMaxWidth().clipToBounds()
-                                .layout { measurable, constraints ->
-                                    val placeable = measurable.measure(constraints)
-                                    layout(placeable.width, (placeable.height * chatWeight).roundToInt()) { placeable.place(0, 0) }
-                                }
-                                .graphicsLayer { alpha = kotlin.math.sqrt(chatWeight); translationX = (chatPos - pos) * (size.width + 16.dp.toPx()) },
-                        ) { radioBar() }
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
                         if (chatWeight > 0.001f && (offered != null || chips.currentState || chips.targetState || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
                             Box(
@@ -1400,7 +1387,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         } else Box(Modifier.weight(1f).fillMaxWidth()) { stripPage(Modifier.fillMaxSize()); juneSheet() }
         if (link.notice.isNotEmpty()) Text(link.notice, color = Color(0xFFFFD36B), fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
         if (!boards) {
-            radioBar()
             chatAttachments()
             juneBar(juneBarSwipe(Modifier.fillMaxWidth().padding(vertical = 10.dp).clipToBounds()), true)
         }

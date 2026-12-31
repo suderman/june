@@ -1202,7 +1202,7 @@ ShellRoot {
     // chat in its place, "float" for its picture in a window of its own, "off", "skip", "back", "more" to be told more of what was just heard, and "pause", which pauses or goes on.
     function radio(what: string): void {
       if (what === "on") workshop.start(false);
-      else if (what === "watch") { root.showRadio(); workshop.watch(); }
+      else if (what === "watch") { root.showRadio(); if (workshop.mine) workshop.watch(); else workshop.start(true); }
       else if (what === "chat") workshop.chat();
       else if (what === "float") root.floatRadio();
       else if (what === "off") workshop.off();

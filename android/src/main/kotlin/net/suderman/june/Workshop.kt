@@ -75,7 +75,7 @@ internal object Workshop : Lines {
     var heard by mutableStateOf(JSONArray())
         private set
     /** The living comic shows it, in place of June's own chat. */
-    var watching by mutableStateOf(false)
+    var airs by mutableStateOf(false)
         private set
     /** It can tell more of a story when asked, which an older daemon cannot. */
     private var deepens by mutableStateOf(false)
@@ -114,25 +114,21 @@ internal object Workshop : Lines {
 
     // ---- What the user does ----
 
-    /** Hear it here, and WATCH it with June up. A screen of hers asks, which Android wants for what then plays without one. */
-    fun start(context: Context, watch: Boolean) {
-        if (watch) watching = true
+    /** Hear it here. A screen of hers asks, which Android wants for what then plays without one. */
+    fun start(context: Context) {
+        if (starting) return
         if (now.mine) { if (now.paused) press(); return }
-        if (!Pocket(context).installed) { say(context, "This phone has no voice of its own for the radio"); watching = watching && now.on; return }
+        if (!Pocket(context).installed) { say(context, "This phone has no voice of its own for the radio"); return }
         begin(context)
         if (speech == null) open()
         if (!Airing.start(this.context!!)) { say(context, "Android would not let the radio start"); return shut() }
         starting = true
         step("tune")
     }
-    /** The radio is one programme and plays on one device: picked here, it moves here from wherever it was. */
-    fun watch(context: Context) { if (now.mine || starting) watching = true else start(context, true) }
-    /** It has the stage here. */
-    val airs get() = watching && now.on && (now.mine || now.wanted)
-    /** Just June, in its place: it goes on, with its keys in the small bar over the compose bar. */
-    fun chat() { watching = false }
-    /** From Just June, to the radio, and back. */
-    fun swap(context: Context) { if (airs || starting && watching) chat() else watch(context) }
+    /** Browsing the lens leaves playback and the device playing it alone. */
+    fun watch() { airs = true }
+    fun chat() { airs = false }
+    fun swap() { airs = !airs }
     fun press() { if (now.mine) step("press") }
     fun play() { if (now.mine && now.paused) step("press") }
     fun pause() { if (now.mine && !now.paused) step("press") }
@@ -153,10 +149,10 @@ internal object Workshop : Lines {
     fun replay(id: String) = step("replay", id)
     /** The first story of today again. */
     fun first() = step("first", java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
-    fun off() { watching = false; step("off") }
+    fun off() { airs = false; step("off") }
     /** The user speaks to June or sends her a message: it waits until it is asked for again, and her chat is up. Writing one does not stop it (Jon, 2026-12-30). */
     fun give() {
-        watching = false
+        airs = false
         if (now.wanted || starting) step("give")
     }
 
@@ -165,6 +161,7 @@ internal object Workshop : Lines {
     /** A screen of June's came to her daemon, which has the radio or does not. */
     fun linked(context: Context, link: Link, able: Boolean) {
         this.able = able
+        if (!able) chat()
         this.link = link
         this.context = context.applicationContext
     }
@@ -177,7 +174,6 @@ internal object Workshop : Lines {
         if (!reply.optBoolean("on") && !going) return
         begin(context ?: return)
         step("take", reply)
-        if (!reply.optBoolean("on")) watching = false
     }
     /** June may have begun to speak elsewhere in the app, or be done. */
     fun floor() { if (speech != null) main.post { if (speech != null) step("hold", JSONArray(listOf("june", Speech.taken))) } }
@@ -268,7 +264,9 @@ internal object Workshop : Lines {
     // ---- What the rules ask ----
 
     private fun carry(view: JSONObject) {
+        val wasMine = now.mine
         now = OnAir(view)
+        if (wasMine && !now.mine) chat()
         view.optJSONArray("heard")?.let { heard = it }
         if (now.phase != "saying") main.removeCallbacks(reading)
         claim(now.mine && !now.paused)
