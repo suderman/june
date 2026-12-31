@@ -36,7 +36,7 @@ function on(date: string, { agenda, rules = STRICT }: Lives): Entry[] {
 	}
 	return [...out.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 }
-const dayOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const dayOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const noon = (date: string) => new Date(`${date}T12:00:00`).getTime();
 const after = (date: string, days: number) => dayOf(noon(date) + days * DAY);
 const weekday = (date: string) => new Date(noon(date)).toLocaleDateString("en-CA", { weekday: "long" });

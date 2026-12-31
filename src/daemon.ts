@@ -52,7 +52,7 @@ import { createGreeting, dayName, dayRange, dayStart } from "./greeting.ts";
 import { createNtfy, notificationText } from "./ntfy.ts";
 import { createConflicts } from "./conflicts.ts";
 import { createLooseEnds } from "./loose.ts";
-import { createOpenExtension, createOpenPass, summary as openSummary } from "./open.ts";
+import { createOpenExtension, createOpenPass, items as openList, summary as openSummary } from "./open.ts";
 import { briefs as pageBriefs, followDetails, identityFiles, type JunePage, promised, readIdentity, saveIdentity, schedule as pageSchedule } from "./june-page.ts";
 import { within } from "./heartbeat.ts";
 import { holdNights } from "./notify.ts";
@@ -393,7 +393,13 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			? createReflection({ models: options.models, model: config.model.chat, config: config.reflection, window: { start: config.rhythm.sleep, end: config.rhythm.wake }, files: prompt.files, people: config.org.people, timeline: () => timeline, state: paths.state, log, ...options.reflectionClock }).start(harness, root)
 			: undefined;
 		// June's promises, told to the heartbeat's first check of the day and to the evening check.
-		const open = config.open.enabled ? { render: (since: number, at: Date) => openSummary(prompt.files().openFile, paths.state, config.open, since, at.getTime()) } : undefined;
+		const open = config.open.enabled ? {
+			render: (since: number, at: Date) => openSummary(prompt.files().openFile, paths.state, config.open, since, at.getTime()),
+			canAskRadio: () => {
+				const file = prompt.files().openFile;
+				return !!file && !openList(file).some((i) => i.title.startsWith("Radio memory ") || i.source?.startsWith("Radio story "));
+			},
+		} : undefined;
 		// With promises on, her own notices at night show in the morning without alerting the user.
 		const releaseHold = config.open.enabled
 			? holdNights(root.id, { window: { start: config.rhythm.wake, end: config.rhythm.quiet }, awakeMinutes: 60, ...(options.openClock ? { now: options.openClock.now } : {}) })
@@ -401,6 +407,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const heartbeat = config.heartbeat.enabled
 			? createHeartbeat({
 					config: config.heartbeat,
+					radio: radio.followUp,
 					window: { start: config.rhythm.wake, end: config.rhythm.quiet },
 					situation,
 					...(mail ? { mail } : {}),

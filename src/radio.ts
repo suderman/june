@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
+import { defineExtension, type Extension, LiveDoc, section } from "@earendil-works/pi-durable";
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
 import type { Reply, Request } from "./protocol.ts";
 import type { Missed } from "./catchup.ts";
@@ -14,7 +14,8 @@ import type { Then } from "./throwback.ts";
 import { boxesOf, type Card, type Bump, bumpOf, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, ago, urgency, welcome } from "./radio-desk.ts";
 import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp, reminders } from "./radio-life.ts";
 import { approval, reportsOf } from "./radio-notes.ts";
-import type { Rules } from "./radio-rules.ts";
+import { followUp, type Lead, RadioReview, type Receipt, remember, validLead } from "./radio-followup.ts";
+import { STRICT, type Rules } from "./radio-rules.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
 import type { Waiting } from "./recall.ts";
 import type { Logger } from "./runtime.ts";
@@ -122,7 +123,7 @@ type Listener = { send(reply: Reply): void; device: string };
 /** Everything one station needs: FILE keeps its history and what was told. */
 export function createRadio({ sources, ask, file, log, now = Date.now, random = Math.random, everyMs = 20_000, rules }: { /** What RADIO.org says, as it stands. */ rules?: () => Rules; sources: RadioSources; ask?: Ask; file: string; log: Pick<Logger, "info" | "warn">; now?: () => number; random?: () => number; everyMs?: number }) {
 	let last = 0, story = 0;
-	let history: RadioItem[] = [];
+	let history: RadioItem[] = [], leads: Lead[] = [];
 	let queue: RadioItem[] = [];
 	let desk = new Desk();
 	/**
@@ -131,8 +132,9 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	 */
 	let before: { device: string; at: number; paused: boolean; since?: number; line?: string; rest?: RadioItem[] } | undefined;
 	try {
-		const kept = JSON.parse(readFileSync(file, "utf8")) as { last: number; story: number; history: RadioItem[]; told: [string, number][]; on?: typeof before };
+		const kept = JSON.parse(readFileSync(file, "utf8")) as { leads?: Lead[]; last: number; story: number; history: RadioItem[]; told: [string, number][]; on?: typeof before };
 		before = kept.on;
+		if (Array.isArray(kept.leads)) leads = kept.leads.filter(validLead).slice(-7);
 		if (Number.isSafeInteger(kept.last) && Number.isSafeInteger(kept.story) && Array.isArray(kept.history) && Array.isArray(kept.told)) ({ last, story, history } = kept), (desk = new Desk(kept.told));
 	} catch {}
 	const names = () => [...sources.names().values()];
@@ -173,7 +175,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	function save(had?: typeof before) {
 		try {
 			mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-			writeFileSync(`${file}.new`, JSON.stringify({ last, story, history, told: desk.without(cards.values()), ...(had ? { on: had } : on && device !== undefined ? { on: spot() } : {}) }), { mode: 0o600 });
+			writeFileSync(`${file}.new`, JSON.stringify({ last, story, history, leads, told: desk.without(cards.values()), ...(had ? { on: had } : on && device !== undefined ? { on: spot() } : {}) }), { mode: 0o600 });
 			renameSync(`${file}.new`, file);
 		} catch (error) { log.warn("radio_not_kept", { error: (error as Error).message }); }
 	}
@@ -644,6 +646,8 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		if (i < 0) return;
 		const line = queue[i]!, missed = queue.slice(0, i).filter((q) => q.radio.kind === "question" && q.radio.story !== line.radio.story);
 		queue = queue.slice(i + 1);
+		const card = cards.get(line.radio.story);
+		if (card) remember(leads, card, line.radio.story, now(), rules?.() ?? STRICT);
 		cards.delete(line.radio.story);
 		const due = owed.get(line.radio.story);
 		if (due && !line.radio.ack) { dug.set(due.key, new Set([...dug.get(due.key) ?? [], ...due.told])); owed.delete(line.radio.story); }
@@ -727,8 +731,13 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 		 */
 		extension: (isRoot: (id: unknown) => boolean, who: () => string): Extension => defineExtension({
 			name: "june-radio",
-			sections: [section("radio", async (input) => {
+			sections: [section("radio", async (input, context) => {
 				if (!isRoot(input.conversationId)) return undefined;
+				// Keep the recent performance out of the private research turn.
+				if (leads.length) {
+					const review = await input.read.snapshot(RadioReview, input.conversationId, context);
+					if (review?.input !== undefined && (await input.read.snapshot(LiveDoc, input.conversationId, context))?.run?.inputs.includes(review.input)) return undefined;
+				}
 				if (note === undefined || now() - note.at > NOTE_MS) note = { at: now(), text: noted(who()) };
 				return note.text;
 			})],
@@ -740,6 +749,7 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 			off();
 			if (had) { before = had; save(had); }
 		},
+		followUp: (receipt: Receipt, at: Date, canAsk: (() => boolean) | undefined, retry = false) => followUp(leads, receipt, at, rules?.() ?? STRICT, canAsk, retry),
 		history: () => history,
 	};
 }

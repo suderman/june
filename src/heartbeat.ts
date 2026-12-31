@@ -11,6 +11,8 @@ import type { Message } from "@earendil-works/pi-ai";
 import { type Conversation, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { Config, PromptFiles } from "./config.ts";
 import { writeAtomic } from "./harness/files.ts";
+import { RadioReview } from "./radio-followup.ts";
+import type { Radio } from "./radio.ts";
 import { admitNotice } from "./notify.ts";
 import type { Logger } from "./runtime.ts";
 import { isQuiet, QUIET } from "./transcript.ts";
@@ -33,7 +35,8 @@ export function createHeartbeat(options: {
 	/** Sign-ins the agent browser lost, until she has been told of each; omitted, the heartbeat knows nothing of them. */
 	signIns?: { pending(): { text: string; told(): void } | undefined };
 	/** Her promises and what she closed since `since`, for the first check of the day; omitted, it has none. */
-	open?: { render(since: number, at: Date): string };
+	open?: { render(since: number, at: Date): string; canAskRadio?: () => boolean };
+	radio?: Radio["followUp"];
 	files: () => PromptFiles;
 	state: string;
 	log: Logger;
@@ -78,7 +81,22 @@ export function createHeartbeat(options: {
 				const content = prompt({ chatting, since: before, lines, mail, recall, signIns: signIns?.text, open, instructions: instructions(options.files().heartbeatFile), at });
 				// Routed like any notice, so a message that is not quiet alerts where the user last spoke.
 				const notice = { requestId: `heartbeat:${at.getTime()}`, content, source: "heartbeat", label: "heartbeat" };
-				const id = await root.commit((tx) => admitNotice(tx, root, root.id, notice), BG);
+				const id = await root.commit(async (tx) => {
+					if (!options.radio || chatting || (await tx.doc(LiveDoc, root.id)).run) return admitNotice(tx, root, root.id, notice);
+					// A repeated beat may already exist without this story. Never attach a receipt to that input.
+					const existing = await tx.submissionByRequest(root.id, notice.requestId);
+					if (existing) return existing.id;
+					const receipt = await tx.doc(RadioReview, root.id);
+					const previous = receipt.input === undefined ? undefined : await tx.submission(receipt.input);
+					const retry = previous?.status === "unanswered" && previous.reason !== "aborted";
+					const lead = options.radio(receipt, at, options.open?.canAskRadio, retry);
+					if (!lead) return admitNotice(tx, root, root.id, notice);
+					const input = await admitNotice(tx, root, root.id, { ...notice, content: content + "\n\n" + lead.text });
+					receipt.lead = lead.lead;
+					receipt.sent = lead.day;
+					receipt.input = input;
+					return input;
+				}, BG);
 				const settled = await (await harness.submission(id, BG))!.wait(BG);
 				if (settled.status !== "done") return log.warn("heartbeat_unanswered", { status: settled.status });
 				// Only now: a check that never got an answer brings them again.

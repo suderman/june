@@ -225,7 +225,7 @@ export function createOpenExtension(options: { files: () => PromptFiles; state: 
 	const waiting = union([lit("june"), lit("user"), lit("outside")]);
 	const openItem = defineTool({
 		name: "make_promise",
-		description: `Open an item in your own list, OPEN.org: something you told ${user()} you would do and have not finished. Not for ${user()}'s tasks, which stay in their Org records. waiting is june (yours to move, the default), user (nothing can move until ${user()} answers its question), or outside (it waits on someone or something else).`,
+		description: `Open an item in your own list, OPEN.org: something you told ${user()} you would do and have not finished, or a verified follow-up you take on during a private Radio check. Not for ${user()}'s tasks, which stay in their Org records. waiting is june (yours to move, the default), user (nothing can move until ${user()} answers its question), or outside (it waits on someone or something else).`,
 		parameters: obj({
 			title: str({ description: "What you will do, in a few words: \"Recipient list for the Christmas card\"" }),
 			next: str({ description: "The next step you will take" }),
