@@ -198,7 +198,7 @@ FloatingWindow {
     bar.openHistory(delta, bar);
   }
   function handleNormalKey(event) {
-    if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier)) {
+    if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier) && !preview.open) {
       if (!event.isAutoRepeat) windowTasks.previewRow(win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null);
       event.accepted = true;
       return;
@@ -224,6 +224,7 @@ FloatingWindow {
         if (!pb.sheetOpen && pb.handleBoardKey(ev)) { event.accepted = true; return; }
       }
     }
+    if (preview.open && !win.helpOpen && preview.playKey(ev)) { event.accepted = true; return; }
     const res = KeyNav.dispatchNormalKey(ev, {
       surface: "window",
       column: win.activeColumn,
@@ -351,7 +352,7 @@ FloatingWindow {
 
   Shortcut { sequence: "Ctrl+N"; onActivated: win.talk.page(1) }
   Shortcut { sequence: "Ctrl+P"; onActivated: win.talk.page(-1) }
-  Shortcut { sequence: "Ctrl+W"; enabled: !windowTasks.current?.visible; onActivated: win.shell.windowShown = false }
+  Shortcut { sequence: "Ctrl+W"; enabled: preview.open || !windowTasks.current?.visible; onActivated: if (preview.open) preview.close(); else win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.pageKey(1) }
   // Floor, June and desk: a tab when narrow, the column's keys when wide (Jon, 2026-12-10: five pages either way).
@@ -915,7 +916,7 @@ FloatingWindow {
   }
 
   // Wide columns enter NORMAL on a pointer crossing. Leave the navbar to its own controls.
-  readonly property bool columnTaps: win.layout.columns && !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen
+  readonly property bool columnTaps: win.layout.columns && !preview.open && !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen
   FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("agents", moving, at) }
   FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("projects", moving, at) }
 
@@ -1061,6 +1062,9 @@ FloatingWindow {
     columnFocused: normalCatcher.activeFocus || composer.fieldFocused || juneField.focused || wideAgents.findFocused || wideProjects.findFocused
     columnsVisible: win.columnTaps
     history: windowHistory
+    covered: preview.open
+    hushed: preview.open && (preview.kind === "video" || preview.kind === "audio")
+    onLooked: (item, column) => win.showMedia(item, column)
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
     anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
@@ -1145,18 +1149,47 @@ FloatingWindow {
     onUnavailable: win.shell.terminalUnavailable()
   }
 
-  // Something to look at over this window, as the shell opens it (Recall evidence from a link clicked here).
-  function showMedia(item, column = "chat") { windowTasks.openMedia(item, column); }
+  // Something to look at over this window, from COLUMN: a task's or a terminal's media, or as the shell opens it (Recall
+  // evidence from a link clicked here). Floated from there, it takes its place on the taskbar.
+  property string mediaFrom: "chat"
+  function showMedia(item, column = "chat") { mediaFrom = column; preview.show(item); }
   function pickFiles() { windowPicker.open(); }
   /** A picture, file or piece of code June or the user sent, larger. */
-  function lookAt(item) {
-    if (item && !item.note && ["picture", "pdf", "video", "audio", "file"].includes(item.kind)) showMedia(item);
-    else preview.show(item);
+  function lookAt(item) { showMedia(item); }
+  // The preview has the keys while it is up, whatever had them before, which gets them back.
+  property var keysFrom: null
+  Item {
+    id: previewKeys
+    objectName: "galleryKeys"
+    Keys.onPressed: event => win.handleNormalKey(event)
+    // What was clicked to open it may ask for them again as the button comes up, as a terminal does.
+    readonly property Item holder: Window.activeFocusItem
+    onHolderChanged: if (preview.open) Qt.callLater(win.keysToPreview)
   }
-  // A picture or file a note brought, over the whole window until closed.
+  function keysToPreview() {
+    if (!preview.open || previewKeys.activeFocus) return;
+    for (let i = previewKeys.holder; i; i = i.parent) if (i === preview) return;
+    if (keysFrom === null) keysFrom = previewKeys.holder;
+    previewKeys.forceActiveFocus();
+  }
+  // A picture or file a note, a task or a terminal brought, over the whole window until closed.
   Preview {
     id: preview
+    objectName: "gallery"
     anchors.fill: parent
+    floats: true
+    // Words selected in it have the keys themselves; what they do not use still works it.
+    Keys.onPressed: event => win.handleNormalKey(event)
+    onFloated: item => windowTasks.floatMedia(item, win.mediaFrom)
+    onOpenChanged: {
+      if (open) { win.keysToPreview(); return; }
+      const from = win.keysFrom;
+      win.keysFrom = null;
+      // Words clicked on for their link are no place for the keys.
+      if (from && from.visible && from.readOnly !== true) from.forceActiveFocus();
+      else if (windowTasks.current?.visible) windowTasks.current.focusKeys();
+      else win.keysBack();
+    }
     onExternal: url => { preview.close(); Qt.openUrlExternally(url); }
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
   }

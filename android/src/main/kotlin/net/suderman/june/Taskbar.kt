@@ -68,6 +68,7 @@ internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
     var at by mutableIntStateOf(start.coerceIn(0, (set.size - 1).coerceAtLeast(0)))
     val current get() = set[at.coerceIn(0, (set.size - 1).coerceAtLeast(0))]
     var page by mutableIntStateOf(1)
+    var playing by mutableStateOf(Playing())
     var titleOverride by mutableStateOf("")
     var sourceOverride by mutableStateOf("")
 
@@ -75,6 +76,7 @@ internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
         if (set.size <= 1) return
         at = (at + by + set.size) % set.size
         page = 1
+        playing = Playing()
         titleOverride = ""
         sourceOverride = ""
     }
@@ -183,7 +185,7 @@ internal class Taskbar(
 
     private fun encodePath(path: String): String = java.net.URLEncoder.encode(path, "UTF-8").replace("+", "%20")
 
-    private fun canonicalMediaKey(item: Previewing): String =
+    internal fun canonicalMediaKey(item: Previewing): String =
         parsePreviewing(item)?.optString("key")?.takeIf { it.isNotEmpty() } ?: ("media:" + item.path.ifEmpty { item.name })
 
     private fun syncEntryFor(ticket: Ticket): JSONObject? {
@@ -402,12 +404,9 @@ internal class Taskbar(
         syncEntryFor(ticket)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
     }
 
-    fun openMedia(set: List<Previewing>, start: Int = 0): Ticket? {
-        if (set.isEmpty()) return null
-        val index = start.coerceIn(0, set.lastIndex)
-        val item = set[index]
-        val key = canonicalMediaKey(item)
-        val window = MediaWindow(set, index)
+    /** WINDOW, floated from the preview: a sheet with its tab on the taskbar. */
+    fun openMedia(window: MediaWindow): Ticket {
+        val key = canonicalMediaKey(window.current)
         added = null
         overview = false
         returning = null
@@ -415,7 +414,7 @@ internal class Taskbar(
         if (existing != null) existing.media = window
         if (key == active && current != null) {
             syncEntryFor(current!!)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
-            return current
+            return current!!
         }
         direction = current?.let {
             val pos = tickets.indexOfFirst { row -> row.key == key }
@@ -713,9 +712,7 @@ internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chi
 internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp, landscape: Boolean = false, onProject: (String) -> Unit = {}) {
     val p = LocalPalette.current
     val context = LocalContext.current
-    val attachments = remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.evidencePath, link.keepPictures) {
-        link.pictureStamp?.let { Attachments(context, mediaClient, it, link.attachedPath, link.keepPictures, media = link.mediaPath, evidence = link.evidencePath) }
-    }
+    val attachments = rememberAttachments(link)
     val saved = rememberSaveableStateHolder()
     val strip = rememberLazyListState()
     val swipe = rememberBarSwipe()

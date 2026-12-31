@@ -20,7 +20,7 @@ Item {
   property bool columnsVisible: wide
   readonly property bool followMouse: wide && columnsVisible && !commandPending && !overview && !peek &&
     (columnFocused || (hasKeys && ((current?.page?.keyboardFocused ?? false) || (current?.page?.replyFocused ?? false)) && !(current?.page?.changeShown ?? false) &&
-      !(current?.page?.statePick ?? false) && !(current?.page?.assignPick ?? false) && (current?.page?.helpSheet ?? "") !== "preview")) === true
+      !(current?.page?.statePick ?? false) && !(current?.page?.assignPick ?? false) && (current?.page?.helpSheet ?? "") !== "media")) === true
   // The visible stack wins over a column beneath it, including where two sheets overlap.
   function cardAt(scenePos) {
     const p = surface.mapFromItem(null, scenePos);
@@ -33,6 +33,11 @@ Item {
   signal copyText(string text)
   signal releaseKeys()
   signal projectOpened(string file)
+  // Media to look at, from one of its sheets or a terminal, which puts nothing on the taskbar; floatMedia keeps it there.
+  signal looked(var item, string column)
+  // The preview is over everything here, and whether it is playing something.
+  property bool covered: false
+  property bool hushed: false
   signal unhandled(var event)
   property var cards: []
   property var current: null
@@ -335,7 +340,8 @@ Item {
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
-  function openMedia(item, column = "chat") {
+  function openMedia(item, column = "chat") { if (item) looked(item, column); }
+  function floatMedia(item, column = "chat") {
     if (!item) return null;
     const key = canonicalMediaKey(item);
     const existing = cards.find(c => c.isMedia && c.key === key);
@@ -447,10 +453,10 @@ Item {
     const it = board?.currentItem();
     open(it?.task || it?.entry?.task, board === floorBoard ? "floor" : "desk", true);
   }
-  Shortcut { sequence: "Ctrl+Tab"; enabled: workspaceRoot.cards.length > 0; onActivated: workspaceRoot.cycle(1) }
-  Shortcut { sequence: "Ctrl+W"; enabled: !!workspaceRoot.current?.visible; onActivated: workspaceRoot.dismiss(workspaceRoot.current) }
+  Shortcut { sequence: "Ctrl+Tab"; enabled: !workspaceRoot.covered && workspaceRoot.cards.length > 0; onActivated: workspaceRoot.cycle(1) }
+  Shortcut { sequence: "Ctrl+W"; enabled: !workspaceRoot.covered && !!workspaceRoot.current?.visible; onActivated: workspaceRoot.dismiss(workspaceRoot.current) }
   Shortcut {
-    sequence: "Ctrl+Shift+H"; enabled: workspaceRoot.cards.length > 0
+    sequence: "Ctrl+Shift+H"; enabled: !workspaceRoot.covered && workspaceRoot.cards.length > 0
     onActivated: {
       workspaceRoot.hidden = !workspaceRoot.hidden;
       if (workspaceRoot.hidden) workspaceRoot.releaseKeys(); else workspaceRoot.current?.focusKeys();
@@ -831,6 +837,9 @@ Item {
         MediaSheet {
           sheet: card
           item: card.media
+          hushed: workspaceRoot.hushed
+          onPutAway: kept => card.media = kept
+          onWindowed: item => workspaceRoot.shell.openMediaFrame(workspaceRoot.canonicalMediaKey(item), item)
           keyboardFocused: catcher.activeFocus
           onExternal: url => Qt.openUrlExternally(url)
           onCopyText: text => workspaceRoot.copyText(text)

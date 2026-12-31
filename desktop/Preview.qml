@@ -37,6 +37,28 @@ Item {
   // Asks the window to open the url with the desktop's app.
   signal external(string url)
   signal copyText(string text)
+  // The second step, where there is a taskbar to keep things on (FLOATS): what is on show goes on as a sheet of its own,
+  // from the same page or moment. Only looking leaves nothing behind (Jon, 2026-12-30).
+  property bool floats: false
+  signal floated(var item)
+  readonly property bool floatable: floats && open && !note && !unsent && kind !== "artifact" && (what.url ?? "") !== ""
+  function floatIt() {
+    if (!floatable) return;
+    const shown = { kind: kind, url: what.url, name: what.name, page: page };
+    if (playerLoader.item) shown.start = playerLoader.item.now();
+    const item = Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at });
+    close();
+    floated(item);
+  }
+  // Space plays or pauses what plays, and the arrows wind it when there is nothing to step to. EV as keys.mjs has it.
+  function playKey(ev) {
+    const player = playerLoader.item;
+    if (!player || ev.ctrl || ev.alt || ev.meta) return false;
+    if (ev.key === "Space" || ev.text === " ") player.togglePlay();
+    else if (!stepping && (ev.key === "Left" || ev.key === "Right")) player.seekBy(ev.key === "Left" ? -5000 : 5000);
+    else return false;
+    return true;
+  }
   visible: open
   z: 100
 
@@ -111,7 +133,8 @@ Item {
     case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
     case "previewFit": fit(); return true;
     case "previewCopy": if (kind === "artifact" && what.text) copyText(what.text); return true;
-    case "previewExternal": if (kind !== "artifact" && !unsent && what?.url) { const url = what.url; close(); external(url); } return true;
+    case "previewFloat": floatIt(); return true;
+    case "previewExternal": if (kind !== "artifact" && kind !== "evidence" && !unsent && what?.url) { const url = what.url; close(); external(url); } return true;
     }
     return false;
   }
@@ -229,9 +252,9 @@ Item {
       active: (preview.kind === "video" || preview.kind === "audio") && (preview.what?.url ?? "") !== ""
       source: "VideoPlayer.qml"
       onLoaded: {
-        item.source = Qt.binding(() => preview.what?.url ?? "");
         item.audioOnly = Qt.binding(() => preview.kind === "audio");
         item.active = Qt.binding(() => preview.open);
+        item.entry = Qt.binding(() => preview.kind === "video" || preview.kind === "audio" ? preview.what : null);
         item.external.connect(url => preview.external(url));
       }
     }
@@ -348,6 +371,7 @@ Item {
     Button { objectName: "previous"; label: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
     Button { objectName: "next"; label: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
+    Button { objectName: "float"; label: "float"; visible: preview.floatable; onClicked: preview.floatIt() }
     Button { objectName: "external"; label: "open in browser"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "✕"; onClicked: preview.close() }
   }

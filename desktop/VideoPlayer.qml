@@ -5,6 +5,8 @@ import QtMultimedia
 
 Item {
   id: root
+  // What plays: { url }, with `start` ({ at: ms, playing, muted }) when it goes on from where another player had it.
+  property var entry: null
   property string source: ""
   property bool audioOnly: false
   property bool active: true
@@ -14,9 +16,32 @@ Item {
   readonly property bool failed: player.error !== MediaPlayer.NoError
   readonly property real progress: player.duration > 0 ? Math.max(0, Math.min(1, player.position / player.duration)) : 0
 
+  // Whether it is meant to play, which is known before its file has loaded; and where it is still to go to, or -1.
+  property bool going: false
+  property real ahead: -1
+  function load() {
+    const url = String(entry?.url ?? ""), start = entry?.start ?? null;
+    if (url === source && start === null) return;
+    if (start !== null) audioOut.muted = start.muted === true;
+    ahead = start?.at > 0 ? start.at : -1;
+    source = url;
+    seekAhead();
+    if (url === "" || !active) return;
+    going = start?.playing !== false;
+    if (going) player.play(); else player.pause();
+  }
+  function seekAhead() {
+    if (ahead < 0 || ![MediaPlayer.LoadedMedia, MediaPlayer.BufferingMedia, MediaPlayer.BufferedMedia].includes(player.mediaStatus)) return;
+    player.position = ahead;
+    ahead = -1;
+  }
+  function now() { return { at: Math.round(ahead >= 0 ? ahead : player.position), playing: going, muted: audioOut.muted }; }
+  function rest() { going = false; player.pause(); }
+
   function togglePlay() {
-    if (player.playbackState === MediaPlayer.PlayingState) player.pause();
+    if (player.playbackState === MediaPlayer.PlayingState) rest();
     else {
+      going = true;
       if (player.playbackState === MediaPlayer.StoppedState || (player.duration > 0 && player.position >= player.duration - 150)) {
         player.position = 0;
       }
@@ -38,14 +63,14 @@ Item {
     return m + ":" + (s < 10 ? "0" : "") + s;
   }
 
-  onActiveChanged: if (!active && playing) player.pause()
-  onSourceChanged: if (source !== "" && active) player.play()
-  Component.onCompleted: if (source !== "" && active) player.play()
+  onActiveChanged: if (!active) rest()
+  onEntryChanged: load()
   Component.onDestruction: player.stop()
 
   MediaPlayer {
     id: player
     source: root.source
+    onMediaStatusChanged: { root.seekAhead(); if (mediaStatus === MediaPlayer.EndOfMedia) root.going = false; }
     loops: loopBtn.looping ? MediaPlayer.Infinite : 1
     videoOutput: root.audioOnly ? null : video
     audioOutput: AudioOutput { id: audioOut; muted: false; volume: 1.0 }

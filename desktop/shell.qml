@@ -1,5 +1,8 @@
 //@ pragma AppId june
 //@ pragma DefaultEnv QT_SCALE_FACTOR=1.15
+// Video is decoded on the CPU: with NVIDIA's VA-API driver a second window's player waits for ever on a frame, and all of
+// June with it (2026-12-30, vaSyncSurface under QSGVideoMaterial).
+//@ pragma DefaultEnv QT_FFMPEG_DECODING_HW_DEVICE_TYPES=,
 // June's desktop client: a resident Quickshell client that shows the one conversation as a comic strip above
 // every window, fullscreen ones included, without taking the active window. It talks to the daemon over the WebSocket
 // listener with a device token (see "Client protocol for graphical clients" in docs/architecture.org).
@@ -42,7 +45,7 @@ import "sounds.mjs" as Sounds
 ShellRoot {
   id: root
 
-  // One entry per Org ID or host/harness/session. Only the compositor lookup uses
+  // One entry per Org ID, host/harness/session or media file. Only the compositor lookup uses
   // the per-window serial in our own process's title, never the task or terminal title.
   property var frames: ({})
   property int frameSerial: 0
@@ -58,15 +61,24 @@ ShellRoot {
     const identity = Desktop.frameIdentity(key);
     if (!identity) return;
     const existing = frames[identity];
-    if (existing) {
-      const tl = Hyprland.toplevels.values.find(t => t.lastIpcObject?.pid === Quickshell.processId && t.title === existing.title);
-      if (tl) Hyprland.dispatch(Desktop.focusWindowDispatch(tl.address, Boolean(Hyprland.usingLua)));
-      else existing.contentItem.Window.window?.requestActivate();
-      return;
-    }
+    if (existing) { focusFrame(existing); return; }
     const frame = frameComponent.createObject(root, { shell: root, identity, serial: ++frameSerial, firstView: view });
     if (frame) frames[identity] = frame;
     refreshHyprWindow();
+  }
+  // Media from its sheet (MediaSheet.qml), by the taskbar's own key for it. One already open is brought forward; what plays
+  // goes on there from where the sheet had it.
+  function openMediaFrame(key, item) {
+    const existing = frames[key];
+    if (existing) { if (item.start) existing.media = item; focusFrame(existing); return; }
+    const frame = frameComponent.createObject(root, { shell: root, identity: key, media: item, serial: ++frameSerial });
+    if (frame) frames[key] = frame;
+    refreshHyprWindow();
+  }
+  function focusFrame(existing) {
+    const tl = Hyprland.toplevels.values.find(t => t.lastIpcObject?.pid === Quickshell.processId && t.title === existing.title);
+    if (tl) Hyprland.dispatch(Desktop.focusWindowDispatch(tl.address, Boolean(Hyprland.usingLua)));
+    else existing.contentItem.Window.window?.requestActivate();
   }
   function frameLink(link) {
     if (Desktop.frameIdentity(link) && (!link.startsWith("id:") || allTasks[link])) { openFrame(link); return; }
@@ -280,7 +292,7 @@ ShellRoot {
     if (outside) url = url.slice(Strip.EXTERNAL.length);
     const kind = Strip.linkKind(url);
     if (kind === "web") return Qt.openUrlExternally(url);
-    // Recall evidence June cites opens as a taskbar window in the window it was clicked in (MediaSheet.qml / EvidenceView.qml).
+    // Recall evidence June cites opens over the window it was clicked in (Preview.qml / EvidenceView.qml).
     const cited = Evidence.evidenceOf(url);
     if (!outside && cited !== null && root.evidence !== "") {
       const item = { kind: "evidence", url: Evidence.evidenceUrl(root.evidence, cited), name: "Recall" };

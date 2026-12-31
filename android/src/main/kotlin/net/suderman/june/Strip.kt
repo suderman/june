@@ -376,7 +376,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPictures provides Pictures(attachments) { set, at ->
                 val item = set.getOrNull(at)
-                if (openMedia != null && item != null && item.note == null && item.kind in setOf("picture", "pdf", "video", "audio", "file")) openMedia(set, at)
+                if (openMedia != null && item != null && item.note == null && item.kind != "artifact") openMedia(set, at)
                 else viewing = set to at
             },
             LocalArtifactPreview provides { viewing = listOf(it) to 0 },
@@ -450,13 +450,14 @@ val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
  * does the same on the desktop.
  */
 @Composable
-internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, inset: Modifier = Modifier, close: () -> Unit) {
+internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, inset: Modifier = Modifier, decisions: Decisions? = null, float: ((MediaWindow) -> Unit)? = null, close: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
     var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
     val shown = set[at]
     val stepping = set.size > 1
     var page by remember(shown) { mutableStateOf(1) }
+    val playing = remember(set, at) { Playing() }
     // A PDF's page count: -1 while asking, 0 when it cannot be read.
     val pages by produceState(-1, shown) {
         value = if (shown.kind != "pdf") 0 else attachments?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
@@ -523,8 +524,9 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, color = Style.ink)) }
                 }
                 shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
-                    Player(address, shown.kind == "audio", close)
+                    Player(address, shown.kind == "audio", playing, close)
                 }
+                shown.kind == "evidence" && attachments != null && decisions != null -> EvidenceSheetBody(shown.path, attachments, decisions, full = false)
                 else -> Text(
                     when {
                         shown.path.startsWith("media/") && (got != null || shown.kind == "pdf" && pages == 0) -> "It could not be loaded. The file may be gone, or its host asleep."
@@ -538,13 +540,21 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 )
             }
         }
-        Row(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // On a narrow phone the last of them go under the first.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.kind == "pdf" && pages > 1) {
                 PreviewButton("‹", enabled = page > 1) { page-- }
                 PreviewButton("›", enabled = page < pages) { page++ }
             }
+            // Only looking leaves nothing behind; kept, it goes on as a sheet from the same page or moment.
+            if (float != null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("float") {
+                val kept = MediaWindow(set, at).also { it.page = page; it.playing = playing.take() }
+                close()
+                float(kept)
+            }
             if (shown.kind == "artifact") CopyArtifact(shown.text.orEmpty())
-            else PreviewButton("open in browser") {
+            else if (shown.kind != "evidence") PreviewButton("open in browser") {
                 val address = attachments?.url(shown.path)
                 val opened = address != null && runCatching {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -82,7 +82,7 @@ internal fun EvidenceOverlay(ref: JSONObject, attachments: Attachments, decision
 }
 
 /**
- * Recall evidence body rendered inside either the modal EvidenceOverlay or a taskbar MediaSheet window.
+ * Recall evidence as a MediaSheet's body, or, not FULL, as a page of its own on the preview's ground.
  */
 @Composable
 internal fun EvidenceSheetBody(
@@ -90,6 +90,7 @@ internal fun EvidenceSheetBody(
     attachments: Attachments,
     decisions: Decisions,
     modifier: Modifier = Modifier,
+    full: Boolean = true,
     onLoaded: (title: String, source: String) -> Unit = { _, _ -> },
 ) {
     val page by produceState<JSONObject?>(null, path, attachments) {
@@ -123,7 +124,7 @@ internal fun EvidenceSheetBody(
                 fontSize = 16.sp,
                 modifier = Modifier.padding(24.dp),
             )
-            else -> EvidencePage(p, full = true)
+            else -> EvidencePage(p, full)
         }
     }
 }

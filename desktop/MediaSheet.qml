@@ -1,4 +1,5 @@
-// A media preview window inside TaskWorkspace's upper taskbar (images, PDFs, video, audio, text, files).
+// A media window on TaskWorkspace's upper taskbar (images, PDFs, video, audio, text, files), floated from the preview; or,
+// with no SHEET, the whole of a window of its own (FrameWindow.qml).
 // Shares TaskDetail's band + grip window ergonomics (drag, float, dock, resize, maximize, minimize, dismiss)
 // and Preview.qml's zoom/pan/coast and PDF paging mechanics.
 import QtQuick
@@ -18,7 +19,7 @@ Item {
   readonly property bool changeShown: false
   readonly property bool statePick: false
   readonly property bool assignPick: false
-  readonly property string helpSheet: "preview"
+  readonly property string helpSheet: "media"
   readonly property var detail: null
   readonly property var org: null
   readonly property string orgState: ""
@@ -28,6 +29,36 @@ Item {
 
   signal external(string url)
   signal copyText(string text)
+  // What is on show, to go on in a window of its own; and that window closed.
+  signal windowed(var item)
+  signal back()
+  // Something louder is over it: the preview is playing.
+  property bool hushed: false
+  readonly property bool up: visible && !(sheet?.minimized ?? false)
+  // Put away, this page is unloaded: KEPT is ITEM as it was left, the one selected, its page and where it was playing.
+  signal putAway(var kept)
+  property bool keepsPlayer: false
+  function settle() {
+    const player = playerLoader.item, start = player ? player.now() : null;
+    if (player) player.active = up && !hushed;
+    if (!up && keepsPlayer && what) putAway(Object.assign({}, item, { at: at, page: pageNo, set: set.map((s, i) => i === at ? Object.assign({}, s, { start: start }) : s) }));
+    keepsPlayer = up;
+  }
+  onUpChanged: settle()
+  onHushedChanged: settle()
+  Component.onCompleted: settle()
+  readonly property bool browsable: kind !== "evidence" && kind !== "artifact" && (what?.url ?? "") !== ""
+  // It plays in one place at a time.
+  function toWindow() {
+    const shown = { kind: kind, url: what.url, name: what.name, page: pageNo };
+    if (playerLoader.item) { shown.start = playerLoader.item.now(); playerLoader.item.rest(); }
+    windowed(Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at }));
+  }
+  function toBrowser() {
+    if (!browsable) return;
+    if (playerLoader.item) playerLoader.item.rest();
+    external(what.url);
+  }
 
   property var set: []
   property int at: 0
@@ -77,6 +108,7 @@ Item {
     set = Array.isArray(next.set) && next.set.length > 0 ? next.set : [next];
     at = Math.max(0, Math.min(set.length - 1, next.at ?? 0));
     look(set[at] ?? next);
+    pageNo = next.page ?? 1;
   }
   onItemChanged: if (item) loadItem(item)
 
@@ -133,6 +165,7 @@ Item {
     case "closePreview":
       if (ev.key === "Escape" && sheet) sheet.minimize();
       else if (sheet) sheet.dismissed();
+      else back();
       return true;
     case "previewPrev":
       if ((kind === "video" || kind === "audio") && playerLoader.item) playerLoader.item.seekBy(-5000);
@@ -149,7 +182,7 @@ Item {
     case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
     case "previewFit": fit(); return true;
     case "previewCopy": if (what?.text) copyText(what.text); return true;
-    case "previewExternal": if (kind !== "evidence" && kind !== "artifact" && what?.url) external(what.url); return true;
+    case "previewExternal": toBrowser(); return true;
     }
     return false;
   }
@@ -191,7 +224,7 @@ Item {
       }
       Band {
         height: parent.height
-        middle: grip.width + 2 * dismiss.width
+        middle: page.sheet ? grip.width : dismiss.width
         radius: page.corner
         label: page.kindLabel + " · " + page.title
         number: page.paging ? page.pageNo + "/" + page.pages
@@ -200,25 +233,32 @@ Item {
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
         TaskTool { visible: page.zoom > 1.01; width: 32; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
+        // As a task's arrow, a window outside June's; held, the browser.
+        TaskTool {
+          id: popOut
+          objectName: "mediaPopOut"
+          visible: page.sheet !== null && (page.what?.url ?? "") !== ""
+          symbol: "↗"
+          label: "Open in new window or switch to it" + (page.browsable ? "; hold for the browser" : "")
+          onClicked: page.toWindow()
+          onPressAndHold: mouse => { if (page.browsable) page.toBrowser(); else mouse.accepted = false; }
+        }
+        // Clear of the sheet's resize corner.
+        Item { visible: popOut.visible; width: 4; height: 1 }
       }
-      TaskTool {
-        anchors.right: grip.left
-        anchors.verticalCenter: parent.verticalCenter
-        visible: page.kind !== "evidence" && page.kind !== "artifact" && (page.what?.url ?? "") !== ""
-        symbol: "↗"
-        label: "Open in browser"
-        onClicked: page.external(page.what.url)
-      }
+      // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
       TaskTool {
         id: dismiss
-        anchors.left: grip.right
-        anchors.verticalCenter: parent.verticalCenter
-        label: "Dismiss"
+        objectName: "mediaDismiss"
+        visible: page.sheet === null
+        anchors.centerIn: parent
+        label: "Close"
         symbol: "×"
-        onClicked: if (page.sheet) page.sheet.dismissed()
+        onClicked: page.back()
       }
       TaskTool {
         id: grip
+        visible: page.sheet !== null
         objectName: "mediaGrip"
         anchors.centerIn: parent
         width: 56
@@ -317,12 +357,12 @@ Item {
           id: playerLoader
           objectName: "mediaPlayer"
           anchors.fill: parent
-          active: page.visible && !(page.sheet?.minimized ?? false) && (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
+          active: page.keepsPlayer && (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
           source: "VideoPlayer.qml"
           onLoaded: {
-            item.source = Qt.binding(() => page.what?.url ?? "");
             item.audioOnly = Qt.binding(() => page.kind === "audio");
-            item.active = Qt.binding(() => page.visible && !(page.sheet?.minimized ?? false));
+            item.active = page.up && !page.hushed;
+            item.entry = Qt.binding(() => page.kind === "video" || page.kind === "audio" ? page.what : null);
             item.external.connect(url => page.external(url));
           }
         }

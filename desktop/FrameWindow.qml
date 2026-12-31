@@ -9,10 +9,12 @@ FloatingWindow {
   required property string identity
   required property int serial
   property string firstView: "task"
+  // What it shows when it is media ({ kind, url, name, page, start }), not a task or a terminal.
+  property var media: null
   readonly property bool task: identity.startsWith("id:")
-  title: "June · " + (task ? "Task " + Board.ticketNo(identity) : identity.slice(6).split(":")[0]) + " · " + serial
-  implicitWidth: task ? 560 : 840
-  implicitHeight: 800
+  title: "June · " + (media ? ({ picture: "Image", pdf: "PDF", video: "Video", audio: "Audio", text: "Text", evidence: "Recall" })[media.kind] ?? "File" : task ? "Task " + Board.ticketNo(identity) : identity.slice(6).split(":")[0]) + " · " + serial
+  implicitWidth: media ? (media.kind === "evidence" ? 560 : 960) : task ? 560 : 840
+  implicitHeight: media && media.kind !== "evidence" ? 680 : 800
   minimumSize: Qt.size(340, 400)
   color: Theme.paper
   visible: true
@@ -35,7 +37,7 @@ FloatingWindow {
   Loader {
     anchors.fill: parent
     focus: true
-    sourceComponent: frame.task ? sheetView : terminalView
+    sourceComponent: frame.media ? mediaView : frame.task ? sheetView : terminalView
   }
   Component {
     id: sheetView
@@ -66,6 +68,19 @@ FloatingWindow {
       onCopyText: text => Quickshell.clipboardText = text
       onOpen: link => frame.shell.frameLink(link)
       onRestoreFocus: forceActiveFocus()
+      onBack: frame.visible = false
+    }
+  }
+  Component {
+    id: mediaView
+    MediaSheet {
+      id: mediaPage
+      focus: true
+      item: frame.media
+      keyboardFocused: activeFocus
+      Keys.onPressed: event => { if (handleKey(frame.shell.keyEv(event))) event.accepted = true; }
+      onExternal: url => Qt.openUrlExternally(url)
+      onCopyText: text => Quickshell.clipboardText = text
       onBack: frame.visible = false
     }
   }

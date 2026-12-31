@@ -172,15 +172,28 @@ private fun Thumb(media: TaskMedia, m: Previewing, compact: Boolean = false, onC
     }
 }
 
-/** The message preview (Strip.kt Preview) in a window of its own, over the sheet; back closes it. */
+/** Everything the daemon serves for LINK's session: what messages brought, tasks' media and Recall's evidence. */
 @Composable
-internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachments, close: () -> Unit) {
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Preview(set, at, attachments, Modifier.safeDrawingPadding(), close) }
+internal fun rememberAttachments(link: Link): Attachments? {
+    val context = LocalContext.current
+    return remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.evidencePath, link.keepPictures) {
+        link.pictureStamp?.let { Attachments(context, mediaClient, it, link.attachedPath, link.keepPictures, media = link.mediaPath, evidence = link.evidencePath) }
+    }
 }
 
 /**
- * A media preview managed inside the upper taskbar alongside task sheets: draggable header bar for split-height
- * resizing and minimize/expand, zoomable pictures and PDF pages, native video/audio playback, and set stepping.
+ * The message preview (Strip.kt Preview) in a window of its own, over the sheet and the taskbar; back closes it. FLOAT,
+ * where there is a taskbar, keeps what is on show as a sheet of its own.
+ */
+@Composable
+internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachments?, decisions: Decisions? = null, float: ((MediaWindow) -> Unit)? = null, close: () -> Unit) {
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Preview(set, at, attachments, Modifier.safeDrawingPadding(), decisions, float, close) }
+}
+
+/**
+ * Media floated from the preview onto the upper taskbar, alongside task sheets: draggable header bar for split-height
+ * resizing and minimize/expand, zoomable pictures and PDF pages, native video/audio playback, and set stepping. In a
+ * FrameActivity it is that window's whole page.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -257,7 +270,7 @@ internal fun MediaSheet(
                 Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     val label = "$kindLabel · $displayTitle"
                     Text(
                         if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(),
@@ -266,27 +279,25 @@ internal fun MediaSheet(
                         overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
-                Box(Modifier.width(48.dp)) {
-                    if (shown.kind != "evidence" && shown.path.isNotEmpty()) {
-                        SheetOpenButton("Open in browser") {
-                            val address = attachments?.url(shown.path)
-                            val opened = address != null && runCatching {
-                                context.startActivity(
-                                    android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(address))
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }.isSuccess
-                            if (opened) leave()
-                            else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-                Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
-                TaskbarButton("Dismiss", "×", onDismiss)
-                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
+                if (context is FrameActivity) TaskbarButton("Dismiss", "×", onDismiss)
+                else Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (shown.kind == "pdf" && pages > 1) {
                         TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
                         TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
+                    }
+                    if (shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(shown)) {
+                        val address = attachments?.url(shown.path)
+                        window.playing.take()
+                        val opened = address != null && runCatching {
+                            context.startActivity(
+                                android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(address))
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }.isSuccess
+                        if (opened) leave()
+                        else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -336,7 +347,7 @@ internal fun MediaSheet(
                         }
                     }
                     shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
-                        Player(address, shown.kind == "audio") {}
+                        Player(address, shown.kind == "audio", window.playing) {}
                     }
                     else -> Text(
                         when {
@@ -500,10 +511,10 @@ private fun Modifier.zooming(place: MutableState<Zoomed>, view: IntSize, fitted:
 
 /**
  * A video at ADDRESS, as large as fits, to look at closely as [zooming] says, playing or paused; or a recording, when it is
- * only SOUND. A tap on it shows or hides the phone's own controls, along the bottom, and one beside it closes the preview.
+ * only SOUND. It goes on from where PLAYING has it. A tap on it shows or hides the phone's own controls, along the bottom, and one beside it closes the preview.
  */
 @Composable
-internal fun Player(address: String, sound: Boolean, close: () -> Unit) = key(address) {
+internal fun Player(address: String, sound: Boolean, playing: Playing, close: () -> Unit) = key(address, playing) {
     val at = remember { mutableStateOf(Zoomed()) }
     var view by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(0f to 0f) }
@@ -514,7 +525,7 @@ internal fun Player(address: String, sound: Boolean, close: () -> Unit) = key(ad
     else Box((if (sound) Modifier.fillMaxWidth().height(160.dp).background(Color.Black) else Modifier.fillMaxSize()).onSizeChanged { view = it }.clipToBounds()) {
         AndroidView(
             factory = {
-                val player = PlayerView(it, address, { controls.isEnabled = true; controls.show(3_000) }) { failed = true }
+                val player = PlayerView(it, address, playing, { controls.isEnabled = true; controls.show(3_000) }) { failed = true }
                 player.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> fitted = (r - l).toFloat() to (b - t).toFloat() }
                 android.widget.FrameLayout(it).apply {
                     addView(player, android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))

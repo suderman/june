@@ -812,7 +812,8 @@ Item {
   id: root
   width: 600; height: 400
   property string external: ""
-  Preview { id: preview; anchors.fill: parent; onExternal: url => root.external = url }
+  property var floated: null
+  Preview { id: preview; anchors.fill: parent; onExternal: url => root.external = url; onFloated: item => root.floated = item }
   TestCase {
     name: "Preview"
     when: windowShown
@@ -897,6 +898,23 @@ Item {
       preview.previous(); compare(preview.kind, "text");
       preview.close(); compare(preview.stepping, false);
     }
+    function test_float_is_a_second_step() {
+      const doc = { kind: "pdf", url: Qt.resolvedUrl("doc"), name: "two pages.pdf", set: [{ kind: "picture", url: Qt.resolvedUrl("picture.png"), name: "picture" }, { kind: "pdf", url: Qt.resolvedUrl("doc"), name: "two pages.pdf" }], at: 1 };
+      preview.show(doc);
+      const button = findChild(preview, "float");
+      compare(button.visible, false, "nowhere to keep it without a taskbar");
+      verify(preview.run({ action: "previewFloat" })); compare(preview.open, true); compare(root.floated, null);
+      preview.floats = true;
+      tryCompare(preview, "pages", 2);
+      preview.next();
+      tryCompare(button, "visible", true); waitForRendering(preview);
+      mouseClick(button, button.width / 2, button.height / 2);
+      compare(preview.open, false, "it goes on elsewhere, not in two places");
+      compare(root.floated.kind, "pdf"); compare(root.floated.page, 2); compare(root.floated.at, 1); compare(root.floated.set.length, 2);
+      // June's own words, an artifact, are not a file to keep.
+      preview.show({ kind: "artifact", text: "words", name: "a note" }); compare(button.visible, false);
+      preview.close(); preview.floats = false;
+    }
     function test_other_file() {
       preview.show({ kind: "file", url: Qt.resolvedUrl("archive.zip"), name: "archive.zip" });
       compare(findChild(preview, "status").visible, false);
@@ -914,7 +932,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 11 passed, 0 failed/);
+	assert.match(output, /Totals: 12 passed, 0 failed/);
 });
 
 test("Qt's June lenses: days opens on today with a week strip, steps and opens days, and its search finds and opens moments", { skip: !qml, timeout: 20000 }, async (t) => {
@@ -1724,6 +1742,8 @@ Item {
  property var framed: []
  property var projects: []
  function openFrame(key, view) { framed = framed.concat([key]) }
+ property var mediaFramed: []
+ function openMediaFrame(key, item) { mediaFramed = mediaFramed.concat([key+" "+item.name]) }
  property var headings: ({a:{text:"* TODO Design a task taskbar\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
  property var navItems: [{task:"a"},{task:"b"}]
  property var agents: navItems
@@ -2251,16 +2271,47 @@ Item {
     root.stored=""
     const mw=restart.createObject(root)
     const task=mw.open("a","desk")
-    const m1=mw.openMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"})
+    // Opening media only asks for it to be looked at, however often: nothing on the taskbar, nothing sent to other devices.
+    const looked=[]
+    mw.looked.connect((item,column) => looked.push([item.name,column]))
+    root.sentTaskbar=[]
+    for (let i=0;i<3;i++) mw.openMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"},"desk")
+    compare(JSON.stringify(looked),JSON.stringify([["shot.png","desk"],["shot.png","desk"],["shot.png","desk"]]))
+    compare(mw.cards.length,1)
+    compare(root.sentTaskbar.length,0)
+    const m1=mw.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"})
     verify(m1!==null && m1.isMedia)
     compare(mw.cards.length,2)
     compare(mw.current,m1)
     compare(m1.page.title,"shot.png")
-    const m2=mw.openMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"})
+    // The header: the grip in the middle, the arrow last, and no × while it is a sheet.
+    const arrow=findChild(m1.page,"mediaPopOut"), grip=findChild(m1.page,"mediaGrip")
+    verify(arrow.visible && grip.visible && !findChild(m1.page,"mediaDismiss").visible)
+    compare(Math.round(grip.mapToItem(m1.page,grip.width/2,0).x),Math.round(m1.page.width/2))
+    verify(arrow.mapToItem(m1.page,arrow.width,0).x>m1.page.width-12)
+    // A click asks for a window of its own, holding it for the browser: one or the other.
+    const went=[]
+    root.mediaFramed=[]
+    m1.page.windowed.connect(item => went.push("window "+item.name)); m1.page.external.connect(url => went.push("browser"))
+    wait(160)
+    mouseClick(arrow)
+    compare(went.join(),"window shot.png")
+    mousePress(arrow); wait(900); mouseRelease(arrow)
+    compare(went.join(),"window shot.png,browser")
+    compare(root.mediaFramed.join(),"media:bot:/tmp/shot.png shot.png")
+    const m2=mw.floatMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"})
     compare(mw.cards.length,3)
     compare(mw.current,m2)
+    // Put away its page is unloaded; brought back, it is still turned to the page it was left at.
+    m2.page.pages=3; m2.page.pageNo=2
+    mw.minimize(m2,false)
+    tryVerify(() => !m2.page)
+    mw.raise(m2)
+    tryVerify(() => m2.page!==null)
+    compare(m2.page.pageNo,2)
+    compare(m2.key,"media:bot:/tmp/doc.pdf")
     // Reopening the same media raises the existing card without duplicating it.
-    compare(mw.openMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"}),m1)
+    compare(mw.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"}),m1)
     compare(mw.cards.length,3)
     compare(mw.current,m1)
     // Escape minimizes a media window; savedTasks persists only task sheets.

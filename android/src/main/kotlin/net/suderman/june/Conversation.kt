@@ -309,13 +309,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val linkScope = androidx.compose.runtime.rememberCoroutineScope()
     // Recall evidence June cited, open over the screen as its source shows it (Evidence.kt), or null.
     var evidenceRef by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    // What is being looked at over the full screen, taskbar and all: media from a message, a task or a terminal, or evidence.
+    var gallery by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
     val links = remember(leave, link) {
         Links.Handler(context, leave, link::openMoment) { url ->
             linkScope.launch {
                 val cited = if (link.evidencePath != null) decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("evidence.evidenceOf", url) + "]").optJSONObject(0) }.getOrNull() } else null
                 if (cited != null) {
                     if (boardsShown[0]) {
-                        taskbar.openMedia(listOf(Previewing("evidence", "evidence/${cited.optInt("line")}/${android.net.Uri.encode(cited.optString("path"))}", "Recall")), 0)
+                        gallery = listOf(Previewing("evidence", "evidence/${cited.optInt("line")}/${android.net.Uri.encode(cited.optString("path"))}", "Recall")) to 0
                     } else {
                         evidenceRef = cited
                     }
@@ -335,7 +337,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                     kind.isNotEmpty() && boardsShown[0] && link.mediaPath != null -> {
                         val name = mediaPath.substringAfterLast('/')
-                        taskbar.openMedia(listOf(Previewing(kind, "media/any/${android.net.Uri.encode(mediaPath)}", name)), 0)
+                        gallery = listOf(Previewing(kind, "media/any/${android.net.Uri.encode(mediaPath)}", name)) to 0
                     }
                     // The Editor page is the full screen's; the assistant sheet has no pages to show it on.
                     boardsShown[0] && link.editInTerminal(url) -> leave()
@@ -344,6 +346,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             }
         }
     }
+    val served = rememberAttachments(link)
+    gallery?.let { (set, at) -> MediaOverlay(set, at, served, decisions, { taskbar.openMedia(it) }) { gallery = null } }
     val evidenceStamp = link.pictureStamp
     val evidenceDecisions = decisions
     evidenceRef?.let { ref ->
@@ -647,8 +651,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
     val actsScope = androidx.compose.runtime.rememberCoroutineScope()
     val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
-    val openMedia: ((List<Previewing>, Int) -> Unit)? = remember(boards, taskbar) {
-        if (boards) ({ set, at -> taskbar.openMedia(set, at); Unit }) else null
+    val openMedia: ((List<Previewing>, Int) -> Unit)? = remember(boards) {
+        if (boards) ({ set, at -> gallery = set to at }) else null
     }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalUriHandler provides links,

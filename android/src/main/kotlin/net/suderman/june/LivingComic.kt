@@ -1514,7 +1514,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     CompositionLocalProvider(
         LocalPictures provides Pictures(attachments) { set, at ->
             val item = set.getOrNull(at)
-            if (openMedia != null && item != null && item.note == null && item.kind in setOf("picture", "pdf", "video", "audio", "file")) openMedia(set, at) else viewing = set to at
+            if (openMedia != null && item != null && item.note == null && item.kind != "artifact") openMedia(set, at) else viewing = set to at
         },
         LocalArtifactPreview provides { viewing = listOf(it) to 0 },
         LocalPalette provides palette,

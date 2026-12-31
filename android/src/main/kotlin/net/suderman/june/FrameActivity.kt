@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
 
 // Only a document's component and data identify it to Android. Strip Herdr's volatile location hint.
 internal fun frameIdentity(key: String): String? = when {
@@ -56,7 +59,49 @@ internal fun WindowButton(key: String, terminalInk: Color? = null, view: String 
     else IconButton(onClick = open) { Icon(OpenIcon, label, tint = terminalInk) }
 }
 
+/** The file behind KEY (Taskbar canonicalMediaKey) as a document's name for Android, which is not told what it is called. */
+internal fun mediaIdentity(key: String): String =
+    "media:" + java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+
+/** WINDOW for an intent, and back; null when what comes back names nothing. */
+internal fun MediaWindow.pack(): String = JSONObject()
+    .put("at", at).put("page", page).put("time", playing.at).put("on", playing.on)
+    .put("set", JSONArray(set.map { JSONObject().put("kind", it.kind).put("path", it.path).put("name", it.name) })).toString()
+
+internal fun mediaWindow(packed: String?): MediaWindow? = runCatching {
+    val o = JSONObject(packed!!)
+    val set = o.getJSONArray("set")
+    MediaWindow(List(set.length()) { set.getJSONObject(it).run { Previewing(getString("kind"), getString("path"), optString("name")) } }.also { require(it.isNotEmpty()) }, o.optInt("at"))
+        .also { it.page = o.optInt("page", 1); it.playing = Playing(o.optInt("time"), o.optBoolean("on", true)) }
+}.getOrNull()
+
+/** The arrow at the end of a media sheet's band: a tap opens what WINDOW shows in a window of its own, as a task's does; a hold, in the browser. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+internal fun MediaWindowButton(window: MediaWindow, key: String, browser: () -> Unit) {
+    val context = LocalContext.current
+    if (context is FrameActivity) return
+    val open = open@{
+        val owner = ReadCache.stamp(context)?.session?.key ?: return@open
+        val uri = Uri.Builder().scheme("june-frame").authority("view").appendPath(owner).appendPath(mediaIdentity(key)).build()
+        val plays = window.current.kind == "video" || window.current.kind == "audio"
+        val kept = MediaWindow(window.set, window.at).also { it.page = window.page; it.playing = window.playing.take() }
+        val intent = Intent(context, FrameActivity::class.java).setData(uri).putExtra("media", kept.pack()).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+        val existing = context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull { task ->
+            runCatching { task.taskInfo?.baseIntent?.data == uri }.getOrDefault(false)
+        }
+        // One already open keeps its place; what plays goes on there from where the sheet had it (onNewIntent).
+        if (plays || existing == null || runCatching { existing.moveToFront() }.isFailure) context.startActivity(intent)
+    }
+    val held = if (window.current.kind == "evidence") null else browser
+    Box(
+        Modifier.size(48.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Open in browser", onLongClick = held, onClick = open),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) { Icon(OpenIcon, "Open in new window or switch to it", Modifier.size(14.dp), tint = LocalPalette.current.pageInk) }
+}
+
 class FrameActivity : ComponentActivity() {
+    private var media by mutableStateOf<MediaWindow?>(null)
     private lateinit var link: Link
     private val nav = Nav()
     private fun ownsDocument() = ReadCache.stamp(this)?.session?.key == intent.data?.pathSegments?.firstOrNull()
@@ -68,7 +113,8 @@ class FrameActivity : ComponentActivity() {
         // Session prefixes can all be the same (e.g. ses_). Use the full key for their short mark.
         val number = if (!terminal && key.matches(Regex("id:[0-9a-fA-F-]{36}"))) key.substring(3, 7).uppercase()
             else key.hashCode().toUInt().toString(36).takeLast(3).uppercase()
-        val label = if (terminal) key.removePrefix("herdr:").substringBefore(':') else "Task"
+        val media = key.startsWith("media:")
+        val label = if (terminal) key.removePrefix("herdr:").substringBefore(':') else if (media) "Media" else "Task"
         val icon = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
@@ -77,9 +123,9 @@ class FrameActivity : ComponentActivity() {
             color = android.graphics.Color.WHITE
         }
         Canvas(icon).apply {
-            drawColor(android.graphics.Color.parseColor(if (terminal) "#264362" else "#853C27"))
+            drawColor(android.graphics.Color.parseColor(if (terminal) "#264362" else if (media) "#1B1E2B" else "#853C27"))
             paint.textSize = 54f
-            drawText(if (terminal) ">_" else "№", 96f, 84f, paint)
+            drawText(if (terminal) ">_" else if (media) "▶" else "№", 96f, 84f, paint)
             paint.textSize = if (number.length == 3) 58f else 46f
             drawText(number, 96f, 142f, paint)
         }
@@ -94,13 +140,18 @@ class FrameActivity : ComponentActivity() {
         val key = intent.data?.lastPathSegment.orEmpty()
         val terminal = TerminalTarget.of(key)
         describe(key, terminal != null)
+        if (key.startsWith("media:")) {
+            // Android remade it: where it was, but not playing by itself.
+            media = mediaWindow(savedInstanceState?.getString("media"))?.also { it.playing.on = false } ?: mediaWindow(intent.getStringExtra("media"))
+            if (media == null) return finishAndRemoveTask()
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val p = pagePalette()
             SideEffect { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !p.dark }
             val decisions by produceState<Decisions?>(null) {
                 value = runCatching { Decisions.load(this@FrameActivity) }.getOrNull()
-                if (value == null && terminal == null) {
+                if (value == null && terminal == null && media == null) {
                     android.widget.Toast.makeText(this@FrameActivity, "Could not load the task view", android.widget.Toast.LENGTH_SHORT).show()
                     finishAndRemoveTask()
                 }
@@ -126,7 +177,10 @@ class FrameActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalPalette provides p, LocalNav provides nav, LocalTaskbar provides tasks, LocalUriHandler provides links) {
                     Box(Modifier.fillMaxSize().background(p.page).safeDrawingPadding()) {
                         val ready = decisions
-                        if (terminal != null) {
+                        val shown = media
+                        if (shown != null) {
+                            MediaSheet(shown, rememberAttachments(link), tasks, ready) { finishAndRemoveTask() }
+                        } else if (terminal != null) {
                             TerminalPage(link, terminal, p, true, Modifier.fillMaxSize(), decisions = ready)
                         } else if (ready != null) {
                             val colours = rememberColours(ready)
@@ -141,8 +195,14 @@ class FrameActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        mediaWindow(intent.getStringExtra("media"))?.let { setIntent(intent); media = it }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        media?.let { it.playing.view?.note(); outState.putString("media", it.pack()) }
         for ((part, value) in nav.parts) outState.putString(part, value)
     }
 

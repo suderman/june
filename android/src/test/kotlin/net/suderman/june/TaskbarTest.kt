@@ -121,15 +121,15 @@ class TaskbarTest {
         taskbar.open("a", "deskTask")
         val pic = Previewing("picture", "media/bot/%2Ftmp%2Fshot.png", "shot.png")
         val pdf = Previewing("pdf", "media/bot/%2Ftmp%2Fdoc.pdf", "doc.pdf")
-        val t1 = taskbar.openMedia(listOf(pic))!!
+        val t1 = taskbar.openMedia(MediaWindow(listOf(pic)))
         assertTrue(t1.isMedia)
         assertEquals("media:bot:/tmp/shot.png", taskbar.active)
         assertEquals("mediaTask", taskbar.source)
-        val t2 = taskbar.openMedia(listOf(pic, pdf), start = 1)!!
+        val t2 = taskbar.openMedia(MediaWindow(listOf(pic, pdf), 1))
         assertEquals(listOf("a", t1.key, t2.key), taskbar.tickets.map { it.key })
         assertSame(t2, taskbar.current)
         // Reopening the same media focuses its existing chip instead of duplicating.
-        assertSame(t1, taskbar.openMedia(listOf(pic)))
+        assertSame(t1, taskbar.openMedia(MediaWindow(listOf(pic))))
         assertEquals(3, taskbar.tickets.size)
         // Cycling visits both tasks and media windows.
         assertTrue(taskbar.cycle(-1))
@@ -137,6 +137,37 @@ class TaskbarTest {
         // Saved taskbar persists only task tickets.
         val restored = Taskbar(Nav(), saved)
         assertEquals(listOf("a"), restored.tickets.map { it.key })
+    }
+
+    @Test fun floatedMediaKeepsItsPageAndMomentUntilSteppedOn() {
+        val clip = Previewing("video", "media/bot/%2Ftmp%2Fclip.mp4", "clip.mp4")
+        val pdf = Previewing("pdf", "media/bot/%2Ftmp%2Fdoc.pdf", "doc.pdf")
+        val window = MediaWindow(listOf(pdf, clip), 0).also { it.page = 3; it.playing = Playing(12_500, on = false) }
+        val shown = Taskbar(Nav()).openMedia(window).media!!
+        assertEquals(3, shown.page)
+        // To a window of its own and back out of the intent: the same item, page and moment, still paused.
+        val there = mediaWindow(shown.pack())!!
+        assertEquals(listOf(pdf, clip), there.set)
+        assertEquals(0, there.at)
+        assertEquals(3, there.page)
+        assertEquals(12_500, there.playing.at)
+        assertEquals(false, there.playing.on)
+        there.step(1)
+        assertEquals(clip, there.current)
+        assertEquals(1, there.page)
+        assertEquals(0, there.playing.at)
+        assertTrue(there.playing.on)
+        // Nothing to show, nothing opens.
+        assertNull(mediaWindow(null))
+        assertNull(mediaWindow("""{"at":0,"set":[]}"""))
+        assertNull(mediaWindow("not json"))
+    }
+
+    @Test fun aMediaDocumentDoesNotTellAndroidWhatItIsCalled() {
+        val name = mediaIdentity("media:bot:/tmp/private plan.pdf")
+        assertTrue(name.matches(Regex("media:[0-9a-f]{32}")))
+        assertEquals(name, mediaIdentity("media:bot:/tmp/private plan.pdf"))
+        assertTrue(name != mediaIdentity("media:kit:/tmp/private plan.pdf"))
     }
 
     @Test fun syncedTaskbarReconcilesTasksMediaAndEvidenceMinimized() {

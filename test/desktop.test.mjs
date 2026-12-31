@@ -1762,6 +1762,10 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.deepEqual(dispatchNormalKey({ text: "n" }, { ...win, previewOpen: true }), { action: "previewPage", delta: 1 });
 	assert.deepEqual(dispatchNormalKey({ text: "p" }, { ...win, previewOpen: true }), { action: "previewPage", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, { ...win, previewOpen: true }), { action: "previewCopy" });
+	assert.deepEqual(dispatchNormalKey({ text: "f" }, { ...win, previewOpen: true }), { action: "previewFloat" });
+	// Only the preview over the window can still be floated; a sheet or a window of the same already is.
+	const rows = (sheet) => helpSections("window", "chat", sheet)[0].rows.map((r) => r[0]);
+	assert.deepEqual(rows("preview").filter((k) => !rows("media").includes(k)), ["f"]);
 	assert.equal(dispatchNormalKey({ text: "n", ctrl: true }, win), null, "Ctrl+N passes through to window shortcut");
 
 	const panel = {
