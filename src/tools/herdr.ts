@@ -12,6 +12,8 @@ import { type Activity, ACTIVITY_BYTES, parseActivity, parseThread, type Thread,
 /** A terminal address (t7), a name, or a session label value; never a path or an option. */
 const TARGET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const isKnownAgent = (name: unknown) => typeof name === "string" && name.toLowerCase() in HARNESS_ALIASES;
+/** Whether an hc ls ROW has an agent in it now. Its labels do not say: a shell an agent left behind keeps them. */
+const hasAgent = (row: any): boolean => row.state === "live" && row.agent !== "june" && (isKnownAgent(row.agent) || row.status != null);
 
 /** Runs ARGV, with INPUT as its standard input if there is any, and gives what it printed. */
 export type Run = (argv: readonly string[], timeoutMs: number, input?: Buffer) => Promise<string>;
@@ -168,7 +170,7 @@ export class Herdr {
 		const { prefix } = await this.#argv(host, []);
 		const list = await this.#json(host, ["ls", "--json"]);
 		const rows = (list?.terminals ?? []).filter((row: any) =>
-			row.state === "live" && sameHost(row.address, prefix) && row.agent !== "june" && (isKnownAgent(row.agent) || row.status != null));
+			sameHost(row.address, prefix) && hasAgent(row));
 		const full = await Promise.all(rows.map((row: any) => this.#json(host, ["get", row.address, "--json"]).catch(() => undefined)));
 		return rows.map((row: any, i: number) => summarize(host, prefix, row, full[i]));
 	}
@@ -349,11 +351,17 @@ export class Herdr {
 		return landed.path;
 	}
 
-	/** Type TEXT into TARGET on HOST, here or on another hc machine, and press Enter, as prompt does. */
+	/** Type TEXT into TARGET on HOST, here or on another hc machine, and press Enter, as prompt does. Only to an agent: a
+	 * shell would run it. */
 	async say(host: string, target: string, text: string): Promise<any> {
 		if (!(await this.#native(host))) throw new Error(`${host} is not on hc's network; June can type only into terminals there`);
 		const address = await this.#address(host, target);
-		if ((await this.terminal(host, target))?.status?.app === "june") throw new Error(`${target} is June's own terminal client`);
+		const terminal = await this.terminal(host, target);
+		if (terminal?.status?.app === "june") throw new Error(`${target} is June's own terminal client`);
+		if (terminal) {
+			const row = ((await this.#json(host, ["ls", "--json"]))?.terminals ?? []).find((r: any) => r.address === terminal.address);
+			if (!row || !hasAgent(row)) throw new Error(`${target} on ${host} has no agent in it now${row?.agent ? `, only ${row.agent}` : ""}, so nothing was sent`);
+		}
 		return this.#json(host, ["send", address, text, "--json"]);
 	}
 }

@@ -897,7 +897,7 @@ cat >"$fixture/launch-tests.el" <<'EOF'
 (defun test-leftover (address program)
   (let ((record (cdr (assoc address test-terminals))))
     (setf (cdr (assoc address test-terminals))
-          `((program . ,program) (status) ,@(assq-delete-all 'status (copy-sequence record))))))
+          `((program . ,program) (argv . [,(concat "/run/bin/" program)]) (status) ,@(assq-delete-all 'status (copy-sequence record))))))
 
 (ert-deftest resume-never-types-into-a-leftover-shell ()
   (test-with-hc
@@ -943,6 +943,70 @@ cat >"$fixture/launch-tests.el" <<'EOF'
      (setq test-calls nil)
      (should-error (org-dispatch--prompt state "nudge"))
      (should-not (seq-find (lambda (args) (equal (car args) "send")) test-calls)))))
+
+;; Watch STATE's task at each of TIMES, seconds from now, and return its keyword after each.
+(defun test-watch-at (task &rest times)
+  (let ((base (float-time)))
+    (mapcar (lambda (time)
+              (cl-letf (((symbol-function 'float-time) (lambda (&rest _) (+ base time))))
+                (when-let* ((state (car (org-dispatch--states)))) (org-dispatch--watch state)))
+              (org-dispatch--edit (plist-get task :file) (plist-get task :id) #'org-get-todo-state))
+            times)))
+
+(ert-deftest a-worker-that-stays-a-shell-goes-to-jon-with-the-shell-left-open ()
+  (test-with-hc
+   (test-terminal "t-live" "claude" test-session)
+   (let ((task (test-task "claude" t)))
+     (should (org-dispatch--launch task))
+     (test-leftover "t-live" "zsh")
+     (setq test-calls nil)
+     (should (equal (test-watch-at task 0 20 40) '("WORK" "WORK" "LOOK")))
+     (should-not (org-dispatch--states))
+     (should-not (seq-find (lambda (args) (member (car args) '("send" "kill" "interrupt"))) test-calls))
+     (org-dispatch--edit (plist-get task :file) (plist-get task :id)
+                         (lambda () (should (org-entry-get nil "ASKED"))
+                           (should (string-search "claude is no longer running in its hc terminal t-live"
+                                                  (org-dispatch--subtree-text))))))))
+
+(ert-deftest a-worker-hc-brings-back-in-its-shell-carries-on ()
+  (test-with-hc
+   (test-terminal "t-live" "claude" test-session)
+   (let ((task (test-task "claude" t)))
+     (should (org-dispatch--launch task))
+     (let ((working (copy-tree (cdr (assoc "t-live" test-terminals)))))
+       (test-leftover "t-live" "zsh")
+       (should (equal (test-watch-at task 0) '("WORK")))
+       (setf (cdr (assoc "t-live" test-terminals)) (copy-tree working))
+       (should (equal (test-watch-at task 40) '("WORK")))
+       ;; A later shell gets its own half minute.
+       (test-leftover "t-live" "zsh")
+       (should (equal (test-watch-at task 60 80 100) '("WORK" "WORK" "LOOK")))))))
+
+(ert-deftest a-custom-launcher-without-a-status-is-still-a-worker ()
+  (test-with-hc
+   (dolist (argv '(["/bin/bash" "/home/j/bin/claude-auto"] ["claude-auto"] ["zsh" "-c" "claude-auto"]))
+     (setq test-calls nil test-terminals nil)
+     (dolist (state (org-dispatch--states)) (org-dispatch--drop-state (plist-get state :id)))
+     (test-terminal "t-live" "claude" test-session)
+     (let ((task (test-task "claude" t)))
+       (should (org-dispatch--launch task))
+       (test-leftover "t-live" "bash")
+       (setf (alist-get 'argv (cdr (assoc "t-live" test-terminals))) argv)
+       (should (equal (test-watch-at task 0 40 80) '("WORK" "WORK" "WORK")))))))
+
+(ert-deftest a-handoff-from-a-shell-does-not-close-it ()
+  (test-with-hc
+   (test-terminal "t-live" "claude" test-session)
+   (let ((task (test-task "claude" t)) told)
+     (should (org-dispatch--launch task))
+     (test-leftover "t-live" "zsh")
+     (cl-letf (((symbol-function 'org-dispatch--handoff) (lambda (state _why) (push (plist-get state :terminal) told) t)))
+       (test-watch-at task 0 40)
+       (should (equal told '(nil)))
+       ;; One whose terminal is gone is still named, as before.
+       (setq told nil test-terminals nil)
+       (test-watch-at task 80)
+       (should (equal told '("t-live")))))))
 
 (ert-deftest a-launch-that-fails-holds-its-own-task-and-the-pass-goes-on ()
   ;; One task's session runs in two terminals; the next task must still launch.

@@ -168,13 +168,25 @@ test("say types into a terminal on another hc machine, and never into June's own
 	const herdr = new Herdr({ host: "kit", hosts: {}, allowPrompt: false }, async (argv) => {
 		calls.push([...argv]);
 		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "bot", state: "connected" }] });
-		if (argv[1] === "get") return JSON.stringify({ state: "live", status: { app: argv[2] === "bot/t9" ? "june" : "claude-code", state: "idle" } });
+		if (argv[1] === "get") return JSON.stringify({ address: argv[2] === "helper" ? "t47" : argv[2], state: "live", status: { app: argv[2] === "bot/t9" ? "june" : "claude-code", state: "idle" } });
+		if (argv[1] === "ls") return JSON.stringify({ terminals: [
+			...["bot/t3", "t47"].map((address) => ({ address, state: "live", agent: "claude-code", status: "idle" })),
+			{ address: "t5", state: "live", agent: "codex" }, { address: "t3", state: "live", agent: "zsh" }, { address: "bot/t4", state: "live", agent: "vim" },
+		] });
 		return JSON.stringify({ ok: true });
 	});
 	await herdr.say("bot", "t3", "Keep going\nwith both lines");
 	assert.deepEqual(calls.at(-1), ["hc", "send", "bot/t3", "Keep going\nwith both lines", "--json"]);
 	await herdr.say("kit", "t47", "Here");
 	assert.deepEqual(calls.at(-1), ["hc", "send", "t47", "Here", "--json"]);
+	await herdr.say("kit", "helper", "By name");
+	assert.deepEqual(calls.at(-1), ["hc", "send", "helper", "By name", "--json"]);
+	await herdr.say("kit", "t5", "An agent that reports no status");
+	// A shell an agent left behind keeps its labels, and would run the words.
+	const sent = calls.filter((argv) => argv[1] === "send").length;
+	await assert.rejects(herdr.say("kit", "t3", "rm -r x"), /^Error: t3 on kit has no agent in it now, only zsh, so nothing was sent$/);
+	await assert.rejects(herdr.say("bot", "t4", "Hi"), /only vim, so nothing was sent/);
+	assert.equal(calls.filter((argv) => argv[1] === "send").length, sent);
 	await assert.rejects(herdr.say("bot", "t9", "Hi"), /June's own terminal client/);
 	await assert.rejects(herdr.say("cog", "t1", "Hi"), /not on hc's network/);
 	await assert.rejects(herdr.say("bot", "t3; rm", "Hi"));

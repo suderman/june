@@ -289,12 +289,13 @@ test("herdr submits a follow-up as one local argument and propagates blocked err
 	const herdr = new Herdr(config, async (argv) => {
 		calls.push([...argv]);
 		if (argv[1] === "get") return JSON.stringify({ address: argv[2], state: "live", status: { state: "idle", app }, labels: {} });
+		if (argv[1] === "ls") return JSON.stringify({ terminals: [{ address: "t2", state: "live", agent: "pi", status: "idle" }] });
 		if (blocked) throw hcError("blocked", "t2 is blocked (permission)");
 		return JSON.stringify({ started: true, status: "working", turn: 3 });
 	});
 	const text = "--leave deployment out\nKeep the user's helper; $(touch /tmp/nope)";
 	assert.deepEqual(await herdr.prompt("t2", text), { started: true, status: "working", turn: 3 });
-	assert.deepEqual(calls, [["hc", "get", "t2", "--json"], ["hc", "send", "t2", text, "--json"]]);
+	assert.deepEqual(calls, [["hc", "get", "t2", "--json"], ["hc", "ls", "--json"], ["hc", "send", "t2", text, "--json"]]);
 	blocked = true;
 	await assert.rejects(herdr.prompt("t2", "continue"), /blocked.*permission/);
 	assert.equal(calls.filter((argv) => argv[1] === "send").length, 2, "one attempt, no fallback to terminal keys");
@@ -315,6 +316,7 @@ test("the follow-up tool is optional, returns submission only, and lets June rea
 	const herdr = new Herdr(cfg.herdr, async (argv) => {
 		calls.push([...argv]);
 		if (argv[1] === "get") return JSON.stringify({ address: "t2", state: "live", status: { state: "idle", app: "pi" }, labels: {} });
+		if (argv[1] === "ls") return JSON.stringify({ terminals: [{ address: "t2", state: "live", agent: "pi", status: "idle" }] });
 		return argv.includes("send") ? JSON.stringify({ started: true }) : "I'll leave deployment out.";
 	});
 	const extension = createHerdrExtension(cfg, herdr);
@@ -347,6 +349,7 @@ test("herdr_prompt_agent reaches remote machines on hc's network when host is gi
 		calls.push([...argv]);
 		if (argv[1] === "machine") return JSON.stringify({ machines: [{ name: "kit", state: "connected" }] });
 		if (argv[1] === "get") return JSON.stringify({ address: argv[2], state: "live", status: { state: "idle", app: "claude" }, labels: {} });
+		if (argv[1] === "ls") return JSON.stringify({ terminals: [{ address: "kit/t7", state: "live", agent: "claude-code", status: "idle" }] });
 		return JSON.stringify({ started: true });
 	});
 	const extension = createHerdrExtension(cfg, herdr);
@@ -405,6 +408,7 @@ test("an hc prompt interrupted after submission is not sent again on restart", a
 	let submissions = 0;
 	const extension = () => createHerdrExtension(cfg, new Herdr(cfg.herdr, async (argv) => {
 		if (argv[1] === "get") return JSON.stringify({ address: "t2", state: "live", status: { state: "idle", app: "pi" }, labels: {} });
+		if (argv[1] === "ls") return JSON.stringify({ terminals: [{ address: "t2", state: "live", agent: "pi", status: "idle" }] });
 		submissions++;
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		throw new Error("hc connection lost after submission");

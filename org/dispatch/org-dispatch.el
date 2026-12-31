@@ -886,6 +886,22 @@ agent reports a status, or is a program hc names as a harness, or as june while
                        org-dispatch--harnesses))
          t)))
 
+(defun org-dispatch--agent-in-p (terminal session)
+  "Non-nil when TERMINAL, which carries SESSION's label, has an agent in it now."
+  (seq-some (lambda (row) (and (equal (alist-get 'address row) (alist-get 'address terminal))
+                               (org-dispatch--runs-agent-p row)))
+            (org-dispatch--session-terminals session)))
+
+(defun org-dispatch--became-shell-p (state)
+  "Non-nil when STATE's worker terminal is a plain shell now, with no agent in it.
+The terminal's own program must be the shell, as where hc recovered it: a custom
+launcher whose agent reports no status is a worker still."
+  (when-let* ((terminal (org-dispatch--worker state))
+              (argv (append (alist-get 'argv terminal) nil)))
+    (and (member (file-name-nondirectory (car argv)) '("bash" "fish" "nu" "sh" "zsh"))
+         (seq-every-p (lambda (arg) (string-match-p "\\`-[il]+\\'" arg)) (cdr argv))
+         (not (org-dispatch--agent-in-p terminal (plist-get state :session))))))
+
 (defun org-dispatch--forget-session (session)
   "Take SESSION's label off live terminals no agent runs in any more.
 The session is about to run in a new one, and two must never claim it."
@@ -2455,9 +2471,7 @@ Never to a shell left behind by one, which would run it. hc refuses to type
 into a blocked dialog."
   (let ((terminal (org-dispatch--worker state)))
     (unless terminal (error "task %s has no live worker to prompt" (plist-get state :id)))
-    (unless (seq-some (lambda (row) (and (equal (alist-get 'address row) (alist-get 'address terminal))
-                                         (org-dispatch--runs-agent-p row)))
-                      (org-dispatch--session-terminals (plist-get state :session)))
+    (unless (org-dispatch--agent-in-p terminal (plist-get state :session))
       (error "no agent runs in terminal %s any more" (alist-get 'address terminal)))
     (org-dispatch--hc "send" (alist-get 'address terminal) text)))
 
@@ -2883,7 +2897,19 @@ missing or duplicate ID still reads as nil."
          ;; Only a terminal carrying this run's labels counts as its worker.
          (status (and (not (member (plist-get state :status) '("stopping" "stopped")))
                       (plist-get state :terminal) (org-dispatch--agent-status state)))
+         (left-shell nil)
          (nudges (plist-get state :nudges)))
+    ;; A shell where the agent was is no worker. It is given half a minute, since hc may be bringing the agent back in
+    ;; it, and is left open when the task moves on: it may be Jon's.
+    (when (equal (plist-get state :status) "running")
+      (let ((since (or (plist-get state :shell-since) 0))
+            (shell (and (equal status "unknown") (org-dispatch--became-shell-p state))))
+        (cond ((and shell (> since 0))
+               (when (>= (- (float-time) since) 30)
+                 (setq status nil left-shell t)))
+              ((or shell (> since 0))
+               (setq state (plist-put state :shell-since (if shell (float-time) 0)))
+               (org-dispatch--save-state state)))))
     ;; A running worker becoming blocked, or no longer blocked, is news for June's run-log subscriptions.
     (when (and status (equal todo "WORK") (equal (plist-get state :status) "running")
                (not (eq (equal status "blocked") (eq (plist-get state :blocked) 1))))
@@ -2939,7 +2965,8 @@ missing or duplicate ID still reads as nil."
       (let ((why (format "%s is no longer running in its hc terminal %s"
                          (or (plist-get state :agent) "pi")
                          (plist-get state :terminal))))
-        (unless (org-dispatch--handoff state why)
+        ;; A handoff closes the terminal it is told of.
+        (unless (org-dispatch--handoff (if left-shell (plist-put (copy-sequence state) :terminal nil) state) why)
           (org-dispatch--park state (concat why ".")))))
      ((equal status "blocked")
       ;; herdr-notify's event consumer tells Jon; the dispatcher only waits.
