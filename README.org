@@ -21,7 +21,7 @@ The three lenses are *chat*, *studio* and *radio*. Studio opens in the middle wi
 
 @@html:<a href="docs/images/june-chat.webp">@@ @@html:<img src="docs/images/june-chat.webp" width="560" alt="The chat page. A week of days runs along the top. Below are messages between the user and June, reports from the clankers Reed and Fern in zigzag balloons, and June's last line drawn as a comic panel. Media keys and a search field are at the foot." />@@ @@html:</a>@@
 
-The phone has the same lenses. Long-press a message there to answer it, copy it or replay from it.
+The phone has the same lenses. In Chat history, the green triangle and time show where Play will start. Long-press a message there to answer it, copy it or replay from it.
 
 @@html:<a href="docs/images/june-android.webp">@@ @@html:<img src="docs/images/june-android.webp" width="560" alt="Two Android screens side by side. On the left June looks startled and says: Oh! The hose has stopped dripping. On the right is the chat from earlier in the day." />@@ @@html:</a>@@
 
