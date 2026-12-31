@@ -187,7 +187,14 @@ internal fun rememberAttachments(link: Link): Attachments? {
  */
 @Composable
 internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachments?, decisions: Decisions? = null, float: ((MediaWindow) -> Unit)? = null, close: () -> Unit) {
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { Preview(set, at, attachments, Modifier.safeDrawingPadding(), decisions, float, close) }
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Leave the terminal's keyboard in place behind its pictures. Losing it would resize the PTY.
+        if (set[at].inlineImage != null) {
+            val owner = androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider
+            androidx.compose.runtime.SideEffect { owner?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) }
+        }
+        Preview(set, at, attachments, Modifier.safeDrawingPadding(), decisions, float, close)
+    }
 }
 
 /**
@@ -220,7 +227,7 @@ internal fun MediaSheet(
         value = null
         val bytes = when {
             shown.kind == "picture" -> {
-                value = listOfNotNull(attachments?.image(shown.path))
+                value = listOfNotNull(shown.inlineImage ?: attachments?.image(shown.path))
                 return@produceState
             }
             shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/${window.page}")
@@ -287,7 +294,7 @@ internal fun MediaSheet(
                         TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
                         TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
                     }
-                    if (shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(shown)) {
+                    if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(shown)) {
                         val address = attachments?.url(shown.path)
                         window.playing.take()
                         val opened = address != null && runCatching {

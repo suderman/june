@@ -61,7 +61,8 @@ Item {
     // cells (red over blue; a square stays square, centred in them), with a later one that never arrived.
     function test_picture() {
       const cell = (row, col) => "\u{10EEEE}" + ["\u0305", "\u030D"][row] + ["\u0305", "\u030D"][col];
-      const output = "\x1b[2J\x1b[H\x1b_Ga=T,U=1,q=2,f=100,i=7,c=2,r=2,p=1;iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFklEQVR42mP4z8CAFTFQUYKqhmGXAADpMD/BcEiM2AAAAABJRU5ErkJggg==\x1b\\"
+      const png = "\x1b_Ga=T,U=1,q=2,f=100,i=7,c=2,r=2,p=1;iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFklEQVR42mP4z8CAFTFQUYKqhmGXAADpMD/BcEiM2AAAAABJRU5ErkJggg==\x1b\\";
+      const output = "\x1b[2J\x1b[H" + png
         + "a\x1b[38;2;0;0;7m" + cell(0, 0) + cell(0, 1) + "\x1b[mb\r\n"
         + "c\x1b[38;2;0;0;7m" + cell(1, 0) + cell(1, 1) + "\x1b[md\r\n"
         + "e\x1b[38;2;0;0;9m" + cell(0, 0) + cell(0, 1) + "\x1b[mf";
@@ -70,7 +71,34 @@ Item {
       compare(image.pixel(x, h * 0.8), "#ff0000");
       compare(image.pixel(x, h * 1.2), "#0000ff");
       for (let y = h * 2 + 1; y < h * 3; y++) compare(image.pixel(x, y), screen.background, "a missing picture is blank");
+      mouseClick(screen, x, h * 1.2);
+      const tapped = screen.tappedPicture();
+      compare(tapped.at, 0);
+      compare(tapped.set.length, 1);
+      verify(tapped.url.startsWith("data:image/png;base64,"));
+      compare(screen.reports, "");
+      mouseClick(screen, x, h * 2.5);
+      verify(!screen.tappedPicture().set);
+      verify(screen.reports.includes("<0;"));
       compare(screen.text().trim(), "a  b\nc  d\ne  f");
+
+      // A second image alongside the first. Even if the TUI clears the row during the press, keep the hit.
+      const beside = png.replace("i=7", "i=8") + [0, 1].map(r =>
+        "\x1b[" + (r + 1) + ";6H\x1b[38;2;0;0;8m" + cell(r, 0) + cell(r, 1) + "\x1b[m").join("");
+      screen.feed(new Uint8Array(Array.from(unescape(encodeURIComponent(beside)), c => c.charCodeAt(0))).buffer);
+      compare(grabImage(screen).pixel(x * 3, h * 0.8), "#ff0000");
+      screen.reports = "";
+      screen.localSelection = false;
+      mousePress(screen, x * 3, h);
+      screen.feed(new Uint8Array([27, 91, 50, 74]).buffer);
+      grabImage(screen);
+      mouseRelease(screen, x * 3, h);
+      const group = screen.tappedPicture();
+      compare(group.at, 1);
+      compare(group.set.length, 2);
+      compare(group.terminalKey, group.set[1].terminalKey);
+      verify(group.terminalKey !== group.set[0].terminalKey);
+      compare(screen.reports, "");
     }
 
     function test_editor() {

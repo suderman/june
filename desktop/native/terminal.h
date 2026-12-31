@@ -100,6 +100,8 @@ class TerminalScreen : public QQuickPaintedItem {
   // match, -1 to the next newer, 0 keeps the one selected (the newest for a new needle). The match becomes the
   // selection, scrolled into view. Returns {total, index} (index 0 is the newest, -1 none); an empty needle ends it.
   Q_INVOKABLE QVariantMap find(const QString& needle, int step);
+  // The pressed picture and its row as a gallery item. Called only once the pane knows this was a tap.
+  Q_INVOKABLE QVariantMap tappedPicture();
   // What a Ctrl+click at the cell under (X, Y) would open: the cell's OSC 8 hyperlink, else the run of text around it
   // up to spaces and quotes (terminal.mjs linkIn finds the link in it).
   Q_INVOKABLE QString linkAt(qreal x, qreal y);
@@ -171,6 +173,10 @@ class TerminalScreen : public QQuickPaintedItem {
     QRect place, source;
   };
   std::vector<Picture> pictures();
+  std::vector<Picture> m_painted;
+  void picturePress(QPointF at);
+  QList<QImage> m_pressedPictures;
+  int m_pressedIndex = 0;
   QImage image(uint32_t id);
 
   QMutex m_lock;

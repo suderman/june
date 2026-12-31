@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -373,6 +374,12 @@ internal fun TerminalPage(
     val folder by androidx.compose.runtime.rememberUpdatedState(here?.worker?.optString("cwd").orEmpty())
     val tapScope = androidx.compose.runtime.rememberCoroutineScope()
     DisposableEffect(view, media, decisions, editor) {
+        view.onPictures = { pictures, at ->
+            val set = pictures.map { image ->
+                Previewing("picture", "terminal/${image.generationId}", "Terminal image", inlineImage = image.asImageBitmap())
+            }
+            showInTaskbar?.invoke(set, at) ?: run { viewing = set to at }
+        }
         view.onTapText = if (editor || media == null || decisions == null) null else { text, at ->
             tapScope.launch {
                 val ref = runCatching { decisions.call("board.mediaAt", text, at, folder) }.getOrNull()
@@ -380,7 +387,7 @@ internal fun TerminalPage(
                 if (ref != null) { view.hideKeyboard(); media.show(listOf(media.previewing(ref)), 0) } else view.showKeyboard()
             }
         }
-        onDispose { view.onTapText = null }
+        onDispose { view.onTapText = null; view.onPictures = null }
     }
     val said = if (editor) null else here?.worker?.optJSONObject("said")
     val saidMedia by androidx.compose.runtime.produceState<JSONObject?>(null, decisions, said?.optString("text"), said?.opt("at"), folder) {
@@ -747,7 +754,7 @@ internal fun TerminalPage(
             }
         }
     }
-    viewing?.let { (set, at) -> media?.let { MediaOverlay(set, at, it.attachments) { viewing = null } } }
+    viewing?.let { (set, at) -> MediaOverlay(set, at, media?.attachments) { viewing = null } }
     if (confirmClose) {
         val busy = here?.status == "working" || here?.worker?.optString("task")?.isNotEmpty() == true
         val label = here?.let { "${it.name} (${it.detail})" } ?: target.key.removePrefix("herdr:")

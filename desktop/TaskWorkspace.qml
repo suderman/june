@@ -111,7 +111,7 @@ Item {
     if (typeof shell?.sendTaskbar === "function") shell.sendTaskbar(edit);
   }
   function parseMediaItem(item) {
-    if (!item) return null;
+    if (!item || item.terminalKey) return null;
     const url = String(item.url ?? "");
     const kind = String(item.kind ?? "picture");
     const name = String(item.name ?? "");
@@ -135,6 +135,7 @@ Item {
     return null;
   }
   function canonicalMediaKey(item) {
+    if (item?.terminalKey) return "terminal:" + item.terminalKey;
     const parsed = parseMediaItem(item);
     return parsed ? parsed.key : "media:" + (item?.url || item?.name || ("m" + (++serial)));
   }
@@ -201,7 +202,7 @@ Item {
     try {
       const wanted = new Set(tb.items.map(x => x.key));
       for (const c of listed.slice()) {
-        if (!wanted.has(c.key)) dismiss(c);
+        if (!wanted.has(c.key) && !c.media?.terminalKey) dismiss(c);
       }
       for (const entry of tb.items) {
         let existing = cards.find(c => c.key === entry.key);
@@ -412,7 +413,7 @@ Item {
     cards = cards.filter(t => t !== c);
     if (wasPeek) peek = null;
     if (!cards.length) overview = hidden = false;
-    if (!wasPeek) pushTaskbar({ action: "dismiss", key });
+    if (!wasPeek && !c.media?.terminalKey) pushTaskbar({ action: "dismiss", key });
     c.destroy(motion ? 160 : 0);
   }
   // Arrow navigation belongs to the sheet under the pointer. Ctrl+Tab still
@@ -440,7 +441,7 @@ Item {
     ordered.splice(ordered.indexOf(c), 1);
     ordered.splice(cards.indexOf(target), 0, c);
     cards = ordered;
-    pushTaskbar({ action: "reorder", keys: listed.map(x => x.key) });
+    pushTaskbar({ action: "reorder", keys: listed.filter(x => !x.media?.terminalKey).map(x => x.key) });
   }
   function restore(source, key, view, docs) {
     if (!key) { minimize(forSource(source)); return; }

@@ -264,7 +264,7 @@ internal class Taskbar(
                 if (k.isNotEmpty() && wanted.add(k)) entries.add(entry)
             }
             for (t in tickets.toList()) {
-                if (t.key !in wanted) dismiss(t)
+                if (t.key !in wanted && t.media?.current?.inlineImage == null) dismiss(t)
             }
             for (entry in entries) {
                 val k = entry.optString("key")
@@ -453,7 +453,7 @@ internal class Taskbar(
         if (added === ticket) added = null
         if (tickets.remove(ticket)) {
             persist()
-            pushSync(JSONObject().put("action", "dismiss").put("key", ticket.key))
+            if (ticket.media?.current?.inlineImage == null) pushSync(JSONObject().put("action", "dismiss").put("key", ticket.key))
         }
         if (tickets.isEmpty()) overview = false
     }
@@ -464,7 +464,7 @@ internal class Taskbar(
             tickets.add(index + delta, tickets.removeAt(index))
             persist()
             val keys = JSONArray()
-            tickets.forEach { keys.put(it.key) }
+            tickets.filter { it.media?.current?.inlineImage == null }.forEach { keys.put(it.key) }
             pushSync(JSONObject().put("action", "reorder").put("keys", keys))
         }
     }
@@ -511,6 +511,7 @@ private fun MediaChipBadge(window: MediaWindow, attachments: Attachments?) {
     val item = window.current
     val thumb by produceState<ImageBitmap?>(null, item.path, item.kind, attachments) {
         value = when {
+            item.inlineImage != null -> item.inlineImage
             attachments == null -> null
             item.kind == "picture" -> attachments.bytes(item.path)?.let { sampled(it, 96) }
             item.kind == "pdf" -> attachments.bytes("${item.path}/page/1")?.let { sampled(it, 96) }

@@ -7,6 +7,7 @@
 #include <QBuffer>
 #include <QDateTime>
 #include <QFileInfo>
+#include <QSet>
 #include <QImage>
 #include <QImageReader>
 #include <QMimeData>
@@ -306,6 +307,7 @@ void TerminalScreen::destroy() {
   ghostty_tracked_grid_ref_free(m_anchor);
   m_anchor = nullptr;
   m_pendingPress.clear();
+  m_pressedPictures.clear();
   m_hasSelection = false;
   ghostty_search_free(m_search);
   m_search = nullptr;
@@ -327,6 +329,7 @@ void TerminalScreen::destroy() {
   m_cells = nullptr;
   m_rowIt = nullptr;
   m_render = nullptr;
+  m_painted.clear();
   m_term = nullptr;
   m_replies.clear();
 }
@@ -891,12 +894,60 @@ void TerminalScreen::wheelEvent(QWheelEvent* event) {
   if (!out.isEmpty()) emit input(out, false);
 }
 
+// Take cheap references to the last painted pixels on press. A drag can still select, and only a tap encodes them.
+void TerminalScreen::picturePress(QPointF at) {
+  QMutexLocker lock(&m_lock);
+  if (m_painted.empty() || at.x() < 0 || at.y() < 0 || at.x() >= m_cols * m_cw || at.y() >= m_rows * m_ch) return;
+  const QPoint pixel(int(at.x() * m_toldWidth / m_cw), int(at.y() * m_toldHeight / m_ch));
+  const auto hit = std::find_if(m_painted.crbegin(), m_painted.crend(), [&](const Picture& a) {
+    return a.place.contains(pixel) && !m_pictures.value(a.id).second.isNull();
+  });
+  if (hit == m_painted.crend()) return;
+  // Kitty has no album IDs. Group visible siblings on this line, once each even for split placeholder strips.
+  std::vector<const Picture*> line;
+  for (const Picture& a : m_painted)
+    if (a.place.top() <= pixel.y() && pixel.y() <= a.place.bottom() && a.place.right() >= 0 && a.place.left() < m_cols * m_toldWidth)
+      line.push_back(&a);
+  std::stable_sort(line.begin(), line.end(), [](auto a, auto b) { return a->place.left() < b->place.left(); });
+  QSet<uint32_t> seen;
+  for (const Picture* a : line) {
+    const auto image = m_pictures.value(a->id).second;
+    if (image.isNull() || seen.contains(a->id)) continue;
+    seen.insert(a->id);
+    if (a->id == hit->id) m_pressedIndex = m_pressedPictures.size();
+    m_pressedPictures.append(image);
+  }
+}
+
+QVariantMap TerminalScreen::tappedPicture() {
+  if (m_pressedPictures.isEmpty()) return {};
+  QVariantList set;
+  for (const auto& image : std::as_const(m_pressedPictures)) {
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    set.append(QVariantMap{{"kind", "picture"}, {"name", "Terminal image"}, {"terminalKey", QString::number(image.cacheKey())},
+                           {"url", QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64())}});
+  }
+  m_pressedPictures.clear();
+  QVariantMap item = set.at(m_pressedIndex).toMap();
+  item.insert("set", set);
+  item.insert("at", m_pressedIndex);
+  return item;
+}
+
 void TerminalScreen::mousePressEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
   event->accept();
-  if (event->button() == Qt::LeftButton) m_pendingPress.clear();
+  if (event->button() == Qt::LeftButton) {
+    m_pendingPress.clear();
+    m_pressedPictures.clear();
+    if (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::ControlModifier) picturePress(event->position());
+  }
+  const bool picture = event->button() == Qt::LeftButton && !m_pressedPictures.isEmpty();
   // Ctrl+click opens a link, as in Ghostty, rather than starting a selection.
-  if (event->button() == Qt::LeftButton && (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
+  if (!picture && event->button() == Qt::LeftButton && (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier)) == Qt::ControlModifier) {
     const QString text = linkAt(event->position().x(), event->position().y());
     if (!text.isEmpty()) {
       emit linkClicked(text);
@@ -905,7 +956,7 @@ void TerminalScreen::mousePressEvent(QMouseEvent* event) {
   }
   // A program that asked for the mouse gets the click (Emacs toggling a fold); Shift keeps it for selecting here.
   const bool local = m_localSelection && event->button() == Qt::LeftButton;
-  if (!local && reportPress(event)) return;
+  if (!picture && !local && reportPress(event)) return;
   if (event->modifiers() == Qt::ControlModifier && event->button() == Qt::LeftButton) return;
   if (event->button() == Qt::MiddleButton) {
     paste(QGuiApplication::clipboard()->text(QClipboard::Selection));
@@ -922,7 +973,7 @@ void TerminalScreen::mousePressEvent(QMouseEvent* event) {
   if (m_hasSelection) clearSelection();
   // A TUI may highlight a drag without ever offering its text to the desktop.
   // Keep the press until release so a drag never starts a second selection there.
-  if (local) m_pendingPress = mouseReport(GHOSTTY_MOUSE_ACTION_PRESS, Qt::LeftButton, event->modifiers(), cell, true);
+  if (!picture && local) m_pendingPress = mouseReport(GHOSTTY_MOUSE_ACTION_PRESS, Qt::LeftButton, event->modifiers(), cell, true);
   m_pressCell = cell;
   QMutexLocker lock(&m_lock);
   ghostty_tracked_grid_ref_free(m_anchor);
@@ -999,7 +1050,7 @@ void TerminalScreen::mouseDoubleClickEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
   event->accept();
   // Qt follows a second press with this as well: the program has had that press.
-  if (m_reporting) return;
+  if (m_reporting || (event->button() == Qt::LeftButton && !m_pressedPictures.isEmpty())) return;
   if ((!m_localSelection || event->button() != Qt::LeftButton) && reportPress(event)) return;
   if (event->button() != Qt::LeftButton) return;
   m_pendingPress.clear();
@@ -1125,7 +1176,8 @@ void TerminalScreen::paint(QPainter* p) {
   };
   std::vector<Cell> grid(size_t(cols) * rows);
   std::vector<uint16_t> filled(rows);
-  const std::vector<Picture> shown = pictures();
+  m_painted = pictures();
+  const auto& shown = m_painted;
   // Kitty's order: pictures under the backgrounds, backgrounds, pictures under the text, text, pictures over it.
   const auto draw = [&](GhosttyImageLayer layer) {
     if (std::none_of(shown.begin(), shown.end(), [layer](const Picture& a) { return a.layer == layer; })) return;

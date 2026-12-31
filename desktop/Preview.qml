@@ -41,10 +41,11 @@ Item {
   // from the same page or moment. Only looking leaves nothing behind (Jon, 2026-12-30).
   property bool floats: false
   signal floated(var item)
-  readonly property bool floatable: floats && open && !note && !unsent && kind !== "artifact" && (what.url ?? "") !== ""
+  readonly property bool floatable: floats && open && !note && (!unsent || !!what.terminalKey) && kind !== "artifact" && (what.url ?? "") !== ""
   function floatIt() {
     if (!floatable) return;
     const shown = { kind: kind, url: what.url, name: what.name, page: page };
+    if (what.terminalKey) shown.terminalKey = what.terminalKey;
     if (playerLoader.item) shown.start = playerLoader.item.now();
     const item = Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at });
     close();

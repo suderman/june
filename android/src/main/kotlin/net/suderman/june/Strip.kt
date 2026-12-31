@@ -424,6 +424,8 @@ data class Previewing(
     val kind: String, val path: String, val name: String, val text: String? = null, val lines: JSONArray? = null,
     // The user's own message (a long note's Show all), drawn as their note in the strip with this palette's colours.
     val note: Style.Palette? = null,
+    // Terminal pixels stay in memory. Their key is only for stepping and floating on this device.
+    val inlineImage: ImageBitmap? = null,
 )
 
 /** Everything a note's message brought, every picture (not only the three drawn) then every file, as the preview steps through them. */
@@ -467,7 +469,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     val got by produceState<List<ImageBitmap>?>(null, shown, page, pages) {
         value = null
         val bytes = when {
-            shown.kind == "picture" -> { value = listOfNotNull(attachments?.image(shown.path)); return@produceState }
+            shown.kind == "picture" -> { value = listOfNotNull(shown.inlineImage ?: attachments?.image(shown.path)); return@produceState }
             shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/$page")
             else -> return@produceState
         }
@@ -554,7 +556,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 float(kept)
             }
             if (shown.kind == "artifact") CopyArtifact(shown.text.orEmpty())
-            else if (shown.kind != "evidence") PreviewButton("open in browser") {
+            else if (shown.inlineImage == null && shown.kind != "evidence") PreviewButton("open in browser") {
                 val address = attachments?.url(shown.path)
                 val opened = address != null && runCatching {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

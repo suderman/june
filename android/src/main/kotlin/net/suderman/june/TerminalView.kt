@@ -98,6 +98,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     }
     /** A long press: the page offers copying and pasting. */
     var onLongPress: () -> Unit = {}
+    var onPictures: ((List<Bitmap>, Int) -> Unit)? = null
     /**
      * A tap, with the text of its line (soft-wrapped rows joined) and where in it the tap fell, for the page to open a
      * picture or file named there (board.mjs mediaAt). The page then raises the keyboard itself when it opens none.
@@ -223,6 +224,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
 
     /** Start over with an empty emulator, as each attach sends a full first paint. */
     fun reset() = synchronized(lock) {
+        painted = emptyList()
+        bitmaps.clear()
+        pictureTap = null
         if (handle != 0L) TerminalBridge.nativeDestroy(handle)
         handle = if (cols > 0) TerminalBridge.nativeCreate(cols, rows, cellWidth, cellHeight, foreground, background, cursorColor, palette) else 0L
         toldWidth = cellWidth
@@ -309,6 +313,26 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         return list
     }
 
+    private var painted = emptyList<Picture>()
+    private var pictureTap: (() -> Unit)? = null
+
+    // Use the last frame, including its scroll position. Kitty supplies placements, not file names or album IDs.
+    private fun pictureAt(x: Float, y: Float): (() -> Unit)? {
+        val show = onPictures ?: return null
+        if (painted.isEmpty()) return null
+        val px = floor((x - paddingLeft - offsetX) * toldWidth / cellWidth).toInt()
+        val py = floor((y - paddingTop) * toldHeight / cellHeight).toInt()
+        if (px !in 0 until cols * toldWidth || py !in 0 until rows * toldHeight) return null
+        val hit = painted.lastOrNull { it.place.contains(px, py) && bitmaps[it.id]?.second != null } ?: return null
+        // Pictures side by side on this line, once each even when placeholder cells split them into strips.
+        val group = painted.filter {
+            py in it.place.top until it.place.bottom && it.place.right > 0 && it.place.left < cols * toldWidth && bitmaps[it.id]?.second != null
+        }.sortedBy { it.place.left }.distinctBy { it.id }
+        val images = group.map { bitmaps.getValue(it.id).second!! }
+        val at = group.indexOfFirst { it.id == hit.id }
+        return { show(images, at) }
+    }
+
     private fun bitmap(id: Int): Bitmap? {
         val bytes = synchronized(lock) { if (handle == 0L) return null else TerminalBridge.nativePicture(handle, id) }
         if (bytes.size < 8) return null
@@ -341,6 +365,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         // Style flags that affect glyph rendering: bold, italic, strikethrough, underline.
         val styleMask = 1 or 2 or (1 shl 5) or (1 shl 7)
         val pictures = pictures(b)
+        painted = pictures
         // Kitty's order: pictures under the backgrounds, backgrounds, pictures under the text, text, pictures over it.
         fun drawPictures(layer: Int) {
             if (pictures.none { it.layer == layer }) return
@@ -523,6 +548,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
     private val scaleDetector = android.view.ScaleGestureDetector(context, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
             scaling = true
+            pictureTap = null
             dragging = false
             removeCallbacks(longPress)
             stopFling()
@@ -567,6 +593,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         scaleDetector.onTouchEvent(event)
         if (event.pointerCount > 1 || scaleDetector.isInProgress) {
             scaling = true
+            pictureTap = null
             dragging = false
             removeCallbacks(longPress)
             stopFling()
@@ -584,6 +611,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         tracker.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                pictureTap = pictureAt(event.x, event.y)
                 caughtFling = !flinger.isFinished
                 stopFling()
                 downX = event.x; downY = event.y; lastY = event.y; lastX = event.x; dragging = false; scrollRemainder = 0f; pressed = false
@@ -614,6 +642,8 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                         flinger.fling(0, 0, 0, vy, 0, 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2)
                         postOnAnimation(flingStep)
                     }
+                } else if (!pressed && !caughtFling && pictureTap != null) {
+                    pictureTap?.invoke()
                 } else if (!pressed && !caughtFling) {
                     // A program that asked for the mouse (Emacs toggling a fold) gets the tap as a click.
                     val col = ((event.x - paddingLeft - offsetX) / cellWidth).toInt().coerceIn(0, maxOf(cols - 1, 0))
@@ -624,9 +654,10 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                     val tapped = onTapText
                     if (tapped == null) showKeyboard() else lineAt(col, row).let { (line, at) -> tapped(line, at) }
                 }
+                pictureTap = null
                 tracker.recycle(); velocity = null
             }
-            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); tracker.recycle(); velocity = null }
+            MotionEvent.ACTION_CANCEL -> { pictureTap = null; removeCallbacks(longPress); tracker.recycle(); velocity = null }
         }
         return true
     }

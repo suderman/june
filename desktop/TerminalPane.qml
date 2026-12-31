@@ -269,7 +269,11 @@ Item {
     TapHandler {
       gesturePolicy: TapHandler.DragThreshold
       grabPermissions: PointerHandler.ApprovesTakeOverByAnything
-      onTapped: pane.toProgram()
+      onTapped: {
+        const item = screen.tappedPicture?.();
+        if (item?.set) pane.previewMedia(item);
+        else pane.toProgram();
+      }
       onDoubleTapped: if (!("localSelection" in screen) && pane.modal && !screen.hasSelection && screen.activeFocus) stream.expectCopy()
     }
     // Older modules fill only the primary selection and let the TUI take the drag.

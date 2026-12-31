@@ -47,10 +47,11 @@ Item {
   onUpChanged: settle()
   onHushedChanged: settle()
   Component.onCompleted: settle()
-  readonly property bool browsable: kind !== "evidence" && kind !== "artifact" && (what?.url ?? "") !== ""
+  readonly property bool browsable: !what?.terminalKey && kind !== "evidence" && kind !== "artifact" && (what?.url ?? "") !== ""
   // It plays in one place at a time.
   function toWindow() {
     const shown = { kind: kind, url: what.url, name: what.name, page: pageNo };
+    if (what.terminalKey) shown.terminalKey = what.terminalKey;
     if (playerLoader.item) { shown.start = playerLoader.item.now(); playerLoader.item.rest(); }
     windowed(Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at }));
   }
