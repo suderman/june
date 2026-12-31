@@ -3,7 +3,7 @@
     android:layout_height="wrap_content"
     android:gravity="center_vertical"
     android:paddingHorizontal="16dp"
-    android:paddingVertical="5dp">
+    android:paddingVertical="3dp">
     <TextView
         android:id="@+id/quota_account"
         android:layout_width="0dp"
@@ -11,19 +11,48 @@
         android:layout_height="wrap_content"
         android:textColor="@color/agenda_ink"
         android:textSize="14sp" />
-    <TextView
-        android:id="@+id/quota_week"
-        android:layout_width="68dp"
+    <LinearLayout
+        android:id="@+id/quota_week_column"
+        android:layout_width="84dp"
         android:layout_height="wrap_content"
-        android:gravity="end"
-        android:textColor="@color/agenda_ink"
-        android:textStyle="bold"
-        android:textSize="17sp" />
-    <TextView
-        android:id="@+id/quota_reset"
-        android:layout_width="72dp"
+        android:orientation="vertical"
+        android:gravity="end">
+        <TextView
+            android:id="@+id/quota_week"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:textColor="@color/agenda_ink"
+            android:textStyle="bold"
+            android:textSize="16sp" />
+        <TextView
+            android:id="@+id/quota_week_reset"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:textColor="@color/agenda_key_tone_empty"
+            android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/quota_five_column"
+        android:layout_width="84dp"
         android:layout_height="wrap_content"
-        android:gravity="end"
-        android:textColor="@color/agenda_key_tone_empty"
-        android:textSize="14sp" />
+        android:orientation="vertical"
+        android:gravity="end">
+        <TextView
+            android:id="@+id/quota_five"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:textColor="@color/agenda_ink"
+            android:textStyle="bold"
+            android:textSize="16sp" />
+        <TextView
+            android:id="@+id/quota_five_reset"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:textColor="@color/agenda_key_tone_empty"
+            android:textSize="12sp" />
+    </LinearLayout>
 </LinearLayout>

@@ -8,10 +8,16 @@ import android.widget.RemoteViews
 import org.json.JSONObject
 
 internal object WidgetQuota {
-    data class Row(val name: String, val week: Int?, val reset: Long?, val stale: Boolean, val cooling: Boolean)
+    data class Window(val left: Int?, val reset: Long?)
+    data class Row(val name: String, val week: Window, val five: Window, val stale: Boolean)
+
+    private fun JSONObject.percent(key: String) = (opt(key) as? Number)?.let {
+        Math.round(it.toDouble()).coerceIn(0, 100).toInt()
+    }
 
     // Match board.mjs crewView: omit a repeated provider set (e.g. pi), never a single shared login.
     fun rows(agents: JSONObject): List<Row> = buildList {
+        val generated = agents.optLong("generatedAt")
         val seen = mutableSetOf<List<String>>()
         for (group in agents.optJSONArray("accounts").objects()) {
             val accounts = group.optJSONArray("accounts").objects()
@@ -21,11 +27,15 @@ internal object WidgetQuota {
             for (a in accounts) {
                 val label = a.optString("label").ifBlank { a.optString("account") }
                 val name = if (label == a.optString("account") && label.startsWith(harness, ignoreCase = true)) label else "$harness · $label"
-                val week = (a.opt("weekly") as? Number)?.takeUnless { a.optBoolean("weeklyUnread") }
-                    ?.let { Math.round(it.toDouble()).coerceIn(0, 100).toInt() }
-                // fiveHours can be the window length even after a reset or when its time is unknown.
-                val reset = (a.opt("fiveResetAt") as? Number)?.toDouble()?.times(1000)?.toLong()?.takeIf { it > 0 }
-                add(Row(name, week, reset, a.optBoolean("stale"), a.optString("reason").startsWith("5 hour at ")))
+                // A five-hour reading may stand in for an unread week in the daemon's ranking.
+                val weekly = a.percent("weekly").takeUnless { a.optBoolean("weeklyUnread") }
+                // hours is relative to the board, never to the time the widget reopens. When the
+                // provider omitted its reset, resetUnknown marks a nominal duration used for ranking.
+                val hours = (a.opt("hours") as? Number)?.toDouble()
+                val weekReset = if (weekly != null && generated > 0 && hours != null && hours >= 0 && !a.optBoolean("resetUnknown"))
+                    generated + (hours * 3_600_000).toLong() else null
+                val fiveReset = (a.opt("fiveResetAt") as? Number)?.toDouble()?.times(1000)?.toLong()?.takeIf { it > 0 }
+                add(Row(name, Window(weekly, weekReset), Window(a.percent("five"), fiveReset), a.optBoolean("stale")))
             }
         }
     }
@@ -37,7 +47,8 @@ internal object WidgetQuota {
         return when {
             minutes == 0L -> "<1m"
             minutes < 60 -> "${minutes}m"
-            else -> "${minutes / 60}h ${minutes % 60}m"
+            minutes < 1440 -> "${minutes / 60}h ${minutes % 60}m"
+            else -> "${minutes / 1440}d ${minutes / 60 % 24}h"
         }
     }
 
@@ -49,54 +60,68 @@ internal object WidgetQuota {
         val expires = (agents?.optLong("generatedAt") ?: 0L) + 45 * 60_000L
         val stale = now >= expires
         val items = RemoteViews.RemoteCollectionItems.Builder().setViewTypeCount(2)
-        views.setTextViewText(R.id.agenda_view_name, "Quota ▾")
+        views.setTextViewText(R.id.agenda_view_name, "Quota left ▾")
         views.setTextViewText(R.id.agenda_summary, when {
             rows.isEmpty() -> "No account data"
             stale -> "Stale · refresh"
-            else -> "Weekly remaining"
+            rows.size == 1 -> "1 account"
+            else -> "${rows.size} accounts"
         })
         views.setColorStateList(R.id.agenda_summary, "setTextColor", if (stale) R.color.agenda_key_tone_todo else R.color.agenda_muted)
         views.setViewVisibility(R.id.agenda_list, View.VISIBLE)
         views.setViewVisibility(R.id.agenda_empty, View.GONE)
         val heading = RemoteViews(context.packageName, R.layout.agenda_quota)
         heading.setTextViewText(R.id.quota_account, if (rows.isEmpty()) "Tap refresh to load accounts" else "Account")
-        heading.setViewVisibility(R.id.quota_reset, if (rows.isEmpty()) View.GONE else View.VISIBLE)
-        heading.setTextViewText(R.id.quota_reset, "5h reset")
-        heading.setViewVisibility(R.id.quota_week, if (rows.isEmpty()) View.GONE else View.VISIBLE)
-        heading.setTextViewText(R.id.quota_week, "Week left")
-        heading.setTextViewTextSize(R.id.quota_week, android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-        heading.setColorStateList(R.id.quota_week, "setTextColor", R.color.agenda_ink)
-        heading.setColorStateList(R.id.quota_reset, "setTextColor", R.color.agenda_key_tone_empty)
+        for (column in listOf(R.id.quota_week_column, R.id.quota_five_column)) {
+            heading.setViewVisibility(column, if (rows.isEmpty()) View.GONE else View.VISIBLE)
+        }
+        for ((id, text) in listOf(R.id.quota_week to "Weekly", R.id.quota_five to "5 hours")) {
+            heading.setTextViewText(id, text)
+            heading.setContentDescription(id, text)
+            heading.setTextViewTextSize(id, android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            heading.setColorStateList(id, "setTextColor", R.color.agenda_ink)
+        }
+        heading.setViewVisibility(R.id.quota_week_reset, View.GONE)
+        heading.setViewVisibility(R.id.quota_five_reset, View.GONE)
         items.addItem(0, heading)
         for ((index, row) in rows.withIndex()) {
             val v = RemoteViews(context.packageName, R.layout.agenda_quota)
-            val reset = row.reset
-            val ticking = reset != null && reset > now
             v.setTextViewText(R.id.quota_account, row.name + if (row.stale) " · stale" else "")
-            v.setTextViewText(R.id.quota_week, row.week?.let { "$it%" } ?: "—")
-            v.setTextViewTextSize(R.id.quota_week, android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
-            val tone = when {
-                stale || row.stale || row.week == null -> R.color.agenda_key_tone_empty
-                row.week < 20 -> R.color.agenda_key_tone_todo
-                row.week < 50 -> R.color.agenda_key_tone_hold
-                else -> R.color.agenda_key_tone_work
+            v.setViewVisibility(R.id.quota_week_column, View.VISIBLE)
+            v.setViewVisibility(R.id.quota_five_column, View.VISIBLE)
+            fun window(id: Int, timer: Int, title: String, value: Window) {
+                val left = value.left
+                val reset = value.reset
+                val elapsed = reset != null && reset <= now
+                val tone = when {
+                    stale || row.stale || elapsed || left == null -> R.color.agenda_key_tone_empty
+                    left < 20 -> R.color.agenda_key_tone_todo
+                    left < 50 -> R.color.agenda_key_tone_hold
+                    else -> R.color.agenda_key_tone_work
+                }
+                val level = left?.let { "$it%" } ?: "—"
+                val time = countdown(reset, now)
+                v.setTextViewText(id, level)
+                v.setTextViewTextSize(id, android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+                v.setColorStateList(id, "setTextColor", tone)
+                v.setContentDescription(id, if (left == null) "$title quota unavailable" else "$title quota remaining $level")
+                v.setViewVisibility(timer, View.VISIBLE)
+                v.setTextViewText(timer, if (reset == null || elapsed) time else "in $time")
+                v.setContentDescription(timer, when {
+                    reset == null -> "$title reset unknown"
+                    elapsed -> "$title reset elapsed"
+                    else -> "$title resets in $time"
+                })
             }
-            v.setColorStateList(R.id.quota_week, "setTextColor", tone)
-            v.setViewVisibility(R.id.quota_week, View.VISIBLE)
-            v.setViewVisibility(R.id.quota_reset, View.VISIBLE)
-            v.setTextViewText(R.id.quota_reset, countdown(reset, now))
-            v.setColorStateList(R.id.quota_reset, "setTextColor", when {
-                !ticking -> R.color.agenda_key_tone_empty
-                row.cooling -> R.color.agenda_key_tone_todo
-                else -> R.color.agenda_ink
-            })
+            window(R.id.quota_week, R.id.quota_week_reset, "Weekly", row.week)
+            window(R.id.quota_five, R.id.quota_five_reset, "Five-hour", row.five)
             items.addItem(index + 1L, v)
         }
         views.setRemoteAdapter(R.id.agenda_list, items.build())
         // Launcher3 can freeze Chronometers in list rows. Refresh all the minutes together from the
         // cache, without waking a sleeping phone or fetching a board. Stop after the last reset.
         val alarms = context.getSystemService(AlarmManager::class.java)
-        val reset = rows.mapNotNull { it.reset }.filter { it > now }.minOrNull()
+        val reset = rows.flatMap { listOfNotNull(it.week.reset, it.five.reset) }.filter { it > now }.minOrNull()
         val next = listOfNotNull(reset?.coerceAtMost(now + 60_000), expires.takeIf { it > now }).minOrNull()
         if (next == null) alarms.cancel(alarm)
         else if (alarms.canScheduleExactAlarms()) alarms.setExact(AlarmManager.RTC, next, alarm)
