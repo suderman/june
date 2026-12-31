@@ -577,20 +577,18 @@ Item {
       mouseClick(root, x, foot);
       mousePress(root, x, foot); move(x, foot, foot - 220); for (let i = 1; i <= 4; i++) mouseMove(root, x, foot - 220 + i * 40, 5); mouseRelease(root, x, foot - 60);
       tryVerify(() => at().up === low); verify(!at().raised, "thrown back down, it stays folded");
-      // To the very top and back down under the hand, it is still the replay's. Only let go up there does it go on to June live.
+      // To the very top, and let go there, it is at its largest and still the replay's, playing or paused. It never goes on to June live.
       talk.closeBand(); talk.begin(40, "paused"); talk.fold(); tryVerify(() => at().up === low);
-      mousePress(root, x, foot); move(x, foot, 30); wait(400);
-      verify(!at().atFoot && at().band, "not before it is let go");
-      move(x, 30, foot - 240); wait(150); mouseRelease(root, x, foot - 240);
-      tryVerify(() => at().raised && Math.abs(at().up - low - 240) < 14); verify(!at().atFoot);
+      mousePress(root, x, foot); move(x, foot, 20); wait(300);
+      const most = at().up; verify(most > low + 240 && most < talk.height && !at().atFoot, "at its largest under the hand: " + most);
+      mouseRelease(root, x, 20); wait(700);
+      verify(!at().atFoot && at().band && at().raised, "let go at the top, it is still the replay");
+      compare(at().up, most); compare(at().play.on, "paused"); compare(at().play.id, "m40");
+      // From there it goes no further, and comes down again by hand or by its key.
+      mousePress(root, x, foot); move(x, foot, 20); mouseRelease(root, x, 20); wait(500);
+      verify(!at().atFoot); compare(at().up, most);
+      mousePress(root, x, foot); move(x, foot, foot + 100 - most / 2); wait(150); mouseRelease(root, x, foot + 100 - most / 2);
       talk.fold(); tryVerify(() => at().up === low);
-      mousePress(root, x, foot); move(x, foot, 20); wait(150); mouseRelease(root, x, 20);
-      const seen = [], view = findChild(talk, "stageView"), note = () => { if (talk.atFoot) seen.push(at().up); };
-      talk.sheetUpChanged.connect(note);
-      tryVerify(() => at().atFoot && !at().band, 2000, "let go at the top, June is live");
-      wait(300); talk.sheetUpChanged.disconnect(note);
-      compare(seen.filter(up => up > 0).length, 0, "and nothing slides back down over her: " + seen);
-      compare(view.contentY, view.end);
     }
     // Held, a replay's picture stands still, and is as it was after its sheet has been away.
     function test_a_held_replay() {

@@ -1312,8 +1312,6 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     fun live() { val runs = !reader.raised; hold.savePlace(); whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving, runs = runs) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-    /** Her sheet has the whole page already: she is live under it without the page moving. */
-    fun risen() { hold.savePlace(); if (past != null) link.backToToday() else { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(false) } } }
     fun leave() {
         if (!reader.atFoot) return
         reader.leave()
@@ -1624,7 +1622,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             deck(Modifier.align(Alignment.BottomCenter))
         }
         else if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), lens.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
-        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), lens.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
+        else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), lens.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }
@@ -1690,8 +1688,6 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     var raised by mutableStateOf(false)
     /** How high her sheet stands, dp, as a hand last left it; 0 before one has (Jon, 2026-12-29). */
     var size by mutableStateOf(0f)
-    /** Her sheet was drawn to the top of the page, and goes on to be June live. */
-    var rising by mutableStateOf(false)
     /** The list follows the line being said, until the reader scrolls it. */
     var following by mutableStateOf(false)
     var cursor by mutableStateOf("")
@@ -1783,9 +1779,6 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
 /** How long the list gathers speed on its way to June live, ms, and the speed she then comes up with, in pages a ms. */
 private const val RUN = 110f
 private const val RUNS = 0.014f
-
-/** Whether her sheet, UP dp high, is at the top of a page TALL dp high, where letting go of it goes live. */
-internal fun tops(up: Float, tall: Float) = up > tall - 16f
 
 /** Pulled this many times `give`, the page goes over (StageScroll.qml resistance). */
 internal const val PULLS = 5f
@@ -1911,7 +1904,7 @@ private val FLIES = androidx.compose.animation.core.spring<Float>(dampingRatio =
 private fun Page(
     list: androidx.compose.foundation.lazy.LazyListState, ids: List<String>, reader: Reader, band: Boolean, bleed: androidx.compose.ui.unit.Dp, palette: Style.Palette, moving: Boolean, present: Boolean,
     standing: suspend (Float, Float) -> JSONObject?, june: @Composable (JSONObject?, Modifier) -> Unit, deck: @Composable (Modifier) -> Unit, line: @Composable (String, Float) -> Unit,
-    now: @Composable (Modifier) -> Unit, none: Boolean, hold: () -> Unit, snap: () -> Unit, tick: () -> Unit, reach: () -> Unit, keys: List<Any?>, modifier: Modifier,
+    now: @Composable (Modifier) -> Unit, none: Boolean, hold: () -> Unit, snap: () -> Unit, keys: List<Any?>, modifier: Modifier,
 ) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier.layout { measurable, constraints ->
@@ -1926,31 +1919,21 @@ private fun Page(
         val here = reader.atFoot && present
         // Most of the page, leaving the line being said in sight over it.
         val full = minOf(tall * 0.76f, tall - top - 84f).coerceAtLeast(DeckHeight.value + 110f)
-        // Her sheet stays where a hand leaves it; near the top it goes over to June live.
+        // Her sheet stays where a hand leaves it, up to `most` and no further: it never goes over to June live by itself.
         val least = DeckHeight.value + 110f
         val most = (tall - top - 48f).coerceAtLeast(least)
         val size = if (reader.size == 0f) full else reader.size.coerceIn(least, most)
-        val goal = if (reader.atFoot && present) 0f else if (reader.rising) tall else if (reader.raised && band) size else DeckHeight.value
-        with(density) { reader.rest = ((tall - (if (reader.atFoot && present) DeckHeight.value else if (reader.rising) size else goal)).dp).roundToPx(); reader.bar = top.dp.roundToPx(); reader.give = 24.dp.roundToPx() }
+        val goal = if (reader.atFoot && present) 0f else if (reader.raised && band) size else DeckHeight.value
+        with(density) { reader.rest = ((tall - (if (reader.atFoot && present) DeckHeight.value else goal)).dp).roundToPx(); reader.bar = top.dp.roundToPx(); reader.give = 24.dp.roundToPx() }
+        // A page shorter than the sheet, or than its keys, holds as much of it as there is room for.
+        val highest = minOf(most, tall).coerceAtLeast(DeckHeight.value)
         var pulled by remember { mutableStateOf(0f) }
-        val up by androidx.compose.animation.core.animateFloatAsState((goal - pulled).coerceIn(if (goal == 0f) 0f else DeckHeight.value, tall), if (moving && pulled == 0f) tween(240) else androidx.compose.animation.core.snap(), label = "sheet")
+        val up by androidx.compose.animation.core.animateFloatAsState((goal - pulled).coerceIn(if (goal == 0f) 0f else DeckHeight.value, highest), if (moving && pulled == 0f) tween(240) else androidx.compose.animation.core.snap(), label = "sheet")
         val live by produceState<JSONObject?>(null, width, tall, keys) { standing(width, tall)?.let { value = it } }
         // What she is laid out for: her words keep over the keys at any height, under a hand as well.
         val stands = if (reader.raised && pulled != 0f) (size - pulled).coerceIn(least, most) else size
         val laid by androidx.compose.runtime.rememberUpdatedState(stands)
         val raised by produceState<JSONObject?>(null, width, keys) { snapshotFlow { laid }.collect { h -> standing(width, h)?.let { value = it } } }
-        val reached by androidx.compose.runtime.rememberUpdatedState(reach)
-        val today by androidx.compose.runtime.rememberUpdatedState(present)
-        LaunchedEffect(reader.rising) {
-            if (!reader.rising) return@LaunchedEffect
-            // However this ends, the sheet can be taken hold of again.
-            try {
-                if (moving) delay(250)
-                reached()
-                // Another day's page gives way to today's first.
-                kotlinx.coroutines.withTimeoutOrNull(3000) { snapshotFlow { today && reader.atFoot }.first { it } }
-            } finally { reader.rising = false }
-        }
         LazyColumn(Modifier.fillMaxSize().stageScroll(reader, present, snap), state = list) {
             item(key = "bar") { Box(Modifier.height(top.dp)) }
             items(ids, key = { it }) { id -> Box(Modifier.padding(horizontal = bleed)) { line(id, width - 2 * bleed.value) } }
@@ -1963,21 +1946,14 @@ private fun Page(
         var begun by remember { mutableStateOf(false) }
         val pull = Modifier.draggable(
             rememberDraggableState { d ->
-                if (!reader.rising) {
-                    val was = tops(goal - pulled, tall)
-                    pulled = (pulled + d / density.density).coerceAtLeast(goal - tall)
-                    if (!begun && pulled < 0f) { begun = true; hold() }
-                    if (tops(goal - pulled, tall) != was) tick()
-                }
+                pulled = (pulled + d / density.density).coerceAtLeast(goal - highest)
+                if (!begun && pulled < 0f) { begun = true; hold() }
             }, androidx.compose.foundation.gestures.Orientation.Vertical,
             onDragStarted = { begun = false },
             onDragStopped = { v ->
                 val at = goal - pulled
-                if (reader.rising) Unit
-                // Let go at the very top, and only there, it goes on to June live (Jon, 2026-12-29).
-                else if (tops(at, tall)) reader.rising = true
                 // Only a hard throw, or all but the keys gone, folds it.
-                else if (reader.raised) { if (at < DeckHeight.value + 60 || v > 1400 * density.density) reader.raised = false else reader.size = at.coerceIn(least, most) }
+                if (reader.raised) { if (at < DeckHeight.value + 60 || v > 1400 * density.density) reader.raised = false else reader.size = at.coerceIn(least, most) }
                 // Thrown back down, it stays folded, however far up it was.
                 else if (pulled < -40 && v < 900 || v < -900) { if (at >= least) reader.size = at.coerceIn(least, most); reader.raised = true; reader.following = true }
                 pulled = 0f
@@ -2000,7 +1976,7 @@ private fun Page(
                         // Drawn higher than she was laid out for, she grows with it.
                         transformOrigin = TransformOrigin(0.5f, 0f); scaleX = maxOf(1f, up / stands); scaleY = scaleX
                     })
-                    Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(36.dp, 4.dp).background(if (pulled != 0f && tops(up, tall)) palette.accent else Color.White.copy(alpha = 0.75f), RoundedCornerShape(2.dp)))
+                    Box(Modifier.align(Alignment.TopCenter).padding(top = 7.dp).size(36.dp, 4.dp).background(Color.White.copy(alpha = 0.75f), RoundedCornerShape(2.dp)))
                 }
             }
         }

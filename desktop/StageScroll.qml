@@ -557,7 +557,7 @@ FocusScope {
       if (held) { held.deselect(); held = null; }
       // From lines far above, the page runs down to her, so that she comes up from where she is (Jon, 2026-12-30). With her
       // picture up already there is nothing to come.
-      const runs = !atFoot && !raised && !sheet.rising;
+      const runs = !atFoot && !raised;
       if (runs) view.runs = view.snapping = true;
       keep = null; filter = ""; choosing = false; raised = false; cursor = ""; opening = false;
       if (!atFoot) { column.forceLayout(); if (!runs && view.contentY < view.last) view.go(view.last); atFoot = true; }
@@ -566,8 +566,6 @@ FocusScope {
       view.runs = false;
     });
   }
-  /** Her sheet has the whole page already: she is live under it without the page moving. */
-  function risen() { if (past) { leavePast(); return; } reachLive(); Qt.callLater(() => { if (atFoot) view.go(view.end); }); }
   function reachLive() { arriveLive(s => band ? Talk.close(s) : s); }
   function toNow() { arriveLive(s => Talk.now(s)); }
   /** The deck's last key: the tape runs on to June live, or there, to what waits. */
@@ -668,7 +666,7 @@ FocusScope {
       enabled: !talk.choosing
       // How much of the list shows once the sheet is where it is going. Its last line rests on the sheet at `last`, and at
       // `end` June has the whole page. Nothing rests between the two.
-      readonly property real rest: body.height - (sheet.rising ? sheet.held : sheet.goal)
+      readonly property real rest: body.height - sheet.goal
       readonly property real last: Math.max(0, foot.y - rest)
       readonly property real end: foot.y + foot.height - body.height
       readonly property real give: 24
@@ -974,22 +972,18 @@ FocusScope {
       readonly property real folded: keys.implicitHeight
       // Most of the page, leaving the line being said in sight over it.
       readonly property real full: Math.max(folded + 120, Math.min(body.height - talk.head - 84, Math.round(body.height * 0.76), Math.round(body.width * 1.6)))
-      // It stays where a hand leaves it, `size` once one has; near the top it goes over to June live (Jon, 2026-12-29).
+      // It stays where a hand leaves it, `size` once one has, up to `most`: it never goes over to June live by itself (Jon, 2026-12-30).
       readonly property real least: Math.min(full, folded + 110)
       readonly property real most: Math.max(least, body.height - talk.head - 48)
       property real size: 0
       readonly property real held: size === 0 ? full : Math.max(least, Math.min(most, size))
       // What she is laid out for: her words keep over the keys at any height, under a hand as well.
       readonly property real stands: talk.raised && pulled !== 0 ? Math.max(least, Math.min(most, held - pulled)) : held
-      property bool rising: false
-      // At the top it is June's page itself, and is gone at once: it does not slide back down over her.
-      property bool risen: false
-      readonly property real goal: talk.atFoot ? 0 : rising ? body.height : talk.raised && talk.band ? held : folded
-      Timer { interval: talk.motion === "still" ? 1 : 250; running: sheet.rising; onTriggered: { sheet.risen = true; talk.risen(); sheet.rising = false; sheet.risen = false; } }
+      readonly property real goal: talk.atFoot ? 0 : talk.raised && talk.band ? held : folded
       // How far it is up, and how far a hand has it down from where it was.
       property real pulled: 0
-      property real up: talk.atFoot ? 0 : Math.max(folded, Math.min(body.height, goal - pulled))
-      Behavior on up { enabled: !pull.active && !sheet.risen && talk.opened && talk.motion !== "still"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+      property real up: talk.atFoot ? 0 : Math.max(folded, Math.min(body.height, Math.max(most, goal), goal - pulled))
+      Behavior on up { enabled: !pull.active && talk.opened && talk.motion !== "still"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
       visible: up > 0
       y: body.height - up
       width: body.width; height: Math.max(stands, up) + radius
@@ -1007,7 +1001,7 @@ FocusScope {
         // Qt keeps the speed of the last move, even of a hand that has rested since. Only one still moving throws.
         property real moved: 0
         onTranslationChanged: {
-          if (!active || sheet.rising) return;
+          if (!active) return;
           moved = Date.now();
           sheet.pulled = translation.y;
           if (sheet.pulled < 0 && !talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; }
@@ -1016,9 +1010,7 @@ FocusScope {
         onActiveChanged: {
           if (active) return;
           const by = sheet.pulled, at = sheet.goal - by, speed = Date.now() - moved > 80 ? 0 : centroid.velocity.y;
-          if (sheet.rising) return;
-          if (at > sheet.most) sheet.rising = true;
-          else if (talk.raised) { if (at < sheet.folded + 60 || speed > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
+          if (talk.raised) { if (at < sheet.folded + 60 || speed > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
           // Thrown back down, it stays folded, however far up it was.
           else if (by < -40 && speed < 900) { if (at >= sheet.least) sheet.size = Math.min(sheet.most, at); talk.fold(); }
           sheet.pulled = 0;
