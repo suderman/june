@@ -1,4 +1,4 @@
-// RADIO.org (Jon, 2026-12-29): how the user wants Workshop Radio, in their own words, beside SOUL.org. What it says of
+// RADIO.org (Jon, 2026-12-29): how the user wants Radio June, in their own words, beside SOUL.org. What it says of
 // taste goes to June's writer as it stands. What it keeps off the air is held to here and in the code that reads it, not
 // left to a model; without the file, or without that section, everything below is kept off. Secrets always are.
 import { readFileSync, statSync } from "node:fs";

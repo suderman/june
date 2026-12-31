@@ -48,7 +48,7 @@ PanelWindow {
   property var paste: (fallback) => fallback()
   property var pick: () => {}
   readonly property bool hovered: hover.hovered
-  // Whether June, live, is still saying something.
+  // Whether Just June, is still saying something.
   property bool midway: false
   // Height from the screen's bottom edge to the top of June's panel, for PatrolWindow to perch right on it.
   readonly property real panelTopFromBottom: (cell.item ? panel.height : 0) + (inputShown ? gap + composer.height : 0) + dock + gap

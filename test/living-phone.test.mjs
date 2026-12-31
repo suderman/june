@@ -249,7 +249,7 @@ test("the phone's stage has the pictures June's words bring up, and where each s
 const told = (n, story, more) => ({ id: `r${n}`, kind: "assistant", text: `Line ${n}. And the rest of it.`, at: at(9, n), radio: { story, kind: "report", title: "Mend the gate", who: "Moss", harness: "claude", state: "WORK", task: "id:gate", steps: 4, done: 2, facts: [], ...more } });
 const AIR = { line: "r2", turn: 1, stands: "say", mine: true, mute: false, reason: "", state: "on" };
 
-test("the phone's stage follows Workshop Radio in the chat's place, and the chat is as it was after", () => {
+test("the phone's stage follows Radio June in the chat's place, and the chat is as it was after", () => {
 	const comic = living(() => art), me = comic.open();
 	const chat = [user("1", "Hello?", at(9, 0)), june("2", "Morning.", at(9, 0))], heard = [told(1, 1), told(2, 2)];
 	const before = comic.read(me, chat, HOW);

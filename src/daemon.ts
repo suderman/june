@@ -139,7 +139,7 @@ export type DaemonOptions = {
 	readonly focusHoldMs?: number;
 	/** Tests shorten patter's waits. */
 	readonly patterTiming?: Partial<PatterTiming>;
-	/** Workshop Radio's sources, models or clock, for tests. */
+	/** Radio June's sources, models or clock, for tests. */
 	readonly radio?: Partial<Parameters<typeof createRadio>[0]>;
 	/** Tests set the clock and loop speed of the nightly reflection. */
 	readonly reflectionClock?: { now: () => Date; tickMs: number };
@@ -264,7 +264,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const photos = immichFrom({ ...(options.env ?? process.env), ...options.secrets });
 		const throwbacks = createThrowbacks({ journal: join(config.org.root, "journal"), ...(photos ? { immich: photos } : {}), warn: (error) => log.warn("throwbacks_failed", { error: error.name }) });
 		const radioModels = { producer: config.model.chat, presenter: config.model.patter, reader: config.model.chat };
-		// Workshop Radio reads the boards, which are made below, and asks the same models as her chat and her patter.
+		// Radio June reads the boards, which are made below, and asks the same models as her chat and her patter.
 		const radio = createRadio({
 			file: `${paths.state}/radio.json`,
 			log,
@@ -571,7 +571,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			socket.once("close", () => clients.delete(socket));
 			serve(socket, scope);
 		});
-		/** A photo June has shown on Workshop Radio, kept as briefly as any media. */
+		/** A photo June has shown on Radio June, kept as briefly as any media. */
 		const photoFile = async (path: string, cache: string) => {
 			const id = /^([0-9a-f-]{36})\.jpg$/.exec(path)?.[1], at = join(cache, `photo-${id}.jpg`);
 			if (id === undefined) return undefined;

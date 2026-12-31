@@ -1,4 +1,4 @@
-// The caption box in the corner of the stage while Workshop Radio is on it, as a panel's narration has one: what is being
+// The caption box in the corner of the stage while Radio June is on it, as a panel's narration has one: what is being
 // covered, whose work it is and how far along (radio.mjs third). A press opens the job.
 import QtQuick
 

@@ -1,4 +1,4 @@
-// What Workshop Radio may talk about (src/radio.ts). A Card is one thing to say something about, its facts short plain
+// What Radio June may talk about (src/radio.ts). A Card is one thing to say something about, its facts short plain
 // sentences made here from the boards; a report is the one line a worker wrote for June to quote when it finished. Dialogs,
 // chat and anything a terminal printed never get in: from a session only the kind of each step does. A task's notes are read
 // only for a listener who asks to be told more of it (radio-notes.ts).

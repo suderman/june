@@ -11,7 +11,7 @@ import "strip.mjs" as Strip
 Item {
   id: masthead
 
-  // The days show what was heard of Workshop Radio, which has a list of its own.
+  // Radio June keeps its history in the corner picker.
   property bool radio: false
   property bool linked: false
   property int refusals: 0
@@ -43,8 +43,8 @@ Item {
   readonly property bool onDays: daysShown && (chosen || reading)
   // The list has days to pick from; the radio's has none.
   readonly property bool dated: onDays && !radio
-  // Workshop Radio can be watched here, a third lens (Jon, 2026-12-30), and whether it is heard somewhere that is not
-  // on show. Only picking it starts it: the bracket keys only ever lead away from it.
+  // Radio June can be watched here, a third lens (Jon, 2026-12-30), and whether it is heard somewhere that is not
+  // on show. The bracket keys only ever lead away from it.
   property bool radioAble: false
   property bool radioPlays: false
   signal radioWanted()
@@ -70,7 +70,7 @@ Item {
     if (!was && reading) liveWanted();
   }
   // Between June live and what was said either bracket takes the other one.
-  function cycleSection(delta) { if (daysShown) pickLens(radio ? (delta < 0 ? "days" : "chat") : onDays ? "chat" : "days"); }
+  function cycleSection(delta) { if (daysShown) pickLens(radio ? (delta < 0 ? "chat" : "days") : onDays ? "chat" : "days"); }
   function pickLens(id) {
     if (id === "radio") {
       if (radio) { if (reading) liveWanted(); return; }
@@ -130,8 +130,8 @@ Item {
     y: Math.max(masthead.implicitHeight, masthead.band) - height
     width: (Theme.consoleStyle ? 78 : 66) * sections.length
     height: 32
-    // June live, what was said (Jon, 2026-12-29), and the radio, which stays chosen over its own list.
-    sections: [{ id: "chat", label: "live" }, { id: "days", label: "chat" }].concat(masthead.radioAble ? [{ id: "radio", label: "radio", dot: masthead.radioPlays && !masthead.radio }] : [])
+    // Keep the saved page IDs. The stage is "chat" and the history is "days".
+    sections: [{ id: "days", label: "chat" }, { id: "chat", label: "studio" }].concat(masthead.radioAble ? [{ id: "radio", label: "radio", dot: masthead.radioPlays && !masthead.radio }] : [])
     current: masthead.radio ? "radio" : masthead.onDays ? "days" : "chat"
     onPicked: id => masthead.pickLens(id)
   }

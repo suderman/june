@@ -1,4 +1,4 @@
-// Workshop Radio's picture in a small window of its own, over whatever else is open (Jon, 2026-12-30): the key at the top
+// Radio June's picture in a small window of its own, over whatever else is open (Jon, 2026-12-30): the key at the top
 // of the radio's picture floats it, and the one here puts it back in June's window. A drag on it moves it. Closing it only
 // puts the picture away: the radio goes on in the small bar over June's composer. The shell says when it is up.
 // Its class is june-pip, so that the compositor's own rules for such pictures place it (docs/usage.org).
@@ -10,7 +10,7 @@ FloatingWindow {
   required property var shell
   signal docked()
   signal shut()
-  title: "June · Workshop Radio"
+  title: "June · Radio June"
   implicitWidth: 480
   implicitHeight: 270
   minimumSize: Qt.size(240, 135)

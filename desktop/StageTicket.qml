@@ -1,4 +1,4 @@
-// What Workshop Radio is talking about, as a job card held up to the camera (radio.mjs cutaway): whose it is, how it
+// What Radio June is talking about, as a job card held up to the camera (radio.mjs cutaway): whose it is, how it
 // stands, how far along, or a few facts nobody has a job for. StageSlides.qml frames it as it does June's pictures.
 import QtQuick
 import "clankers.mjs" as Clankers

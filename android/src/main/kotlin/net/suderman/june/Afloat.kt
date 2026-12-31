@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 /**
- * Workshop Radio's picture over whatever other app is open (Jon, 2026-12-30), as desktop/RadioWindow.qml on the desktop. It is
+ * Radio June's picture over whatever other app is open (Jon, 2026-12-30), as desktop/RadioWindow.qml on the desktop. It is
  * Android's own picture-in-picture: June's full screen goes into it and shows only her picture there, and a tap brings the
  * whole of her back. Android takes the keys for it from the radio's media session (Airing.kt). Swiped away it is only put
  * away, and the radio goes on. GO enters it from where the picture is on the screen, and says whether Android let it.

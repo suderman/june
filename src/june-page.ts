@@ -177,7 +177,7 @@ export function identityFiles(files: PromptFiles, people: string, glossary: stri
 		["soul", files.soulFile, "SOUL", true, "who she is: her character, voice and values, in every prompt"],
 		["memory", files.memoryFile, "MEMORY", true, "what is true about your life that she must never get wrong, in every prompt"],
 		["heartbeat", files.heartbeatFile, "HEARTBEAT", true, "her standing instructions for each heartbeat"],
-		["radio", files.radioFile, "RADIO", true, "how you want Workshop Radio, and what stays off the air"],
+		["radio", files.radioFile, "RADIO", true, "how you want Radio June, and what stays off the air"],
 		["people", people, "PEOPLE", true, "your rolodex, which she keeps"],
 		["glossary", glossary, "GLOSSARY", true, "names speech gets wrong, one a line: - Right name :: what is heard, another :: how she should say it"],
 		["self", files.selfFile, "SELF", false, "her own account of who she has become, revised each month"],

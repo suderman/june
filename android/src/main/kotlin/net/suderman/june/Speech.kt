@@ -209,7 +209,7 @@ private const val REST = 7200
 
 /**
  * Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). For the
- * PROGRAMME, Workshop Radio (Workshop.kt), it says that one's lines alone: Automatic is nothing to it, the sound is asked for
+ * PROGRAMME, Radio June (Workshop.kt), it says that one's lines alone: Automatic is nothing to it, the sound is asked for
  * by the programme as a whole, and it makes nothing while anyone else here has the voice.
  */
 class Speech(context: Context, private val background: Boolean = false, private val send: (JSONObject, String) -> Boolean, private val programme: Boolean = false) {

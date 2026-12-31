@@ -266,8 +266,8 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
             val shape = RoundedCornerShape(5.dp)
             Box { list(); Row(
                 Modifier.width(status).height(38.dp).clip(shape).background(Color(0xD91B1820))
-                    .combinedClickable(enabled = opens, onClickLabel = if (live) "What else is on" else "The day's messages", role = if (opens) Role.Button else null, onLongClickLabel = if (!turns) null else if (airs) "June, live" else "Workshop Radio", onLongClick = if (turns) ({ hold.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); act("swap") }) else null) { act("list") }
-                    .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> if (airs) "Workshop Radio, on the air" else "June, live"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
+                    .combinedClickable(enabled = opens, onClickLabel = if (live) "What else is on" else "The day's messages", role = if (opens) Role.Button else null, onLongClickLabel = if (!turns) null else if (airs) "Just June" else "Radio June", onLongClick = if (turns) ({ hold.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); act("swap") }) else null) { act("list") }
+                    .semantics(mergeDescendants = true) { contentDescription = when (doing) { "live" -> if (airs) "Radio June, on the air" else "Just June"; "play" -> "Playing $time"; "back" -> "Rewinding to $time"; "on" -> "Going on to $time"; else -> "Paused at $time" } }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             ) {

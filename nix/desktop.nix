@@ -4,7 +4,7 @@
 # `live off` keeps live June away until `live on`; `look console` drops the comic for a terminal style, `look comic`
 # brings it back; `quiet on` is do not disturb (mako's mode); `scheme dark` or `light` holds the colour scheme, and
 # `scheme system` follows the desktop again. `light 21.5` previews every panel at that hour, and `light now` puts
-# each back at its own. `radio on` plays Workshop Radio, `radio watch` shows it, and `radio pause`, `skip`, `back` and
+# each back at its own. `radio on` plays Radio June, `radio watch` shows it, and `radio pause`, `skip`, `back` and
 # `off` are its keys; `radio` alone is `pause`, which starts it too, for a single compositor bind. It ships the base avatar set from templates/avatar; a personal set goes in front of it: one
 # named in JUNE_DESKTOP_ART, June's data directory's avatar/ when this machine has one, or else the daemon's.
 {

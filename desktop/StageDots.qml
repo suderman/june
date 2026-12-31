@@ -1,4 +1,4 @@
-// Printed dots, large along one edge and gone by the other: the ground of Workshop Radio's graphics. Painted once.
+// Printed dots, large along one edge and gone by the other: the ground of Radio June's graphics. Painted once.
 import QtQuick
 
 Canvas {

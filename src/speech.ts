@@ -69,7 +69,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 		listening: (device: string) => owner?.auto && owner.device === device,
 		session(send: (reply: Reply) => void, device?: string) {
 			const items = new Map<string, { text: string; parts?: string[]; from?: ViewItem }>();
-			/** Workshop Radio's lines, which are said only when asked for and give way to June's own. */
+			/** Radio June's lines, which are said only when asked for and give way to June's own. */
 			const radio = new Map<string, { text: string; parts?: undefined; from?: ViewItem }>();
 			/** An agent's reply, sent with the request to read it. */
 			let read: { item: string; text: string; from: ViewItem } | undefined;

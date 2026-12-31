@@ -454,7 +454,7 @@ test("the desktop's own voice streams into the pinned player, and stops with foc
 	assert.equal(state.state, "unavailable");
 });
 
-test("Workshop Radio is one stream while it is on: its lines and jingles play into it, and June's own words do not", async t => {
+test("Radio June is one stream while it is on: its lines and jingles play into it, and June's own words do not", async t => {
 	const tmp = await tempDir();
 	const { PATH: path, HOME: home, XDG_STATE_HOME: states } = process.env;
 	process.env.HOME = process.env.PATH = tmp.dir;
@@ -500,7 +500,7 @@ test("Workshop Radio is one stream while it is on: its lines and jingles play in
 	await until(() => read("bus") !== "");
 	const [bus] = all("pw-loopback"), name = read("bus");
 	assert.match(bus!.join(" "), /media.class = Audio\/Sink\/Internal/);
-	assert.match(bus!.join(" "), /application.name = June .*media.name = "Workshop Radio" target.object = 81 /);
+	assert.match(bus!.join(" "), /application.name = June .*media.name = "Radio June" target.object = 81 /);
 
 	// A jingle goes into it, one at a time.
 	await voice.sting("one.ogg");

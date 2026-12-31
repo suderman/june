@@ -39,7 +39,7 @@ export type Config = {
 	readonly journalFile: string | undefined;
 	/** HEARTBEAT.org beside SOUL.org: what June watches for between conversations, in the user's words. */
 	readonly heartbeatFile: string | undefined;
-	/** RADIO.org beside SOUL.org: how the user wants Workshop Radio, and what stays off it (radio-rules.ts). */
+	/** RADIO.org beside SOUL.org: how the user wants Radio June, and what stays off it (radio-rules.ts). */
 	readonly radioFile: string | undefined;
 	/** MOOD.org beside SOUL.org: how June woke up feeling, replaced whole by the nightly reflection. */
 	readonly moodFile: string | undefined;

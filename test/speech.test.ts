@@ -518,7 +518,7 @@ test("the living comic asks for lines in order, hears the next ahead, and is rea
 	s.close();
 });
 
-test("Workshop Radio is heard on one device without taking June's voice from another", () => {
+test("Radio June is heard on one device without taking June's voice from another", () => {
 	const hub = speechHub(async () => "AAAA"), out: Speech[] = [], app: Speech[] = [];
 	const phone = hub.session(collect(app), "phone"), player = hub.session(collect(out), "phone");
 	const line = (id: string) => ({ kind: "assistant" as const, id, text: `Story ${id}.`, radio: { story: 1, kind: "recap" as const, title: "", facts: [] } });

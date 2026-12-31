@@ -1,4 +1,4 @@
-// What Workshop Radio reads of a task's own page: what its clanker reported and when, and, when the listener asks to be
+// What Radio June reads of a task's own page: what its clanker reported and when, and, when the listener asks to be
 // told more, the notes on the work for June's reader. Nothing else in the page is taken: not what was said to a clanker or
 // by June, no block, table or link, no other task beneath it, and nothing RADIO.org keeps off the air.
 import { CREDENTIAL, GIVEN, LABEL, LOOSER, type Rules } from "./radio-rules.ts";

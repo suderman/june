@@ -40,7 +40,7 @@ FloatingWindow {
   // d (Jon, 2026-12-30). The lens at the top is no part of it.
   property bool seeking: false
   readonly property bool searchBar: seeking && !onAir && masthead.daysShown
-  // Workshop Radio's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
+  // Radio June's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
   readonly property bool onAir: shell.livingShown && living.air !== null
   onOnAirChanged: if (onAir) putAwayFind()
   // True only while this window is both shown and the compositor's active window (Window.active can stay true while hidden).
@@ -771,7 +771,7 @@ FloatingWindow {
       onActed: win.shell.undoToast()
     }
 
-    // Workshop Radio, while it is on and not what the living comic shows.
+    // Radio June, while it is on and not what the living comic shows.
     RadioBar {
       id: radioBar
       objectName: "radioBar"

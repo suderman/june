@@ -61,7 +61,7 @@ export function reread(s, beats) {
 	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
 }
 /**
- * Workshop Radio as BEATS has it (radio.mjs): line ID is on the live stage, `on` "playing", "paused" or "done", and
+ * Radio June as BEATS has it (radio.mjs): line ID is on the live stage, `on` "playing", "paused" or "done", and
  * everything before it is met. With `anew` the line begins, though it may be the one that was on already. "" is none.
  */
 export function aired(s, beats, id, on, anew) {

@@ -1,4 +1,4 @@
-// The listener's own life on Workshop Radio (Jon, 2026-12-29), between the stories about the work: what is on the calendars,
+// The listener's own life on Radio June (Jon, 2026-12-29), between the stories about the work: what is on the calendars,
 // what is due from them, who waits to hear from them, and an account that will not last. Facts are made here by rule, as
 // in radio-desk.ts. What somebody wrote goes to the writer only for its gist; it is never read out. The files on money and
 // health are left alone, and so is what is marked private. Group chats and mail they have not kept up with (catchup.ts)

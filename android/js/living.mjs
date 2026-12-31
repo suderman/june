@@ -96,7 +96,7 @@ export function living(art) {
 		if (p !== null && (!same || over)) my.turn++;
 		my.t = next;
 	}
-	/** What was heard of Workshop Radio, as lines for the stage and the list; she is there before its first story is. */
+	/** What was heard of Radio June, as lines for the stage and the list; she is there before its first story is. */
 	function aired(items, about) {
 		const of = {};
 		for (const item of items) of[item.id] = item.radio;
@@ -152,7 +152,7 @@ export function living(art) {
 			rest: p === null ? [] : p.list.slice(p.k).map((i) => t.beats[i].id), letters: b.text.length, clock: talk.minutes(b.time), date: b.day,
 			// The pictures her words bring up while she says them (slides.mjs), by their place among the files.
 			slides: over ? [] : air ? (cut ? cut.slides : []) : show.slidesOf(b, talk.brought(t, now.at)),
-			// Workshop Radio is on the stage: what this line is about, for the box in its corner.
+			// Radio June is on the stage: what this line is about, for the box in its corner.
 			airs: Boolean(air), third: air && !over ? third : null,
 			// What she shows with it, and when she is done with it and idles.
 			files: air ? (cut && !over ? filesOf(b, [cut.file]) : []) : b.who === "june" ? filesOf(b, talk.brought(t, now.at)) : [], until: talk.until(b), opener: !air && p !== null && p.aloud && p.on !== "done" ? t.beats[talk.exchangeOf(t.beats, p.list[0])[0]].id : "", waiting: t.waiting.length, first: talk.after(t, now.at, -1) < 0, day: b.day === about.today ? "" : talk.dayName(b.day, about.today).slice(0, 3),

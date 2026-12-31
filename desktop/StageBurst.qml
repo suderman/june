@@ -1,4 +1,4 @@
-// A word that bursts onto Workshop Radio's picture as a line ends (radio.mjs popOf), in a comic's jagged balloon, and is gone.
+// A word that bursts onto Radio June's picture as a line ends (radio.mjs popOf), in a comic's jagged balloon, and is gone.
 import QtQuick
 import QtQuick.Shapes
 

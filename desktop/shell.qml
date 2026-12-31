@@ -1096,7 +1096,7 @@ ShellRoot {
   function toStage() { windowTerminalOpen = false; windowEditorOpen = false; pageOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
   /** The two channels swapped, as a long press on the living comic's corner does; from another page her window goes to the radio, and under her chat the radio goes on. The keys stay where they are. */
   function swapRadio() { if (airing && stageInWindow) workshop.chat(); else { toStage(); workshop.watch(); } }
-  // The radio's picture in a small window of its own (RadioWindow.qml), with June, live, in hers: the radio goes on there as
+  // The radio's picture in a small window of its own (RadioWindow.qml), with Just June, in hers: the radio goes on there as
   // under her chat. Watching it in her window again, or its end, puts it away.
   property bool radioFloats: false
   function floatRadio() { if (!workshop.wanted || !livingShown) { root.say(workshop.wanted ? "the radio's picture needs the living comic" : "the radio is off"); return; } radioFloats = true; workshop.chat(); }
@@ -1198,7 +1198,7 @@ ShellRoot {
     function today(): void { root.backToToday(); }
     // Live June on, off, or flipped (anything else), as the window's toggle does.
     function live(state: string): void { root.liveEnabled = state === "on" ? true : state === "off" ? false : !root.liveEnabled; }
-    // Workshop Radio, for a media key or a script: "on" to hear it, "watch" to see it in June's window, "chat" for June's
+    // Radio June, for a media key or a script: "on" to hear it, "watch" to see it in June's window, "chat" for June's
     // chat in its place, "float" for its picture in a window of its own, "off", "skip", "back", "more" to be told more of what was just heard, and "pause", which pauses or goes on.
     function radio(what: string): void {
       if (what === "on") workshop.start(false);
@@ -1317,7 +1317,7 @@ ShellRoot {
     // With the radio on the window's living comic, or none in sight, nobody there asks for what June says.
     news: root.past === null && (root.stageInMini || root.stageInWindow && !root.airing)
   }
-  // Workshop Radio (Radio.qml): heard whatever shows, and on the living comic of June's window while it is `airing`.
+  // Radio June (Radio.qml): heard whatever shows, and on the living comic of June's window while it is `airing`.
   property alias radio: workshop
   readonly property bool airing: workshop.airs && livingShown
   Radio { id: workshop; shell: root; speech: root.voice; chatSpeaks: root.stageInMini || root.stageInWindow && !root.airing }

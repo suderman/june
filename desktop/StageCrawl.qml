@@ -1,4 +1,4 @@
-// The line of headlines along the top of Workshop Radio's picture (src/radio-desk.ts crawl): what is on the go, what has a question, and what
+// The line of headlines along the top of Radio June's picture (src/radio-desk.ts crawl): what is on the go, what has a question, and what
 // is next. It runs while the programme does; where little is to move, one stands at a time.
 import QtQuick
 

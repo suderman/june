@@ -21,7 +21,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Workshop Radio as the shared rules last had it (android/js/radio.mjs). */
+/** Radio June as the shared rules last had it (android/js/radio.mjs). */
 internal class OnAir(raw: JSONObject) {
     val on = raw.optBoolean("on")
     val mine = raw.optBoolean("mine")
@@ -59,7 +59,7 @@ internal class OnAir(raw: JSONObject) {
 }
 
 /**
- * Workshop Radio on this phone, as desktop/Radio.qml on the desktop: one programme, whoever draws it. The shared rules say what
+ * Radio June on this phone, as desktop/Radio.qml on the desktop: one programme, whoever draws it. The shared rules say what
  * comes when, src/radio.ts makes it, and this carries it out with a connection and a voice of its own, so it goes on in a
  * pocket with every screen of June's closed (Airing.kt keeps it alive there). The living comic only follows it ([seen]).
  * It never opens the microphone, and gives way to June's own words, to the user speaking or writing to her, to another app's
@@ -129,9 +129,9 @@ internal object Workshop : Lines {
     fun watch(context: Context) { if (now.mine || starting) watching = true else start(context, true) }
     /** It has the stage here. */
     val airs get() = watching && now.on && (now.mine || now.wanted)
-    /** June, live, in its place: it goes on, with its keys in the small bar over the compose bar. */
+    /** Just June, in its place: it goes on, with its keys in the small bar over the compose bar. */
     fun chat() { watching = false }
-    /** From June, live, to the radio, and back. */
+    /** From Just June, to the radio, and back. */
     fun swap(context: Context) { if (airs || starting && watching) chat() else watch(context) }
     fun press() { if (now.mine) step("press") }
     fun play() { if (now.mine && now.paused) step("press") }

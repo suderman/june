@@ -362,7 +362,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val living = remember { LivingHold() }
     val reading = StyleChoice.living && !StyleChoice.console && living.reading
     val onDays = juneLens == "days" || link.past != null || reading
-    // Workshop Radio's list keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
+    // Radio June keeps the compose bar and her rail: the days and the search are of her chat (Jon, 2026-12-30).
     val onAir = StyleChoice.living && !StyleChoice.console && Workshop.airs && link.past == null
     val dated = onDays && !onAir
     // The bottom bar talks to June wherever she is read, and searches all she and Jon have said only when asked to: its
@@ -425,24 +425,23 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The masthead's lenses slide by one, and the bar at the bottom between June and the search by the other.
     val juneSwipe = rememberBarSwipe()
     val seekSwipe = rememberBarSwipe()
-    // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): it stays chosen over its own list, and only a tap
-    // starts it, never a swipe. From there to either of the others it goes on, in the small bar.
+    // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): leaving it keeps it playing in the small bar.
     val juneSwitch: @Composable () -> Unit = {
         val able = Workshop.able && StyleChoice.living && !StyleChoice.console
         LensSwitch(
-            if (able) JuneLabels + "radio" else JuneLabels, if (onAir) 2 else if (onDays) 1 else 0, swipe = juneSwipe,
+            if (able) JuneLabels + "radio" else JuneLabels, if (onAir) 2 else if (onDays) 0 else 1, swipe = juneSwipe,
             dot = if (able && !onAir && Workshop.now.on && !Workshop.now.paused) 2 else -1,
         ) { i ->
             when {
                 i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch(context) }
-                onAir -> { if (i == 1) living.list = { juneLens = "days" }; Workshop.chat() }
-                i == 0 -> juneToChat()
+                onAir -> { if (i == 0) living.list = { juneLens = "days" }; Workshop.chat() }
+                i == 1 -> juneToChat()
                 else -> juneToDays()
             }
         }
     }
     fun juneDay(date: String) { if (!reading || !living.toDay(date)) { if (date == link.today) link.backToToday() else link.openDay(date) } }
-    // Her days begin among what was said, and scrolling back down to June, live, leaves them.
+    // Return to Studio when the reader leaves Chat.
     LaunchedEffect(juneLens) { if (juneLens == "days" && link.past == null) living.leave() }
     LaunchedEffect(living.reading) { if (!living.reading && StyleChoice.living && link.past == null) juneLens = "" }
     // The full screen's pages, side by side, the desktop's five: the terminal, the floor, the strip (June), the desk and
@@ -778,8 +777,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             juneSwitch()
                         }
                     }
-                    // Scrolling the living comic turns the lens alone here: there is no rail for the week to replace, and June would lose the room.
-                    if (dated && (juneLens == "days" || link.past != null) && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
+                    if (dated && (juneSearching || !juneFocused)) Box(Modifier.padding(vertical = 2.dp)) {
                         JuneWeek(link, ready, palette, if (juneSearching) link.hits else null, juneFilter, dayAt) { date ->
                             if (juneSearching) juneFilter = if (juneFilter == date) "" else date
                             else juneDay(date)
@@ -1294,7 +1292,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 drawRect(palette.page, androidx.compose.ui.geometry.Offset(-margin, 0f), androidx.compose.ui.geometry.Size(size.width + 2 * margin, size.height))
                             },
                     ) {
-                        // Workshop Radio while it is only heard (Workshop.kt), over the words to send.
+                        // Radio June while it is only heard (Workshop.kt), over the words to send.
                         if (chatWeight > 0.001f && (Workshop.now.on || Workshop.now.wanted)) Box(
                             Modifier.fillMaxWidth().clipToBounds()
                                 .layout { measurable, constraints ->
@@ -1455,9 +1453,9 @@ private val PageIcon by lazy { strokeIcon("Files", "M13.5 3H6V21H18V7.5ZM13.5 3V
 /** What the bar at the foot of June's page does: talk to her, or search. */
 private val JuneBars = listOf("june", "search")
 /** June's lenses, as her masthead switches them. */
-private val JuneLenses = listOf("chat", "days")
-/** What they are called (Jon, 2026-12-29): June live, and what was said. */
-private val JuneLabels = listOf("live", "chat")
+private val JuneLenses = listOf("days", "chat")
+/** The saved IDs are days for Chat and chat for Studio. */
+private val JuneLabels = listOf("chat", "studio")
 
 internal fun asOf(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
     .format(java.time.format.DateTimeFormatter.ofPattern("EEE H:mm"))

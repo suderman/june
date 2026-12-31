@@ -80,6 +80,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
@@ -1110,7 +1111,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     var working by remember { mutableStateOf("") }
     // Lines that have just been said, each with its turn among those that came together.
     val coming = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
-    // The reader is with June, live, or in the list. A hand on the page or a key decides, nothing else.
+    // The reader is with Just June, or in the list. A hand on the page or a key decides, nothing else.
     val reader = remember { Reader(list, hold.reading) }
     val landscape = LocalLandscape.current
     val tape = remember { Tape() }
@@ -1142,7 +1143,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { if (screen > 0) decisions.callOrNull("living.close", screen) } }
     }
     val past = link.past
-    // Workshop Radio has her stage, and what was heard of it her list (Workshop.kt); her chat is as it was when it is back.
+    // Radio June has her stage, and what was heard of it her list (Workshop.kt); her chat is as it was when it is back.
     val airs = Workshop.airs && past == null
     val nowAirs by androidx.compose.runtime.rememberUpdatedState(airs)
     var viewing by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
@@ -1489,8 +1490,22 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             decisions.callOrNull("living.struck", e, which, t.toDouble(), view, w.toDouble(), h.toDouble(), at.x.toDouble(), at.y.toDouble(), Math.random())?.takeIf { it != "null" }?.let(::JSONObject)
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
-            Box(mod) {
-                if (scene != null && stand != null) Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+            // On the stage a stroke selects one adjacent lens. Within Chat the list handles its own scrolling.
+            val swipe = if (afloat || !reader.atFoot || past != null || !Workshop.able) Modifier else Modifier.pointerInput(airs) {
+                var dy = 0f
+                val threshold = minOf(120.dp.toPx(), size.height * 0.4f)
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onDragEnd = {
+                        when {
+                            dy <= -threshold -> { tick(); if (airs) Workshop.chat() else leave() }
+                            !airs && dy >= threshold -> { tick(); Workshop.watch(context) }
+                        }
+                    },
+                ) { _, by -> dy += by }
+            }
+            Box(mod.then(swipe)) {
+                if (scene != null && stand != null) Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (airs) Workshop.chat() else if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }
@@ -1508,13 +1523,22 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val now: @Composable (Modifier) -> Unit = { mod -> if (!reader.atFoot && !reader.raised && past == null) Key(news, strong = true, palette, mod, waiting > 0) { toNow() } }
         val floats = LocalAfloat.current
         if (afloat) Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, modifier.onGloballyPositioned { seen = true })
+        else if (airs) Box(modifier.onGloballyPositioned {
+            val page = it.boundsInWindow()
+            seen = page.width > it.size.width / 2f
+            floats?.from = page
+        }) {
+            // Keep the radio rows for the corner picker, without putting them in the scrollable chat.
+            Picture(listOf(art, screen, minute / 60_000, moment, palette.neon, acting.where), standing, june, Modifier)
+            deck(Modifier.align(Alignment.BottomCenter))
+        }
         else if (landscape) BesideHer(list, ids, reader, standing, june, deck, line, now, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page) })
         else Page(list, ids, reader, band, bleed, palette, moving, past == null, standing, june, deck, line, now, sorting && ids.isEmpty(), { if (!holding) { play("hold:$spot"); reader.raised = false } }, { tick(); leave() }, { tick() }, { risen() }, listOf(art, screen, minute / 60_000, moment, palette.neon, past?.date, acting.where), modifier.onGloballyPositioned { val page = it.boundsInWindow(); seen = page.width > it.size.width / 2f; held.shows(page); floats?.from = page })
     }
     viewing?.let { (set, at) -> Preview(set, at, attachments) { viewing = null } }
 }
 
-/** What the reader or the stage does while Workshop Radio is on it, SCENE being the stage as it is. It goes on by itself: that a line ended is no news to it. */
+/** What the reader or the stage does while Radio June is on it, SCENE being the stage as it is. It goes on by itself: that a line ended is no news to it. */
 private fun radio(what: String, scene: JSONObject?) {
     val id = what.substringAfter(':')
     when {
@@ -1529,11 +1553,11 @@ private fun radio(what: String, scene: JSONObject?) {
 
 /** What the bars around the living comic know of it, and ask of it (Conversation.kt). */
 internal class LivingHold {
-    /** The reader is among what was said, rather than with June, live. */
+    /** The reader is among what was said, rather than with Just June. */
     var reading by mutableStateOf(false)
     var live: () -> Unit = {}
     var leave: () -> Unit = {}
-    /** From the radio the reader goes to what was said, not to June, live. Called once they are there. */
+    /** From the radio the reader goes to what was said, not to Just June. Called once they are there. */
     var list: (() -> Unit)? = null
     /** Which lines alone show, "files", "crew" or "" for all, and the key that changes it. */
     var filter by mutableStateOf("")

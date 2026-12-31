@@ -293,7 +293,7 @@ Item {
       const talk = loader.item;
       tryCompare(talk, "first", 0);
       tryVerify(() => talk.report().end > 0 && talk.report().y === talk.report().end);
-      talk.channels = [{ id: "june", name: "June, live", note: "", on: true, lit: true }, { id: "radio", name: "Workshop Radio", note: "", on: false, lit: false }];
+      talk.channels = [{ id: "june", name: "Just June", note: "", on: true, lit: true }, { id: "radio", name: "Radio June", note: "", on: false, lit: false }];
       const behind = Qt.createQmlObject("import QtQuick; Item { property int taps: 0; anchors.fill: parent; TapHandler { onTapped: parent.taps++ } }", findChild(talk, "stageView"));
       turned.clear();
       talk.choosing = true;
@@ -317,6 +317,18 @@ Item {
       compare([turned.count, talk.choosing], [2, true], "and a short press still opens it");
       talk.choosing = false;
       behind.destroy();
+      turned.clear();
+      wheel(-120);
+      compare(turned.count, 0);
+      wheel(-120);
+      tryCompare(turned, "count", 1);
+      compare(turned.signalArguments[0][0], "radio");
+      wait(500);
+      mouseDrag(root, 350, 200, 0, 200, Qt.LeftButton, Qt.NoModifier, 15);
+      tryCompare(turned, "count", 2);
+      compare(turned.signalArguments[1][0], "radio");
+      mouseDrag(root, 350, 400, 0, -200, Qt.LeftButton, Qt.NoModifier, 15);
+      tryCompare(talk, "atFoot", false);
     }
     // A bar under the page goes and it grows, with little said yet: June stays at its foot, her subtitles over the media keys.
     function test_stays_at_the_foot_as_the_page_grows() {

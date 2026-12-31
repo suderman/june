@@ -1,4 +1,4 @@
-// Workshop Radio on the phone (Workshop.kt): the desktop's rules (radio.mjs), whose state stays in the engine between calls.
+// Radio June on the phone (Workshop.kt): the desktop's rules (radio.mjs), whose state stays in the engine between calls.
 // Each step answers with what has to be done and all the phone shows of it; the lines heard only when they changed.
 import * as rules from "../../desktop/radio.mjs";
 

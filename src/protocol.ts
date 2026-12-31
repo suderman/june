@@ -59,7 +59,7 @@ export type Request =
 	| { op: "voice"; requestId: string; action: "get" | "recording" | "try" | "use" | "back" | "give" | "take"; have?: string; name?: string; words?: string; pcm?: string; who?: string; id?: string }
 	| { op: "status"; requestId: string }
 	/**
-	 * Workshop Radio (src/radio.ts), a programme apart from the chat. `get` answers with what was heard lately, and with
+	 * Radio June (src/radio.ts), a programme apart from the chat. `get` answers with what was heard lately, and with
 	 * every line as it is heard on this connection. `on` listens here, taking it over from another device where it was,
 	 * and ITEM is the line under way here when the connection was lost. The listener says when each line begins with `at`,
 	 * CUT when that broke into the one before, may `skip` the story, `pause`, `resume` and turn it `off`,
@@ -201,7 +201,7 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * requests: an agent session's thread on the task sheet, and the user's words typed into it), `activity` (that request:
  * what a live session is doing now), `document` (that request: a linked Org or Markdown file, read on the sheet), `voice`
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
- * the speech request's `cast`), `radio` (that request: Workshop Radio), `radio-more` (its `more`), `read` (the speech request's
+ * the speech request's `cast`), `radio` (that request: Radio June), `radio-more` (its `more`), `read` (the speech request's
  * `read`), `suggest` (that request), `suggest-session` (that
  * request for an agent's session).
  */
@@ -237,7 +237,7 @@ export type Status = {
 
 export type Reply =
 	/**
-	 * Workshop Radio's state, and in ITEMS the lines that began since the last reply, oldest first (with `reset`, all that
+	 * Radio June's state, and in ITEMS the lines that began since the last reply, oldest first (with `reset`, all that
 	 * are kept to show). AT is the newest, and GONE those said again from the beginning. The listener (`mine`) also has NEXT,
 	 * all that is ready to be said, which is nobody's history until it is, and as MORE the line it last asked about.
 	 */

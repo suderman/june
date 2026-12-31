@@ -26,7 +26,7 @@ FocusScope {
   readonly property var mouths: spoken ? speaker.tracks : clipMouths
   property string clips: ""
   property string pictures: ""
-  // Where the daemon serves media, for a photo on Workshop Radio.
+  // Where the daemon serves media, for a photo on Radio June.
   property string media: ""
   property real heardAfter: 0
   required property var poses
@@ -52,7 +52,7 @@ FocusScope {
   property string working: ""
   readonly property alias stage: june
   readonly property var lettering: ({ stress: "font-weight:800; background-color:" + Theme.highlight, code: "font-family:monospace; font-size:14px; color:" + Theme.cardInk + "; background-color:" + Theme.codeFill, codePad: true, link: "color:" + Theme.noteLine })
-  // Workshop Radio (Radio.qml), when this is its page and not June's chat: `day` is then what was heard of it, `speaker`
+  // Radio June (Radio.qml), when this is its page and not June's chat: `day` is then what was heard of it, `speaker`
   // its voice, and the keys are its own. It goes on by itself; the page only shows it.
   property var air: null
   // Its picture alone in a window of its own (RadioWindow.qml): no list to pull down to, and the keys only under the pointer.
@@ -95,7 +95,7 @@ FocusScope {
   property bool opened: false
   onAutoChanged: if (opened) take(Talk.setAuto(t, auto))
 
-  // Where the reader is: `atFoot` is with June, live, and else they are in the list. Only their hand or a key changes it,
+  // Where the reader is: `atFoot` is with Just June, and else they are in the list. Only their hand or a key changes it,
   // never the talk growing or a picture loading under them.
   property bool atFoot: !past
   readonly property real sheetUp: sheet.up
@@ -203,7 +203,7 @@ FocusScope {
     layRows();
   }
 
-  // ---- Workshop Radio ----
+  // ---- Radio June ----
   property int airTurn: -1
   // The job card its line is shown with, and the clanker whose job it is, beside June while she tells it.
   property var cut: null
@@ -439,6 +439,7 @@ FocusScope {
   function turnTo(channel) { choosing = false; if (!channel.on) talk.channel(channel.id); }
   function pick(i) {
     choosing = false;
+    if (air) { air.replay(t.beats[i].id); return; }
     if (!holding) { landOn(i); return; }
     following = true;
     wind(i < spot ? -1 : 1);
@@ -501,6 +502,7 @@ FocusScope {
   }
   /** From June to the end of the list; and back to her, by hand, or by the button, when what was missed is said. */
   function leave() {
+    if (air) { if (!floats) channel("june"); return; }
     if (!atFoot) return;
     move(() => {
       cursor = ""; atFoot = false; raised = false;
@@ -590,14 +592,14 @@ FocusScope {
     if (by !== 0) view.glide(Math.min(view.last, view.contentY + by));
   }
   /** To the exchange before (-1) or after (1) the one the reader is on. */
-  function stepExchange(by) { if (holding) seekBy(by); else { if (atFoot) { if (by > 0) return; leave(); } step(by); } }
+  function stepExchange(by) { if (air || holding) seekBy(by); else { if (atFoot) { if (by > 0) return; leave(); } step(by); } }
   function scrollBy(by) {
-    if (atFoot) { if (by < 0) leave(); return; }
+    if (atFoot) { if (by < 0) leave(); else if (!air && channels.length) channel("radio"); return; }
     if (by > 0 && view.contentY >= view.last - 1) { reachLive(); return; }
     cursor = ""; following = false; opening = false;
     view.stop(); view.contentY = Math.max(0, Math.min(view.last, view.contentY + by));
   }
-  function toTop() { move(() => { atFoot = false; raised = false; opening = false; cursor = ""; layOlder(0, 1e6); view.go(0); }); }
+  function toTop() { if (air) { seekBy("day"); return; } move(() => { atFoot = false; raised = false; opening = false; cursor = ""; layOlder(0, 1e6); view.go(0); }); }
 
   Item {
     id: body
@@ -668,23 +670,42 @@ FocusScope {
         }
       }
       WheelHandler {
+        property real lensDelta: 0
+        property bool startedOnStage: false
+        // Let the stroke finish before replacing the page. Its tail must not carry on into Chat.
+        property Timer turn: Timer {
+          interval: 160
+          onTriggered: if (talk.atFoot && !talk.choosing && talk.channels.length) talk.channel(talk.air ? "june" : "radio")
+        }
         target: null
         blocking: false
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
           if (view.springs && view.snapping && !hand.running) { ease.stop(); view.stop(); view.snapping = false; }
-          view.fingers = event.phase !== Qt.NoScrollPhase || event.pixelDelta.y !== 0;
+          // Wayland supplies a pixel delta even for a discrete wheel notch.
+          view.fingers = event.phase !== Qt.NoScrollPhase || (event.pixelDelta.y !== 0 && event.angleDelta.y === 0);
           const by = event.angleDelta.y;
           if (!hand.running || view.fingers || by * view.angle < 0) view.angle = 0;
           // What is left of a turn that went over, or bounced, counts for nothing.
           if (view.snapping) view.angle = 0; else if (!view.fingers) view.angle += by;
+          const dy = view.fingers ? event.pixelDelta.y : by;
+          if (!hand.running || event.phase === Qt.ScrollBegin) startedOnStage = talk.atFoot && !view.snapping && !slide.running;
+          if (turn.running) { turn.restart(); hand.restart(); return; }
+          if (!hand.running || lensDelta * dy < 0 || event.phase === Qt.ScrollBegin) lensDelta = 0;
           hand.restart();
+          if (startedOnStage && talk.atFoot && talk.channels.length && !view.snapping && !slide.running &&
+              (talk.air ? dy > 0 : dy < 0) && event.phase !== Qt.ScrollMomentum) {
+            lensDelta += dy;
+            hand.interval = view.fingers ? 200 : 450;
+            if (Math.abs(lensDelta) >= (view.fingers ? view.resistance : 240)) turn.start();
+            return;
+          }
           // A first notch waits for its second before the page springs back.
           hand.interval = view.holds && !view.fingers && !view.snapping && (talk.atFoot ? by > 0 : view.fromLast && by < 0) ? 450 : 200;
         }
       }
       // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
-      // Lines made or grown above June, live, carry her place with them: she stays put, and a slide to her goes on.
+      // Lines made or grown above Just June, carry her place with them: she stays put, and a slide to her goes on.
       property real ended: 0
       onEndChanged: {
         const by = end - ended;
@@ -794,11 +815,11 @@ FocusScope {
         x: talk.gutter
         transform: Translate { y: view.slack }
         // A talk too short to fill the page stands at its foot.
-        y: Math.max(talk.head, body.height - sheet.folded - height)
+        y: talk.air ? 0 : Math.max(talk.head, body.height - sheet.folded - height)
         width: view.width - talk.gutter * 2
         Repeater {
           id: rows
-          model: feed
+          model: talk.air ? null : feed
           delegate: StageRow {
             width: column.width
             host: talk
@@ -823,9 +844,22 @@ FocusScope {
       // June's place, live: the whole page, at the foot of the scroll.
       // Her picture is never much taller than it is wide, or the room in it would be all ceiling: in a tall window what was
       // last said stands above her.
-      Item { id: foot; y: column.y + column.height; width: view.width; height: Math.min(body.height, Math.round(body.width * 1.6)); transform: Translate { y: view.slack } }
+      Item { id: foot; y: column.y + column.height; width: view.width; height: talk.air ? body.height : Math.min(body.height, Math.round(body.width * 1.6)); transform: Translate { y: view.slack } }
     }
 
+    // The radio has no scrollable log. A stroke from either stage moves one lens.
+    DragHandler {
+      enabled: talk.atFoot && !talk.choosing && talk.channels.length > 0 && !view.snapping
+      target: null
+      xAxis.enabled: false
+      property real distance: 0
+      onActiveTranslationChanged: if (active) distance = activeTranslation.y
+      onActiveChanged: {
+        if (active) distance = 0;
+        else if (enabled && distance <= -view.resistance) talk.leave();
+        else if (enabled && !talk.air && distance >= view.resistance) talk.channel("radio");
+      }
+    }
     ScrubBar {
       id: sweep
       readonly property real reach: Math.max(1, view.last + view.rest)

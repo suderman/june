@@ -32,7 +32,7 @@ export type Situation = {
 	start(): () => void;
 	/** The sky for clients, once Home Assistant has answered; undefined before or without it. */
 	sky(): Sky | undefined;
-	/** What the weather and the sun are to do, for Workshop Radio. */
+	/** What the weather and the sun are to do, for Radio June. */
 	ahead(): Ahead;
 	/** Calls `listener` whenever the sky changes; returns the unsubscribe. */
 	onSky(listener: (sky: Sky | undefined) => void): () => void;

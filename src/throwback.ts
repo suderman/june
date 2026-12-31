@@ -1,4 +1,4 @@
-// This day in earlier years, for a lull on Workshop Radio (Jon, 2026-12-30): what the user's journal says of it, and one of
+// This day in earlier years, for a lull on Radio June (Jon, 2026-12-30): what the user's journal says of it, and one of
 // the photos they took on it. The journal is an Org file for each day, YEAR/MONTH/YEAR-MONTH-DAY.org; years join in as they
 // are written. Photos come from Immich by the day they were taken. The picture goes to the user's own screens and never to
 // a model, which is told only when and where it was taken and which of the people Immich knows are in it.

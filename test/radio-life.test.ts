@@ -1,4 +1,4 @@
-// The human stories on Workshop Radio: what is on, what is due, who waits, and accounts running low. All of it invented.
+// The human stories on Radio June: what is on, what is due, who waits, and accounts running low. All of it invented.
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

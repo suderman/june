@@ -30,7 +30,7 @@ let companions = null;
 
 /** The living comic (living.mjs), from the same art. */
 export const living = livingComic(() => ({ poses, rooms, companions }));
-/** Workshop Radio (radio.mjs), in the engine that plays it. */
+/** Radio June (radio.mjs), in the engine that plays it. */
 export const radio = workshopRadio();
 
 /**

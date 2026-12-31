@@ -1053,7 +1053,7 @@ Item {
     function test_days_opens_on_today() {
       compare(masthead.onDays, false);
       compare(field.visible, false);
-      mouseClick(lenses(), lenses().width * 0.75, lenses().height / 2);
+      mouseClick(lenses(), lenses().width * 0.25, lenses().height / 2);
       compare(masthead.onDays, true);
       compare(fake.past, null, "on today");
       verify(fake.calls.indexOf("days") >= 0);
@@ -1070,9 +1070,9 @@ Item {
       compare(fake.calls, [], "a silent day does nothing");
       mouseClick(findChild(week, "week-2026-11-17"));
       compare(fake.calls, ["day 2026-11-17"]);
-      mouseClick(lenses(), lenses().width * 0.25, lenses().height / 2);
+      mouseClick(lenses(), lenses().width * 0.75, lenses().height / 2);
       compare(fake.calls, ["day 2026-11-17", "today"]);
-      compare(masthead.onDays, false, "chat is today, live");
+      compare(masthead.onDays, false, "Studio is live");
     }
     function opened() { return fake.calls.filter(c => c.indexOf("day ") === 0); }
     function test_cycle_tabs_separately_from_dates() {
@@ -1092,7 +1092,7 @@ Item {
       const at = i => { wait(40); mouseClick(lenses(), lenses().width * (i + 0.5) / lenses().sections.length, lenses().height / 2); };
       compare(lenses().sections.length, 2, "none without a radio");
       masthead.radioAble = true;
-      compare(lenses().sections.map(s => s.label), ["live", "chat", "radio"]);
+      compare(lenses().sections.map(s => s.label), ["chat", "studio", "radio"]);
       masthead.radioPlays = true;
       verify(lenses().sections[2].dot);
       for (let i = 0; i < 4; i++) masthead.cycleSection(1);
@@ -1108,18 +1108,18 @@ Item {
       at(2);
       compare([masthead.reading, masthead.radio], [false, true], "again: back to where it is on");
       masthead.reading = true;
-      at(1);
+      at(0);
       compare([masthead.radio, masthead.reading, masthead.onDays, lenses().current], [false, false, true, "days"]);
       masthead.radio = masthead.reading = masthead.gliding = true;
-      at(1);
+      at(0);
       compare([masthead.daysLens, masthead.finding], [true, false], "from its own list, still on the way: the chat, and no month");
       masthead.reading = masthead.gliding = false;
       masthead.radio = true;
       masthead.cycleSection(-1);
-      compare([masthead.radio, lenses().current], [false, "days"]);
+      compare([masthead.radio, lenses().current], [false, "chat"]);
       masthead.radio = true;
       masthead.cycleSection(1);
-      compare([masthead.radio, lenses().current], [false, "chat"]);
+      compare([masthead.radio, lenses().current], [false, "days"]);
       masthead.radioAble = masthead.radioPlays = false;
     }
     function test_step_back_enters_days() {

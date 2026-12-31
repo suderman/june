@@ -1,4 +1,4 @@
-// Workshop Radio on the device that shows or plays it (src/radio.ts makes it): which line is heard now, what comes next,
+// Radio June on the device that shows or plays it (src/radio.ts makes it): which line is heard now, what comes next,
 // and when it holds. One state for the programme, whoever draws it, so it can go from being heard to being watched and back
 // without a line begun again. Plain JavaScript for QML, Node and the phone.
 //
@@ -256,7 +256,7 @@ export function about(s) {
 	return { state, title: s.on && radio ? titleOf(radio) : "", who: s.on && radio ? radio.who || "" : "", why: s.why, device: s.device, asked: coming(s) };
 }
 const KINDS = { opening: "What is on today", aside: "A look around", signoff: "All caught up", bridge: "" };
-export const titleOf = (radio) => radio.title || KINDS[radio.kind === "more" ? radio.look ? "aside" : "opening" : radio.kind] || "Workshop Radio";
+export const titleOf = (radio) => radio.title || KINDS[radio.kind === "more" ? radio.look ? "aside" : "opening" : radio.kind] || "Radio June";
 const STATES = { WORK: "at work", ASK: "has a question", LOOK: "ready to look at", DONE: "done", AUTO: "queued" };
 /**
  * The strip under whoever speaks, null for none: what this is about, whose work it is, and how far along. FACTS go beside

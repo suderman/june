@@ -39,7 +39,7 @@ Item {
   /** Go on AT seconds into PART of the line being said, or with -1 to what follows it; without AT, be silent until told. */
   function skip(item, part, at) { if (helper.running) helper.write(JSON.stringify({ skip: { item: item, part: part, at: at } }) + "\n"); }
   function stage() { if (helper.running) helper.write(JSON.stringify({ stage: { on: staged && able, news: news } }) + "\n"); }
-  // Workshop Radio is on here (Radio.qml): what it plays is one stream in the volume control, jingles too.
+  // Radio June is on here (Radio.qml): what it plays is one stream in the volume control, jingles too.
   property bool airs: false
   onAirsChanged: if (helper.running) helper.write(JSON.stringify({ radio: airs }) + "\n")
   function sting(path) { if (helper.running) helper.write(JSON.stringify({ sting: path }) + "\n"); }

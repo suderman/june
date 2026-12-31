@@ -1,4 +1,4 @@
-// Workshop Radio on this computer: one programme, whoever draws it. radio.mjs has the rules and src/radio.ts makes the
+// Radio June on this computer: one programme, whoever draws it. radio.mjs has the rules and src/radio.ts makes the
 // programme; this file carries them out with a voice of its own, which goes on whether the living comic shows it
 // (`watching`), shows June's chat, or nothing of June is on the screen at all. It never opens the microphone, and gives way
 // to June's own voice, to the user speaking or writing, and to the sound going to another output.

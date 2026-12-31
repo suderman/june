@@ -65,7 +65,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// What Workshop Radio draws over June's stage, as the desktop's StageBumper, StageCrawl, StageBurst and StageBoard. Each is
+// What Radio June draws over June's stage, as the desktop's StageBumper, StageCrawl, StageBurst and StageBoard. Each is
 // painted in one canvas by the same measures, so the two look alike.
 
 private val Ink = Color(0xFF1B1A1F)
@@ -149,7 +149,7 @@ internal fun Bumper(on: JSONObject?, moving: Boolean, head: Float, modifier: Mod
         val grand = shown.optInt("ms") > 2000
         val big = max(22 * density, min(size.width * (if (name.length > 14) 0.085f else 0.115f), room * 0.2f))
         val words = lay(measurer, name, Style.display, big, (size.width * 0.86f).toInt(), lines = 2, align = TextAlign.Center, tight = 1.02f)
-        val station = if (grand && name != "Workshop Radio") lay(measurer, "Workshop Radio, with June", Style.lettering, max(min(15 * density, size.width * 0.052f), size.width * 0.036f), size.width.toInt(), FontWeight.Bold) else null
+        val station = if (grand && name != "Radio June") lay(measurer, "Radio June", Style.lettering, max(min(15 * density, size.width * 0.052f), size.width * 0.036f), size.width.toInt(), FontWeight.Bold) else null
         val pad = big * 0.3f
         val high = words.size.height + 2 * pad
         val more = station?.let { it.size.height + 12 * density } ?: 0f

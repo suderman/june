@@ -570,7 +570,7 @@ export const LEADER_HINTS = [
 	{ key: "l", label: "live June" },
 	{ key: "a", label: "attach file (a task sheet's reply, else June)" },
 	{ key: "r", label: "refresh" },
-	{ key: "w", label: "Workshop Radio / June, live" },
+	{ key: "w", label: "Radio June / Just June" },
 	{ key: "t", label: "terminal" },
 	{ key: "e", label: "editor" },
 	{ key: "?", label: "cheatsheet" },

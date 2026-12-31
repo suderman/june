@@ -1106,7 +1106,7 @@ class Link(private val context: Context) {
     /** Whether the phone has a default network that can reach anything: none in airplane mode or with radios off. */
     private fun usableNetwork() = context.hasInternetRoute()
 
-    /** Ask how Workshop Radio stands (Workshop.kt). */
+    /** Ask how Radio June stands (Workshop.kt). */
     internal fun radio(action: String) { send(JSONObject().put("op", "radio").put("action", action)) }
 
     fun stop() {

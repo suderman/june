@@ -81,7 +81,7 @@ private val RingInk = Color(0xFFFFD363)
 internal fun StageSlides(
     slides: List<Slide>, at: Int, files: JSONArray, moving: Boolean, her: GraphicsLayer, face: Offset, tall: Float,
     frame: suspend (JSONObject, Double, Double, Double, Double) -> JSONObject?, modifier: Modifier,
-    /** How large the words under it are, and what draws a job card of Workshop Radio's so many dp wide. */
+    /** How large the words under it are, and what draws a job card of Radio June's so many dp wide. */
     lettering: Float = 0f, head: Float = 0f, ticket: @Composable (JSONObject, Float) -> Unit = { _, _ -> },
 ) {
     val pictures = LocalPictures.current
@@ -137,7 +137,7 @@ internal fun StageSlides(
     }
 }
 
-/** A job card of Workshop Radio's on a stage W by H dp, held up under the corner June looks on from (PLACED), clear of words LETTERING high. */
+/** A job card of Radio June's on a stage W by H dp, held up under the corner June looks on from (PLACED), clear of words LETTERING high. */
 @Composable
 private fun HeldUp(name: String, w: Float, h: Float, lettering: Float, head: Float, tone: JSONObject?, placed: (JSONObject) -> Unit, card: @Composable (Float) -> Unit) {
     val her = minOf(150f, minOf(w, h) * 0.25f).coerceAtLeast(76f)

@@ -129,7 +129,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		}, paused ? 300_000 : 33_000);
 	}
 	let player: ChildProcess | undefined;
-	// Workshop Radio is one stream in the volume control for as long as it is on (`airs`), where its lines and jingles would
+	// Radio June is one stream in the volume control for as long as it is on (`airs`), where its lines and jingles would
 	// each be one of their own, too short to turn down. They play into BUS, which plays on the output they were checked for.
 	let airs = false, jingle = 0;
 	let bus: { serial: string; name: string; child: ChildProcess; ready: Promise<boolean> } | undefined;
@@ -142,7 +142,7 @@ export function listener(kind: "desktop" | "terminal", send: (req: Command) => v
 		// "Internal" keeps it from being offered as an output.
 		const child = spawn("pw-loopback", ["-c", "1", "-m", "[ MONO ]",
 			"--capture-props", `{ media.class = Audio/Sink/Internal node.name = ${name} }`,
-			"--playback-props", `{ node.name = ${name}-out application.name = June application.id = june media.name = "Workshop Radio" target.object = ${serial} ${PINNED} }`],
+			"--playback-props", `{ node.name = ${name}-out application.name = June application.id = june media.name = "Radio June" target.object = ${serial} ${PINNED} }`],
 			{ stdio: "ignore" });
 		let gone = false;
 		const lost = () => { gone = true; if (bus?.child === child) bus = undefined; };

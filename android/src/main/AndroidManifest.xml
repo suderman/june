@@ -155,7 +155,7 @@
 
         <!-- June speaking while none of her screens is open (Speaking.kt). -->
         <service android:name=".Speaking" android:exported="false" android:foregroundServiceType="mediaPlayback" />
-        <!-- Workshop Radio, which plays on with her screens closed (Airing.kt). -->
+        <!-- Radio June, which plays on with her screens closed (Airing.kt). -->
         <service android:name=".Airing" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <!-- An exchange through the headphones (HandsFree.kt). -->
         <service android:name=".Listening" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />

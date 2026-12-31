@@ -21,7 +21,7 @@ Item {
   // How much of the line has been said, to 1.
   property real heard: 0
   readonly property bool live: tape === "live"
-  // Workshop Radio is on the stage: its keys go by the story, and this computer may only be watching it (`held` elsewhere).
+  // Radio June is on the stage: its keys go by the story, and this computer may only be watching it (`held` elsewhere).
   property bool airs: false
   property bool mine: true
   // One of its stories is being said again, and the last key goes back to where it was.
@@ -38,7 +38,7 @@ Item {
   signal down()
   signal press()
   signal choose()
-  // The counter held down: from June, live, to the radio, and back.
+  // The counter held down: from Just June, to the radio, and back.
   signal swap()
   signal seek(var by)
   signal newest()
@@ -73,7 +73,7 @@ Item {
     Text { x: keys.live ? 31 : 6; width: parent.width - x - (keys.opens ? 20 : 6); height: parent.height; horizontalAlignment: keys.live ? Text.AlignLeft : Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 10; text: keys.live && keys.airs ? "On air" : keys.live ? "Live" : keys.time; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 15; font.features: ({ tnum: 1 }); color: "#f7f1e3" }
     Accessible.role: keys.opens ? Accessible.Button : Accessible.StaticText
     Accessible.onPressAction: if (keys.opens) keys.choose()
-    Accessible.name: keys.live && keys.airs ? "Workshop Radio, on the air. What else is on" : keys.live ? "June, live" : (keys.tape === "pause" ? "Paused at " : keys.tape === "play" ? "Playing " : keys.tape === "back" ? "Rewinding to " : "Going on to ") + keys.time + ". The day's messages"
+    Accessible.name: keys.live && keys.airs ? "Radio June, on the air. What else is on" : keys.live ? "Just June" : (keys.tape === "pause" ? "Paused at " : keys.tape === "play" ? "Playing " : keys.tape === "back" ? "Rewinding to " : "Going on to ") + keys.time + ". The day's messages"
   }
   Row {
     // In the middle of the page, unless the time needs the room.

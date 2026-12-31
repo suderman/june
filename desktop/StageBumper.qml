@@ -1,4 +1,4 @@
-// How Workshop Radio goes from one story to the next (radio.mjs bumper): slabs of ink and colour sweep the stage, the name of what is coming
+// How Radio June goes from one story to the next (radio.mjs bumper): slabs of ink and colour sweep the stage, the name of what is coming
 // lands on them, and they sweep off as the voice begins. The sting under it is Radio.qml's.
 import QtQuick
 import QtQuick.Shapes
@@ -93,11 +93,11 @@ Item {
   }
   // The programme's own name goes with its longer ones.
   Rectangle {
-    visible: bumper.grand && bumper.land > 0 && name.text !== "Workshop Radio"
+    visible: bumper.grand && bumper.land > 0 && name.text !== "Radio June"
     anchors { horizontalCenter: parent.horizontalCenter; top: strip.bottom; topMargin: Math.min(bumper.height * 0.05, bumper.room * 0.06) }
     rotation: -5; scale: Math.min(1, bumper.land); opacity: strip.opacity
     width: station.implicitWidth + 28; height: station.implicitHeight + 12
     color: bumper.tone.pop; border.color: "#1b1a1f"; border.width: 3
-    Text { id: station; anchors.centerIn: parent; text: "Workshop Radio, with June"; font.family: Theme.lettering; font.weight: Font.Bold; font.pixelSize: Math.max(15, bumper.width * 0.036); color: bumper.tone.pop === "#e5352b" ? "#fffcf5" : "#1b1a1f" }
+    Text { id: station; anchors.centerIn: parent; text: "Radio June"; font.family: Theme.lettering; font.weight: Font.Bold; font.pixelSize: Math.max(15, bumper.width * 0.036); color: bumper.tone.pop === "#e5352b" ? "#fffcf5" : "#1b1a1f" }
   }
 }

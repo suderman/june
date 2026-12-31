@@ -18,7 +18,7 @@ import android.util.Log
 import android.view.KeyEvent
 
 /**
- * Keeps Workshop Radio (Workshop.kt) going with June's screens closed, and is its face there: a media notification and session,
+ * Keeps Radio June (Workshop.kt) going with June's screens closed, and is its face there: a media notification and session,
  * so the lock screen, headphones and a car hold it, skip and stop it as they do a podcast. They say who is speaking and not
  * what about: what the workshop works on is nobody else's to read off a locked phone.
  */
@@ -46,7 +46,7 @@ class Airing : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        session = MediaSession(this, "Workshop Radio").apply {
+        session = MediaSession(this, "Radio June").apply {
             setCallback(object : MediaSession.Callback() {
                 // A headset's own button, and no key on a screen: those come as what they ask for, and Again stays theirs.
                 override fun onMediaButtonEvent(intent: Intent): Boolean {
@@ -110,7 +110,7 @@ class Airing : Service() {
         val next = "$playing ${Workshop.tells} ${line()}"
         if (next == shown) return
         shown = next
-        session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Workshop Radio").putString(MediaMetadata.METADATA_KEY_ARTIST, line()).putLong(MediaMetadata.METADATA_KEY_DURATION, -1).build())
+        session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Radio June").putString(MediaMetadata.METADATA_KEY_ARTIST, line()).putLong(MediaMetadata.METADATA_KEY_DURATION, -1).build())
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP)
             .apply { if (Workshop.tells) addCustomAction(PlaybackState.CustomAction.Builder("more", "Tell me more", R.drawable.radio_more).build()) }
@@ -128,13 +128,13 @@ class Airing : Service() {
     private fun notice(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(CHANNEL) == null) manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Workshop Radio", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, "Radio June", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Its controls while it plays"
                 setShowBadge(false)
             })
         val paused = Workshop.now.paused
         return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-            .setContentTitle("Workshop Radio").setContentText(line()).setContentIntent(open()).setOngoing(!paused).setShowWhen(false)
+            .setContentTitle("Radio June").setContentText(line()).setContentIntent(open()).setOngoing(!paused).setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_TRANSPORT)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(key("back", "Again", android.R.drawable.ic_media_previous))

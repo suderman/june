@@ -39,8 +39,8 @@ internal fun channels(context: Context, done: () -> Unit): List<Tuned> {
     val airs = Workshop.airs
     fun one(name: String, note: String, on: Boolean = false, lit: Boolean = false, turn: () -> Unit) = Tuned(name, note, on, lit) { done(); turn() }
     return listOf(
-        one("June, live", if (airs) "Your chat with her, and the radio goes on" else "Your chat with her", !airs, !airs) { Workshop.chat() },
-        one("Workshop Radio", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On ${now.device.ifEmpty { "another device" }} now; pick it to bring it here" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
+        one("Just June", if (airs) "Your chat with her, and the radio goes on" else "Your chat with her", !airs, !airs) { Workshop.chat() },
+        one("Radio June", if (!now.on) "What the workshop is up to, to hear or to watch" else if (!now.mine) "On ${now.device.ifEmpty { "another device" }} now; pick it to bring it here" else now.title.ifEmpty { "On the air" }, airs, now.phase == "saying") { Workshop.watch(context) },
     )
 }
 
@@ -57,7 +57,7 @@ internal fun ChannelRow(one: Tuned, palette: Style.Palette) = Row(
 }
 
 /**
- * Workshop Radio while it is only heard, as desktop/RadioBar.qml: over the compose bar, with what is on and its own keys, so it
+ * Radio June while it is only heard, as desktop/RadioBar.qml: over the compose bar, with what is on and its own keys, so it
  * can be held, skipped, stopped or watched from June's chat and any look. SHOWS: there is a living comic to watch it on.
  */
 @Composable
@@ -69,8 +69,8 @@ internal fun WorkshopBar(palette: Style.Palette, shows: Boolean, modifier: Modif
     val shape = RoundedCornerShape(6.dp)
     Row(modifier.fillMaxWidth().height(54.dp).background(palette.surface, shape).border(if (palette.neon) 1.dp else 2.dp, palette.line, shape).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Transport("live", if (now.phase == "saying") Color(0xFFFF2D2D) else palette.muted, 16.dp)
-        Column(Modifier.weight(1f).then(if (shows) Modifier.clickable(onClickLabel = "Watch Workshop Radio", role = Role.Button) { Workshop.watch(context) } else Modifier).semantics(mergeDescendants = true) {}.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text(now.title.ifEmpty { "Workshop Radio" }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).then(if (shows) Modifier.clickable(onClickLabel = "Watch Radio June", role = Role.Button) { Workshop.watch(context) } else Modifier).semantics(mergeDescendants = true) {}.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(now.title.ifEmpty { "Radio June" }, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(line, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Medium, fontSize = 12.sp, color = palette.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (now.wanted && !now.mine) DeckKey("stop", "Turn the radio off", 44.dp, palette) { Workshop.off() }

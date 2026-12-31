@@ -1,4 +1,4 @@
-// One graphic of Workshop Radio, held up in a picture's place (src/radio-desk.ts Show): a clock with the time that is coming, a running order,
+// One graphic of Radio June, held up in a picture's place (src/radio-desk.ts Show): a clock with the time that is coming, a running order,
 // a letter, a fuel gauge, the sky, one large number, or a note pinned up. It draws what the words say, and fills in as it comes up.
 import QtQuick
 import QtQuick.Shapes

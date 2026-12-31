@@ -1,4 +1,4 @@
-// Group chats and mail the user has not kept up with, for Workshop Radio (Jon, 2026-12-30). Recall renews its copy of each
+// Group chats and mail the user has not kept up with, for Radio June (Jon, 2026-12-30). Recall renews its copy of each
 // chat every quarter of an hour, a day to a file, while its search is only made anew at night, so the days are read as
 // they lie. What was written since the user last wrote there themselves is what they may have missed. What was said before
 // that, by them too and to one person alone, and mail they have read, is there to be reminded of. Nothing is changed.

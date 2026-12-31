@@ -56,7 +56,7 @@ Item {
   property var slides: []
   property int slide: -1
   readonly property bool sliding: slide >= 0 && slides[slide] !== undefined && slides[slide].file >= 0
-  // What Workshop Radio is covering (radio.mjs third), null for nothing.
+  // What Radio June is covering (radio.mjs third), null for nothing.
   property var covering: null
   // The listener asked to be told more of it.
   property bool wantsMore: false
@@ -799,7 +799,7 @@ Item {
     }
   }
 
-  // What Workshop Radio is covering, in the corner, unless its card is up.
+  // What Radio June is covering, in the corner, unless its card is up.
   StageCaption {
     objectName: "stageCaption"
     x: 14; y: 14 + stage.head

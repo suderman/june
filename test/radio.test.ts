@@ -296,6 +296,7 @@ test("nothing is made until someone listens, and only lines that began are histo
 	assert.deepEqual(s.radio.history(), []);
 	const line = desk.say();
 	assert.equal(line.radio.kind, "opening");
+	assert.match(line.text, /Radio June/);
 	assert.deepEqual(phone.at().items.map((i) => i.id), [line.id]);
 	assert.deepEqual([phone.at().at, phone.at().on, phone.at().mine, phone.at().device], [line.id, true, false, "desk"]);
 	phone.do("skip"); phone.do("at", { item: desk.at().next![0]!.id }); phone.do("pause");
@@ -889,7 +890,7 @@ test("the daemon carries the programme apart from the chat, and June's chat know
 	}
 	assert.ok(radio().flatMap((r) => r.items).some((i) => i.text.includes("The gate is mended")));
 	assert.equal((await askJune(tmp.paths.socket, "what was that about the gate?")).text, "The gate one.");
-	assert.match(system, /Workshop Radio[^"]*on now/);
+	assert.match(system, /Radio June[^"]*on now/);
 	assert.match(system, /Moss's own report, on .{0,3}Mend the gate hinge.{0,3} \(task gate\): The gate is mended/);
 	assert.match(system, /cheaper model's performance, not information/);
 	// What her own prompt is told is kept beside the chat, as every note to her is.

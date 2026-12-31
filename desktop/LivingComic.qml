@@ -36,7 +36,7 @@ Item {
   property bool floats: false
   signal docked()
   signal shut()
-  // The reader is in what was said rather than with June, live.
+  // The reader is in what was said rather than with Just June.
   readonly property bool reading: past !== null || (scroll.item !== null && !scroll.item.atFoot)
   property real gutter: 0
   // Above the search bar (FindField tools): which lines alone show, "files", "crew" or "" for all; and the day the reader is on.
@@ -66,18 +66,18 @@ Item {
   }
 
   readonly property var past: present || floats ? null : shell.past
-  // Workshop Radio has her stage, and what was heard of it her list (Radio.qml); her chat is as it was when it is back.
+  // Radio June has her stage, and what was heard of it her list (Radio.qml); her chat is as it was when it is back.
   readonly property var air: floats || !present && past === null && shell.airing ? shell.radio : null
   onAirChanged: { opened = false; beats = []; read(); opened = true; }
   Connections { target: comic.air; function onChanged() { if (comic.showing) comic.read(); } }
   readonly property var channels: {
     const r = shell.radio, a = r.about;
     if (present || floats || past !== null || !r.able) return [];
-    const out = [{ id: "june", name: "June, live", note: air !== null ? "Your chat with her, and the radio goes on" : "Your chat with her", on: air === null, lit: air === null }];
-    out.push({ id: "radio", name: "Workshop Radio", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + " now; pick it to bring it here" : a.title || "On the air", on: air !== null, lit: r.playing });
+    const out = [{ id: "june", name: "Just June", note: air !== null ? "Your chat with her, and the radio goes on" : "Your chat with her", on: air === null, lit: air === null }];
+    out.push({ id: "radio", name: "Radio June", note: !r.on ? "What the workshop is up to, to hear or to watch" : a.state === "elsewhere" ? "On " + (a.device || "another device") + " now; pick it to bring it here" : a.title || "On the air", on: air !== null, lit: r.playing });
     return out;
   }
-  // The radio goes on under June, live, in the small bar, which has the key to end it (Jon, 2026-12-30).
+  // The radio goes on under Just June, in the small bar, which has the key to end it (Jon, 2026-12-30).
   function turnTo(id) { const r = shell.radio; if (id === "radio") r.watch(); else r.chat(); }
   /** What was heard of the programme, as lines for the stage. */
   function heard(about) {
