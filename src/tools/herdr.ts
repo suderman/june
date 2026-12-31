@@ -44,6 +44,9 @@ export type Terminal = {
 	/** The terminal's own program: a shell in a tab, or the agent itself when it was started as one. */
 	pid?: number;
 	foreground?: { name?: string; cwd?: string; pid?: number } | null;
+	/** What it was started with, and when, in Unix milliseconds. */
+	argv?: string[];
+	created_ms?: number;
 	/** When the status last changed, in Unix milliseconds. */
 	status_ms?: number;
 };

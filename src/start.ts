@@ -7,7 +7,7 @@
 // it; a terminal hc starts with no space stays hidden there.
 import { homedir } from "node:os";
 import { HARNESSES, isHarness, USE_RESERVED } from "./accounts.ts";
-import { findCard, readClankers } from "./clankers.ts";
+import { atWork, dispatchActive, findCard, readClankers } from "./clankers.ts";
 import type { AgentSummary, Herdr } from "./tools/herdr.ts";
 
 /** What a client asks to start: a CLANKER, or a HARNESS on HOST, on its ACCOUNT (claude2) if named; DIR is "~" or empty for home. */
@@ -37,8 +37,16 @@ export async function startAgent(herdr: Herdr, dataDir: string, request: StartRe
 		if (!card) throw new Error(`No clanker called ${request.clanker}`);
 		if (card.problems.length) throw new Error(`${card.name}'s card has problems: ${card.problems.join("; ")}`);
 		const host = card.host!;
-		const busy = (await herdr.labelled(host, "june.agent", card.slug))[0];
-		if (busy) return { host, terminal: String(busy.address).replace(`${host}/`, ""), existing: true, listed: true };
+		// Its label alone does not make a terminal its session: hc leaves a plain shell, labels and all, where it recovered
+		// one, and a finished task's session stays open. So visit what its card counts as work, or one waiting in a dialog.
+		const busy = atWork(card, await herdr.agents(host), (id, at, status) => status === "working" || status === "blocked" || (at === herdr.hosts()[0] && dispatchActive(id)))[0];
+		if (busy) return { host, terminal: busy.terminal, existing: true, listed: true };
+		// One started in the last minute may not be listed yet: a second press waits for it rather than starting another.
+		const starting = (await herdr.labelled(host, "june.deploy", card.slug)).find((t) => t.argv?.[0] === "june" && now.getTime() - (t.created_ms ?? 0) < 60_000);
+		if (starting) {
+			const terminal = starting.address.replace(`${host}/`, "");
+			return { host, terminal, existing: true, listed: await listed(herdr, host, terminal, options.waitMs) };
+		}
 		const terminal = await herdr.start(host, ["june", "start", card.slug], { name: `${card.slug}-${stamp(now)}`, ...(dir ? { dir } : {}), labels: { "june.agent": card.slug, "june.deploy": card.slug, ...(await spaceFor(herdr, host, dir, options.home)) } });
 		return { host, terminal, listed: await listed(herdr, host, terminal, options.waitMs) };
 	}

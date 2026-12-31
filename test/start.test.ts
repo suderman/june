@@ -100,6 +100,49 @@ test("a clanker starts with june start on its own host, and one at work is visit
 	await assert.rejects(startAgent(herdr, tmp.dir, { clanker: "nobody" }, { waitMs: 0 }), /No clanker called nobody/);
 });
 
+/** cid on HOST, with one terminal there already: ROW over a live terminal carrying his label. */
+async function withCid(t: { after: (f: () => Promise<void>) => void }, host: string, row: Record<string, unknown>) {
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	await mkdir(join(tmp.dir, "clankers", "cid"), { recursive: true });
+	await writeFile(join(tmp.dir, "clankers", "cid", "CARD.org"), `* cid\n:PROPERTIES:\n:HOST: ${host}\n:HARNESS: claude\n:END:\nWrites code.\n`);
+	const { labels, ...rest } = row as { labels?: Record<string, string> };
+	const live = { [host]: [{ address: host === "kit" ? "t2" : `${host}/t2`, state: "live", labels: { "june.agent": "cid", ...labels }, ...rest }] };
+	const { herdr, runs } = fakeHc(live);
+	return { runs, start: (now = new Date()) => startAgent(herdr, tmp.dir, { clanker: "cid" }, { now, waitMs: 0 }) };
+}
+
+test("a clanker's label on a terminal that is not his session at work does not stop a new start", async (t) => {
+	const task = { "org.task": "start-test-no-such-task", "org.session": "s" };
+	const stale: [string, Record<string, unknown>][] = [
+		["a shell hc left where it recovered his terminal", { agent: "zsh", status: null, argv: ["/bin/zsh"], created_ms: Date.now(), labels: { "june.deploy": "cid", ...task } }],
+		["a finished task's session, still open", { agent: "claude", status: { state: "done" }, labels: task }],
+		["a june start that never became an agent", { agent: "june", status: null, argv: ["june", "start", "cid"], created_ms: Date.now() - 3_600_000, labels: { "june.deploy": "cid" } }],
+	];
+	for (const host of ["kit", "cog"])
+		for (const [what, row] of stale) {
+			const { runs, start } = await withCid(t, host, row);
+			assert.deepEqual(await start(), { host, terminal: "t9", listed: true }, `${what}, on ${host}`);
+			assert.equal(runs.length, 1, `${what}, on ${host}`);
+		}
+});
+
+test("a clanker at work, in a dialog, at rest in a session started by hand, or still starting is visited", async (t) => {
+	const task = { "org.task": "start-test-no-such-task", "org.session": "s" };
+	const live: [string, Record<string, unknown>, boolean][] = [
+		["working on a task", { agent: "claude", status: { state: "working" }, labels: task }, true],
+		["blocked on a dialog", { agent: "claude", status: { state: "blocked" }, labels: task }, true],
+		["at rest, started by hand", { agent: "claude", status: { state: "done" } }, true],
+		["started a moment ago", { agent: "june", status: null, argv: ["june", "start", "cid"], created_ms: Date.now() - 2_000, labels: { "june.deploy": "cid" } }, false],
+	];
+	for (const host of ["kit", "cog"])
+		for (const [what, row, listed] of live) {
+			const { runs, start } = await withCid(t, host, row);
+			assert.deepEqual(await start(), { host, terminal: "t2", existing: true, listed }, `${what}, on ${host}`);
+			assert.equal(runs.length, 0, `${what}, on ${host}`);
+		}
+});
+
 test("a session that ends at once is an error with its last words", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

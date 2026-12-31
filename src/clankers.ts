@@ -471,6 +471,14 @@ export function assignClankers(
 }
 
 /**
+ * The sessions among its host's TERMINALS that CARD is at work in. A dispatched worker holds a place only while its run
+ * is active; a finished one's terminal stays open for review or resume without keeping the agent from its next task. A
+ * session started by hand holds one while open.
+ */
+export const atWork = (card: Card, terminals: readonly AgentSummary[], active: (id: string, host?: string, status?: string) => boolean): AgentSummary[] =>
+	terminals.filter((t) => t.rosterAgent === card.slug && (!t.task || active(t.task, card.host, t.status)));
+
+/**
  * Each roster card with whether it is busy (a live terminal carries its roster slug) and its battery: the binding
  * weekly window left on the account its harness would pick now. The same accounts are signed in on every host and only
  * the daemon's host reads providers, so a clanker on another host takes its battery from these readings too.
@@ -488,9 +496,7 @@ export function computeStanding(
 		if (card.problems.length) return { card, status: "invalid" };
 		const terminals = hosts.get(card.host!);
 		if (!terminals) return { card, status: `${card.host} unreachable` };
-		// A dispatched worker holds a place only while its run is active; a finished one's terminal stays open for
-		// review or resume without keeping the agent from its next task. A session started by hand holds one while open.
-		const busy = terminals.filter((t) => t.rosterAgent === card.slug && (!t.task || active(t.task, card.host, t.status)));
+		const busy = atWork(card, terminals, active);
 		const tasks = tasksOf(card);
 		// A clanker with room for another task still needs the battery to take it.
 		const battery = busy.length < tasks ? { battery: batteryOf(card.harness!, logins, quotas, now, card.model) } : {};
