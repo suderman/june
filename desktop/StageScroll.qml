@@ -228,6 +228,9 @@ FocusScope {
     if (resting) return;
     take(next);
   }
+  // Paused, its picture is held as a tape is, and with nothing broadcast there is none.
+  readonly property bool frozen: air !== null && air.s.on && air.s.paused
+  readonly property bool offAir: air !== null && !air.s.on && !air.s.wanted
   // A word bursts out as a line that deserves one ends.
   readonly property var burst: air?.s.pop ?? null
   onBurstChanged: if (burst !== null && !resting) june.pop(burst.word)
@@ -962,7 +965,7 @@ FocusScope {
     onSounded: (name, answer) => talk.effect(name, answer)
     anchors.fill: parent
     // Out of sight she stands still, whatever is said.
-    visible: !talk.resting && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
+    visible: !talk.resting && !talk.offAir && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
     foot: talk.handy ? keys.height : 10
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
     files: talk.air ? talk.cut !== null && talk.line !== null ? [talk.cut.file.media ? Object.assign({ url: talk.media + talk.cut.file.media }, talk.cut.file) : talk.cut.file] : [] : beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
@@ -988,6 +991,7 @@ FocusScope {
     hour: talk.hour
     moment: talk.then
     roams: !talk.past
+    held: talk.frozen
     said: beat === null ? 0 : Talk.saidAt(beat)
     sun: talk.sun
     weather: talk.weather
@@ -1002,6 +1006,8 @@ FocusScope {
     layer.effect: ShaderEffect { property real roll: tape.roll; property real way: tape.way; property size size: Qt.size(width, height); fragmentShader: "stage-tape.frag.qsb" }
   }
   StageTape { id: tape; parent: june.parent; anchors.fill: parent; z: 1 }
+  StagePause { parent: june.parent; anchors.fill: parent; stage: june; on: talk.frozen; winds: tape.running; moves: talk.motion !== "still" }
+  Loader { parent: june.parent; anchors.fill: parent; active: talk.offAir; sourceComponent: StageNoSignal {} }
 
   // ---- The radio's picture in a window of its own, and back ----
   Row {

@@ -109,7 +109,7 @@ private class Errand(val spec: JSONObject, was: Errand? = null) {
  * works out the next errand (android/js/living.mjs `floor`). They are sized by BACK, from June's own size (stage.mjs layout). It draws only while one of them is about.
  */
 @Composable
-internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, hand: FloorHand, onCrash: (Boolean) -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
+internal fun StageFloor(back: Float, crew: String, on: Boolean, held: Boolean, avatar: Avatar, artVersion: Int, filter: ColorFilter?, dusk: Float, ask: suspend (String) -> JSONObject?, hand: FloorHand, onCrash: (Boolean) -> Unit, onSound: (String) -> Unit, modifier: Modifier) {
     var errand by remember { mutableStateOf<Errand?>(null) }
     var time by remember { mutableFloatStateOf(0f) }
     var tall by remember { mutableFloatStateOf(0f) }
@@ -119,6 +119,7 @@ internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, 
     val crash by rememberUpdatedState(onCrash)
     val next by rememberUpdatedState(ask)
     val sound by rememberUpdatedState(onSound)
+    val stands by rememberUpdatedState(held)
     LaunchedEffect(crew, on, artVersion) {
         errand = null
         if (!on || crew == "[]") return@LaunchedEffect
@@ -141,7 +142,7 @@ internal fun StageFloor(back: Float, crew: String, on: Boolean, avatar: Avatar, 
             var cues = now.cues
             while (time < now.seconds) {
                 delay(30)
-                withFrameNanos { at -> time += if (was == 0L) 0.03f else ((at - was) / 1e9f).coerceIn(0f, 0.2f); was = at }
+                withFrameNanos { at -> time += if (stands) 0f else if (was == 0L) 0.03f else ((at - was) / 1e9f).coerceIn(0f, 0.2f); was = at }
                 hand.thrown?.let { now = Errand(it, now); hand.thrown = null; crashed = false; cues = now.cues; errand = now }
                 while (cues.isNotEmpty() && time >= cues.first().second) { sound(cues.first().first); cues = cues.drop(1) }
                 if (!crashed && time >= now.crash) { crashed = true; crash(now.spec.optString("name") == "struck") }

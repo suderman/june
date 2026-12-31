@@ -517,6 +517,9 @@ half4 main(float2 at) {
 }
 """
 
+/** How high the headlines stand along the top of the radio's picture, where there is the room. */
+private fun headOf(stand: JSONObject) = if (stand.getJSONObject("place").getJSONObject("slot").getDouble("y") >= 160 && Workshop.now.headlines != "[]") CrawlHeight else 0f
+
 /**
  * June in her room, acting out the line TELLING is on (living.mjs scene), with its words under her as subtitles: read, or lit
  * as they are heard. ART holds her pictures, which outlast one place for the stage. FRESH while what she said is recent or
@@ -629,7 +632,10 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
     // On a phone she idles for a while and then holds still, until something is said or she comes into view again.
     var seen by remember { mutableStateOf(false) }
     val up by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val awake = seen && up.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val there = seen && up.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    // The radio's picture is held (Tape.kt Paused): her clock stands, and she goes on from there.
+    val held = scene.optBoolean("airs") && Workshop.still
+    val awake = there && !held
     val busy = playing || working.isNotEmpty()
     // At work she goes from one thing to the next; with nothing to do she has her routines, and a poke gets an answer.
     var runs by remember { mutableIntStateOf(0) }
@@ -730,18 +736,21 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
             if (perform(JSONObject().put("crash", Math.random()).put("minded", JSONArray(minded)))) { minded.add(acting.gag); if (minded.size > 3) minded.removeAt(0) }
         }
     }
-    LaunchedEffect(moving, face, awake, busy, line, wanted, fresh, runs) {
+    LaunchedEffect(moving, face, awake, held, busy, line, wanted, fresh, runs) {
         if (!moving) { acting.rest(); return@LaunchedEffect }
         var was = 0L
         val from = acting.time
-        while (awake && (busy || acting.time < from + IdleSeconds || !acting.restful || life.lively)) {
+        // Held, she still gets her drawing, if she was only now found.
+        var settles = if (held && there) 40 else 0
+        while (settles > 0 || awake && (busy || acting.time < from + IdleSeconds || !acting.restful || life.lively)) {
             // Twenty-four drawings a second, however fast the screen is, and none while it is off.
             delay(38)
             withFrameNanos { now ->
                 val dt = if (was == 0L) 0.041f else ((now - was) / 1e9f).coerceIn(0f, 0.5f)
                 was = now
+                if (held && acting.drawing?.let(ready) != false) settles--
                 val open = level.value(acting.time - since)
-                acting.play(dt, if (june) open else 0, if (!june && telling.level != null && speaks.value) 0.25f + open * 0.19f else 0f, face, busy, if (fresh) idle else listening, listening, scene.optDouble("held").toFloat(), playing, ready)
+                acting.play(if (held) 0f else dt, if (june) open else 0, if (!june && telling.level != null && speaks.value) 0.25f + open * 0.19f else 0f, face, busy, if (fresh) idle else listening, listening, scene.optDouble("held").toFloat(), playing, ready)
             }
         }
     }
@@ -754,7 +763,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         val crew = place.getDouble("crew").toFloat() * density
         val besideIt = beside[0] && abs(at.x - place.getDouble("crewX").toFloat() * density) < crew / 2 && abs(at.y - place.getDouble("crewY").toFloat() * density) < crew / 2
         val across = abs(at.x - faceX) / face; val down = (at.y - faceY) / face
-        if (besideIt || !acting.absent && down > -0.75f && across < (if (down < 0.5f) 0.6f else 1.1f)) -1
+        if (held || besideIt || !acting.absent && down > -0.75f && across < (if (down < 0.5f) 0.6f else 1.1f)) -1
         else hand.over(Offset(faceX + (at.x - faceX) / near, faceY + (at.y - faceY) / near), 48 * density / near)
     }
     val onSomeone by androidx.compose.runtime.rememberUpdatedState { at: Offset -> !acting.absent && ((at.y - faceY) / face).let { dy -> dy > -0.9f && abs(at.x - faceX) < face * (0.68f + (dy - 0.8f) * 0.5f).coerceIn(0.68f, 1f) } }
@@ -811,7 +820,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
             }
         }
         // The floor going on behind her, as near as the camera has the room.
-        StageFloor(place.getDouble("back").toFloat() * density, floorCrew, moving && awake && files.length() == 0, avatar, artVersion, filter, 0.5f, floor, hand, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
+        StageFloor(place.getDouble("back").toFloat() * density, floorCrew, moving && there && files.length() == 0, held, avatar, artVersion, filter, 0.5f, floor, hand, mishap, { acting.sound(it, false) }, Modifier.graphicsLayer { val near = max(1f, frame?.zoom ?: 1f); scaleX = near; scaleY = near; transformOrigin = TransformOrigin(faceX / size.width.coerceAtLeast(1f), faceY / size.height.coerceAtLeast(1f)) })
         val shader = remember { RuntimeShader(BEND) }
         val drawing = acting.drawing ?: wanted
         val still = drawing?.let { art[it.url] }
@@ -888,15 +897,14 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         val slot = place.getJSONObject("slot")
         val airs = scene.optBoolean("airs")
         val foot = LocalFoot.current
-        // The headlines along the top, where there is the room.
-        val head = if (airs && slot.getDouble("y") >= 160 && Workshop.now.headlines != "[]") CrawlHeight else 0f
+        val head = if (airs) headOf(stand) else 0f
         if (files.length() > 0 && fresh && june && !airs) Shown(
             files, palette, moving, more,
             Modifier.offset(16.dp, 56.dp).size((place.getDouble("faceX") - place.getDouble("face") * 0.62 - 16).coerceIn(96.0, 260.0).dp, (slot.getDouble("y") - 56 - 12).coerceAtLeast(60.0).dp),
         ) else if (fresh) scene.optJSONObject("crew")?.let { crew ->
             val size = place.getDouble("crew").toFloat()
             val speaks = scene.optBoolean("crewSpeaks")
-            val lively = rememberLively(crew.optString("harness"), crew.optString("mood", "idle"), speaks, size * density / 0.6f, moving && awake, avatar, artVersion, { acting.time }, { if (!speaks) acting.sound(it, false) }, puppets)
+            val lively = rememberLively(crew.optString("harness"), crew.optString("mood", "idle"), speaks, size * density / 0.6f, moving && there, avatar, artVersion, { acting.time }, { if (!speaks) acting.sound(it, false) }, puppets)
             androidx.compose.runtime.DisposableEffect(lively) { beside[0] = lively != null && moving; onDispose { beside[0] = false } }
             // Hovering where it was put, by its middle, or flying in from the left.
             Box(Modifier.offset((place.getDouble("crewX") - size * 0.75).dp, (place.getDouble("crewY") - size * 0.7).dp).graphicsLayer {
@@ -905,7 +913,7 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
             }) {
                 Clanker(crew, size, speaks, avatar, palette, filter, true, { acting.tick; if (moving) acting.time else 0f }, lively) { acting.tick; acting.glow }
                 // A poke at it, each one worse than the last, as with those behind her.
-                if (lively != null && moving) Box(Modifier.offset((size * 0.25f).dp, (size * 0.18f).dp).size(size.dp).pointerInput(lively) {
+                if (lively != null && moving && !held) Box(Modifier.offset((size * 0.25f).dp, (size * 0.18f).dp).size(size.dp).pointerInput(lively) {
                     detectTapGestures { at ->
                         acting.sound("poke", true)
                         val corner = Offset((place.getDouble("crewX") - size * 0.5).toFloat() * density, (place.getDouble("crewY") - size * 0.52).toFloat() * density)
@@ -926,8 +934,6 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
         if (airs) Pop(Workshop.now.pop, Workshop.now.tone, moving, Offset(faceX, faceY), face, head)
         val words = if (airs && Workshop.now.bumper != null) "" else if (telling.late) "…" else if (scene.optString("on") == "done") "" else cue?.words.orEmpty()
         if (airs) Bumper(Workshop.now.bumper, moving, head, Modifier.fillMaxSize())
-        // Its picture in a window over the other apps (Afloat.kt), where the desktop has the same key.
-        LocalAfloat.current?.let { if (airs && Workshop.now.mine && !it.on) FloatKey(Modifier.align(Alignment.TopEnd).padding(top = head.dp + 2.dp, end = 4.dp), it.enter) }
         if (head > 0) Crawl(Workshop.now.headlines, Workshop.now.tone, moving, awake && !Workshop.now.paused, Modifier.align(Alignment.TopCenter).fillMaxWidth().height(head.dp))
         if (words.isNotEmpty() || working.isNotEmpty() && !(airs && Workshop.now.bumper != null)) {
             Box(
@@ -1538,7 +1544,10 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                 departing = null
             }
             Box(mod.then(swipe)) {
-                if (scene != null && stand != null) Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (airs) Workshop.chat() else if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)))
+                if (airs && Workshop.silent) NoSignal(Modifier.fillMaxSize())
+                else if (scene != null && stand != null) Paused(airs && Workshop.still, moving, seen || afloat, listOf(stand.getJSONArray("size"), scene.optString("line"), palette.neon, tape.way), { acting.drawing?.let { it.url in pictures } != false }) { Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (airs) Workshop.chat() else if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving))) }
+                // Its picture in a window over the other apps (Afloat.kt), where the desktop has the same key.
+                if (stand != null) LocalAfloat.current?.let { if (airs && Workshop.now.mine && !it.on) FloatKey(Modifier.align(Alignment.TopEnd).padding(top = headOf(stand).dp + 2.dp, end = 4.dp), it.enter) }
                 if (tape.way != 0) Transport(if (tape.way < 0) "back" else "on", Color.White, 88.dp, Modifier.align(Alignment.Center))
             }
         }

@@ -103,7 +103,8 @@ Item {
     if (!mine) { shell.say("Press Play before choosing an earlier story"); return; }
     carry(Rules.replay(s, id, Date.now()));
   }
-  function off() { watching = false; if (taking) { taking = false; return; } carry(Rules.off(s, Date.now())); }
+  // Whoever watched it sees that it is off (StageNoSignal.qml).
+  function off() { if (taking) { taking = false; return; } carry(Rules.off(s, Date.now())); }
   /** The user speaks to June or sends her a message: it waits for them to ask for it again, and her chat is up. Writing one does not stop it (Jon, 2026-12-30). */
   function give() { taking = false; if (s.wanted) carry(Rules.give(s, Date.now())); chat(); }
   function voiceless() { shell.say(speech.status.ready === false ? "no sound output here for the radio" : "this computer has no voice of its own for the radio"); }
@@ -117,7 +118,7 @@ Item {
   // ---- What happens around it ----
   function receive(reply) {
     if (reply.type === "hello") { able = (reply.features ?? []).includes("radio"); deepens = (reply.features ?? []).includes("radio-more"); if (able) carry(Rules.linked(s, Date.now())); return; }
-    if (reply.type === "radio") { const wasMine = mine; carry(Rules.take(s, reply, Date.now())); if (wasMine && !mine) chat(); }
+    if (reply.type === "radio") { const wasMine = mine; carry(Rules.take(s, reply, Date.now())); if (wasMine && !mine && s.on) chat(); }
   }
   function hold(why, on) { carry(Rules.hold(s, why, on, Date.now())); }
   readonly property bool linked: shell.linked

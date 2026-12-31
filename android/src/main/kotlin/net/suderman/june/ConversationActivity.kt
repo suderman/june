@@ -109,7 +109,7 @@ class ConversationActivity : ComponentActivity() {
                             } else {
                                 androidx.compose.runtime.CompositionLocalProvider(LocalNav provides nav, LocalAfloat provides afloat) {
                                     // Off, or on another device: there is no picture to show over other apps.
-                                    androidx.compose.runtime.LaunchedEffect(afloat?.on, Workshop.airs) { afloat?.let { if (it.on && !Workshop.airs) it.leave() } }
+                                    androidx.compose.runtime.LaunchedEffect(afloat?.on, Workshop.airs, Workshop.silent) { afloat?.let { if (it.on && (!Workshop.airs || Workshop.silent)) it.leave() } }
                                     Sheet(
                                         link, settings = { startActivity(android.content.Intent(this@ConversationActivity, MainActivity::class.java)) },
                                         header = Modifier.swipeHandle(swipe, allowed, act),

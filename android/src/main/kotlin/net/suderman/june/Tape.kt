@@ -31,18 +31,25 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -51,6 +58,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -59,8 +69,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** The height of the living comic's media keys, which stand on the foot of the page. */
 internal val DeckHeight = 58.dp
@@ -98,6 +110,116 @@ half4 main(float2 at) {
     return half4(half3(c), 1.0);
 }
 """
+
+/** desktop/stage-pause.frag in Android's shading language: a still, and over it only the tracking of a tape on pause. */
+private const val PAUSE = """
+uniform shader source;
+uniform float2 size; uniform float time; uniform float dp;
+float hash(float2 p) { p = fract(p * float2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 97.31); }
+float noise(float x, float seed) { float i = floor(x); float f = x - i; return mix(hash(float2(i, seed)), hash(float2(i + 1.0, seed)), f * f * (3.0 - 2.0 * f)); }
+half4 main(float2 at) {
+    float2 all = size / dp;
+    float2 p = at / dp;
+    float row = floor(p.y / 2.0);
+    float torn = 0.0;
+    float shift = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float n = float(i);
+        float middle = i == 3 ? all.y : all.y * (0.15 + 0.25 * n + 0.030 * sin(time * (0.37 + 0.08 * n) + n * 2.1) + 0.008 * sin(time * (1.9 + 0.5 * n) + n * 4.0));
+        float reach = clamp(all.y * 0.016, 4.0, 13.0) * (0.7 + 0.8 * noise(time * 0.8, 40.0 + n));
+        float within = 1.0 - smoothstep(0.55, 1.0, abs(p.y - middle) / reach + 0.5 * (noise(time * 3.0, row + 300.0 * n) - 0.5));
+        float pull = 0.6 * sin(p.y * 0.16 + time * (4.0 + n) + n * 2.0) + 1.5 * (noise(time * 5.0, row + 700.0 + 300.0 * n) - 0.5);
+        shift += within * pull * min(0.035, 22.0 / all.x);
+        torn = max(torn, within);
+    }
+    float x = at.x / size.x + shift;
+    float bleed = 0.0012 + 0.004 * torn;
+    float3 c = float3(source.eval(float2(clamp(x + bleed, 0.001, 0.999) * size.x, at.y)).r, source.eval(float2(clamp(x, 0.001, 0.999) * size.x, at.y)).g, source.eval(float2(clamp(x - bleed, 0.001, 0.999) * size.x, at.y)).b);
+    c = mix(c, float3(dot(c, float3(0.3, 0.59, 0.11))) * float3(0.96, 1.0, 1.05), 0.22 + 0.4 * torn);
+    c *= 1.0 - 0.07 * step(0.5, fract(p.y / 4.0));
+    float streak = smoothstep(0.56, 0.8, noise(p.x / 26.0 + time * (5.0 + 4.0 * hash(float2(row, 5.0))) + 90.0 * hash(float2(row, 9.0)), row));
+    c = mix(c, float3(0.9, 0.92, 0.95), torn * (0.14 + 0.62 * streak));
+    return half4(half3(c), 1.0);
+}
+"""
+
+/**
+ * Radio June's PICTURE, held while it is ON pause as a video recorder holds a tape, as desktop/StagePause.qml: a still of it is
+ * taken and stays, with only the tracking wriggling over it. Come upon already paused, or with one of HOLDS another, it is
+ * watched until that has settled and she is READY, and taken then. Without motion the tracking stands still as well.
+ */
+@Composable
+internal fun Paused(on: Boolean, moves: Boolean, seen: Boolean, holds: List<Any?>, ready: () -> Boolean, picture: @Composable () -> Unit) {
+    val live = rememberGraphicsLayer()
+    val shown = rememberGraphicsLayer()
+    val shader = remember { RuntimeShader(PAUSE) }
+    var still by remember { mutableStateOf<ImageBitmap?>(null) }
+    var time by remember { mutableFloatStateOf(0f) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    // What it was last seen playing with: a pause over just that is taken at once.
+    val played = remember { arrayOfNulls<Any>(1) }
+    val now = holds.map { it.toString() } + size.toString()
+    SideEffect { if (!on) played[0] = now }
+    LaunchedEffect(on, now) {
+        still = null
+        if (!on) return@LaunchedEffect
+        if (played[0] != now) { delay(1500); while (!ready()) delay(100) }
+        played[0] = null
+        // Once it has been drawn into its layer.
+        repeat(2) { withFrameNanos { } }
+        still = runCatching { live.toImageBitmap() }.getOrNull()
+    }
+    LaunchedEffect(on, moves, seen) { if (on && moves && seen) while (true) { delay(40); withFrameNanos { }; time += 0.05f } }
+    Box(Modifier.fillMaxSize().onSizeChanged { size = it }.drawWithContent {
+        if (!on || this.size.minDimension <= 0f) return@drawWithContent drawContent()
+        val taken = still?.takeIf { it.width == size.width && it.height == size.height }
+        if (taken == null) live.record { this@drawWithContent.drawContent() }
+        shader.setFloatUniform("size", this.size.width, this.size.height)
+        shader.setFloatUniform("time", time)
+        shader.setFloatUniform("dp", density)
+        shown.renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
+        shown.record { if (taken == null) drawLayer(live) else drawImage(taken) }
+        drawLayer(shown)
+    }) { picture() }
+}
+
+private val Bars = listOf(
+    0.693f to longArrayOf(0xFFFFFFFF, 0xFFFFFF00, 0xFF00FFFF, 0xFF00FF00, 0xFFFF00FF, 0xFFFF0000, 0xFF0000FF),
+    0.776f to longArrayOf(0xFF0000FF, 0xFF000000, 0xFFFFFF00, 0xFFFF00FF, 0xFF00FFFF, 0xFF525252, 0xFFFFFFFF),
+    1f to longArrayOf(0xFF000000, 0xFFC1C1C1, 0xFF9296B1, 0xFFB8B8B8, 0xFFEAEAEA, 0xFFB8B8B8, 0xFF525252),
+)
+private val Letters = listOf(
+    "##...##..#####...........#####...######...#####.##...##...###...##....",
+    "###..##.##...##.........##...##....##....##.....###..##..##.##..##....",
+    "####.##.##...##.........##.........##...##......####.##.##...##.##....",
+    "##.####.##...##..........#####.....##...##..###.##.####.##...##.##....",
+    "##..###.##...##..............##....##...##...##.##..###.#######.##....",
+    "##...##.##...##.........##...##....##....##..##.##...##.##...##.##....",
+    "##...##..#####...........#####...######...#####.##...##.##...##.######",
+)
+
+/**
+ * The test card on Radio June's stage while nothing is broadcast (Jon, 2026-12-30), as desktop/StageNoSignal.qml: the bars
+ * take the stage's shape, and the letters are whole pixels, never stretched.
+ */
+@Composable
+internal fun NoSignal(modifier: Modifier) = Canvas(modifier.semantics { contentDescription = "No signal. Radio June is stopped" }) {
+    var top = 0f
+    for ((to, inks) in Bars) {
+        val foot = Math.round(size.height * to).toFloat()
+        inks.forEachIndexed { i, ink ->
+            val left = Math.round(size.width * i / 7).toFloat()
+            drawRect(Color(ink), Offset(left, top), Size(Math.round(size.width * (i + 1) / 7) - left, foot - top))
+        }
+        top = foot
+    }
+    // One square of a letter; the panel is 84 by 17 of them, and wider on a narrow stage.
+    val unit = kotlin.math.floor(minOf(maxOf(size.width * 0.54f, minOf(300 * density, size.width * 0.8f)) / 84, size.height * 0.3f / 17)).coerceAtLeast(1f)
+    val x = Math.round((size.width - 84 * unit) / 2).toFloat()
+    val y = Math.round(size.height * 0.488f - 17 * unit / 2).toFloat()
+    drawRect(Color.Black, Offset(x, y), Size(84 * unit, 17 * unit))
+    Letters.forEachIndexed { row, line -> for (run in Regex("#+").findAll(line)) drawRect(Color.White, Offset(x + (7 + run.range.first) * unit, y + (5 + row) * unit), Size(run.value.length * unit, unit)) }
+}
 
 /** The tape running to another scene, as desktop/StageTape.qml: `way` is -1 back, 1 on and 0 at rest. */
 internal class Tape {

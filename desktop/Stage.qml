@@ -178,6 +178,9 @@ Item {
   property var sink: ({ x: 0, v: 0, to: 0 })
   // The room she idles in, on an ordinary day of today. Whatever is said, she says at her desk.
   property bool roams: true
+  // The picture is held (StagePause.qml): she stops where she is and goes on from there, and nothing on the stage is poked.
+  property bool held: false
+  readonly property bool drawn: figure.ready
   property string where: Direct.DESK
   function belongs() { return roams ? Direct.whereabouts(Date.now(), hour, quiet(), done, scenery.rooms.map(r => r.id)) : Direct.DESK; }
   onRoamsChanged: if (idling) where = belongs()
@@ -340,7 +343,7 @@ Item {
     figure.hold(wants);
     nextShot = act ? Direct.shotOf(b, poses[wants], calm === "two", before) : calm;
     before = b.who === "june" ? poses[wants] ?? null : before;
-    const how = Stage.entrance(b, act, motion, wants !== pose || pending !== "");
+    const how = held ? "cut" : Stage.entrance(b, act, motion, wants !== pose || pending !== "");
     if (b.who !== "june") spoken = null;
     felt = act && b.who === "june" && !b.mark ? Marks.signOf(poses[wants]?.expression ?? "") : ""; feltFrom = time;
     if (full && felt !== "" && Sounds.ofMark(felt) !== "") sounded(Sounds.ofMark(felt), true);
@@ -365,6 +368,7 @@ Item {
       spoken = null; marksShown = false;
       turn(wants);
     }
+    if (held) return 60;
     if (act && full && crew !== null && crew !== wasCrew && !(covering !== null && wasCrew !== null && wasCrew.name === crew.name)) { flight.x = 1; flight.v = 0; landed = false; }
     if (act && b.who === "user" && full) nod.v = 0.5;
     if (!act || motion === "still") return 60;
@@ -488,7 +492,7 @@ Item {
     id: clock
     property real was: 0
     interval: 41; repeat: true
-    running: stage.moving
+    running: stage.moving && !stage.held
     onRunningChanged: was = 0
     onTriggered: { const t = Date.now(); const dt = was ? Math.min(0.5, (t - was) / 1000) : 0.041; was = t; stage.play(dt); }
   }
@@ -706,14 +710,14 @@ Item {
   // The room behind her answers too, where there is something to find: it says so by nothing but doing it.
   MouseArea {
     objectName: "roomPoke"
-    enabled: stage.idling && stage.full
+    enabled: stage.idling && stage.full && !stage.held
     width: stage.width; height: Math.max(0, stage.height - stage.foot)
     onPressed: mouse => { mouse.accepted = stage.pokeRoom(mouse.x, mouse.y); }
   }
   // Only on her, and only while she has nothing better to do.
   MouseArea {
     objectName: "stagePoke"
-    enabled: stage.idling && !stage.absent
+    enabled: stage.idling && !stage.absent && !stage.held
     id: her
     x: stage.view.faceX - stage.view.face; y: Math.max(0, stage.view.faceY - stage.view.face * 0.9)
     width: stage.view.face * 2; height: Math.max(0, stage.height - stage.foot - y)
@@ -731,7 +735,7 @@ Item {
       readonly property var at: floor.whereabouts(index)
       readonly property real near: Math.max(1, stage.view.zoom)
       objectName: "clankerPoke"
-      enabled: floor.on
+      enabled: floor.on && !stage.held
       width: Math.max(48, at.size * near * 1.2); height: width
       x: stage.view.faceX + (at.x - stage.view.faceX) * near - width / 2; y: stage.view.faceY + (at.y - stage.view.faceY) * near - height / 2
       cursorShape: Qt.PointingHandCursor
@@ -765,7 +769,7 @@ Item {
     property real pokedAt: -100
     MouseArea {
       objectName: "crewPoke"
-      enabled: robot.moving && stage.full
+      enabled: robot.moving && stage.full && !stage.held
       x: robot.reach; y: robot.rotor; width: robot.size; height: robot.bodyH
       cursorShape: Qt.PointingHandCursor
       Accessible.role: Accessible.Button; Accessible.name: "Poke the clanker"
@@ -792,7 +796,7 @@ Item {
     sourceComponent: StageSlides {
       objectName: "stageSlides"
       slides: stage.slides; at: stage.slide; files: stage.files; pictures: stage.pictures
-      foot: stage.foot; size: stage.place.size; moves: stage.moving; head: stage.head
+      foot: stage.foot; size: stage.place.size; moves: stage.moving; held: stage.held; head: stage.head
       clankers: stage.clankers; time: stage.full ? stage.time : 0
       her: camera; faceX: stage.view.faceX; faceY: stage.view.faceY; face: stage.view.face ?? stage.place.face
       onOpen: item => stage.open(item)

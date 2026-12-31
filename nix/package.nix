@@ -28,7 +28,7 @@
   # The tests also cover org-dispatch and org-edit, whose Emacs Lisp lives beside the daemon.
   testSrc = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../org ../desktop ../shared ../android/js ../android/hearing.sh ../android/src/main/kotlin/net/suderman/june/Strip.kt ../android/src/test/resources/outbox-contract.json ../art ../skills];
+    fileset = lib.fileset.unions [../package.json ../package-lock.json ../tsconfig.json ../bin ../src ../templates ../test ../org ../desktop ../shared ../android/js ../android/hearing.sh ../android/src/main/kotlin/net/suderman/june/Strip.kt ../android/src/main/kotlin/net/suderman/june/Tape.kt ../android/src/test/resources/outbox-contract.json ../art ../skills];
   };
 in
   buildNpmPackage (finalAttrs: {

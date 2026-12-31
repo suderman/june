@@ -77,6 +77,9 @@ internal object Workshop : Lines {
     /** The living comic shows it, in place of June's own chat. */
     var airs by mutableStateOf(false)
         private set
+    /** Its picture is held, as a tape is on pause; or there is nothing on the air to show. */
+    val still get() = now.on && now.paused
+    val silent get() = !now.on && !now.wanted && !starting
     /** It can tell more of a story when asked, which an older daemon cannot. */
     private var deepens by mutableStateOf(false)
     val tells get() = deepens && now.on && now.mine && now.line.isNotEmpty()
@@ -149,7 +152,8 @@ internal object Workshop : Lines {
     fun replay(id: String) = step("replay", id)
     /** The first story of today again. */
     fun first() = step("first", java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
-    fun off() { airs = false; step("off") }
+    /** The lens stays, and shows that it is off (Tape.kt NoSignal). */
+    fun off() = step("off")
     /** The user speaks to June or sends her a message: it waits until it is asked for again, and her chat is up. Writing one does not stop it (Jon, 2026-12-30). */
     fun give() {
         airs = false
@@ -266,7 +270,7 @@ internal object Workshop : Lines {
     private fun carry(view: JSONObject) {
         val wasMine = now.mine
         now = OnAir(view)
-        if (wasMine && !now.mine) chat()
+        if (wasMine && !now.mine && now.on) chat()
         view.optJSONArray("heard")?.let { heard = it }
         if (now.phase != "saying") main.removeCallbacks(reading)
         claim(now.mine && !now.paused)

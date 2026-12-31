@@ -21,6 +21,8 @@ Item {
   property var clankers: null
   property real time: 0
   property bool moves: true
+  // The picture is held: the camera waits.
+  property bool held: false
   // She, as she stands on the stage behind: what to draw in the corner, and her face there.
   property Item her: null
   property real faceX: 0
@@ -134,7 +136,7 @@ Item {
       }
       NumberAnimation { id: enter; target: card; property: "x"; from: show.width; to: 0; duration: 420; easing.type: Easing.OutCubic; onRunningChanged: show.pushing = running }
       // It never quite stands still.
-      NumberAnimation { id: drift; target: scene; property: "near"; from: 1; to: 1.045; duration: 12000; easing.type: Easing.OutSine }
+      NumberAnimation { id: drift; paused: running && show.held; target: scene; property: "near"; from: 1; to: 1.045; duration: 12000; easing.type: Easing.OutSine }
       SequentialAnimation { id: rings; PropertyAction { target: ring; property: "drawn"; value: 0 } PauseAnimation { duration: 620 } NumberAnimation { target: ring; property: "drawn"; to: 1; duration: 480; easing.type: Easing.InOutQuad } }
       HoverHandler { cursorShape: Qt.PointingHandCursor }
       TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: show.open(card.file.ticket ? { ticket: card.file.ticket } : { kind: card.file.preview ?? "picture", url: card.url, name: card.file.name || "picture" }) }

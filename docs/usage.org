@@ -170,7 +170,9 @@ June and her clankers on what the workshop is up to, to have on instead of music
 
 The three lenses across the top are *chat*, *studio* and *radio*. Studio opens on Just June. On the phone, drag down from Studio for conversation history, date tabs and search results. At the newest message, drag up to return to Studio. Drag up again for Radio June and down to return to Studio. On desktop, scroll up toward Chat and down toward Radio. You can also pick a lens at the top, choose a channel from the corner list or hold the counter down to switch between Studio and Radio. On desktop, =SPC w= in NORMAL switches between them from any page.
 
-Opening Radio leaves playback alone. Press Play to start or resume the broadcast. It needs a voice on the device that plays it. There is one programme at a time, so if another device is playing it, Play brings it here. Open *On air* in the corner to replay earlier stories. The square stops the broadcast.
+Opening Radio leaves playback alone. Press Play to start or resume the broadcast. It needs a voice on the device that plays it. There is one programme at a time, so if another device is playing it, Play brings it here. Open *On air* in the corner to replay earlier stories. The square stops the broadcast. You stay on Radio, and a test card reading NO SIGNAL stands there for as long as nothing is on the air.
+
+On pause the picture stands still as a paused video tape does: June, her clankers and the headlines stop where they were, and only narrow bands of tape noise wander over them. With less motion on, those stand still too. The keys stay clear of it.
 
 Returning to Studio or Chat leaves the programme playing in the background. A dot beside *radio* shows when it plays. The player stays on Radio. Use Android’s media controls or bind =june-desktop radio= to a Hyprland key to start, pause or resume from another window. On desktop, =june-desktop radio on= starts playback in the background and =june-desktop radio watch= opens the broadcast. The speaker menu beside the composer can also turn Radio June on or off.
 
