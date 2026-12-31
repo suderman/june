@@ -53,6 +53,13 @@ internal fun ChannelRow(one: Tuned, palette: Style.Palette) = Row(
     }
 }
 
+/** Whether Radio June's corner caption box shows: never over a cutaway, and never a task or clanker report card in picture-in-picture where it cannot be tapped and covers the artwork. */
+internal fun showStageCaption(airs: Boolean, afloat: Boolean, sliding: Boolean, third: JSONObject?, hasCrew: Boolean = false): Boolean {
+    if (!airs || sliding || third == null) return false
+    if (!afloat) return true
+    return third.optString("task").isEmpty() && third.optString("who").isEmpty() && third.optString("state").isEmpty() && !hasCrew
+}
+
 /** What is being covered, whose work it is and how far along, in the corner of the stage as a panel's narration has it (desktop/StageCaption.qml). A press opens the job. ASKED: more was asked for, and has not come yet. */
 @Composable
 internal fun StageCaption(card: JSONObject, palette: Style.Palette, brief: Boolean, asked: Boolean, modifier: Modifier) {
