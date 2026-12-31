@@ -282,7 +282,7 @@ Item {
 	await runQt(t, dir);
 });
 
-test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 30000 }, async t => {
+test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 45000 }, async t => {
 	const dir = await qtFolder(t);
 	// No pilot audio clips in this test.
 	await writeFile(join(dir, "ui", "StageVoice.qml"), "import QtQuick\nItem { property var mouths; property string clips; property real heardAfter; signal ended() }");
@@ -449,6 +449,31 @@ Item {
       compare(at().tape, 1, "the last key runs the tape on");
       tryVerify(() => at().atFoot && !at().band && at().y === at().end, 3000, "to live");
       compare(JSON.stringify(talk.keyBoxes()), keys);
+    }
+    function test_return_to_reading() {
+      loader.active = true;
+      const talk = loader.item, view = findChild(talk, "stageView");
+      tryCompare(talk, "first", 0);
+      talk.landOn(22);
+      view.go(view.contentY + 17);
+      talk.cursor = "";
+      wait(50);
+      const mark = talk.bookmark(), spot = talk.report().spot;
+      compare(mark.date, "2026-01-01");
+      talk.reachLive();
+      tryVerify(() => !view.snapping && talk.atFoot);
+      compare(talk.bookmark(), null);
+      talk.reread(root.history.concat([Object.assign({}, root.history[84], { id: "next" })]), false);
+      talk.leave();
+      verify(talk.restore(mark));
+      tryVerify(() => !view.snapping);
+      compare(talk.bookmark(), mark);
+      compare(talk.report().spot, spot);
+      talk.reachLive();
+      tryVerify(() => !view.snapping);
+      wheel(360);
+      tryVerify(() => !talk.atFoot && !view.snapping && Math.abs(view.contentY - view.last) < 1);
+      verify(!talk.restore({ id: "gone" }));
     }
     function test_pull_both_ways() {
       loader.active = true;

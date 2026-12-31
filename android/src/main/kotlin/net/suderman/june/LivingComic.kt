@@ -1234,6 +1234,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val aired = Workshop.heard
     val state = link.shownState
     val landing = link.landing
+    var displayedRadio by remember { mutableStateOf(false) }
     var displayed by remember { mutableIntStateOf(-1) }
     LaunchedEffect(art, stage, days, if (airs) aired else items, state, landing, stage.near, auto, scene?.optInt("met"), how.toString()) {
         // What a read hands over it does not hand over again, so one begun is seen through though a newer one waits.
@@ -1253,7 +1254,9 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             for (id in changed.keys()) rows[id] = changed.getJSONObject(id)
             // A few new lines at the end come in one after another; a whole stretch of talk is simply there.
             val added = if (had.isEmpty() || sorting) emptyList() else lines.takeLastWhile { it != had.last() }
-            if (moving && reader.atFoot && added.size in 1..6 && had.last() in lines) added.forEachIndexed { i, id -> coming[id] = i }
+            // Upright the live stage hides every row. A queued entrance there would grow only
+            // after the pull into Chat, pushing the newest message below the deck.
+            if (landscape && moving && reader.atFoot && added.size in 1..6 && had.last() in lines) added.forEachIndexed { i, id -> coming[id] = i }
             // LazyColumn only tracks keys near the viewport. A whole day can appear before the reader.
             if (!reader.atFoot && displayed == landing && had != lines) {
                 for (seat in list.layoutInfo.visibleItemsInfo) {
@@ -1263,6 +1266,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
                     break
                 }
             }
+            displayedRadio = airs
             displayed = landing
             ids = lines
             rows.keys.toList().forEach { if (it !in changed.keys().asSequence().toSet() && it !in lines.toHashSet()) rows.remove(it) }
@@ -1275,20 +1279,32 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) reader.touch(list.canScrollForward) else if (it is androidx.compose.foundation.interaction.DragInteraction.Stop || it is androidx.compose.foundation.interaction.DragInteraction.Cancel) reader.release() } }
     // Turned to another programme, she is live there.
     LaunchedEffect(airs) {
-        val said = hold.list.takeIf { !airs }
-        hold.list = null
         if (airs || !reader.atFoot && Workshop.now.on) { whole(); reader.live(); reader.snap(false) }
-        if (said == null) return@LaunchedEffect
-        // To the end of the chat, once its lines are here in place of the radio's.
-        kotlinx.coroutines.withTimeoutOrNull(2000) { snapshotFlow { ids }.first { it.lastOrNull()?.startsWith("r") != true } }
-        androidx.compose.runtime.withFrameNanos { }
-        reader.leave(); reader.snap(false); said()
     }
-    fun live() { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
+    // Only the Chat button asks for a bookmark. Wait for chat rows to replace Radio's.
+    suspend fun resumeChat(mark: ChatPlace?) {
+        reader.leave()
+        reader.following = false
+        val index = if (mark == null) -1 else ids.indexOf(mark.id)
+        if (mark != null && index >= 0) reader.place { list.scrollToItem(index + 1, -mark.offset) }
+        else reader.snap(false)
+    }
+    LaunchedEffect(hold.list, airs, displayedRadio, displayed, landing) {
+        val show = hold.list ?: return@LaunchedEffect
+        if (airs || displayedRadio || displayed != landing || Workshop.airs) return@LaunchedEffect
+        val mark = hold.bookmark
+        if (mark != null && mark.id !in ids && mark.date.isNotEmpty() && mark.date != link.today) {
+            link.restoreDay(mark)
+        }
+        show()
+        hold.list = null
+        resumeChat(mark)
+    }
+    fun live() { hold.savePlace(); whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
     /** Her sheet has the whole page already: she is live under it without the page moving. */
-    fun risen() { if (past != null) link.backToToday() else { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(false) } } }
+    fun risen() { hold.savePlace(); if (past != null) link.backToToday() else { whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(false) } } }
     fun leave() {
         if (!reader.atFoot) return
         reader.leave()
@@ -1311,7 +1327,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         if (at > 0 && (seat == null || seat.offset < reader.bar || seat.offset + minOf(seat.size, foot - reader.bar) > foot)) reader.place { if (moving) list.animateScrollToItem(at, -reader.bar - 24) else list.scrollToItem(at, -reader.bar - 24) }
     }
     /** The present, by the button: what was missed is said there. */
-    fun toNow() { if (past != null) { link.backToToday(); return }; act("now"); whole(); reader.live(); scope.launch { reader.snap(moving) } }
+    fun toNow() { hold.savePlace(); if (past != null) { link.backToToday(); return }; act("now"); whole(); reader.live(); scope.launch { reader.snap(moving) } }
     LaunchedEffect(reader.asked) { if (reader.asked == "live") { reader.asked = ""; if (past != null) link.backToToday() else live() } }
     // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.
     LaunchedEffect(band, scene?.optString("on")) { if (band && scene?.optString("on") == "done" && reader.raised && past == null) toNow() }
@@ -1356,6 +1372,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         val moment = past?.at.orEmpty()
         if (moment.isNotEmpty() && moment !in ids) return@LaunchedEffect
         landed = landing
+        past?.bookmark?.let { return@LaunchedEffect resumeChat(it) }
         if (moment.isNotEmpty()) return@LaunchedEffect land(moment, visits = false)
         // Back from a page over this one, the reader is where they were: in the list, or with June.
         if (past != null || hold.reading && landing == opened) { reader.leave(); reader.snap(false) } else { reader.live(); reader.snap(false) }
@@ -1414,6 +1431,12 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // What the bars around the page know of it, and ask of it.
     androidx.compose.runtime.SideEffect {
         hold.reading = !reader.atFoot
+        hold.savePlace = {
+            if (!airs && !reader.atFoot && reader.placing == 0 && displayed == link.landing) {
+                val seat = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key in rows && it.offset + it.size > reader.bar }
+                if (seat != null) hold.bookmark = ChatPlace(seat.key.toString(), seat.offset, past?.date ?: rows[seat.key]?.optString("date").orEmpty())
+            }
+        }
         hold.leave = ::leave; hold.live = { if (past == null) live() }
         hold.filter = filter
         hold.sift = { kind -> val next = if (filter == kind) "" else kind; whole(); filter = next; reader.leave(); scope.launch { delay(60); reader.snap(false) } }
@@ -1620,8 +1643,10 @@ internal class LivingHold {
     var reading by mutableStateOf(false)
     var live: () -> Unit = {}
     var leave: () -> Unit = {}
-    /** From the radio the reader goes to what was said, not to Just June. Called once they are there. */
-    var list: (() -> Unit)? = null
+    /** Pending Chat lens tap. Radio must give the list back before the reader can return. */
+    var list by mutableStateOf<(() -> Unit)?>(null)
+    var bookmark: ChatPlace? = null
+    var savePlace: () -> Unit = {}
     /** Which lines alone show, "files", "crew" or "" for all, and the key that changes it. */
     var filter by mutableStateOf("")
     var sift: (String) -> Unit = {}

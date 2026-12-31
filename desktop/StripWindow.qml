@@ -93,6 +93,8 @@ FloatingWindow {
   Connections {
     target: masthead
     function onOnDaysChanged() { if (win.shell.livingShown && win.shell.past === null && masthead.onDays) living.readBack(); }
+    function onSaveReading() { if (win.shell.livingShown) living.saveReading(); }
+    function onResumeReading() { if (win.shell.livingShown) living.resumeReading(); }
     function onLiveWanted() { if (living.reading) living.landOnNewest(); }
   }
   // The floor's find or the desk's find or capture field, from NORMAL (i, a or /); NORMAL's keys come back when it

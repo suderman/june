@@ -1090,6 +1090,9 @@ Item {
     }
     function test_the_radio_is_a_third_place() {
       const at = i => { wait(40); mouseClick(lenses(), lenses().width * (i + 0.5) / lenses().sections.length, lenses().height / 2); };
+      let returns = 0;
+      const count = () => { returns++; };
+      masthead.resumeReading.connect(count);
       compare(lenses().sections.length, 2, "none without a radio");
       masthead.radioAble = true;
       compare(lenses().sections.map(s => s.label), ["chat", "studio", "radio"]);
@@ -1120,6 +1123,10 @@ Item {
       masthead.radio = true;
       masthead.cycleSection(1);
       compare([masthead.radio, lenses().current], [false, "days"]);
+      compare(returns, 2, "only the Chat buttons from Radio resume reading, never brackets");
+      at(1); at(0);
+      compare(returns, 3, "Chat from Studio resumes reading too");
+      masthead.resumeReading.disconnect(count);
       masthead.radioAble = masthead.radioPlays = false;
     }
     function test_step_back_enters_days() {

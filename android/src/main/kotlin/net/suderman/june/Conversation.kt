@@ -414,7 +414,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         else if (link.searchDone && link.hits.isNotEmpty()) juneScroll = false
     }
     LaunchedEffect(onDays) { if (onDays) link.listDays() }
-    fun juneToChat() { juneFound(); juneLens = ""; link.backToToday(); living.live() }
+    fun juneToChat() {
+        living.list = null
+        if (link.past != null) living.savePlace()
+        juneFound(); juneLens = ""; link.backToToday(); living.live()
+    }
     // Days, chosen again: the search put away and back to today, or already there in the living comic, the month.
     fun juneToDays() {
         val month = reading && link.past == null && !juneFocused
@@ -427,6 +431,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val seekSwipe = rememberBarSwipe()
     // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): leaving it keeps it playing.
     val juneSwitch: @Composable () -> Unit = {
+        val comic = StyleChoice.living && !StyleChoice.console && decisions != null && avatar != null
         val able = Workshop.able && StyleChoice.living && !StyleChoice.console
         LensSwitch(
             if (able) JuneLabels + "radio" else JuneLabels, if (onAir) 2 else if (onDays) 0 else 1, swipe = juneSwipe,
@@ -434,7 +439,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         ) { i ->
             when {
                 i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch() }
-                onAir -> { if (i == 0) living.list = { juneLens = "days" }; Workshop.chat() }
+                i == 0 && comic && (onAir || !onDays) -> {
+                    living.list = { juneLens = "days" }
+                    Workshop.chat()
+                }
+                onAir -> { living.list = null; Workshop.chat() }
                 i == 1 -> juneToChat()
                 else -> juneToDays()
             }

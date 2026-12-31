@@ -19,8 +19,11 @@ import java.util.UUID
 /** The notice for a day the phone did not keep, shown while offline. */
 private const val DAY_NEEDS_CONNECTION = "That day needs a connection"
 
+/** A visible row and its distance from the top of Chat, in pixels. */
+data class ChatPlace(val id: String, val offset: Int, val date: String)
+
 /** A past day on show, fixed: its date, its folded items, and the id of the item for a moment opened, or "". */
-data class PastDay(val date: String, val items: List<Item>, val at: String)
+data class PastDay(val date: String, val items: List<Item>, val at: String, val bookmark: ChatPlace? = null)
 
 /** A search hit: the entry it is in, when, the day that belongs to, who said it ("user" or "june"), and a line around it. */
 data class SearchHit(val id: Long, val at: Long, val date: String, val kind: String, val text: String)
@@ -785,6 +788,7 @@ class Link(private val context: Context) {
 
     private var daysRequest = ""
     private var dayRequest = ""
+    private var restoreRequest: Pair<String, ChatPlace>? = null
     private var refreshingDay = false
     var cachedDayDates: List<String> by mutableStateOf(emptyList())
         private set
@@ -820,11 +824,14 @@ class Link(private val context: Context) {
 
     fun openDay(date: String) = openDay(date, refresh = false)
 
-    private fun openDay(date: String, refresh: Boolean) {
+    fun restoreDay(mark: ChatPlace) = openDay(mark.date, refresh = false, mark)
+
+    private fun openDay(date: String, refresh: Boolean, bookmark: ChatPlace? = null) {
         if (date == today) return backToToday()
         val id = requestId()
         if (send(JSONObject().put("op", "day").put("date", date), id)) {
             dayRequest = id
+            restoreRequest = bookmark?.let { id to it }
             refreshingDay = refresh
             return
         }
@@ -834,7 +841,7 @@ class Link(private val context: Context) {
             notice = DAY_NEEDS_CONNECTION
             return
         }
-        showDay(date, cached.getJSONArray("value"), "", cached.optLong("fetchedAt"))
+        showDay(date, cached.getJSONArray("value"), "", cached.optLong("fetchedAt"), bookmark = bookmark)
     }
 
     fun openMoment(id: Long) {
@@ -847,9 +854,11 @@ class Link(private val context: Context) {
         else notice = "Opening that moment needs a connection"
     }
 
-    private fun showDay(date: String, items: JSONArray, at: String, fetchedAt: Long, land: Boolean = true) {
+    private fun showDay(date: String, items: JSONArray, at: String, fetchedAt: Long, land: Boolean = true, bookmark: ChatPlace? = null) {
+        val lines = parseItems(items)
+        if (bookmark != null && lines.none { it.id == bookmark.id.substringBefore('#').removeSuffix(":shown") }) return
         clearDayNotice()
-        past = PastDay(date, parseItems(items), at)
+        past = PastDay(date, lines, at, bookmark)
         pastFetchedAt = fetchedAt
         if (status !is LinkStatus.Linked) cacheDeadline = minOf(cacheDeadline, fetchedAt + ReadCacheFile.MAX_AGE)
         if (land) landing++
@@ -1314,9 +1323,10 @@ class Link(private val context: Context) {
                                 val rows = reply.optJSONArray("items") ?: JSONArray()
                                 val refresh = refreshingDay && past?.date == date
                                 val at = if (refresh) past?.at.orEmpty() else reply.optString("at")
-                                showDay(date, rows, at, System.currentTimeMillis(), land = !refresh)
+                                val mark = restoreRequest?.takeIf { it.first == id }?.second
+                                showDay(date, rows, at, System.currentTimeMillis(), land = !refresh, bookmark = mark)
                                 if (!reply.optBoolean("today") && hidden.isNotEmpty()) ticket?.let {
-                                    val snapPast = past!!.items
+                                    val snapPast = past?.items ?: return@let
                                     ReadCache.keepAsync(context, it, "opened", hidden, day = date) { cachedItems(snapPast) }
                                 }
                             }

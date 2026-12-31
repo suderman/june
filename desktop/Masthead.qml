@@ -71,7 +71,11 @@ Item {
   }
   // Between June live and what was said either bracket takes the other one.
   function cycleSection(delta) { if (daysShown) pickLens(radio ? (delta < 0 ? "chat" : "days") : onDays ? "chat" : "days"); }
-  function pickLens(id) {
+  signal saveReading()
+  signal resumeReading()
+  function pickLens(id, button = false) {
+    if (reading && !radio && id !== "days") saveReading();
+    const resume = button && id === "days" && (radio || !onDays);
     if (id === "radio") {
       if (radio) { if (reading) liveWanted(); return; }
       findDone();
@@ -83,13 +87,13 @@ Item {
       const list = reading;
       radioLeft();
       if (list) liveWanted();
-      if (id === "days") { daysLens = false; daysLens = true; return; }
+      if (id === "days") { daysLens = false; daysLens = true; if (resume) resumeReading(); return; }
     }
     if (id === "chat") toChat();
     // Again: the search put away and back to today, or already there in the living comic, the month.
     else if (reading && (browser?.past ?? null) === null && !finding) openBrowse();
     else if (onDays) { findDone(); browser.backToToday(); daysLens = true; }
-    else daysLens = true;
+    else { daysLens = true; if (resume) resumeReading(); }
   }
   readonly property string current: browser === null ? "" : browser.past ? browser.past.date : at !== "" ? at : (browser.today ?? "")
   function stepDay(delta) {
@@ -133,7 +137,7 @@ Item {
     // Keep the saved page IDs. The stage is "chat" and the history is "days".
     sections: [{ id: "days", label: "chat" }, { id: "chat", label: "studio" }].concat(masthead.radioAble ? [{ id: "radio", label: "radio", dot: masthead.radioPlays && !masthead.radio }] : [])
     current: masthead.radio ? "radio" : masthead.onDays ? "days" : "chat"
-    onPicked: id => masthead.pickLens(id)
+    onPicked: id => masthead.pickLens(id, true)
   }
   // One live line: who is waiting on whom, the connection while there is none.
   Row {

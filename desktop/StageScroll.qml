@@ -512,7 +512,30 @@ FocusScope {
       view.snap(view.last);
     });
   }
+  // Sample once on departure. Neither the slide to Studio nor rows arriving there move this mark.
+  function bookmark() {
+    if (atFoot || air || slide.running) return null;
+    for (let i = 0; i < rows.count; i++) {
+      const r = rows.itemAt(i);
+      if (!r || !r.visible || r.noted) continue;
+      const offset = column.y + r.y - view.contentY;
+      if (offset + r.height > head && offset < view.rest) return { id: r.beat.id, date: r.beat.day, offset };
+    }
+    return null;
+  }
+  function restore(mark) {
+    const i = t.beats.findIndex(b => b.id === mark.id);
+    if (i < 0 || i >= t.met) return false;
+    opening = false; cursor = ""; following = false; atFoot = false;
+    layOlder(i, 1e6);
+    const r = rowOf(i);
+    if (!r || !r.visible) return false;
+    view.snap(Math.min(view.last, column.y + r.y - mark.offset));
+    return true;
+  }
+  signal leavingChat()
   function arriveLive(change) {
+    if (!atFoot && !air) leavingChat();
     if (past) { leavePast(); return; }
     move(() => {
       if (held) { held.deselect(); held = null; }

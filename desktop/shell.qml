@@ -831,10 +831,10 @@ ShellRoot {
   // Each history request with the read cache's epoch when it was asked: a reply from before the hidden revision moved
   // may hold what is hidden now, so it is neither kept nor shown, and the day is asked for again.
   property var asked: ({})
-  function ask(request) {
+  function ask(request, bookmark = null) {
     if (!send(request)) return false;
     const next = Object.assign({}, asked);
-    next[request.requestId] = { epoch: readCache.epoch, date: request.date ?? "", at: request.at };
+    next[request.requestId] = { epoch: readCache.epoch, date: request.date ?? "", at: request.at, bookmark };
     asked = next;
     return true;
   }
@@ -847,25 +847,38 @@ ShellRoot {
     return was;
   }
   function listDays() { ask({ op: "days", requestId: rid() }); }
-  function openDay(date) {
+  // Only the latest lens return may reopen a day, even if its reply comes after another switch.
+  property string restoringDay: ""
+  function hasBookmark(items, mark) {
+    const id = mark.id.split("#")[0].replace(/:shown$/, "");
+    return items.some(item => String(item.id) === id);
+  }
+  function openDay(date, bookmark = null) {
+    restoringDay = "";
     if (date === today) backToToday();
-    else if (linked) ask({ op: "day", requestId: rid(), date: date });
+    else if (linked) {
+      const requestId = rid();
+      if (ask({ op: "day", requestId, date }, bookmark) && bookmark) restoringDay = requestId;
+    }
     else {
       // Offline, a day opened online in the last week reads from the cache; any other needs a connection.
       const items = Cache.day(readCache.record, date);
       if (items === null) { say("that day needs a connection"); return; }
-      past = { date: date, items: items, at: "", cached: true };
+      if (bookmark && !hasBookmark(items, bookmark)) return;
+      past = { date, items, at: "", cached: true, bookmark };
       markedPanel = "";
       sync();
       landed("");
     }
   }
   function openMoment(id) {
+    restoringDay = "";
     if (id === undefined) return;
     if (!linked) { say("that moment needs a connection"); return; }
     ask({ op: "day", requestId: rid(), at: id });
   }
   function backToToday() {
+    restoringDay = "";
     if (past === null) return;
     past = null;
     markedPanel = "";
@@ -1320,6 +1333,7 @@ ShellRoot {
   // Radio June (Radio.qml): heard whatever shows, and on the living comic of June's window while it is `airing`.
   property alias radio: workshop
   readonly property bool airing: workshop.airs && livingShown
+  onAiringChanged: if (airing) restoringDay = ""
   Radio { id: workshop; shell: root; speech: root.voice; chatSpeaks: root.stageInMini || root.stageInWindow && !root.airing }
   // The microphone in the compose bars, June's and the clankers'. She is quiet while he speaks.
   property alias ear: hearing
@@ -1977,10 +1991,12 @@ ShellRoot {
     if (reply.type === "day") {
       if (gotScrollDay(reply)) return;
       const was = answered(reply.requestId);
+      const bookmark = was?.bookmark;
+      if (bookmark && (restoringDay !== reply.requestId || !hasBookmark(reply.items, bookmark))) return;
       // Asked before the hidden revision moved: it may show what is hidden now. Ask again.
       if (was !== null && was.epoch !== readCache.epoch) {
         if (was.at !== undefined) openMoment(was.at);
-        else openDay(was.date);
+        else openDay(was.date, bookmark);
         return;
       }
       if (reply.today && reply.at === undefined) { backToToday(); return; }
@@ -1992,7 +2008,7 @@ ShellRoot {
         return;
       }
       if (was !== null && !reply.today) readCache.keepDay(reply.date, reply.items);
-      past = { date: reply.date, items: reply.items, at: reply.at ?? "" };
+      past = { date: reply.date, items: reply.items, at: reply.at ?? "", bookmark };
       sync();
       markedPanel = past.at === "" ? "" : Strip.panelOf(Strip.panels(past.items), past.at);
       landed(markedPanel);

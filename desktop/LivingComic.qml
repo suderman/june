@@ -204,6 +204,7 @@ Item {
       onChannel: id => comic.turnTo(id)
       past: comic.past !== null
       gutter: comic.gutter
+      onLeavingChat: comic.saveReading()
       onLeavePast: comic.shell.backToToday()
       covered: comic.covered
       resting: !comic.showing
@@ -252,6 +253,15 @@ Item {
   function landOnNewest() { const s = scroll.item; if (s) { if (s.past) s.toLast(); else s.toNow(); } }
   /** From June live to what was said, on its newest exchange. */
   function readBack() { scroll.item?.leave(); }
+  property var bookmark: null
+  function saveReading() {
+    const mark = scroll.item?.bookmark();
+    if (mark) bookmark = mark;
+  }
+  function resumeReading() {
+    if (!bookmark || !scroll.item || scroll.item.restore(bookmark)) return;
+    if (bookmark.date && bookmark.date !== shell.today) shell.openDay(bookmark.date, bookmark);
+  }
   /** Escape: fold June away, let a replay go, or clear a filter. False when there is nothing to put away. */
   function out() { return scroll.item?.out() ?? false; }
   function page(direction) { scroll.item?.scrollBy(direction * height * 0.8); }
@@ -270,6 +280,7 @@ Item {
     // A panel is named by its first line, or by a place within it.
     const id = String(panel), exact = beats.findIndex(b => b.id === id);
     const at = id === "" ? -1 : exact >= 0 ? exact : beats.findIndex(b => b.id === id.split("#")[0] || (b.files ?? []).some(f => f.from === id));
+    if (id === "" && past?.bookmark && s.restore(past.bookmark)) return;
     if (at < 0) landOnNewest(); else s.landOn(at);
     // The moment opened is a place already.
     if (past) s.visit = "";
