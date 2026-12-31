@@ -26,7 +26,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -111,6 +110,9 @@ internal class Taskbar(
     private val sources = listOf("floorTask", "deskTask", "terminalTask", "mediaTask")
     val tickets = mutableStateListOf<Ticket>()
     var retracted by mutableStateOf(false)
+    var draggedHeight by mutableStateOf<Dp?>(null)
+    var flush by mutableStateOf(false)
+        private set
     private var syncing = false
     private var appliedSyncRev = -1
     // One fractional split for the whole workspace, including newly opened tasks.
@@ -293,6 +295,12 @@ internal class Taskbar(
         }
     }
 
+    // Both ends of the grip row are full-height sheets for navigation and compact mode.
+    fun settleSheet(position: Float, room: Float, grip: Float, ime: Boolean) {
+        if (grip > 0f && !retracted) flush = position < grip / 2
+        if (!ime) resize(if (position <= grip) 0f else position / room)
+    }
+
     fun resize(position: Float) {
         val compact = top >= 0.4f
         top = position.coerceIn(0f, 1f)
@@ -458,7 +466,7 @@ internal class Taskbar(
             persist()
             if (ticket.media?.current?.inlineImage == null) pushSync(JSONObject().put("action", "dismiss").put("key", ticket.key))
         }
-        if (tickets.isEmpty()) { overview = false; retracted = false }
+        if (tickets.isEmpty()) { overview = false; retracted = false; flush = false }
     }
 
     fun move(ticket: Ticket, delta: Int) {
@@ -699,6 +707,7 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Bo
                 val remaining = size.height - change.position.y
                 val fingerY = initialHeight - remaining
                 val delta = Offset(change.position.x - down.position.x, fingerY - y)
+                val wasVertical = vertical
                 if (!horizontal && !vertical && delta.getDistance() > viewConfiguration.touchSlop) {
                     if (abs(delta.y) >= abs(delta.x)) {
                         if (!grip) break
@@ -711,7 +720,7 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Bo
                 if (vertical) {
                     if (change.isConsumed) break
                     peak = maxOf(peak, fingerY)
-                    pull.drag(change.positionChange().y)
+                    pull.drag(if (wasVertical) change.positionChange().y else delta.y)
                     change.consume()
                     if (!change.pressed) {
                         vertical = false
@@ -732,6 +741,39 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Bo
         } finally {
             if (vertical) pull.cancel()
             if (horizontal) swipe.settle()
+        }
+    }
+}
+
+// Observe before the grabber's click handler. Accumulate even the motion before touch slop
+// and use local deltas because the grip itself moves with each frame.
+private fun Modifier.dragTaskbar(taskbar: Taskbar, hidden: Boolean) = pointerInput(taskbar, hidden) {
+    val start = if (hidden) 0.dp else TaskbarHeight
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var travel = Offset.Zero
+        try {
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                if (change.isConsumed) break
+                travel += change.positionChange()
+                if (taskbar.draggedHeight == null) {
+                    if (travel.getDistance() <= slop) {
+                        if (!change.pressed) break
+                        continue
+                    }
+                    if (abs(travel.x) > abs(travel.y)) break
+                }
+                change.consume()
+                taskbar.draggedHeight = (start + travel.y.toDp()).coerceIn(0.dp, TaskbarHeight)
+                if (!change.pressed) {
+                    if (abs(travel.y) > slop) taskbar.retracted = travel.y < 0
+                    break
+                }
+            }
+        } finally {
+            taskbar.draggedHeight = null
         }
     }
 }
@@ -824,7 +866,16 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
             details[item] = detail
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        // The sheet can cover the grip, but never the tabs. Keep a way back when the tabs are hidden.
+        val tabs = (taskbarSpace - TaskbarGripHeight).coerceAtLeast(0.dp)
+        if (taskbar.tickets.isNotEmpty() && !landscape && !taskbar.overview) {
+            val hidden = taskbar.retracted
+            Grabber({ taskbar.retracted = !hidden },
+                Modifier.align(Alignment.TopCenter).offset(y = tabs)
+                    .width(96.dp).height(TaskbarGripHeight).dragTaskbar(taskbar, hidden),
+                if (hidden) "Show taskbar" else "Hide taskbar")
+        }
         if (displayed != null) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),
             { if (it in taskbar.tickets) taskbar.direction else 0 }, taskbar::neighbor) { ticket, slide ->
             val foreground = ticket === requested
@@ -840,22 +891,27 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                 taskbar.back()
             }
             val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            BoxWithConstraints(Modifier.fillMaxSize().padding(top = taskbarSpace).clipToBounds()) {
+            BoxWithConstraints(Modifier.fillMaxSize().padding(top = tabs).clipToBounds()) {
                 val room = constraints.maxHeight.coerceAtLeast(1).toFloat()
                 val density = LocalDensity.current
                 val lowest = (room - with(density) { 240.dp.toPx() }).coerceAtLeast(0f)
-                val target = if (ime) 0f else (taskbar.top * room).coerceAtMost(lowest)
+                val grip = with(density) { (taskbarSpace - tabs).toPx() }
+                val minimum = if (taskbar.retracted) grip.coerceAtMost(lowest) else 0f
+                val base = if (taskbar.flush) minimum else grip
+                val target = (if (ime) base else maxOf(base, taskbar.top * room)).coerceAtMost(lowest)
                 var dragging by remember { mutableStateOf(false) }
                 var position by remember { mutableFloatStateOf(0f) }
                 val resting by animateFloatAsState(if (dragging) position.coerceAtMost(lowest) else target,
                     tween(if (dragging) 0 else 125), label = "Sheet height")
-                val pull = remember(ticket, room, ime) {
+                val pull = remember(ticket, room, ime, grip, minimum) {
                     SheetPull({ delta ->
                         if (!dragging) position = resting
                         dragging = true
-                        position = (position + delta).coerceIn(0f, room)
+                        position = (position + delta).coerceIn(minimum, room)
                     }, {
-                        if (dragging && !ime) taskbar.resize(position.coerceAtMost(lowest) / room)
+                        if (dragging) {
+                            taskbar.settleSheet(position.coerceAtMost(lowest), room, grip, ime)
+                        }
                         dragging = false
                     }, {
                         dragging = false
@@ -877,7 +933,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         if (!taskbar.retracted && !landscape && index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.key == ticket.key }) strip.scrollToItem(index)
                         val chip = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.key == ticket.key }
                         destination = Offset(with(density) { 8.dp.toPx() } + (chip?.let { it.offset + it.size / 2f } ?: 0f),
-                            with(density) { -taskbarSpace.toPx() / 2 - offset.toPx() })
+                            with(density) { -tabs.toPx() / 2 - offset.toPx() })
                         progress.animateTo(0f, tween(155))
                         taskbar.returned(ticket)
                     }
@@ -890,7 +946,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                     alpha = enter
                     transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
                         (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                        ((origin.y - taskbarSpace.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                        ((origin.y - tabs.toPx() - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
                     )
                     scaleX = 0.78f + enter * 0.22f
                     scaleY = scaleX
@@ -921,22 +977,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
         }
         if (taskbar.tickets.isNotEmpty() && (!landscape || taskbar.overview)) {
             BackHandler(enabled = taskbar.overview) { taskbar.overview = false }
-            if (!landscape && !taskbar.overview) {
-                val hidden = taskbar.retracted
-                Grabber({ taskbar.retracted = !hidden },
-                    Modifier.align(Alignment.TopCenter).offset(y = taskbarSpace - TaskbarGripHeight)
-                        .width(96.dp).height(TaskbarGripHeight).pointerInput(hidden) {
-                            var travel = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { travel = 0f },
-                                onDragEnd = {
-                                    if (abs(travel) >= 12.dp.toPx()) taskbar.retracted = travel < 0
-                                },
-                            ) { _, dy -> travel += dy }
-                        },
-                    if (hidden) "Show taskbar" else "Hide taskbar")
-            }
-            if (!taskbar.retracted || taskbar.overview) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
+            if (tabs > 0.dp || taskbar.overview) Row(Modifier.align(Alignment.TopCenter).offset(y = if (taskbar.overview) 0.dp else tabs - TaskbarHeight).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 AnimatedContent(
                     taskbar.overview, Modifier.weight(1f),
                     transitionSpec = {

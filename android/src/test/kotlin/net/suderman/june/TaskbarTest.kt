@@ -11,6 +11,24 @@ class TaskbarTest {
         assertFalse(bottomRelease(420f, 10f, 22f, 2f))
     }
 
+    @Test fun sheetCanCoverAndRevealTheGripWithoutChangingTabs() {
+        val bar = Taskbar(Nav())
+        bar.open("a", "deskTask")
+        bar.settleSheet(10f, 900f, 48f, false)
+        assertTrue(bar.flush)
+        assertEquals(0f, bar.top)
+        bar.settleSheet(40f, 900f, 48f, false)
+        assertFalse(bar.flush)
+        assertEquals(0f, bar.top)
+        bar.settleSheet(270f, 900f, 48f, false)
+        assertEquals(0.3f, bar.top)
+        bar.retracted = true
+        bar.settleSheet(0f, 420f, 48f, true)
+        assertFalse(bar.flush)
+        assertEquals(0.3f, bar.top)
+        assertEquals("a", bar.current?.key)
+    }
+
     @Test fun hidingTheStripDoesNotCloseTabsOrChangeSelection() {
         val bar = Taskbar(Nav())
         bar.open("a", "deskTask")

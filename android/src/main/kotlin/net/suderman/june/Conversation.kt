@@ -665,8 +665,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     if (!afloat) was[0] = if (!fromSheet && isCompactLandscape(cfg.screenWidthDp, cfg.screenHeightDp)) 1 else 0
     val landscape = was[0] == 1
     val taskbarSpace by androidx.compose.animation.core.animateDpAsState(
-        if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarGripHeight + (if (taskbar.retracted) 0.dp else TaskbarHeight) else 0.dp,
-        androidx.compose.animation.core.tween(120), label = "Taskbar",
+        if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarGripHeight + (taskbar.draggedHeight ?: if (taskbar.retracted) 0.dp else TaskbarHeight) else 0.dp,
+        androidx.compose.animation.core.tween(if (taskbar.draggedHeight != null) 0 else 120), label = "Taskbar",
     )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
