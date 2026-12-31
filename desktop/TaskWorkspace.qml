@@ -270,7 +270,10 @@ Item {
   }
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
   property bool retracted: false
-  readonly property int taskbarHeight: listed.length ? (retracted ? 20 : 74) : 0
+  // The strip's height while its grip is dragged or settling, else -1.
+  property real pulled: -1
+  readonly property int taskbarHeight: listed.length ? (pulled >= 0 ? pulled : retracted ? 20 : 74) : 0
+  NumberAnimation { id: settleStrip; target: workspaceRoot; property: "pulled"; duration: 110; easing.type: Easing.OutCubic; onFinished: workspaceRoot.pulled = -1 }
   TaskTool {
     objectName: "taskbarGrip"
     visible: workspaceRoot.listed.length > 0 && !workspaceRoot.overview
@@ -281,13 +284,22 @@ Item {
     symbol: ""
     label: workspaceRoot.retracted ? "Show taskbar" : "Hide taskbar"
     onClicked: workspaceRoot.retracted = !workspaceRoot.retracted
+    // The strip follows the pointer, and let go past a small distance it finishes the way it went.
     DragHandler {
       target: null
       xAxis.enabled: false
+      property real rest
+      onActiveChanged: if (active) { settleStrip.stop(); rest = workspaceRoot.retracted ? 20 : 74; follow(centroid.scenePosition.y - centroid.scenePressPosition.y); }
+      // Qt clears it on release, before the grab goes.
+      onActiveTranslationChanged: if (active && activeTranslation.y !== 0) follow(activeTranslation.y)
+      function follow(dy) { workspaceRoot.pulled = Math.max(20, Math.min(74, rest + dy)); }
       onGrabChanged: (transition, point) => {
-        if (transition !== PointerDevice.UngrabExclusive) return;
-        const dy = point.scenePosition.y - point.scenePressPosition.y;
-        if (Math.abs(dy) >= 12) workspaceRoot.retracted = dy < 0;
+        if (transition !== PointerDevice.UngrabExclusive && transition !== PointerDevice.CancelGrabExclusive || workspaceRoot.pulled < 0) return;
+        const went = workspaceRoot.pulled - rest;
+        if (transition === PointerDevice.UngrabExclusive && Math.abs(went) >= 12) workspaceRoot.retracted = went < 0;
+        if (!workspaceRoot.motion) { workspaceRoot.pulled = -1; return; }
+        settleStrip.to = workspaceRoot.retracted ? 20 : 74;
+        settleStrip.restart();
       }
     }
     Rectangle {
@@ -596,7 +608,7 @@ Item {
       readonly property bool lowered: inset > 0
       readonly property real limit: Math.max(0, workspaceRoot.room - 240)
       property bool previousFold: false
-      readonly property bool compact: inset >= 0.4 && !workspaceRoot.wide
+      readonly property bool compact: inset >= 0.3 && !workspaceRoot.wide
       onCompactChanged: {
         if (!page || isMedia) return;
         if (compact) previousFold = page.folded;
@@ -619,7 +631,9 @@ Item {
       clip: true
       property real reveal: 1
       property real presence: 1
-      opacity: reveal * presence
+      // Faint while letting go would close it.
+      property bool closes: false
+      opacity: reveal * presence * (closes ? 0.5 : 1)
       scale: 0.93 + 0.07 * presence
       NumberAnimation { id: closing; target: card; property: "presence"; to: 0; duration: 105; easing.type: Easing.OutQuad }
       function closeSheet() { closing.start(); }
@@ -726,6 +740,7 @@ Item {
       }
       function moveBy(dx, dy) {
         peakY = Math.max(peakY, pressY + dy);
+        closes = bottomRelease(pressY + dy);
         travel = Qt.point(dx, dy);
         lastMove = Date.now();
         if (!wide) {
@@ -747,9 +762,14 @@ Item {
         posX = Math.max(0, Math.min(workspaceRoot.width - width, px));
         posY = py < 12 ? 0 : Math.min(workspaceRoot.room - height, py > workspaceRoot.room - height - 12 ? workspaceRoot.room - height : py);
       }
+      // Whether a drag of the grip let go at Y closes the sheet: well down, at the bottom edge, and not on its way back.
+      function bottomRelease(y) {
+        return fromGrip && y - pressY >= 96 && peakY - y <= 8 && surface.mapFromItem(null, 0, y).y >= workspaceRoot.room - 24;
+      }
       function settle(velocity, release) {
-        if (fromGrip && release && release.y - pressY >= 96 && peakY - release.y <= 8 &&
-            surface.mapFromItem(null, release).y >= workspaceRoot.room - 24) {
+        const closing = release !== undefined && release !== null && bottomRelease(release.y);
+        if (!closing) closes = false;
+        if (closing) {
           if (!wide) workspaceRoot.split = originalInset;
           dismissed();
           return;
@@ -759,7 +779,7 @@ Item {
           if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
             workspaceRoot.split = originalInset;
             workspaceRoot.cycle(dx < 0 ? 1 : -1);
-          }
+          } else if (compact && page && !isMedia) page.folded = true; // Left short, open it would take all the room.
           return;
         }
         if (!floating) return;
@@ -863,7 +883,8 @@ Item {
             if (opened && opened !== card) workspaceRoot.minimize(card);
           }
           onBack: card.dismissed()
-          onOpen: link => threads.openLink(link, true, card.column)
+          // A sheet across the whole window makes way for the terminal its own link opens.
+          onOpen: link => { threads.openLink(link, true, card.column); if (card.full && threads.embeddedTerminal && link.startsWith("herdr:")) card.minimize(); }
           onCopyText: text => workspaceRoot.copyText(text)
           onRestoreFocus: card.focusKeys()
           onEdit: change => workspaceRoot.edited(threads.editTask(taskPage.detail?.key ?? card.key, change))
@@ -945,7 +966,7 @@ Item {
   }
   Rectangle {
     visible: height > 0
-    Behavior on height { enabled: workspaceRoot.motion; NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
+    Behavior on height { enabled: workspaceRoot.motion && workspaceRoot.pulled < 0; NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
     anchors.right: parent.right
     width: workspaceRoot.overview ? Math.min(parent.width, 620) : parent.width
     clip: true

@@ -1744,6 +1744,15 @@ Item {
  function openFrame(key, view) { framed = framed.concat([key]) }
  property var mediaFramed: []
  function openMediaFrame(key, item) { mediaFramed = mediaFramed.concat([key+" "+item.name]) }
+ property var edits: []
+ function editTask(key, change) { edits = edits.concat([change]); return true }
+ property var opened: []
+ function openLink(url) { opened = opened.concat([url]) }
+ property bool embeddedTerminal: true
+ property var activities: ({})
+ property var threads: ({})
+ property bool threadSupported: true
+ function fetchThread(t) {}
  property var headings: ({a:{text:"* TODO Design a task taskbar\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
  property var navItems: [{task:"a"},{task:"b"}]
  property var agents: navItems
@@ -1797,17 +1806,20 @@ Item {
         const handle=findChild(c,"taskHandle"), grip=findChild(c,"taskGrip"), link=findChild(c,"taskProject"), number=findChild(c,"taskNumber"), out=findChild(c,"taskPopOut");
         const at=item => item.mapToItem(handle,0,0).x;
         compare(grip.x+grip.width/2,handle.width/2);
-        verify(at(number)>=grip.x+grip.width,"number past the grip");
+        const aside=findChild(c,"taskMinimize"), shut=findChild(c,"taskClose");
+        verify(at(number)>8 && at(number)+number.width<=grip.x,"the number keeps off the grip");
+        verify(aside.visible && shut.visible && at(aside)>=grip.x+grip.width && at(shut)>=at(aside)+aside.width,"minimize, then close");
+        verify(at(shut)+shut.width<=handle.width-8,"close is clear of the corner the sheet is resized by");
         if (key === loose) {
           verify(!link.visible,"a loose task names no project to open");
-          mouseClick(handle,20,15); wait(50);
+          mouseClick(handle,16,15); wait(50);
           compare(root.projects.length,0);
-          verify(out.visible && at(out)>=grip.x+grip.width && at(number)>=at(out)+out.width && at(number)+number.width>handle.width-12,"the number follows the arrow");
+          verify(out.visible && at(out)>=grip.x+grip.width && at(aside)>=at(out)+out.width,"the arrow comes first");
           mouseClick(out,out.width-2,2);
           compare(root.framed,[loose]);
           verify(c.visible);
         } else {
-          verify(link.visible && at(link)+link.width<=grip.x,"the project keeps off the grip");
+          verify(link.visible && at(link)+link.width<=at(number)+1,"the project keeps off the number");
           mouseDrag(link,12,15,0,40,Qt.LeftButton); wait(50);
           compare(root.projects.length,0,"a drag is not a click");
           w.split=0; wait(200);
@@ -1826,6 +1838,86 @@ Item {
     verify(floor.visible && !floor.minimized);
     w.dismiss(floor); wait(200);
     root.width=1450; root.stored=""; root.sentTaskbar=[];
+  }
+  // Minimize keeps the tab, its place and its draft; close takes that tab away alone. Neither edits a task.
+  function test_minimizeAndClose() {
+    root.stored=""; root.edits=[]
+    const mw=restart.createObject(root)
+    for (const wide of [true,false]) {
+      mw.wide=wide
+      const other=mw.open("b","desk"), c=mw.open("a","floor"); wait(200)
+      const reply=findChild(c,"taskDetailReply"); reply.text="half a thought"; c.page.view="task"
+      mouseClick(findChild(c,"taskMinimize")); wait(200)
+      verify(c.minimized && !c.visible); compare(mw.listed.length,2)
+      mw.raise(c); wait(200)
+      verify(c.visible); compare(c.page.view,"task"); compare(findChild(c,"taskDetailReply").text,"half a thought")
+      mouseClick(findChild(c,"taskClose")); wait(200)
+      compare(mw.listed.length,1); compare(mw.listed[0],other)
+      mw.dismiss(other); wait(200)
+    }
+    compare(root.edits.length,0)
+    mw.destroy(); wait(50)
+  }
+  // A narrow sheet pulled short is folded, however often, and again after its ticket was opened there by hand.
+  function test_shortSheetsFold() {
+    root.stored=""
+    const mw=restart.createObject(root); mw.wide=false
+    const c=mw.open("a","floor"); wait(200)
+    const pull=dy => { const g=findChild(c,"taskGrip").mapToItem(mw,28,17); mouseDrag(mw,g.x,g.y,0,dy,Qt.LeftButton); wait(250) }
+    for (let i=0;i<3;i++) {
+      pull(400); verify(c.lowered && c.page.folded)
+      pull(-400); verify(!c.lowered && !c.page.folded)
+    }
+    pull(350); c.page.folded=false; pull(60); verify(c.page.folded)
+    mw.destroy(); wait(50)
+  }
+  // The strip follows the pointer, finishes the way it went, and letting go is no click.
+  function test_stripFollowsItsGrip() {
+    root.stored=""
+    const mw=restart.createObject(root)
+    const c=mw.open("a","floor"); wait(200)
+    const bar=findChild(mw,"taskbarGrip"), x=bar.x+44, y=bar.y+10, at=[c.x,c.y,c.width]
+    mousePress(mw,x,y,Qt.LeftButton)
+    mouseMove(mw,x,y-14,10); mouseMove(mw,x,y-30,10)
+    compare(mw.taskbarHeight,44)
+    mouseMove(mw,x,y-90,10); compare(mw.taskbarHeight,20)
+    mouseRelease(mw,x,y-90,Qt.LeftButton)
+    wait(300); verify(mw.retracted); compare(mw.taskbarHeight,20)
+    mousePress(mw,x,10,Qt.LeftButton)
+    mouseMove(mw,x,24,10); mouseMove(mw,x,40,10)
+    compare(mw.taskbarHeight,50)
+    mouseRelease(mw,x,40,Qt.LeftButton)
+    tryCompare(mw,"taskbarHeight",74); verify(!mw.retracted)
+    // Up and back again leaves it as it was.
+    mousePress(mw,x,y,Qt.LeftButton); mouseMove(mw,x,y-40,10); mouseMove(mw,x,y-4,10); mouseRelease(mw,x,y-4,Qt.LeftButton)
+    wait(300); verify(!mw.retracted); compare(mw.taskbarHeight,74)
+    mouseClick(bar); verify(mw.retracted); wait(Qt.styleHints.mouseDoubleClickInterval+50); mouseClick(bar); verify(!mw.retracted)
+    compare([c.x,c.y,c.width],at)
+    mw.destroy(); wait(50)
+  }
+  // A click on the card of what a session is doing opens that session's terminal, but for its steps.
+  function test_liveCardOpensItsTerminal() {
+    root.stored=""; root.opened=[]
+    const at=Date.now(), worker=(terminal,agent) => ({host:"kit",terminal,agent,status:"working",taskKey:"a",changedAt:at,herdrLink:"herdr:kit/"+agent+":"+terminal,tail:["at work"]})
+    root.agentsBoard={workers:[worker("t1","claude"),worker("t2","codex")]}
+    const seen=t => ({status:"working",at,count:1,steps:[{kind:"note",text:"measuring "+t}]})
+    root.activities={"kit/t1":seen("t1"),"kit/t2":seen("t2")}
+    const mw=restart.createObject(root)
+    for (const wide of [true,false]) {
+      mw.wide=wide
+      const c=mw.open("a","floor"); wait(250)
+      for (const i of [1,0]) {
+        mw.raise(c); c.page.threadPick=i; wait(350)
+        const card=findChild(c,"taskDetailLive"), link=c.page.threadList[i].link; root.opened=[]
+        mouseClick(findChild(c,"taskDetailLiveCount")); verify(c.page.stepsOpen); compare(root.opened.length,0)
+        mouseClick(findChild(c,"taskDetailLiveCount")); wait(50)
+        mouseClick(card,60,12)
+        compare(root.opened,[link])
+        wait(250); compare(c.visible,wide,"only a sheet over the whole window makes way")
+      }
+      mw.dismiss(c); wait(200)
+    }
+    mw.destroy(); root.agentsBoard=null; root.activities={}; wait(50)
   }
   function test_cards() {
     mousePress(row,40,20)
@@ -2090,11 +2182,10 @@ Item {
     wait(50);
     compare(w.current,a)
     const number=findChild(a,"taskNumber");
-    // Even without a stable ID for the pop-out, keep the grip centred. A sheet has no x of its own.
+    // Even without a stable ID for the pop-out, keep the grip centred.
     compare(grip.x + grip.width / 2, handle.width / 2)
-    verify(number.mapToItem(grip,0,0).x >= grip.width)
+    verify(number.mapToItem(grip,0,0).x + number.width <= 0)
     verify(!findChild(a,"taskPopOut").visible)
-    for (let x = 0; x < handle.width; x += 4) verify(handle.childAt(x, handle.height / 2)?.label !== "Dismiss", "x at " + x)
     wait(160)
     mouseClick(grip,28,15)
     compare(taskbar.count,2)
@@ -2279,7 +2370,7 @@ Item {
     verify(mw.room>full && bar.visible)
     compare(mw.cards.length,2)
     mouseDrag(bar,44,10,0,40,Qt.LeftButton)
-    compare(mw.room,full)
+    tryCompare(mw,"room",full)
     mouseDrag(media.page,250,200,-135,0,Qt.LeftButton)
     compare(media.page.title,"two")
     mw.minimize(media,false)
@@ -2467,7 +2558,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 9 passed, 0 failed/);
+	assert.match(output, /Totals: 13 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

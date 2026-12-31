@@ -102,6 +102,20 @@ class TaskbarTest {
         assertSame(ticket, taskbar.current)
     }
 
+    @Test fun ticketFoldsWithThePullAndKeepsWhatTheReaderChose() {
+        assertEquals(0f, sheetCompact(0f), 0f)
+        assertEquals(1f, sheetCompact(ShortSheet), 0.001f)
+        // From tall to short it folds all the way, from short to tall it opens to what it was.
+        assertEquals(0.5f, pulledFold(0f, 0f, 0f, 0.5f), 0f)
+        assertEquals(1f, pulledFold(0f, 0f, 0f, 1f), 0f)
+        assertEquals(0.5f, pulledFold(1f, 0f, 1f, 0.5f), 0f)
+        assertEquals(0f, pulledFold(1f, 0f, 1f, 0f), 0f)
+        assertEquals(1f, pulledFold(1f, 1f, 1f, 0f), 0f)
+        // Opened by hand on a short sheet, it does not jump shut under the finger.
+        assertEquals(0f, pulledFold(0f, 0f, 1f, 1f), 0f)
+        assertEquals(0f, pulledFold(0f, 1f, 1f, 0.5f), 0f)
+    }
+
     @Test fun gatheringAndReturningFromOtherTabs() {
         val nav = Nav()
         val taskbar = Taskbar(nav)

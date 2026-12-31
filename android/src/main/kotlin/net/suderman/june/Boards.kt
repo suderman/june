@@ -663,9 +663,10 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     }
     val scope = rememberCoroutineScope()
     val taskbar = LocalTaskbar.current
-    val open = remember(media, outside, nav, docsPart, taskHost, openMedia) {
+    val open = remember(media, outside, nav, docsPart, taskHost, openMedia, taskbar) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
+                if (uri.startsWith("herdr:")) taskbar.toTerminal = true
                 if (!uri.startsWith("file:") && !uri.startsWith("id:")) return outside.openUri(uri)
                 scope.launch {
                     val doc = if (nav == null || !link.documentSupported) "" else runCatching { JSONArray("[" + decisions.call("heading.documentLink", uri) + "]").optString(0) }.getOrDefault("")

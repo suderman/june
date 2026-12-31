@@ -92,6 +92,8 @@ internal class Ticket(key: String, var source: String, var from: String, media: 
     var view = ""
     var docs = ""
     private var previousFold = 0f
+    /** The ticket's fold on a tall sheet, while this one is short. */
+    val openFold get() = previousFold
 
     fun setCompact(compact: Boolean) {
         val fold = tabs.fold
@@ -100,6 +102,12 @@ internal class Ticket(key: String, var source: String, var from: String, media: 
         fold.px.floatValue = if (compact) fold.range else previousFold * fold.range
     }
 }
+
+/** A sheet whose top is this far down the room is short: its ticket folds, or it would leave its words no room. */
+internal const val ShortSheet = 0.3f
+
+/** How far a sheet whose top is POSITION down (a fraction of the room) folds its ticket: whole from ShortSheet. */
+internal fun sheetCompact(position: Float): Float = ((position - ShortSheet + 0.2f) / 0.2f).coerceIn(0f, 1f)
 
 internal class Taskbar(
     private val nav: Nav,
@@ -295,6 +303,9 @@ internal class Taskbar(
         }
     }
 
+    /** Set as a sheet's own link asks for a terminal: the sheet makes way for it, wherever it was opened from. */
+    var toTerminal = false
+
     // Both ends of the grip row are full-height sheets for navigation and compact mode.
     fun settleSheet(position: Float, room: Float, grip: Float, ime: Boolean) {
         if (grip > 0f && !retracted) flush = position < grip / 2
@@ -302,14 +313,14 @@ internal class Taskbar(
     }
 
     fun resize(position: Float) {
-        val compact = top >= 0.4f
+        val compact = top >= ShortSheet
         top = position.coerceIn(0f, 1f)
-        if (compact != (top >= 0.4f)) tickets.forEach { it.setCompact(!compact) }
+        if (compact != (top >= ShortSheet)) tickets.forEach { it.setCompact(!compact) }
         persist()
     }
 
     private fun add(key: String, source: String, from: String, media: MediaWindow? = null) = Ticket(key, source, from, media).also {
-        if (top >= 0.4f) it.setCompact(true)
+        if (top >= ShortSheet) it.setCompact(true)
         tickets.add(it)
     }
 
@@ -722,9 +733,11 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Bo
                     peak = maxOf(peak, fingerY)
                     pull.drag(if (wasVertical) change.positionChange().y else delta.y)
                     change.consume()
+                    val closes = bottomRelease(delta.y, remaining, peak - fingerY, density)
+                    pull.closing(closes)
                     if (!change.pressed) {
                         vertical = false
-                        if (bottomRelease(delta.y, remaining, peak - fingerY, density)) pull.dismiss()
+                        if (closes) pull.dismiss()
                         else pull.release(0f)
                         break
                     }
@@ -905,22 +918,45 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                 val target = (if (ime) base else maxOf(base, taskbar.top * room)).coerceAtMost(lowest)
                 var dragging by remember { mutableStateOf(false) }
                 var position by remember { mutableFloatStateOf(0f) }
+                var closing by remember { mutableStateOf(false) }
+                val haptic = LocalHapticFeedback.current
                 val resting by animateFloatAsState(if (dragging) position.coerceAtMost(lowest) else target,
                     tween(if (dragging) 0 else 125), label = "Sheet height")
                 val pull = remember(ticket, room, ime, grip, minimum) {
+                    val fold = ticket.tabs.fold
+                    // Where the pull began. The ticket folds and opens with the sheet under the finger, not on release.
+                    var began = 0f
+                    var then = 0f
+                    var open = 0f
+                    fun rest(change: () -> Unit) {
+                        if (dragging) fold.glide(scope) { fold.px.floatValue = began * fold.range; change() }
+                        dragging = false
+                        closing = false
+                    }
                     SheetPull({ delta ->
-                        if (!dragging) position = resting
+                        if (!dragging) {
+                            position = resting
+                            fold.stop()
+                            began = fold.progress
+                            then = sheetCompact(resting / room)
+                            open = if (taskbar.top >= ShortSheet) ticket.openFold else began
+                        }
                         dragging = true
                         position = (position + delta).coerceIn(minimum, room)
+                        if (!ime) fold.px.floatValue = pulledFold(began, open, then, sheetCompact(position.coerceAtMost(lowest) / room)) * fold.range
                     }, {
-                        if (dragging) {
+                        // Left short, it is folded, even one the reader had opened there: open, it would take all the room.
+                        rest {
                             taskbar.settleSheet(position.coerceAtMost(lowest), room, grip, ime)
+                            if (!ime && taskbar.top >= ShortSheet) fold.px.floatValue = fold.range
                         }
-                        dragging = false
                     }, {
                         dragging = false
-                        if (taskbar.current === ticket) dismiss(ticket)
-                    }, cancel = { dragging = false })
+                        if (taskbar.current === ticket) dismiss(ticket) else closing = false
+                    }, cancel = { rest {} }, closing = {
+                        if (it && !closing) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                        closing = it
+                    })
                 }
                 val offset = with(density) { (if (dragging) position.coerceAtMost(lowest) else resting).toDp() }
                 val origin = remember(ticket) {
@@ -962,6 +998,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         translationY = (destination.y - size.height / 2) * (1 - enter)
                     } else if (dragging) translationY = (position - lowest).coerceAtLeast(0f)
                     alpha *= ticket.presence.value
+                    if (closing) alpha *= 0.5f
                     scaleX *= 0.88f + 0.12f * ticket.presence.value
                     scaleY = scaleX
                 }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
@@ -971,8 +1008,9 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                             if (mediaWindow != null) key(mediaWindow, mediaWindow.at) {
                                 MediaSheet(mediaWindow, attachments, taskbar, decisions) { dismiss(ticket) }
                             } else {
+                                // On its way to its tab it is no longer in front, or it would turn back to the view it opened on.
                                 TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
-                                    home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground, onProject = onProject)
+                                    home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground && !returning, onProject = onProject)
                             }
                         }
                     }

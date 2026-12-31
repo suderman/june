@@ -24,7 +24,7 @@ function wordsIn(item, depth) {
 	return "";
 }
 
-// An icon's name, as "deskTool_done" or "taskDetailStar" has it.
+// An icon's name, as "deskTool_done" or "taskDetailWatch" has it.
 const named = (name) => String(name ?? "").replace(/^(taskDetail|deskTool_|docTool_)/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 
 // The links drawn in ITEM's words inside VIEW, each once, where it starts: { link, x, y } in TARGET.

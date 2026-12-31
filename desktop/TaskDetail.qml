@@ -152,7 +152,7 @@ Item {
   // Shared by both views. Loading a thread or restoring a reading position leaves the ticket alone.
   property bool folded: false
   function unfold() { folded = false; flick.contentY = 0; }
-  // Whether June watches the task (Jon, 2026-12-14: a plain star, filled while she does): as last asked until the
+  // Whether June watches the task: as last asked until the
   // daemon answers, else whether her follows name its ID. THREADS is the shell, which sends the ask.
   readonly property bool watchable: (detail?.id ?? "") !== "" && threads !== null && threads.watchHeld !== undefined
   readonly property bool watched: {
@@ -1398,8 +1398,8 @@ Item {
           height: parent.height
           middle: page.sheet ? grip.width : 0
           radius: ticket.corner
-          readonly property string tags: (page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : ""
-          label: page.projectLinked ? "" : ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + tags
+          // The left half's end: the grip, or without one the buttons.
+          readonly property real wordsEnd: (page.sheet ? middleX : width - dismiss.width - 4) - 6
           TaskTool {
             id: popOut
             objectName: "taskPopOut"
@@ -1410,26 +1410,27 @@ Item {
             visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
             onClicked: page.threads.openFrame(page.detail.key, page.view)
           }
-          // The short number copies the whole ID, for links and Emacs.
-          Words {
+          // Aside to its tab, and its tab closed (Jon, 2026-12-31: a sheet lacked both). Neither touches the task.
+          TaskTool {
+            objectName: "taskMinimize"
+            height: 28
             anchors.verticalCenter: parent.verticalCenter
-            rightPadding: 6
-            width: Math.min(implicitWidth, Math.max(0, ticketBand.middleX - 10 - (popOut.visible ? popOut.width + 8 : dismiss.visible ? dismiss.width + 2 : 0)))
-            elide: Text.ElideRight
-            objectName: "taskNumber"
-            role: "number"
-            text: (Theme.consoleStyle ? "" : "№ ") + (page.detail?.ticketNo ?? "")
-            color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
-            StopMark { anchors.fill: parent; anchors.margins: -3; z: -1; shown: page.keyboardFocused && page.activeItemKey === "band:id" }
-            MouseArea {
-              id: idHover
-              anchors.fill: parent
-              hoverEnabled: true
-              enabled: (page.detail?.id ?? "") !== ""
-              cursorShape: Qt.PointingHandCursor
-              onClicked: page.copyText(page.detail.id)
-            }
+            visible: page.sheet !== null
+            label: "Minimize"
+            symbol: "−"
+            onClicked: page.sheet.minimize()
           }
+          TaskTool {
+            objectName: "taskClose"
+            height: 28
+            anchors.verticalCenter: parent.verticalCenter
+            visible: page.sheet !== null
+            label: "Close"
+            symbol: "×"
+            onClicked: page.sheet.dismissed()
+          }
+          // Clear of the corner a floating sheet is resized by (TaskWorkspace.qml).
+          Item { visible: page.sheet !== null; width: 6; height: 1 }
           TaskTool {
             id: dismiss
             visible: page.sheet === null
@@ -1439,13 +1440,13 @@ Item {
             onClicked: page.back()
           }
         }
-        // The project opens on the desk; the tags after it are only words, and the first to go where it is narrow.
+        // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
         MouseArea {
           id: projectLink
           objectName: "taskProject"
           visible: page.projectLinked
           x: 10; y: 4
-          width: Math.min(projectName.implicitWidth + 8, ticketBand.middleX - 2 - x)
+          width: Math.min(projectName.implicitWidth + 8, ticketBand.wordsEnd - number.implicitWidth - x)
           height: 28
           hoverEnabled: true
           cursorShape: Qt.PointingHandCursor
@@ -1466,14 +1467,45 @@ Item {
           }
         }
         Words {
-          visible: page.projectLinked && width > 24
-          x: projectLink.x + projectLink.width - 8
-          width: Math.max(0, ticketBand.middleX - 6 - x)
+          id: plainName
+          visible: !page.projectLinked
+          x: 10
+          width: Math.min(implicitWidth, ticketBand.wordsEnd - number.implicitWidth - x)
           anchors.verticalCenter: parent.verticalCenter
           role: "label"
           elide: Text.ElideRight
-          text: Theme.consoleStyle ? ticketBand.tags.toLowerCase() : ticketBand.tags.toUpperCase()
+          text: (Theme.consoleStyle ? "┌─ " : "") + (n => Theme.consoleStyle ? n.toLowerCase() : n.toUpperCase())((page.detail?.project ?? "") !== "" ? page.detail.project : "Task")
           color: Qt.alpha(Theme.surfaceInk, 0.85)
+        }
+        // The short number copies the whole ID, for links and Emacs.
+        Words {
+          id: number
+          objectName: "taskNumber"
+          x: page.projectLinked ? projectLink.x + projectLink.width : plainName.width + 18
+          anchors.verticalCenter: parent.verticalCenter
+          rightPadding: 6
+          role: "number"
+          text: (Theme.consoleStyle ? "" : "№ ") + (page.detail?.ticketNo ?? "")
+          color: idHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
+          StopMark { anchors.fill: parent; anchors.margins: -3; z: -1; shown: page.keyboardFocused && page.activeItemKey === "band:id" }
+          MouseArea {
+            id: idHover
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: (page.detail?.id ?? "") !== ""
+            cursorShape: Qt.PointingHandCursor
+            onClicked: page.copyText(page.detail.id)
+          }
+        }
+        Words {
+          visible: text !== "" && width > 24
+          x: number.x + number.width
+          width: Math.max(0, ticketBand.wordsEnd - x)
+          anchors.verticalCenter: parent.verticalCenter
+          role: "label"
+          elide: Text.ElideRight
+          text: (n => Theme.consoleStyle ? n.toLowerCase() : n.toUpperCase())((page.org?.tags ?? []).join(" "))
+          color: Theme.surfaceMuted
         }
         TaskTool {
           id: grip
@@ -1481,7 +1513,7 @@ Item {
           objectName: "taskGrip"
           anchors.centerIn: parent
           width: 56
-          label: "Minimize"
+          label: "Drag to move, click to minimize"
           symbol: ""
           // Let a double click anywhere on the band restore or maximize.
           Timer { id: single; interval: Qt.styleHints.mouseDoubleClickInterval; onTriggered: page.sheet.minimize() }
@@ -1886,7 +1918,7 @@ Item {
           id: foldedWords
           x: 52
           anchors.verticalCenter: parent.verticalCenter
-          width: parent.width - 12 - x
+          width: parent.width - 34 - x
           Words { width: parent.width; role: "row"; elide: Text.ElideRight; maximumLineCount: 1; text: page.detail?.title ?? "" }
           Words {
             width: parent.width
@@ -1896,7 +1928,8 @@ Item {
             text: [page.agentName !== "" ? page.agentName + (page.host !== "" ? " · " + page.host : "") : "", (page.detail?.deadlineLabel ?? "") !== "" ? "due " + page.detail.deadlineLabel : ""].filter(x => x !== "").join(" · ") || (page.detail?.project ?? "")
           }
         }
-        MouseArea { anchors.fill: foldedWords; cursorShape: Qt.PointingHandCursor; onClicked: page.folded = false }
+        Words { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; role: "row"; color: unfoldArea.containsMouse ? Theme.accent : Theme.surfaceMuted; text: Theme.consoleStyle ? "[+]" : "▾" }
+        MouseArea { id: unfoldArea; x: foldedWords.x; width: parent.width - x; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.folded = false }
       }
     }
     // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the
@@ -1967,38 +2000,56 @@ Item {
         }
       }
       BandLink { x: (tabRow.cell - width) / 2; y: 6 + (parent.height - 6 - height) / 2; kind: "terminal"; name: "herdr"; link: page.terminalLink }
-      // June's column: a plain star, an outline while she does not watch the task and filled while she does.
-      Item {
-        id: star
-        objectName: "taskDetailStar"
+      // June's column: her plain star over its word (Jon, 2026-12-31: the star alone did not say what it was for), an
+      // outline while she does not watch the task and a gold key while she does. No folder tab, since it turns
+      // something on rather than going somewhere.
+      Rectangle {
+        id: watchKey
+        objectName: "taskDetailWatch"
         visible: page.watchable
         x: tabRow.cell * 2 + (tabRow.cell - width) / 2
-        y: 3 + (parent.height - 6 - height) / 2
-        width: 40; height: 40
-        readonly property color fill: Theme.consoleStyle ? "#ffd36b" : Theme.dark ? "#ffc247" : "#f0ad00"
-        readonly property color edge: page.watched ? (Theme.consoleStyle || Theme.dark ? fill : "#9a6a00") : starHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
-        onEdgeChanged: starArt.requestPaint()
-        Connections { target: page; function onWatchedChanged() { starArt.requestPaint(); } }
+        y: 5
+        width: 60; height: 31
+        radius: Theme.consoleStyle ? 0 : 8
+        readonly property color gold: Theme.consoleStyle ? "#ffd36b" : Theme.dark ? "#ffc247" : "#ffd257"
+        // On gold the marks are dark in every scheme.
+        readonly property color ink: page.watched ? "#2a1f00" : watchHover.containsMouse ? Theme.surfaceInk : Theme.surfaceMuted
+        color: page.watched ? gold : "transparent"
+        border.width: 1
+        border.color: page.watched ? gold : watchHover.containsMouse ? Theme.surfaceMuted : Qt.alpha(Theme.surfaceMuted, 0.45)
+        onInkChanged: starArt.requestPaint()
         Canvas {
           id: starArt
-          anchors.centerIn: parent
-          width: 28; height: 28
+          anchors.horizontalCenter: parent.horizontalCenter
+          y: 2
+          width: 16; height: 16
           onPaint: {
             const ctx = getContext("2d");
             ctx.reset();
             ctx.scale(width / 24, height / 24);
+            ctx.strokeStyle = ctx.fillStyle = watchKey.ink;
+            ctx.lineJoin = "round";
+            ctx.lineWidth = 1.9;
             const pts = [[12, 2.8], [14.8, 8.6], [21.1, 9.5], [16.5, 13.9], [17.6, 20.2], [12, 17.2], [6.4, 20.2], [7.5, 13.9], [2.9, 9.5], [9.2, 8.6]];
             ctx.beginPath();
             pts.forEach((p, i) => i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]));
             ctx.closePath();
-            ctx.lineJoin = "round";
-            if (page.watched) { ctx.fillStyle = star.fill; ctx.fill(); }
-            ctx.strokeStyle = star.edge;
-            ctx.lineWidth = 1.6;
+            if (page.watched) ctx.fill();
             ctx.stroke();
           }
         }
-        MouseArea { id: starHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleWatch() }
+        Words {
+          anchors.horizontalCenter: parent.horizontalCenter
+          anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+          role: "label"
+          font.pixelSize: 10; font.letterSpacing: 0
+          text: page.watched ? "watching" : "watch"
+          color: watchKey.ink
+        }
+        MouseArea { id: watchHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleWatch() }
+        ToolTip.visible: watchHover.containsMouse
+        ToolTip.delay: 500
+        ToolTip.text: Accessible.name
         Accessible.role: Accessible.CheckBox
         Accessible.checked: page.watched
         Accessible.name: page.watched ? "June is watching this task; stop" : "Ask June to watch this task"
@@ -2812,8 +2863,8 @@ Item {
         }
       }
 
-      // What the session is doing now, styled like the floor's working card with its live TUI screen snapshot;
-      // its steps so far open under it.
+      // What the session is doing now, styled like the floor's working card with its live TUI screen snapshot. A click
+      // on it opens that session's terminal, but for its steps so far, which open under it.
       Rectangle {
         id: liveRow
         objectName: "taskDetailLive"
@@ -2823,8 +2874,19 @@ Item {
         radius: Theme.consoleStyle ? 0 : 8
         color: Theme.consoleStyle ? "transparent" : Qt.alpha(Theme.surface, 0.72)
         border.width: 1
-        border.color: page.live?.blocked ? Theme.accent : Qt.alpha(Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")), 0.55)
+        border.color: page.live?.blocked || liveHover.containsMouse ? Theme.accent : Qt.alpha(Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")), 0.55)
         onHeightChanged: page.keepEnd()
+        MouseArea {
+          id: liveHover
+          anchors.fill: parent
+          hoverEnabled: true
+          enabled: page.terminalLink !== ""
+          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+          Accessible.role: Accessible.Button
+          Accessible.name: "Open its terminal"
+          Accessible.onPressAction: clicked(null)
+          onClicked: page.follow(page.terminalLink)
+        }
         readonly property var tail: Array.isArray(page.thread?.tail) ? page.thread.tail.slice(-6) : []
         readonly property string quoteLine: (page.live?.text ?? "") === "" ? (page.thread?.line ?? "") : ""
         Column {
@@ -2864,7 +2926,7 @@ Item {
             color: liveRow.quoteLine !== "" ? Qt.alpha(Theme.surfaceInk, 0.9) : Theme.muted
             text: (page.live?.text ?? "") !== "" ? page.live.text : (liveRow.quoteLine !== "" ? "“" + liveRow.quoteLine + "”" : "")
           }
-          // Its screen's last lines, in the terminal's own face; click to jump to the live terminal.
+          // Its screen's last lines, in the terminal's own face.
           Rectangle {
             objectName: "taskDetailLiveTail"
             visible: liveRow.tail.length > 0
@@ -2873,8 +2935,6 @@ Item {
             radius: Theme.consoleStyle ? 0 : 6
             clip: true
             color: Theme.consoleStyle ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.neon ? "#0e0b18" : "#1b1a1f"
-            border.width: liveTailHover.containsMouse && page.terminalLink !== "" ? 1 : 0
-            border.color: Theme.accent
             Column {
               id: liveTailLines
               x: 8; y: 6; width: parent.width - 16
@@ -2891,26 +2951,33 @@ Item {
                 }
               }
             }
-            MouseArea {
-              id: liveTailHover
-              anchors.fill: parent
-              hoverEnabled: true
-              enabled: page.terminalLink !== ""
-              cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-              onClicked: page.openLink(page.terminalLink)
-            }
           }
-          Words {
-            objectName: "taskDetailLiveCount"
-            visible: text !== ""
-            topPadding: 2
-            role: "meta"
-            color: stepsArea.containsMouse ? Theme.accent : Theme.muted
-            readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
-            onSelectedChanged: if (selected) page.ensureVisible(liveRow)
-            StopMark { anchors.fill: parent; anchors.leftMargin: -6; anchors.rightMargin: -6; shown: parent.selected }
-            text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + page.live.count
-            MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
+          Item {
+            width: parent.width
+            height: Math.max(liveCount.implicitHeight, liveOpen.implicitHeight)
+            visible: liveCount.text !== "" || page.terminalLink !== ""
+            Words {
+              id: liveCount
+              objectName: "taskDetailLiveCount"
+              visible: text !== ""
+              topPadding: 2
+              role: "meta"
+              color: stepsArea.containsMouse ? Theme.accent : Theme.muted
+              readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
+              onSelectedChanged: if (selected) page.ensureVisible(liveRow)
+              StopMark { anchors.fill: parent; anchors.leftMargin: -6; anchors.rightMargin: -6; shown: parent.selected }
+              text: (page.live?.count ?? "") === "" ? "" : (page.stepsOpen ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + page.live.count
+              MouseArea { id: stepsArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.stepsOpen = !page.stepsOpen }
+            }
+            Words {
+              id: liveOpen
+              objectName: "taskDetailLiveOpen"
+              visible: page.terminalLink !== ""
+              anchors.right: parent.right; anchors.bottom: parent.bottom
+              role: "label"
+              color: Theme.accent
+              text: "open terminal ›"
+            }
           }
           Repeater {
             model: page.liveShown && page.stepsOpen ? page.live.steps : []
