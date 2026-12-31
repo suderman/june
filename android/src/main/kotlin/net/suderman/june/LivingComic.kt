@@ -1317,6 +1317,15 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         // Clearing hold.list cancels this effect. Let the scroll outlive the request, like leave().
         scope.launch { resumeChat(mark, moving && past == null && !landscape) }
     }
+    LaunchedEffect(hold.coming, ids, hold.list, reader.hand) {
+        if (hold.coming.isEmpty()) return@LaunchedEffect
+        if (reader.hand) { hold.coming = ""; return@LaunchedEffect }
+        if (hold.list != null || hold.coming !in ids) return@LaunchedEffect
+        // Laid out with the rest first.
+        delay(80)
+        scope.launch { resumeChat(null, moving) }
+        hold.coming = ""
+    }
     fun live() { val runs = !reader.raised; hold.savePlace(); whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving, runs = runs) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
@@ -1657,6 +1666,8 @@ internal class LivingHold {
     /** Pending Chat lens tap. Radio must give the list back before the reader can return. */
     var list by mutableStateOf<(() -> Unit)?>(null)
     var bookmark: ChatPlace? = null
+    /** A line on its way, by id, to whose end the list goes once it holds it, unless a hand takes the list first. */
+    var coming by mutableStateOf("")
     var savePlace: () -> Unit = {}
     /** Which lines alone show, "files", "crew" or "" for all, and the key that changes it. */
     var filter by mutableStateOf("")

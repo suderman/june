@@ -173,6 +173,9 @@ internal class VoiceProcess(private val end: () -> Unit) {
         if (due && busy.isEmpty()) stuck()
     }
 
+    /** Nobody but WHO has work in it. */
+    fun free(who: Any) = busy.none { it !== who }
+
     /** Whoever asks has given its own work up. */
     fun stuck() {
         due = busy.isNotEmpty()
@@ -234,6 +237,9 @@ internal class Pocket(context: Context) {
     })
 
     val installed get() = files(context).isDirectory
+
+    /** Nothing else of June's is being said or heard in the voice's process. */
+    val free get() = room.free(this)
 
     /** Load the voice before it is needed. */
     fun warm() {

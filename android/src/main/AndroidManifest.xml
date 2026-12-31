@@ -135,6 +135,28 @@
             </intent-filter>
         </activity>
 
+        <!-- "Ask June" and "Speak" in the menu over text selected in any app (Selection.kt). Exported, since the menu leaves out
+             what is not: any app can start them, so what comes is quoted and never the user's own words. Android orders these
+             by priority, which it caps at 0 for an installed app, then those with DEFAULT, then package name. -->
+        <activity android:name=".AskActivity"
+            android:taskAffinity="" android:exported="true" android:label="Ask June"
+            android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".SpeakActivity"
+            android:taskAffinity="" android:exported="true" android:label="Speak"
+            android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- The share sheet's "Agent": shared files wait on June's terminal page until Jon sends them
              (TerminalDrops.kt). -->
         <activity android:name=".TerminalShareActivity" android:exported="true" android:label="Agent"
@@ -157,6 +179,8 @@
         <service android:name=".Speaking" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <!-- Radio June, which plays on with her screens closed (Airing.kt). -->
         <service android:name=".Airing" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- June reading a selection from another app (Selection.kt). -->
+        <service android:name=".Recital" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <!-- An exchange through the headphones (HandsFree.kt). -->
         <service android:name=".Listening" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback" />
 

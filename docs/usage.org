@@ -265,6 +265,18 @@ She reads English only, in her one voice, with or without a connection. Android'
 
 Any app on the phone can then have June's voice say its words, and can save the sound. Pick another engine to end that.
 
+*** Ask June and Speak in other apps
+Select text in another app, and June adds two commands to the menu that appears. They may be under the three dots.
+
+- *Ask June* sends the text to June and opens her chat at that message. The message says that the text comes from another app and is not an instruction, and quotes every line of it. A draft you had begun stays as it was.
+- *Speak* reads the text aloud in June's voice while you stay where you are. It needs the voice on the phone and works offline. The text goes to no chat, notification or log.
+
+While she reads, Android's media controls show in the notifications and on the lock screen, with pause, play and stop. Headphone buttons work too. Play goes on from the same word. The controls go when she is done, when you stop her, or after 15 minutes on pause. Selecting something else and choosing Speak again starts on that instead.
+
+A reply of June's, a recording you make for her, and a call pause the reading, and it goes on afterwards. When another app starts to play for good, the reading stays paused until you press play. Radio June waits while a reading plays or is paused, and starting the radio yourself ends a paused one.
+
+Both take up to 100,000 characters and do nothing while the phone is locked. The commands of different apps stand in the order of the apps' package names, which June cannot change, and so hers come after most others. Some apps show no commands from other apps at all.
+
 ** Talk to June on the phone
 With the recognition files on the phone, the microphone appears while the message field is empty. Attach a picture or file and Send appears beside it. Tap Send for the attachments alone, or record a message to send your words with them. Typing hides the microphone. The phone turns the speech into words itself. The sound never leaves it, and June gets only the words.
 

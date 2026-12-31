@@ -219,11 +219,12 @@ class Speech(context: Context, private val background: Boolean = false, private 
         /** Jon starts to speak: whatever June is saying or about to, on any screen or none, is dropped. */
         internal fun quiet() {
             Workshop.give()
+            Recital.giveWay()
             listeners.toList().forEach { if (it.busy) it.hush() }
         }
 
         /** June speaks here, or is about to, other than on the radio. */
-        internal val taken get() = only != null || listeners.any { !it.programme && it.busy }
+        internal val taken get() = only != null || Recital.busy || listeners.any { !it.programme && it.busy }
 
         /** While this one is set, nothing else of June speaks (HandsFree.kt). */
         internal var only: Speech? = null

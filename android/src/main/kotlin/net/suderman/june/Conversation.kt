@@ -38,6 +38,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import android.util.Log
 import androidx.compose.foundation.Canvas
@@ -423,6 +424,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (link.past != null) living.savePlace()
         juneFound(); juneLens = ""; link.backToToday(); living.live()
     }
+    /** The Chat lens at its newest, over whatever sheet, search or programme was up. */
+    fun juneToLatest() {
+        taskbar.leavePage()
+        juneSheet = ""
+        juneFound()
+        link.backToToday()
+        living.bookmark = null
+        if (StyleChoice.living && !StyleChoice.console) living.list = { juneLens = "days" } else juneLens = "days"
+        Workshop.chat()
+    }
     // Days, chosen again: the search put away and back to today, or already there in the living comic, the month.
     fun juneToDays() {
         val month = reading && link.past == null && !juneFocused
@@ -601,13 +612,24 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val rel = pageNames.entries.firstOrNull { it.value == t["page"] }?.key ?: return@LaunchedEffect
         if (first + rel >= 0 && (rel != editorRel || editorOn)) settleOn(first + rel)
     }
+    var asked by remember { mutableStateOf("") }
     // A link asked for a view (the agenda widget, a reminder): jump there; a plain tab jump clears itself so tapping it again works.
     LaunchedEffect(link.requested) {
         val r = link.requested ?: return@LaunchedEffect
         pager.scrollToPage(first + when (r.first) { "agents" -> chatPage - 1; "chat" -> chatPage; else -> chatPage + 1 })
         // The agenda widget asks for the agenda.
         if (r.first == "projects") deskLens = ProjectsSections[0]
+        // Asked about something from another app (Selection.kt): the end of the Chat lens, where the message shows.
+        if (r.first == "chat" && r.second.isNotEmpty()) { juneToLatest(); asked = r.second; link.requested = null }
         if (r.second.isEmpty()) link.requested = null
+    }
+    // The message itself, by the id it was sent under, comes a moment later.
+    LaunchedEffect(asked) {
+        if (asked.isEmpty()) return@LaunchedEffect
+        kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            androidx.compose.runtime.snapshotFlow { link.items.lastOrNull { it.raw.optString("ref") == asked }?.id }.first { it != null }
+        }?.let { if (StyleChoice.living && !StyleChoice.console) living.coming = it }
+        asked = ""
     }
     // Summoned again while this shows: back to the chat, whose field then takes focus. Only a change since this
     // screen opened counts, and each only once.

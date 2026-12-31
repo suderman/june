@@ -120,6 +120,7 @@ internal object Workshop : Lines {
     /** Hear it here. A screen of hers asks, which Android wants for what then plays without one. */
     fun start(context: Context) {
         if (starting) return
+        Recital.clear()
         if (now.mine) { if (now.paused) press(); return }
         if (!Pocket(context).installed) { say(context, "This phone has no voice of its own for the radio"); return }
         begin(context)
@@ -132,8 +133,8 @@ internal object Workshop : Lines {
     fun watch() { airs = true }
     fun chat() { airs = false }
     fun swap() { airs = !airs }
-    fun press() { if (now.mine) step("press") }
-    fun play() { if (now.mine && now.paused) step("press") }
+    fun press() { if (now.mine) { if (now.paused) Recital.clear(); step("press") } }
+    fun play() { if (now.mine && now.paused) press() }
     fun pause() { if (now.mine && !now.paused) step("press") }
     fun skip() = step("skip")
     /** "Tell me more": of the story just heard, and then on. SEEN: asked on a screen that names the story. */
@@ -149,7 +150,7 @@ internal object Workshop : Lines {
     fun back() = step("back")
     /** The words were read: on to the next. */
     fun pass() { if (now.mine) step("pass") }
-    fun replay(id: String) = step("replay", id)
+    fun replay(id: String) { Recital.clear(); step("replay", id) }
     /** The first story of today again. */
     fun first() = step("first", java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
     /** The lens stays, and shows that it is off (Tape.kt NoSignal). */

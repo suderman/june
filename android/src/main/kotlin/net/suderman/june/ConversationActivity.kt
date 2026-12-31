@@ -207,7 +207,7 @@ class ConversationActivity : ComponentActivity() {
             // June's terminal Emacs, the Editor page (the widget's Editor icon).
             "editor" -> link.wantEditor()
             "agents" -> { link.requested = "agents" to ""; link.wantBoards() }
-            "chat", "conversation" -> link.requested = "chat" to ""
+            "chat", "conversation" -> link.requested = "chat" to data.getQueryParameter("sent").orEmpty()
             "projects" -> { link.requested = "projects" to ""; link.wantBoards() }
         }
     }
