@@ -572,7 +572,7 @@ FloatingWindow {
       onFindDone: win.putAwayFind()
     }
 
-    // Her rail, over the chat: promised, watching, next look; it opens her page.
+    // Her rail, over the chat: now, promised, watching, next look; it opens her page.
     JuneRail {
       id: juneRail
       visible: win.shell.linked && (win.layout.columns || win.tab === "chat") && !masthead.dated

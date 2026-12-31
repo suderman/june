@@ -293,8 +293,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     var juneSheet by places.part("juneSheet")
     val pageOpen = juneSheet.isNotEmpty()
     val linked = link.status is LinkStatus.Linked
-    // Asked for while this shows: every minute, every 15 seconds while the page is open, and soon after what she is doing changes.
-    LaunchedEffect(linked, pageOpen) { while (linked) { link.fetchPage(); kotlinx.coroutines.delay(if (pageOpen) 15_000 else 60_000) } }
+    // Asked for while this shows: every minute, every 15 seconds while the page is open or a brief runs, and soon after what she is doing changes.
+    val pageOften = pageOpen || (link.junePage?.optJSONArray("briefs")?.length() ?: 0) > 0
+    LaunchedEffect(linked, pageOften) { while (linked) { link.fetchPage(); kotlinx.coroutines.delay(if (pageOften) 15_000 else 60_000) } }
     val pageKey = listOf(link.state.running, link.state.raw.optInt("background"), link.state.raw.optInt("following"), link.state.raw.optInt("queued")).joinToString("|")
     LaunchedEffect(pageKey) { kotlinx.coroutines.delay(1_500); link.fetchPage() }
     val presence by produceState<org.json.JSONObject?>(null, decisions, link.items, link.state, link.junePage, linked) {
@@ -778,10 +779,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         // show on the right; and her rail under it (JuneRail), which opens Plans too. It is the chat page's alone, as
         // on the desktop, where the floor and the desk have their own; what needs the user is the floor tab's badge.
         val lastSaid = if (StyleChoice.living && !StyleChoice.console) link.items.lastOrNull { it.kind in setOf("user", "assistant", "worker") && it.raw.optLong("at") > 0 }?.raw?.optLong("at") else null
-        val rail by produceState<org.json.JSONObject?>(null, ready, link.junePage, linked, lastSaid) {
+        val rail by produceState<org.json.JSONObject?>(null, ready, link.junePage, linked, lastSaid, pageKey, link.state.compacting) {
             val d = ready
             while (d != null && linked) {
-                value = runCatching { org.json.JSONObject(d.call("page.rail", link.junePage ?: org.json.JSONObject.NULL, org.json.JSONObject.NULL, System.currentTimeMillis().toDouble(), lastSaid?.toDouble() ?: org.json.JSONObject.NULL)) }.getOrNull()
+                value = runCatching { org.json.JSONObject(d.call("page.rail", link.junePage ?: org.json.JSONObject.NULL, org.json.JSONObject.NULL, System.currentTimeMillis().toDouble(), lastSaid?.toDouble() ?: org.json.JSONObject.NULL, link.state.raw)) }.getOrNull()
                 kotlinx.coroutines.delay(30_000)
             }
         }

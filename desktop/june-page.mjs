@@ -62,6 +62,12 @@ function answering(items, state) {
 	return null;
 }
 
+/** The briefs running in the background: the page's, which has them all, or the view's count before the first page. */
+const briefCount = (state, page) => (page && page.briefs ? page.briefs.length : state.background || 0);
+
+/** A brief's own first line. */
+const briefTitle = (b) => String(b.brief || "").split("\n").find((l) => l.trim() !== "") || "A brief";
+
 /** Her promises waiting on the user for an answer she has asked for. */
 const askedOfYou = (page) => (page && page.promised ? page.promised.filter((p) => p.waiting === "user") : []);
 
@@ -77,11 +83,13 @@ export function presence(items, state, page) {
 	else if (replying) parts.push("replying to you");
 	else if (s.running) parts.push("thinking");
 	if (s.queued > 0) parts.push(s.queued === 1 ? "your next message waits its turn" : s.queued + " of your messages wait their turn");
-	const briefs = page && page.briefs ? page.briefs.length : s.background || 0;
-	if (briefs > 0) parts.push(briefs === 1 ? "on 1 thing in the background" : "on " + briefs + " things in the background");
 	const asked = askedOfYou(page);
 	if (asked.length === 1) parts.push("needs you about «" + clip(asked[0].title, 32) + "»");
 	else if (asked.length > 1) parts.push("needs you about " + asked.length + " things");
+	// What runs in the background by name, the newest, as Plans lists it under NOW (Jon, 2026-12-31).
+	const count = briefCount(s, page);
+	const newest = page && page.briefs ? page.briefs[page.briefs.length - 1] : undefined;
+	if (count > 0) parts.push(newest ? "working on «" + clip(briefTitle(newest), 40) + "»" + (count > 1 ? " and " + (count - 1) + " more" : "") : "on " + count + (count === 1 ? " thing" : " things") + " in the background");
 	const following = page && page.following ? page.following.length : s.following || 0;
 	if (parts.length === 0 && following > 0) parts.push(following === 1 ? "keeping an eye on 1 task" : "keeping an eye on " + following + " tasks");
 	else if (following > 0) parts.push("watching " + following);
@@ -92,13 +100,16 @@ export function presence(items, state, page) {
 const RAIL_HEADS = 6;
 
 /**
- * The chat header's rail, under the status line: how many things she has promised and how many of them wait on the
+ * The chat header's rail, under the status line: how many things she is doing now (what Plans lists as going under NOW:
+ * her reply or thought, and each brief in the background), how many she has promised and how many of them wait on the
  * user, the tasks she watches, each with its Org `state` for a transport key (Jon, 2026-12-10: she watches tasks, not
  * clankers) and the mood and mark of a clanker on it (as the floor has them, when it does: `floor` is agentsView's rail),
  * and when she next checks in of her own accord (the heartbeat or her pass over her promises, whichever comes first).
  * `said` is when anyone last said something, for the living comic, whose June live shows no time (Jon, 2026-12-28).
+ * `state` is the view's, for what she is doing now.
  */
-export function rail(page, floor, now, said) {
+export function rail(page, floor, now, said, state) {
+	const s = state || {};
 	const p = page || { promised: [], following: [], schedule: [] };
 	const heads = floor ? [].concat(floor.move || [], floor.walk || [], floor.rest || []) : [];
 	const watching = (p.following || []).map((f) => {
@@ -115,6 +126,7 @@ export function rail(page, floor, now, said) {
 	const checks = (p.schedule || []).filter((e) => (e.name === "heartbeat" || e.name === "promises" || e.name === "open items") && e.at !== undefined).map((e) => e.at);
 	const next = checks.length > 0 ? Math.min.apply(null, checks) : undefined;
 	return {
+		now: (s.running || s.compacting ? 1 : 0) + briefCount(s, page),
 		promised: (p.promised || []).length,
 		you: askedOfYou(p).length,
 		watching: watching.slice(0, RAIL_HEADS),
@@ -150,7 +162,7 @@ export function tabs(items, state, page, now) {
 	}
 	for (const b of p.briefs) {
 		const lines = String(b.brief || "").split("\n").filter((l) => l.trim() !== "");
-		rows.now.push({ title: clip(lines[0] || "A brief", 90), detail: clip(lines.slice(1).join(" "), 200), meta: "in the background · started " + ago(b.started, now), tone: "work", open: null });
+		rows.now.push({ title: clip(briefTitle(b), 90), detail: clip(lines.slice(1).join(" "), 200), meta: "in the background · started " + ago(b.started, now), tone: "work", open: null });
 	}
 	if (s.queued > 0) rows.now.push({ title: s.queued === 1 ? "Your next message" : s.queued + " of your messages", detail: "", meta: "wait their turn behind what she is doing", tone: "", open: null });
 

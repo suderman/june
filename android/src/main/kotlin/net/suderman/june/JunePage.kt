@@ -229,65 +229,87 @@ private fun IdentityTile(label: String, changed: String, editable: Boolean, modi
 }
 
 /**
- * June's rail under her masthead, as the desktop's JuneRail.qml draws it (june-page.mjs rail): what she has promised and
- * how many of those wait on the user, the tasks she watches as their transport keys (a "?" on one waiting on the user),
+ * June's rail under her masthead, as the desktop's JuneRail.qml draws it (june-page.mjs rail): how many things she is
+ * doing now, what she has promised and how many of those wait on the user, the tasks she watches as their transport keys
+ * (a "?" on one waiting on the user),
  * and when she next checks in of her own accord. As tall as the floor's rail and the desk's (RailHeight); a tap anywhere on
- * it opens Plans.
+ * it opens Plans. Where the two times do not fit side by side with WATCHING whole they stand one over the other as LAST
+ * and NEXT, and if it is still tight how many need the user is the promised count's colour, as on the desktop.
  */
 @Composable
 internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Unit) {
     val p = palette
     val label = p.type.label.copy(color = p.muted)
-    Column(Modifier.fillMaxWidth().semantics { role = Role.Button }.clickable(onClick = onOpen)) {
-        Row(Modifier.fillMaxWidth().height(RailHeight - 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
+    val number = p.type.number.copy(fontSize = 13.sp, color = p.pageInk)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    fun wide(text: String, style: androidx.compose.ui.text.TextStyle) = with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() }
+    val doing = rail.optInt("now")
+    val following = rail.optInt("following")
+    val you = rail.optInt("you")
+    val needs = if (you > 0) "$you " + if (you == 1) "needs you" else "need you" else ""
+    val last = rail.optString("lastSaid")
+    val next = rail.optString("nextCheck").ifEmpty { "–" }
+    BoxWithConstraints(Modifier.fillMaxWidth().semantics { role = Role.Button }.clickable(onClick = onOpen)) {
+        val least = maxOf(wide("NOW", label), wide("$doing", p.type.title)) + wide("PROMISED", label) + 1.dp + wide("WATCHING $following", label) + 48.dp
+        val asks = if (needs.isEmpty()) 0.dp else 6.dp + wide(needs, p.type.meta)
+        val nextWide = maxOf(wide("NEXT CHECK", label), wide(next, number))
+        val sideBySide = nextWide + if (last.isEmpty()) 0.dp else 12.dp + maxOf(wide("LAST SAID", label), wide(last, number))
+        val stacked = last.isNotEmpty() && maxWidth < least + asks + sideBySide
+        val tight = needs.isNotEmpty() && maxWidth < least + asks + if (stacked) 6.dp + maxOf(wide("LAST", label), wide("NEXT", label)) + maxOf(wide(last, number), wide(next, number)) else sideBySide
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().height(RailHeight - 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("PROMISED", style = label, maxLines = 1, softWrap = false)
-                    Text("${rail.optInt("promised")}", style = p.type.title.copy(color = p.pageInk))
+                    Text("NOW", style = label, maxLines = 1, softWrap = false)
+                    Text("$doing", style = p.type.title.copy(color = if (doing > 0) p.tone("AUTO") else p.pageInk))
                 }
-                val you = rail.optInt("you")
-                if (you > 0) Text(
-                    "$you " + if (you == 1) "needs you" else "need you", Modifier.padding(start = 6.dp, bottom = 3.dp),
-                    style = p.type.meta.copy(color = p.accent), maxLines = 2,
-                )
-            }
-            Box(Modifier.width(1.dp).height(34.dp).background(p.rule.copy(alpha = 0.5f)))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val following = rail.optInt("following")
-                Text("WATCHING $following", style = label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                // As many keys as the width holds; the rest are counted.
-                BoxWithConstraints(Modifier.fillMaxWidth().height(30.dp)) {
-                    val all = rail.optJSONArray("watching").objects()
-                    val fits = ((maxWidth - 30.dp) / 29.dp).toInt().coerceAtLeast(1)
-                    val shown = all.take(fits)
-                    val more = rail.optInt("more") + (all.size - shown.size)
-                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        if (following == 0) Text("nothing", style = p.type.meta.copy(color = p.muted))
-                        for (w in shown) Box(Modifier.size(26.dp, 30.dp)) {
-                            StateKey(w.optString("state"), 22.dp, Modifier.align(Alignment.CenterStart), working = w.optString("mood") == "work")
-                            val mark = w.optString("mark")
-                            if (mark.isNotEmpty()) Text(
-                                mark, Modifier.offset(x = 13.dp, y = (-1).dp).size(15.dp).background(p.accent, if (p.console) RectangleShape else CircleShape),
-                                style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 10.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = p.page, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                            )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("PROMISED", style = label, maxLines = 1, softWrap = false)
+                        Text("${rail.optInt("promised")}", style = p.type.title.copy(color = if (tight) p.accent else p.pageInk))
+                    }
+                    if (needs.isNotEmpty() && !tight) Text(needs, Modifier.padding(start = 6.dp, bottom = 3.dp), style = p.type.meta.copy(color = p.accent), maxLines = 1, softWrap = false)
+                }
+                Box(Modifier.width(1.dp).height(34.dp).background(p.rule.copy(alpha = 0.5f)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("WATCHING $following", style = label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    // As many keys as the width holds; the rest are counted.
+                    BoxWithConstraints(Modifier.fillMaxWidth().height(30.dp)) {
+                        val all = rail.optJSONArray("watching").objects()
+                        val fits = ((maxWidth - 30.dp) / 29.dp).toInt().coerceAtLeast(1)
+                        val shown = all.take(fits)
+                        val more = rail.optInt("more") + (all.size - shown.size)
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            if (following == 0) Text("nothing", style = p.type.meta.copy(color = p.muted))
+                            for (w in shown) Box(Modifier.size(26.dp, 30.dp)) {
+                                StateKey(w.optString("state"), 22.dp, Modifier.align(Alignment.CenterStart), working = w.optString("mood") == "work")
+                                val mark = w.optString("mark")
+                                if (mark.isNotEmpty()) Text(
+                                    mark, Modifier.offset(x = 13.dp, y = (-1).dp).size(15.dp).background(p.accent, if (p.console) RectangleShape else CircleShape),
+                                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 10.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = p.page, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                                )
+                            }
+                            if (more > 0) Text("+$more", Modifier.padding(start = 4.dp), style = p.type.number.copy(color = p.muted))
                         }
-                        if (more > 0) Text("+$more", Modifier.padding(start = 4.dp), style = p.type.number.copy(color = p.muted))
+                    }
+                }
+                // The living comic's June shows no time of her own, so it is told here when someone last spoke.
+                if (stacked) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { for (l in listOf("LAST", "NEXT")) Text(l, style = label.copy(lineHeight = number.lineHeight), maxLines = 1, softWrap = false) }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) { for (at in listOf(last, next)) Text(at, style = number, maxLines = 1, softWrap = false) }
+                } else {
+                    if (last.isNotEmpty()) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("LAST SAID", style = label, maxLines = 1, softWrap = false)
+                        Text(last, style = number, maxLines = 1, softWrap = false)
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("NEXT CHECK", style = label, maxLines = 1, softWrap = false)
+                        Text(next, style = number, maxLines = 1, softWrap = false)
                     }
                 }
             }
-            // The living comic's June shows no time of her own, so it is told here when someone last spoke.
-            rail.optString("lastSaid").takeIf { it.isNotEmpty() }?.let { said ->
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("LAST SAID", style = label, maxLines = 1, softWrap = false)
-                    Text(said, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
-                }
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("NEXT CHECK", style = label, maxLines = 1, softWrap = false)
-                Text(rail.optString("nextCheck").ifEmpty { "–" }, style = p.type.number.copy(fontSize = 13.sp, color = p.pageInk))
-            }
+            Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 2.dp).background(if (p.console) p.line else p.rule))
         }
-        Box(Modifier.fillMaxWidth().height(if (p.console) 1.dp else 2.dp).background(if (p.console) p.line else p.rule))
     }
 }
 

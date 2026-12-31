@@ -906,21 +906,21 @@ ShellRoot {
     if (!send({ op: "search", requestId: searchId, query: words, limit: 50 })) { searchDone = true; say("search needs a connection"); }
   }
   // June's page (june-page.mjs): what she does behind the scenes and her identity files, from the daemon's `june`
-  // reply, asked for at each hello, every minute (every 15 seconds while the page is open), and soon after what she is
-  // doing changes. The status line says who is waiting on whom; the page opens from it.
+  // reply, asked for at each hello, every minute (every 15 seconds while the page is open or a brief runs), and soon
+  // after what she is doing changes. The status line says who is waiting on whom; the page opens from it.
   property var junePage: null
   property real pageNow: Date.now()
   property bool pageOpen: false
   property string pageTab: "now"
   readonly property var presence: JunePage.presence(view.items, view.state, junePage)
   readonly property var pageTabs: JunePage.tabs(view.items, view.state, junePage, pageNow)
-  // The chat header's rail: her promises, the clankers on what she watches (as the floor draws them), her next look.
-  readonly property var juneRail: JunePage.rail(junePage, agentsView.rail, pageNow, JunePage.lastSaid(view.items))
+  // The chat header's rail: what she is doing now, her promises, the clankers on what she watches (as the floor draws them), her next look.
+  readonly property var juneRail: JunePage.rail(junePage, agentsView.rail, pageNow, JunePage.lastSaid(view.items), view.state)
   function fetchPage() {
     pageNow = Date.now();
     if (linked && (features ?? []).indexOf("june-page") >= 0) send({ op: "june", requestId: rid() });
   }
-  Timer { interval: root.pageOpen ? 15000 : 60000; running: root.linked; repeat: true; onTriggered: root.fetchPage() }
+  Timer { interval: root.pageOpen || (root.junePage?.briefs ?? []).length > 0 ? 15000 : 60000; running: root.linked; repeat: true; onTriggered: root.fetchPage() }
   readonly property string pageKey: [view.state.running, view.state.background ?? 0, view.state.following ?? 0, view.state.queued ?? 0].join("|")
   onPageKeyChanged: pageSoon.restart()
   onPageOpenChanged: if (pageOpen) fetchPage()

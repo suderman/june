@@ -950,6 +950,70 @@ Item {
 	assert.match(output, /Totals: 13 passed, 0 failed/);
 });
 
+test("Qt's June rail counts what she is doing now, and nothing in it runs into WATCHING at any width", { skip: !qml, timeout: 20000 }, async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "june-rail-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	await mkdir(join(dir, "ui", "shared"), { recursive: true });
+	const desktop = new URL("../desktop/", import.meta.url);
+	for (const file of await readdir(desktop)) if (/\.(qml|mjs)$/.test(file) && file !== "Theme.qml") await copyFile(new URL(file, desktop), join(dir, "ui", file));
+	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
+	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
+	await writeFile(join(dir, "ui", "Theme.qml"), theme);
+	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
+	await writeFile(join(dir, "tst_rail.qml"), `
+import QtQuick
+import QtTest
+import "ui"
+Item {
+  id: root
+  width: 700; height: 100
+  JuneRail { id: rail; width: 351; says: true }
+  TestCase {
+    name: "Rail"
+    when: windowShown
+    function part(name, from) { for (const c of (from ?? rail).children) { if (c.objectName === name) return c; const f = part(name, c); if (f) return f; } return null; }
+    function edge(i) { return i.mapToItem(rail, 0, 0).x; }
+    function put(now, you, following, said, next = "16:35") {
+      const all = []; for (let i = 0; i < Math.min(6, following); i++) all.push({ key: "k" + i, state: "WORK", mood: "work", mark: "" });
+      rail.view = { now: now, promised: 3, you: you, watching: all, following: following, more: Math.max(0, following - 6), nextCheck: next, lastSaid: said };
+      wait(20);
+    }
+    function test_now() {
+      rail.width = 500;
+      put(0, 0, 2, "16:00");
+      compare(part("railNow").text, "0");
+      const idle = String(part("railNow").color);
+      put(2, 0, 2, "16:00");
+      compare(part("railNow").text, "2");
+      verify(String(part("railNow").color) !== idle, "lit while she is at it");
+    }
+    function test_fits() {
+      for (const width of [330, 351, 379, 420, 460, 520, 660]) for (const you of [0, 2]) for (const following of [0, 2, 12]) for (const [said, at] of [["", "16:35"], ["16:00", "16:35"], ["Tue 16:00", "16:35"], ["22:10", "tomorrow 05:00"]]) {
+        rail.width = width;
+        put(1, you, following, said, at);
+        const watching = part("railWatching"), end = edge(watching) + watching.width, times = part("railTimes"), next = part("railNext");
+        const from = times.visible ? edge(times) : said !== "" ? edge(part("railSaid").parent) : edge(next.parent);
+        verify(end <= from, [width, you, following, said, "WATCHING ends at", end, "the times begin at", from].join(" "));
+        verify(from + (times.visible ? times.width : next.parent.width) <= width + 0.5, "inside the rail at " + width);
+        if (width >= 460 && at === "16:35") verify(!watching.truncated, "WATCHING whole at " + width);
+        verify(!times.visible || said !== "", "stacked only with two times");
+        if (width >= 460 && you > 0 && at === "16:35") verify(part("railYou").visible, "how many need the user goes only when tight, not at " + width);
+      }
+      rail.width = 520; put(1, 0, 2, "16:00");
+      verify(!part("railTimes").visible, "side by side where there is room");
+    }
+  }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	t.after(() => child.kill("SIGKILL"));
+	let output = "";
+	child.stdout.on("data", (chunk) => { output += chunk; });
+	child.stderr.on("data", (chunk) => { output += chunk; });
+	const [code] = await once(child, "close");
+	assert.equal(code, 0, output);
+});
+
 test("Qt's June lenses: days opens on today with a week strip, steps and opens days, and its search finds and opens moments", { skip: !qml, timeout: 20000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-browse-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
