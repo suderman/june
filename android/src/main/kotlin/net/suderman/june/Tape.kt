@@ -246,33 +246,48 @@ half4 main(float2 at) {
 
 /**
  * The static between the test card and the broadcast (Jon, 2026-12-30), as desktop/StageStatic.qml: from the moment it is no
- * longer SILENT until the first story is ANNOUNCED or already SAID, and then the picture comes through it.
+ * longer SILENT until the first story is ANNOUNCED or already SAID, and then the picture comes through it. Off again, a moment
+ * of it before the card. It is heard for as long as it is seen, and there is none for what went on or off with June put away.
  */
 @Composable
 internal fun Static(silent: Boolean, announced: Boolean, said: Boolean, moves: Boolean, modifier: Modifier) {
-    val card = remember { booleanArrayOf(false) }
-    // There from the very frame the card goes.
-    val amount = remember(silent) { mutableFloatStateOf(if (card[0] && !silent) 1f else 0f) }
-    SideEffect { card[0] = silent }
+    val was = remember { arrayOfNulls<Boolean>(1) }
+    val shown = remember { longArrayOf(0L) }
+    // There from the very frame the card goes, or comes.
+    val amount = remember(silent) { mutableFloatStateOf(if (was[0] == !silent && android.os.SystemClock.uptimeMillis() - shown[0] > 300) 1f else 0f) }
+    SideEffect { was[0] = silent }
     var time by remember { mutableFloatStateOf(0f) }
     val shader = remember { RuntimeShader(STATIC) }
     val named by rememberUpdatedState(announced)
-    val there by rememberUpdatedState(announced || said)
+    val saying by rememberUpdatedState(said)
+    val snow by rememberUpdatedState(amount)
+    val clicks = LocalClicks.current
+    val screen = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Nothing is drawn once June is put away, so nothing would end it then.
+    androidx.compose.runtime.DisposableEffect(screen, clicks) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) shown[0] = android.os.SystemClock.uptimeMillis()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) { snow.floatValue = 0f; clicks?.snow(0f) }
+        }
+        screen.addObserver(watch)
+        onDispose { screen.removeObserver(watch); clicks?.snow(0f) }
+    }
+    LaunchedEffect(clicks) { snapshotFlow { if (clicks?.under?.invoke() != false) 0f else snow.floatValue * if (saying) 0.5f else 1f }.collect { clicks?.snow(it) } }
     LaunchedEffect(silent) {
         if (amount.floatValue == 0f) return@LaunchedEffect
-        withTimeoutOrNull(4000) {
+        if (silent) delay(350) else withTimeoutOrNull(4000) {
             val from = android.os.SystemClock.uptimeMillis()
-            snapshotFlow { there }.first { it }
+            snapshotFlow { named || saying }.first { it }
             // An announcement takes a moment to cover the stage (StageRadio.kt Bumper).
             if (named) delay(300)
             delay(700 - (android.os.SystemClock.uptimeMillis() - from))
         }
-        if (moves) animate(1f, 0f, animationSpec = tween(450)) { it, _ -> amount.floatValue = it }
+        if (moves) animate(1f, 0f, animationSpec = tween(if (silent) 250 else 450)) { it, _ -> amount.floatValue = it }
         amount.floatValue = 0f
     }
     if (amount.floatValue <= 0f) return
     LaunchedEffect(moves) { if (moves) while (true) { delay(40); withFrameNanos { }; time += 0.05f } }
-    Canvas(modifier.semantics { contentDescription = "Tuning in" }) {
+    Canvas(modifier.semantics { contentDescription = if (silent) "Signal lost" else "Tuning in" }) {
         shader.setFloatUniform("size", size.width, size.height)
         shader.setFloatUniform("time", time)
         shader.setFloatUniform("amount", amount.floatValue)
@@ -319,8 +334,8 @@ internal class Tape {
 }
 
 /**
- * The living comic's sounds (desktop/StageClicks.qml), as much of them as the setting has. The deck's own are a key going down
- * and the tape winding. They go by the media volume, as June's voice does: a phone on vibrate still plays its tapes. The effects are June's and the
+ * The living comic's sounds (desktop/StageClicks.qml), as much of them as the setting has. The deck's own are a key going down,
+ * the tape winding and the hiss of Radio June's static. They go by the media volume, as June's voice does: a phone on vibrate still plays its tapes. The effects are June's and the
  * clankers' (desktop/sounds.mjs), and keep to what holds for her voice: none in a call or Do Not Disturb, none while someone is
  * being recorded, and none that nobody asked for from a phone that is not to ring.
  */
@@ -353,6 +368,13 @@ internal class Clicks(private val context: android.content.Context) {
     /** Her words begin: whatever else she was uttering ends. */
     fun hush() { if (uttering != 0) pool.stop(uttering); uttering = 0 }
     fun play(name: String) { if (StyleChoice.sounds != "off") sound("tape-$name") }
+    // The static's stream while it is heard.
+    private var hiss = 0
+    /** The static, at SHARE of what it was made at, until that is nothing: as the tape's sounds, but never in a call or a recording. */
+    fun snow(share: Float) {
+        if (share <= 0f || StyleChoice.sounds == "off" || Dictation.recording || manager.mode != android.media.AudioManager.MODE_NORMAL) { if (hiss != 0) pool.stop(hiss); hiss = 0; return }
+        if (hiss == 0) hiss = pool.play(made["tape-static"]?.firstOrNull() ?: return, share, share, 2, -1, 1f) else pool.setVolume(hiss, share, share)
+    }
     /** Whether something lies over June. */
     var under: () -> Boolean = { false }
     /** One of the effects, none of them but a message going heard while she is covered; ANSWER says it comes of something the user did, as sounds.mjs `may` has it. Whether it is heard. */

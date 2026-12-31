@@ -72,6 +72,12 @@ Item {
   Component { id: made; StageStatic { width: 300; height: 200 } }
   TestCase {
     name: "Static"; when: windowShown
+    function test_lost() {
+      const snow = createTemporaryObject(made, parent);
+      snow.start(); snow.lose(); compare(snow.amount, 1, "off again while it was still tuning in");
+      wait(200); compare(snow.amount, 1); tryCompare(snow, "visible", false, 700);
+      snow.start(); wait(600); compare(snow.amount, 1, "the next Play waits for its picture again");
+    }
     function test_waits() {
       const snow = createTemporaryObject(made, parent);
       verify(!snow.visible);

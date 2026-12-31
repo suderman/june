@@ -1,5 +1,5 @@
-// The living comic's sounds. The deck's own are a key going down, and the tape winding back or on under the picture's
-// squiggle: only ever from a press, and made by a script. The effects are June's and the clankers' (sounds.mjs).
+// The living comic's sounds. The deck's own are a key going down, the tape winding back or on under the picture's
+// squiggle, and the hiss of Radio June's static: only ever from a press, and made by a script. The effects are June's and the clankers' (sounds.mjs).
 import QtQml
 import QtQuick
 import QtMultimedia
@@ -9,6 +9,9 @@ Item {
   id: clicks
   function key() { down.play(); }
   function wind(way) { const s = way < 0 ? back : on; s.stop(); s.play(); }
+  // The static, at this much of what it was made at, for as long as that is more than nothing.
+  property real snow: 0
+  onSnowChanged: if (snow <= 0) hiss.stop(); else if (!hiss.playing) hiss.play()
   // The effects wait in memory while they may be wanted, so each is on time.
   property bool effects: false
   // Her own voice without words: the clips there are of each sound, by name.
@@ -45,4 +48,5 @@ Item {
   SoundEffect { id: down; source: "sounds/tape-key.wav" }
   SoundEffect { id: back; source: "sounds/tape-back.wav" }
   SoundEffect { id: on; source: "sounds/tape-on.wav" }
+  SoundEffect { id: hiss; source: "sounds/tape-static.wav"; loops: SoundEffect.Infinite; volume: clicks.snow }
 }

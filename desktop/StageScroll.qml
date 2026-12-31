@@ -231,7 +231,18 @@ FocusScope {
   // Paused, its picture is held as a tape is, and with nothing broadcast there is none.
   readonly property bool frozen: air !== null && air.s.on && air.s.paused
   readonly property bool offAir: air !== null && !air.s.on && !air.s.wanted
-  onOffAirChanged: if (offAir || air === null) tuning.stop(); else tuning.start()
+  // Whether any of the stage is on the page.
+  readonly property bool staged: !resting && (band ? sheet.up > sheet.folded + 2 : atFoot || view.contentY > view.last + 2)
+  // Static comes between the two, but only for who sees it go on or off: not on opening the lens.
+  readonly property string airing: air === null ? "" : offAir ? "off" : "on"
+  property string aired: ""
+  onAiringChanged: turned()
+  function turned() {
+    if (aired === "off" && airing === "on") tuning.start();
+    else if (aired === "on" && airing === "off") tuning.lose();
+    else if (aired !== airing) tuning.stop();
+    aired = airing;
+  }
   // A word bursts out as a line that deserves one ends.
   readonly property var burst: air?.s.pop ?? null
   onBurstChanged: if (burst !== null && !resting) june.pop(burst.word)
@@ -473,7 +484,10 @@ FocusScope {
   property var wound: null
   function wind(way) { wound = t.beats[spot] ?? null; tape.run(way); if (sounds !== "off") clicks.item?.wind(way); }
   // Loaded with the page, so the first press is on time. A computer without Qt's sound has none.
-  Loader { id: clicks; source: "StageClicks.qml"; onLoaded: { item.voices = Qt.binding(() => talk.voices); item.effects = Qt.binding(() => talk.sounds !== "off"); } }
+  Loader { id: clicks; source: "StageClicks.qml"; onLoaded: { item.voices = Qt.binding(() => talk.voices); item.effects = Qt.binding(() => talk.sounds !== "off"); item.snow = Qt.binding(() => talk.snowing); } }
+  // The static, as loud as there is of it to see, and under her voice where she has begun. It is the radio's, as the tape's sounds are, so do not disturb leaves it be.
+  readonly property real snowing: sounds === "off" || !insight || listening || !staged || under(june, june.view.faceX, june.view.faceY) ? 0 : tuning.amount * (air?.s.phase === "saying" ? 0.5 : 1)
+  property bool listening: false
   property var voices: ({})
   Connections { target: talk.voice; function onPlayingChanged() { if (talk.voice.playing) clicks.item?.hush(); } }
   // How much sounds (sounds.mjs LEVELS), whether anyone can see her, and whether to keep quiet: a recording, or do not disturb.
@@ -989,7 +1003,7 @@ FocusScope {
     onSounded: (name, answer) => talk.effect(name, answer)
     anchors.fill: parent
     // Out of sight she stands still, whatever is said.
-    visible: !talk.resting && !talk.offAir && (talk.band ? sheet.up > sheet.folded + 2 : talk.atFoot || view.contentY > view.last + 2)
+    visible: talk.staged && !talk.offAir
     foot: talk.handy ? keys.height : 10
     fresh: talk.band || talk.t.play !== null || Talk.fresh(beat, talk.moment)
     files: talk.air ? talk.cut !== null && talk.line !== null ? [talk.cut.file.media ? Object.assign({ url: talk.media + talk.cut.file.media }, talk.cut.file) : talk.cut.file] : [] : beat === null ? [] : Talk.brought(talk.t, Math.max(0, talk.t.beats.indexOf(beat)))
@@ -1031,8 +1045,13 @@ FocusScope {
   }
   StageTape { id: tape; parent: june.parent; anchors.fill: parent; z: 1 }
   StagePause { parent: june.parent; anchors.fill: parent; stage: june; on: talk.frozen; winds: tape.running; moves: talk.motion !== "still" }
-  Loader { parent: june.parent; anchors.fill: parent; active: talk.offAir; sourceComponent: StageNoSignal {} }
-  StageStatic { id: tuning; parent: june.parent; anchors.fill: parent; moves: talk.motion !== "still"; there: june.announced || talk.air !== null && (talk.air.s.phase === "saying" || talk.air.s.phase === "paused") }
+  // In one item, which keeps the static over the card.
+  Item {
+    parent: june.parent
+    anchors.fill: parent
+    Loader { anchors.fill: parent; active: talk.offAir; sourceComponent: StageNoSignal {} }
+    StageStatic { id: tuning; anchors.fill: parent; moves: talk.motion !== "still"; there: june.announced || talk.air !== null && (talk.air.s.phase === "saying" || talk.air.s.phase === "paused") }
+  }
 
   // ---- The radio's picture in a window of its own, and back ----
   Row {

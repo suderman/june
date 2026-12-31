@@ -229,7 +229,8 @@ Item {
       voices: { const out = {}, all = comic.shell.cels.voice ?? ({}); for (const name in all) out[name] = all[name].map(file => comic.shell.celsBase + "voice/" + file); return out; }
       insight: comic.insight && comic.showing && !comic.shell.nobody
       under: comic.under
-      hushed: comic.shell.quiet || comic.shell.ear.stage === "recording"
+      hushed: comic.shell.quiet || listening
+      listening: comic.shell.ear.stage === "recording"
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
       onTask: report => {
