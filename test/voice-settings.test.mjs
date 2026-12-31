@@ -207,8 +207,8 @@ async function qtFolder(t) {
 	return dir;
 }
 
-async function runQt(t, dir) {
-	const child = spawn(join(dirname(process.env.JUNE_TEST_QML), "qmltestrunner"), ["-input", dir], { env: { ...process.env, ...offscreen }, stdio: ["ignore", "pipe", "pipe"] });
+async function runQt(t, dir, functions = []) {
+	const child = spawn(join(dirname(process.env.JUNE_TEST_QML), "qmltestrunner"), ["-input", dir, ...functions.map(name => `comic::${name}`)], { env: { ...process.env, ...offscreen }, stdio: ["ignore", "pipe", "pipe"] });
 	let output = "";
 	for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { output += data; });
 	t.after(() => child.kill());
@@ -282,7 +282,9 @@ Item {
 	await runQt(t, dir);
 });
 
-test("the living comic opens on the newest rows with automatic speech off or on", { skip: !process.env.JUNE_TEST_QML, timeout: 45000 }, async t => {
+// The slow ones, with real gestures in real time, go on their own.
+const handled = ["test_a_stroke_as_the_list_lands", "test_now_runs_down_to_her", "test_the_keys_pull_the_sheet", "test_a_held_replay"];
+for (const [name, mine] of [["the living comic opens on the newest rows with automatic speech off or on", false], ["the living comic follows a hand on its list and its keys", true]]) test(name, { skip: !process.env.JUNE_TEST_QML, timeout: 45000 }, async t => {
 	const dir = await qtFolder(t);
 	// No pilot audio clips in this test.
 	await writeFile(join(dir, "ui", "StageVoice.qml"), "import QtQuick\nItem { property var mouths; property string clips; property real heardAfter; signal ended() }");
@@ -309,6 +311,7 @@ Item {
     }
   }
   TestCase {
+    name: "comic"
     when: windowShown
     function test_launch_data() { return [{ tag: "manual", automatic: false }, { tag: "automatic", automatic: true }]; }
     function test_launch(data) {
@@ -493,6 +496,119 @@ Item {
       drag(-100, false);
       drag(-170, true);
     }
+    // The list looks in place well before its slide is over. A new stroke then is not lost, and moves nothing by a jump.
+    function test_a_stroke_as_the_list_lands() {
+      loader.active = true;
+      const talk = loader.item, view = findChild(talk, "stageView"), drawn = () => view.contentY - view.slack - (view.away ?? 0);
+      tryCompare(talk, "first", 0);
+      const live = () => { talk.reachLive(); tryVerify(() => talk.atFoot && view.end > 0 && view.contentY === view.end && !view.snapping); wait(500); };
+      for (const [near, after] of [[120, 260], [12, 400]]) {
+        live(); wheel(360); tryVerify(() => !talk.atFoot && drawn() - view.last < near);
+        const from = drawn();
+        mousePress(root, 8, 200);
+        verify(Math.abs(drawn() - from) < 40, "no jump: " + from + " to " + drawn());
+        for (let i = 1; i <= 10; i++) mouseMove(root, 8, 200 + i * 20, 15);
+        mouseRelease(root, 8, 400);
+        verify(view.contentY < view.last - 120, near + " px short, a drag: " + (view.last - view.contentY));
+        tryVerify(() => !view.snapping && !view.handled && view.slack === 0);
+        verify(!talk.atFoot && view.contentY < view.last - 120, "and it stays there");
+        live(); wheel(360); tryVerify(() => !talk.atFoot); wait(after);
+        wheel(240); wait(60); wheel(240);
+        tryVerify(() => view.contentY < view.last - 60, 1000, after + " ms on, the wheel");
+        tryVerify(() => !view.snapping && !view.handled && view.slack === 0);
+        verify(!talk.atFoot && view.contentY < view.last - 60);
+      }
+      // The rest of the turn that went over still goes no further.
+      live(); wheel(360); tryVerify(() => !talk.atFoot);
+      for (let i = 0; i < 4; i++) { wait(60); wheel(120); }
+      tryVerify(() => !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1);
+    }
+    // Now, from far up in the list: the page runs down and June comes up into it, never put there.
+    function test_now_runs_down_to_her() {
+      loader.active = true;
+      const talk = loader.item, view = findChild(talk, "stageView");
+      tryCompare(talk, "first", 0);
+      for (const [far, go] of [[40, "toNow"], [70, "newest"], [84, "reachLive"]]) {
+        talk.landOn(far); wait(300);
+        verify(!talk.atFoot && view.contentY <= view.last);
+        const start = view.contentY, seen = [], since = Date.now(), note = () => seen.push(view.contentY);
+        view.contentYChanged.connect(note);
+        talk[go]();
+        tryVerify(() => view.contentY === view.end && !view.snapping, 1500, go + " from " + far);
+        view.contentYChanged.disconnect(note);
+        verify(Date.now() - since < 900, "quickly: " + (Date.now() - since));
+        verify(seen[0] - start < view.height * 0.8, "it sets off from where it was: " + start + " to " + seen[0]);
+        for (let i = 1; i < seen.length; i++) verify(seen[i] >= seen[i - 1] - 1, "only ever down");
+        verify(seen.filter(y => y > view.last + 5 && y < view.end - 5).length >= 4, "June comes up into view: " + seen.length);
+        verify(talk.atFoot);
+      }
+    }
+    // The sheet comes up by its keys as by its edge. A key dragged is not pressed, and one pressed still is.
+    function test_the_keys_pull_the_sheet() {
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report(), y = () => talk.keyBoxes().press[1] + 20;
+      tryCompare(talk, "first", 0);
+      tryVerify(() => at().end > 0 && at().y === at().end);
+      talk.landOn(40); wait(300);
+      const low = at().up, move = (x, from, to) => { for (let i = 1; i <= 8; i++) mouseMove(root, x, from + (to - from) * i / 8, 15); };
+      for (const [key, on] of [["press", "none"], ["press", "playing"], ["fold", "paused"], ["time", "none"]]) {
+        talk.closeBand(); talk.landOn(40);
+        if (on !== "none") { talk.begin(40, on); talk.fold(); }
+        tryVerify(() => at().up === low && !at().raised);
+        const box = talk.keyBoxes()[key], x = box[0] + box[2] / 2, foot = box[1] + 20, what = key + ", " + on;
+        mousePress(root, x, foot);
+        move(x, foot, foot - 200); fuzzyCompare(at().up, low + 200, 14, what);
+        verify(at().stageH > at().up, "her picture is laid out whole");
+        wait(150); fuzzyCompare(at().up, low + 200, 14, "it waits with the hand");
+        move(x, foot - 200, foot - 90); fuzzyCompare(at().up, low + 90, 14, "and goes back with it");
+        move(x, foot - 90, foot - 260);
+        wait(150);
+        mouseRelease(root, x, foot - 260);
+        tryVerify(() => at().raised && Math.abs(at().up - low - 260) < 14, 1000, "let go, it stays: " + at().up);
+        compare([at().play.on, at().play.id, at().choosing, at().atFoot], [on === "none" ? "paused" : on, "m40", false, false], what);
+      }
+      // Up and back down to the keys, nothing has come of it.
+      talk.fold(); tryVerify(() => at().up === low);
+      const box = talk.keyBoxes().press, x = box[0] + box[2] / 2, foot = box[1] + 20, on = at().play.on;
+      mousePress(root, x, foot); move(x, foot, foot - 120); move(x, foot - 120, foot); wait(150); mouseRelease(root, x, foot);
+      tryVerify(() => at().up === low); verify(!at().raised); compare(at().play.on, on);
+      mouseClick(root, x, foot);
+      verify(at().play.on !== on, "a press is a press");
+      mouseClick(root, x, foot);
+      mousePress(root, x, foot); move(x, foot, foot - 220); for (let i = 1; i <= 4; i++) mouseMove(root, x, foot - 220 + i * 40, 5); mouseRelease(root, x, foot - 60);
+      tryVerify(() => at().up === low); verify(!at().raised, "thrown back down, it stays folded");
+      // To the very top and back down under the hand, it is still the replay's. Only let go up there does it go on to June live.
+      talk.closeBand(); talk.begin(40, "paused"); talk.fold(); tryVerify(() => at().up === low);
+      mousePress(root, x, foot); move(x, foot, 30); wait(400);
+      verify(!at().atFoot && at().band, "not before it is let go");
+      move(x, 30, foot - 240); wait(150); mouseRelease(root, x, foot - 240);
+      tryVerify(() => at().raised && Math.abs(at().up - low - 240) < 14); verify(!at().atFoot);
+      talk.fold(); tryVerify(() => at().up === low);
+      mousePress(root, x, foot); move(x, foot, 20); wait(150); mouseRelease(root, x, 20);
+      const seen = [], view = findChild(talk, "stageView"), note = () => { if (talk.atFoot) seen.push(at().up); };
+      talk.sheetUpChanged.connect(note);
+      tryVerify(() => at().atFoot && !at().band, 2000, "let go at the top, June is live");
+      wait(300); talk.sheetUpChanged.disconnect(note);
+      compare(seen.filter(up => up > 0).length, 0, "and nothing slides back down over her: " + seen);
+      compare(view.contentY, view.end);
+    }
+    // Held, a replay's picture stands still, and is as it was after its sheet has been away.
+    function test_a_held_replay() {
+      loader.active = true;
+      const talk = loader.item, at = () => talk.report();
+      tryCompare(talk, "first", 0);
+      verify(!talk.frozen);
+      talk.begin(40, "playing"); tryVerify(() => at().up > 200); wait(400);
+      verify(!talk.frozen && !talk.stage.held);
+      talk.press();
+      verify(talk.frozen && talk.stage.held); const time = talk.stage.time;
+      wait(400); compare(talk.stage.time, time, "her clock stands");
+      talk.fold(); wait(300); talk.fold(); wait(300);
+      verify(talk.frozen); compare(talk.stage.time, time);
+      talk.press();
+      verify(!talk.frozen && !talk.stage.held); compare(at().play.id, "m40");
+      talk.reachLive(); verify(!talk.frozen);
+    }
     function test_stop_at_newest() {
       loader.active = true;
       const talk = loader.item, view = findChild(talk, "stageView");
@@ -510,7 +626,7 @@ Item {
       tryVerify(() => !view.snapping && !view.handled && Math.abs(view.contentY - view.last) < 1);
       verify(!talk.atFoot && Math.abs(view.contentY - view.last) < 1, "one notch springs back to chat");
       wheel(-120);
-      tryVerify(() => view.snapping && view.contentY < view.last + 30);
+      tryVerify(() => (view.snapping || view.away !== 0) && view.contentY < view.last + 30);
       wheel(-120); wait(100); wheel(-120);
       tryVerify(() => talk.atFoot && !view.snapping && !view.handled, 3000, "a scroll that comes as it springs back counts in full");
       wait(300); wheel(360);
@@ -638,7 +754,9 @@ Item {
   }
 }
 `);
-	await runQt(t, dir);
+	const all = [...(await readFile(join(dir, "tst_launch.qml"), "utf8")).matchAll(/function (test_\w+)\(/g)].map(m => m[1]).filter(name => !name.endsWith("_data"));
+	assert.deepEqual(handled.filter(name => !all.includes(name)), []);
+	await runQt(t, dir, all.filter(name => handled.includes(name) === mine));
 });
 
 test("the settings page offers a voice only where the daemon can change it, and only with its words", { skip: !process.env.JUNE_TEST_QML, timeout: 60000 }, async t => {

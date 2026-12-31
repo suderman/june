@@ -161,7 +161,8 @@ FocusScope {
     const end = Date.now() + ms, was = foot.y;
     while (first > to && Date.now() <= end) { feed.insert(0, { at: first - 1, coming: -1 }); first--; }
     column.forceLayout();
-    if (atFoot || opening) return;
+    // Come to rest at its end, the list has gone along with that already.
+    if (atFoot || opening || view.lies) return;
     // A slide on its way goes on to the same line.
     const by = foot.y - was;
     if (slide.running) { slide.from += by; slide.to += by; }
@@ -228,11 +229,11 @@ FocusScope {
     if (resting) return;
     take(next);
   }
-  // Paused, its picture is held as a tape is, and with nothing broadcast there is none.
-  readonly property bool frozen: air !== null && air.s.on && air.s.paused
+  // Paused, the picture is held as a tape is, the radio's or a replay's. With nothing broadcast the radio has none.
+  readonly property bool frozen: air !== null ? air.s.on && air.s.paused : band && t.play.on === "paused"
   readonly property bool offAir: air !== null && !air.s.on && !air.s.wanted
   // Whether any of the stage is on the page.
-  readonly property bool staged: !resting && (band ? sheet.up > sheet.folded + 2 : atFoot || view.contentY > view.last + 2)
+  readonly property bool staged: !resting && (band ? sheet.up > sheet.folded + 2 : atFoot || view.contentY > view.last + 2 || view.away < -2)
   // Static comes between the two, but only for who sees it go on or off: not on opening the lens.
   readonly property string airing: air === null ? "" : offAir ? "off" : "on"
   property string aired: ""
@@ -554,10 +555,15 @@ FocusScope {
     if (past) { leavePast(); return; }
     move(() => {
       if (held) { held.deselect(); held = null; }
+      // From lines far above, the page runs down to her, so that she comes up from where she is (Jon, 2026-12-30). With her
+      // picture up already there is nothing to come.
+      const runs = !atFoot && !raised && !sheet.rising;
+      if (runs) view.runs = view.snapping = true;
       keep = null; filter = ""; choosing = false; raised = false; cursor = ""; opening = false;
-      if (!atFoot) { column.forceLayout(); if (view.contentY < view.last) view.go(view.last); atFoot = true; }
+      if (!atFoot) { column.forceLayout(); if (!runs && view.contentY < view.last) view.go(view.last); atFoot = true; }
       take(change(t));
       view.snap(view.end);
+      view.runs = false;
     });
   }
   /** Her sheet has the whole page already: she is live under it without the page moving. */
@@ -672,6 +678,8 @@ FocusScope {
       // Held, a wheel must turn two notches, each soon after the last. Fingers must pull the page itself, before the coast.
       readonly property real resistance: give * 5
       property bool fingers: false
+      // They have left the trackpad, so that gesture is over at once. A wheel does not say.
+      property bool lifted: false
       property real angle: 0
       property bool fromLast: false
       // Both edges follow only part of the pull. Slack is the difference, released as the page snaps over.
@@ -679,7 +687,7 @@ FocusScope {
       function stretch(pulled) { const far = give * 6.5; return far * (1 - 1 / (pulled * 0.6 / far + 1)); }
       NumberAnimation { id: catches; target: view; property: "slack"; to: 0; duration: 240; easing.type: Easing.OutCubic }
       property bool ours: false
-      function stop() { slide.stop(); cancelFlick(); }
+      function stop() { landing.rests = false; slide.stop(); cancelFlick(); }
       function go(y) { stop(); ours = true; contentY = Math.max(0, y); placed = contentY; ours = false; }
       // Rows made above what is in sight push it down; this follows them, and leaves a hand on the page alone.
       function shift(by) { ours = true; contentY += by; placed = contentY; ours = false; }
@@ -688,9 +696,41 @@ FocusScope {
       property bool snapping: false
       // Only springing back to where it rested, which a new turn of the wheel takes over from.
       property bool springs: false
+      // About to run down to June live from where it is: nothing puts it there first.
+      property bool runs: false
+      // The list looks in place well before its slide is over. Once the gesture that brought it is done, the page is at its newest
+      // line for the next one, and only what is left of the slide is still drawn: AWAY, which runs out under a hand as well.
+      property real away: 0
+      function lands() {
+        if (!snapping || !slide.running || !slide.last) return;
+        const left = contentY - last;
+        hand.stop(); ease.stop(); catches.stop();
+        landing.from = slide.from - last; landing.t = slide.t; landing.kept = slack; landing.since = 0;
+        go(last);
+        away = slack - left; slack = 0; snapping = false;
+        landing.rests = true; landing.start();
+      }
+      FrameAnimation {
+        id: landing
+        property real from: 0
+        property real t: 0
+        // What was left of the pull.
+        property real kept: 0
+        property real since: 0
+        // Nobody has moved the page since. Rows are still being made and measured, and it stays with the end of them.
+        property bool rests: false
+        onTriggered: {
+          const dt = Math.min(frameTime, 0.025);
+          t = Math.min(1, t + dt / slide.takes); since = Math.min(1, since + dt / 0.16);
+          view.away = kept * Math.pow(1 - since, 3) - from * (1 - slide.eased(t));
+          if (t >= 1 && since >= 1) stop();
+        }
+      }
       function snap(y, bounce = false, back = false) {
         snapping = true; springs = back;
+        if (away !== 0) { const y = contentY - away; landing.stop(); away = 0; go(y); }
         momentum.coast.stop();
+        hand.interval = lifted ? 30 : 200;
         if (bounce) {
           go(last + give);
           slack = give - stretch(give);
@@ -742,7 +782,8 @@ FocusScope {
             return;
           }
           // A first notch waits for its second before the page springs back.
-          hand.interval = view.holds && !view.fingers && !view.snapping && (talk.atFoot ? by > 0 : view.fromLast && by < 0) ? 450 : 200;
+          view.lifted = event.phase === Qt.ScrollEnd;
+          hand.interval = view.lifted && view.snapping ? 30 : view.holds && !view.fingers && !view.snapping && (talk.atFoot ? by > 0 : view.fromLast && by < 0) ? 450 : 200;
         }
       }
       // The page keeps to its resting places as the talk grows or the sheet moves; a reader within the list stays where they are.
@@ -753,9 +794,10 @@ FocusScope {
         ended = end;
         if (!talk.atFoot || handled) follow();
         else if (slide.running) { slide.from += by; slide.to += by; shift(by); }
-        else go(end);
+        else if (!runs) go(end);
       }
-      onLastChanged: follow()
+      readonly property bool lies: landing.running && landing.rests
+      onLastChanged: if (lies) { go(last); landing.rests = true; } else follow()
       function home() {
         if (handled || snapping || slide.running) return;
         if (talk.atFoot) snap(end, false, true); else if (contentY > last) snap(last, false, true);
@@ -770,7 +812,7 @@ FocusScope {
       // A hand is on the page, or its glide has not run out: then the page places nothing itself.
       readonly property bool handled: !snapping && (moving || momentum.coast.running || hand.running || sweep.pressed)
       onHandledChanged: {
-        if (handled) fromLast = contentY >= last - 4;
+        if (handled) { landing.rests = false; fromLast = contentY >= last - 4; }
         else follow();
       }
       Timer { id: hand; interval: 200 }
@@ -824,17 +866,28 @@ FocusScope {
         property bool leaving: false
         // Bound for the list's end, wherever that is by the time it is there: rows are still being made and measured.
         property bool last: false
-        function way(a, b) { from = a; to = b; t = 0; last = !talk.atFoot && Math.abs(b - view.last) < 1; leaving = !talk.atFoot && a > view.last + view.give && b <= view.last + 1; start(); }
+        // Seconds it has gathered speed for, on a way of many pages to June live. The middle of that is skipped at full speed.
+        property real run: -1
+        function way(a, b) { from = a; to = b; t = 0; run = talk.atFoot && b - a > view.height * 3 ? 0 : -1; last = !talk.atFoot && Math.abs(b - view.last) < 1; leaving = !talk.atFoot && a > view.last + view.give && b <= view.last + 1; start(); }
+        readonly property real takes: talk.atFoot ? 0.32 : leaving ? 0.56 : 0.4
         function eased(k) {
           if (talk.atFoot) return 1 - Math.pow(1 - k, 3);
           const u = (leaving ? Math.pow(k, 1.7) : k) - 1;
           return u * u * (1.7 * u + 0.7) + 1;
         }
         onTriggered: {
-          t = Math.min(1, t + Math.min(frameTime, 0.025) / (talk.atFoot ? 0.32 : leaving ? 0.56 : 0.4));
+          if (run >= 0) {
+            const dt = Math.min(frameTime, 0.025);
+            run += dt;
+            view.contentY += view.height * 17 * dt * Math.min(1, run / 0.11);
+            if (run >= 0.11) { run = -1; from = to - view.height * 1.9; view.contentY = from; }
+            return;
+          }
+          t = Math.min(1, t + Math.min(frameTime, 0.025) / takes);
           if (last) to = view.last;
           view.contentY = from + (to - from) * eased(t);
           if (t >= 1) stop();
+          else if (last && view.snapping && !hand.running && !view.dragging) view.lands();
         }
       }
       // The bar at the side takes the list there, and never on into June's place.
@@ -854,7 +907,7 @@ FocusScope {
       Column {
         id: column
         x: talk.gutter
-        transform: Translate { y: view.slack }
+        transform: Translate { y: view.slack + view.away }
         // A talk too short to fill the page stands at its foot.
         y: talk.air ? 0 : Math.max(talk.head, body.height - sheet.folded - height)
         width: view.width - talk.gutter * 2
@@ -885,9 +938,11 @@ FocusScope {
       // June's place, live: the whole page, at the foot of the scroll.
       // Her picture is never much taller than it is wide, or the room in it would be all ceiling: in a tall window what was
       // last said stands above her.
-      Item { id: foot; y: column.y + column.height; width: view.width; height: talk.air ? body.height : Math.min(body.height, Math.round(body.width * 1.6)); transform: Translate { y: view.slack } }
+      Item { id: foot; y: column.y + column.height; width: view.width; height: talk.air ? body.height : Math.min(body.height, Math.round(body.width * 1.6)); transform: Translate { y: view.slack + view.away } }
     }
 
+    // A press is a new gesture whatever still moves. Seen here first, before the view would turn it down.
+    Item { anchors.fill: view; enabled: view.snapping && !talk.atFoot; PointHandler { onActiveChanged: if (active) view.lands() } }
     // The radio has no scrollable log. A stroke from either stage moves one lens.
     DragHandler {
       enabled: talk.atFoot && !talk.choosing && talk.channels.length > 0 && !view.snapping
@@ -927,12 +982,14 @@ FocusScope {
       // What she is laid out for: her words keep over the keys at any height, under a hand as well.
       readonly property real stands: talk.raised && pulled !== 0 ? Math.max(least, Math.min(most, held - pulled)) : held
       property bool rising: false
+      // At the top it is June's page itself, and is gone at once: it does not slide back down over her.
+      property bool risen: false
       readonly property real goal: talk.atFoot ? 0 : rising ? body.height : talk.raised && talk.band ? held : folded
-      Timer { interval: talk.motion === "still" ? 1 : 250; running: sheet.rising; onTriggered: { talk.risen(); sheet.rising = false; } }
+      Timer { interval: talk.motion === "still" ? 1 : 250; running: sheet.rising; onTriggered: { sheet.risen = true; talk.risen(); sheet.rising = false; sheet.risen = false; } }
       // How far it is up, and how far a hand has it down from where it was.
       property real pulled: 0
       property real up: talk.atFoot ? 0 : Math.max(folded, Math.min(body.height, goal - pulled))
-      Behavior on up { enabled: !pull.active && talk.opened && talk.motion !== "still"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+      Behavior on up { enabled: !pull.active && !sheet.risen && talk.opened && talk.motion !== "still"; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
       visible: up > 0
       y: body.height - up
       width: body.width; height: Math.max(stands, up) + radius
@@ -947,17 +1004,23 @@ FocusScope {
         target: null
         enabled: talk.air === null
         xAxis.enabled: false
+        // Qt keeps the speed of the last move, even of a hand that has rested since. Only one still moving throws.
+        property real moved: 0
         onTranslationChanged: {
           if (!active || sheet.rising) return;
+          moved = Date.now();
           sheet.pulled = translation.y;
-          if (sheet.goal - sheet.pulled > sheet.most) { sheet.rising = true; sheet.pulled = 0; }
+          if (sheet.pulled < 0 && !talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; }
         }
+        // It follows the hand, back down as well, until it is let go.
         onActiveChanged: {
-          if (active) { if (!talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; } return; }
-          const by = sheet.pulled, at = sheet.goal - by;
+          if (active) return;
+          const by = sheet.pulled, at = sheet.goal - by, speed = Date.now() - moved > 80 ? 0 : centroid.velocity.y;
           if (sheet.rising) return;
-          if (talk.raised) { if (at < sheet.folded + 60 || centroid.velocity.y > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
-          else if (by < -40) { if (at >= sheet.least) sheet.size = Math.min(sheet.most, at); talk.fold(); }
+          if (at > sheet.most) sheet.rising = true;
+          else if (talk.raised) { if (at < sheet.folded + 60 || speed > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
+          // Thrown back down, it stays folded, however far up it was.
+          else if (by < -40 && speed < 900) { if (at >= sheet.least) sheet.size = Math.min(sheet.most, at); talk.fold(); }
           sheet.pulled = 0;
         }
       }
@@ -1044,7 +1107,7 @@ FocusScope {
     layer.effect: ShaderEffect { property real roll: tape.roll; property real way: tape.way; property size size: Qt.size(width, height); fragmentShader: "stage-tape.frag.qsb" }
   }
   StageTape { id: tape; parent: june.parent; anchors.fill: parent; z: 1 }
-  StagePause { parent: june.parent; anchors.fill: parent; stage: june; on: talk.frozen; winds: tape.running; moves: talk.motion !== "still" }
+  StagePause { parent: june.parent; anchors.fill: parent; stage: june; on: talk.frozen; winds: tape.running; moves: talk.motion !== "still"; clear: talk.air === null ? june.place.slot.y : 0 }
   // In one item, which keeps the static over the card.
   Item {
     parent: june.parent

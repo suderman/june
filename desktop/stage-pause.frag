@@ -1,12 +1,12 @@
 #version 440
-// Radio June's picture while it is paused (StagePause.qml), as a video recorder holds a tape: `source` is a still, and stays
+// Radio June's picture or a replay's while it is paused (StagePause.qml), as a video recorder holds a tape: `source` is a still, and stays
 // one. Only the tracking moves over it, in three narrow ragged bands that wander, and a sliver along the foot, whose rows
 // are pulled aside and streaked. Nothing in them flashes: every change is eased, and they never cover much of the picture.
 // Bake with qsb --qt6 -o stage-pause.frag.qsb stage-pause.frag.
 // The phone's copy is PAUSE in Tape.kt.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
-layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float time; vec2 size; };
+layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float time; vec2 size; float span; };
 layout(binding = 1) uniform sampler2D source;
 float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 97.31); }
 float noise(float x, float seed) { float i = floor(x), f = x - i; return mix(hash(vec2(i, seed)), hash(vec2(i + 1.0, seed)), f * f * (3.0 - 2.0 * f)); }
@@ -18,7 +18,7 @@ void main() {
     float shift = 0.0;
     for (int i = 0; i < 4; i++) {
         float n = float(i);
-        float at = i == 3 ? size.y : size.y * (0.15 + 0.25 * n + 0.030 * sin(time * (0.37 + 0.08 * n) + n * 2.1) + 0.008 * sin(time * (1.9 + 0.5 * n) + n * 4.0));
+        float at = i == 3 ? size.y : span * (0.15 + 0.25 * n + 0.030 * sin(time * (0.37 + 0.08 * n) + n * 2.1) + 0.008 * sin(time * (1.9 + 0.5 * n) + n * 4.0));
         float reach = clamp(size.y * 0.016, 4.0, 13.0) * (0.7 + 0.8 * noise(time * 0.8, 40.0 + n));
         float in_ = 1.0 - smoothstep(0.55, 1.0, abs(y - at) / reach + 0.5 * (noise(time * 3.0, row + 300.0 * n) - 0.5));
         float pull = 0.6 * sin(y * 0.16 + time * (4.0 + n) + n * 2.0) + 1.5 * (noise(time * 5.0, row + 700.0 + 300.0 * n) - 0.5);

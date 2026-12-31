@@ -76,4 +76,13 @@ class StagePullTest {
         assertTrue(s1 in 25f..36f)
         assertTrue(s2 > s1 && s3 > s2 && s3 < give * 6.5f)
     }
+
+    @Test fun aPageCaughtOnItsWayInFollowsTheFingerBothWays() {
+        // Studio was just left: the page is still 600 px past the newest line when a new finger takes it.
+        pull.start(false, -600)
+        assertEquals(200f, pull.move(200f, -600, true)!!, 0.001f)
+        assertEquals(-200f, pull.move(-200f, -400, true)!!, 0.001f)
+        // Not further than where it was caught, and one stroke does not go live again.
+        assertEquals(0f, pull.move(-300f, -600, true)!!, 0.001f)
+    }
 }

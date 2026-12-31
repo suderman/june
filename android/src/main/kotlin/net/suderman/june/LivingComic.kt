@@ -606,7 +606,8 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
     var crewed by remember { mutableStateOf("") }
     val june = scene.optString("who") == "june"
     LaunchedEffect(line, wanted) {
-        val act = playing && moving && acted.isNotEmpty()
+        // Stepped to another line of a held replay, she is found in it: her clock stands, so she could not get there.
+        val act = playing && moving && acted.isNotEmpty() && !(scene.held() && !scene.optBoolean("airs"))
         acted = line
         // A line she is only found with, not seen to say, has already passed: she idles.
         acting.stop()
@@ -634,8 +635,8 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
     var seen by remember { mutableStateOf(false) }
     val up by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val there = seen && up.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-    // The radio's picture is held (Tape.kt Paused): her clock stands, and she goes on from there.
-    val held = scene.optBoolean("airs") && Workshop.still
+    // The picture is held (Tape.kt Paused): her clock stands, and she goes on from there.
+    val held = scene.held()
     val awake = there && !held
     val busy = playing || working.isNotEmpty()
     // At work she goes from one thing to the next; with nothing to do she has her routines, and a poke gets an answer.
@@ -962,6 +963,9 @@ private fun Stage(puppets: suspend (String, Array<out Any>) -> JSONObject?, floo
     }
 }
 
+/** The picture is held on pause (Tape.kt Paused): the radio's, or a replay's in Chat. June live is not. */
+private fun JSONObject.held() = if (optBoolean("airs")) Workshop.still else optBoolean("band") && optString("on") == "paused"
+
 /** What June shows, pinned up beside her like prints, each opening large, as desktop/StageShown.qml. */
 @Composable
 private fun Shown(files: JSONArray, palette: Style.Palette, moving: Boolean, more: () -> Unit, modifier: Modifier) {
@@ -1122,6 +1126,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val reader = remember { Reader(list, hold.reading) }
     val landscape = LocalLandscape.current
     val tape = remember { Tape() }
+    // The still of a held replay, kept while her sheet is folded away.
+    val kept = remember { Kept() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val clicks = remember { Clicks(context) }
     androidx.compose.runtime.DisposableEffect(clicks) { onDispose { clicks.release() } }
@@ -1206,6 +1212,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val scene = stage.scene
     val band = scene?.optBoolean("band") == true
     replaying = band
+    androidx.compose.runtime.SideEffect { if (airs || scene?.held() != true) kept.picture = null }
     // The tape stands at the replay's own line. One that is held lets go of it once the reader scrolls on: the tape goes with them.
     val holding = band && (scene?.optString("on") == "playing" || reader.following)
     LaunchedEffect(art, stage) { if (art > 0) stage.chime = avatar.chime() }
@@ -1273,7 +1280,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             rows.keys.toList().forEach { if (it !in changed.keys().asSequence().toSet() && it !in lines.toHashSet()) rows.remove(it) }
             stage.take(read.optJSONObject("stage"))
             working = read.optString("working")
-            if (reader.atFoot || had.isEmpty()) list.requestScrollToItem(lines.size + 1)
+            // On its way down to her, the list gets there by itself.
+            if (reader.atFoot && reader.placing == 0 || had.isEmpty()) list.requestScrollToItem(lines.size + 1)
         } }
     }
     // The page's two resting places, and what a hand on it does (Reader).
@@ -1301,7 +1309,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         hold.list = null
         resumeChat(mark)
     }
-    fun live() { hold.savePlace(); whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving) } }
+    fun live() { val runs = !reader.raised; hold.savePlace(); whole(); reader.live(); if (band) act("close"); scope.launch { reader.snap(moving, runs = runs) } }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun tick() = haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
     /** Her sheet has the whole page already: she is live under it without the page moving. */
@@ -1316,20 +1324,23 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             // Between a finger's lift and its throw the page stands still for an instant. That is not yet its end.
             if (!list.isScrollInProgress) delay(48)
             // A rebound can take over a fling, but must yield to the next finger.
-            if (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying)) scope.launch { reader.snap(moving, MutatePriority.Default) }
+            if (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying, list.lastScrolledBackward)) scope.launch { reader.snap(moving, MutatePriority.Default) }
         }
     }
     // A replay brings each line it says into sight over the sheet, until the reader scrolls.
     LaunchedEffect(band, scene?.optString("line"), reader.rest) {
         if (!band || !reader.following) return@LaunchedEffect
         delay(80)
+        // Once the list has come in from June live, if no finger has taken it meanwhile.
+        snapshotFlow { reader.placing }.first { it == 0 }
+        if (!reader.following) return@LaunchedEffect
         val at = ids.indexOf(scene?.optString("line")) + 1
         val seat = list.layoutInfo.visibleItemsInfo.find { it.index == at }
         val foot = if (landscape) list.layoutInfo.viewportEndOffset else reader.rest
         if (at > 0 && (seat == null || seat.offset < reader.bar || seat.offset + minOf(seat.size, foot - reader.bar) > foot)) reader.place { if (moving) list.animateScrollToItem(at, -reader.bar - 24) else list.scrollToItem(at, -reader.bar - 24) }
     }
     /** The present, by the button: what was missed is said there. */
-    fun toNow() { hold.savePlace(); if (past != null) { link.backToToday(); return }; act("now"); whole(); reader.live(); scope.launch { reader.snap(moving) } }
+    fun toNow() { hold.savePlace(); if (past != null) { link.backToToday(); return }; val runs = !reader.raised; act("now"); whole(); reader.live(); scope.launch { reader.snap(moving, runs = runs) } }
     LaunchedEffect(reader.asked) { if (reader.asked == "live") { reader.asked = ""; if (past != null) link.backToToday() else live() } }
     // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.
     LaunchedEffect(band, scene?.optString("on")) { if (band && scene?.optString("on") == "done" && reader.raised && past == null) toNow() }
@@ -1343,7 +1354,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         else list.layoutInfo.visibleItemsInfo.firstOrNull { rows[it.key]?.optBoolean("plays") == true && minOf(it.offset + it.size, foot) - maxOf(it.offset, reader.bar) >= minOf(it.size, foot - reader.bar) / 2 }?.key as? String ?: ids.lastOrNull().orEmpty()
     } }
     /** Replay WHAT over the list, on the sheet. */
-    fun play(what: String) { if (airs) return act(what); act(what); reader.begin(); if (!landscape) scope.launch { reader.snap(moving) } }
+    fun play(what: String) { if (airs) return act(what); act(what); val live = reader.atFoot; reader.begin(); if (live && !landscape) scope.launch { reader.snap(moving) } }
     fun wind(way: Int) { clicks.play(if (way < 0) "back" else "on"); scope.launch { tape.run(way, scene?.optString("date").orEmpty(), scene?.optInt("clock") ?: 0) } }
     val news = if (waiting > 0) "$waiting new" else "Now"
     // How the exchange that is said stands, by the line that opens it.
@@ -1453,7 +1464,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     var foot by remember { mutableIntStateOf(0) }
     LaunchedEffect(reader.rest) {
         val grew = reader.rest < foot
-        if (grew && !landscape && !reader.atFoot && !(band && reader.raised) && !reader.held) {
+        if (grew && !landscape && !reader.atFoot && !(band && reader.raised) && !reader.held && reader.placing == 0) {
             val line = list.layoutInfo.visibleItemsInfo.filter { Flags.has(it.key.toString()) }.map { it.offset + it.size }.filter { it <= foot + reader.give }.maxOrNull() ?: 0
             val last = if (reader.top != Int.MAX_VALUE && reader.top <= foot + reader.give) reader.top else 0
             val over = maxOf(line, last) - reader.rest
@@ -1561,7 +1572,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
             }
             Box(mod.then(swipe)) {
                 if (airs && Workshop.silent) NoSignal(Modifier.fillMaxSize())
-                else if (scene != null && stand != null) Paused(airs && Workshop.still, moving, seen || afloat, listOf(stand.getJSONArray("size"), scene.optString("line"), palette.neon, tape.way, afloat), { acting.drawing?.let { it.url in pictures } != false }) { Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (airs) Workshop.chat() else if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)), afloat = afloat) }
+                else if (scene != null && stand != null) Paused(if (airs) Workshop.still else scene.held(), moving, seen || afloat, listOf(stand.getJSONArray("size"), scene.optString("line"), palette.neon, tape.way, afloat), { acting.drawing?.let { it.url in pictures } != false }, kept.takeIf { !airs }, if (airs) 0f else stand.getJSONObject("place").getJSONObject("slot").getDouble("y").toFloat()) { Stage({ what, with -> decisions.callOrNull("living.$what", *with)?.takeIf { it != "null" }?.let(::JSONObject) }, floorCrew, sent, struck, stage, pictures, working, stand, acting, avatar, art, palette, moving, fresh, { what -> stand.getJSONArray("size").let { decisions.callOrNull("living.direct", what, it.getDouble(0), it.getDouble(1), it.getDouble(2)) }?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.way", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { what -> decisions.callOrNull("living.fiddle", what)?.takeIf { it != "null" }?.let(::JSONObject) }, { hour, alone -> decisions.callOrNull("living.lull", Math.random(), hour, alone)?.toDoubleOrNull() ?: 90.0 }, past == null && !band, { hour, alone -> decisions.callOrNull("living.whereabouts", System.currentTimeMillis().toDouble(), hour, alone)?.trim('"') ?: "study" }, { one, pw, ph, width, height -> decisions.callOrNull("living.slide", one, pw, ph, width, height, DeckHeight.value.toDouble(), stand.getJSONObject("place").getDouble("size"))?.takeIf { it != "null" }?.let(::JSONObject) }, shows, { if (airs) Workshop.chat() else if (reader.atFoot) leave() else reader.raised = false }, Modifier.fillMaxSize().then(tape.over(moving)), afloat = afloat) }
                 if (airs) Static(Workshop.silent, Workshop.now.bumper != null, Workshop.now.phase == "saying" || Workshop.now.phase == "paused", moving, Modifier.fillMaxSize())
                 // Its picture in a window over the other apps (Afloat.kt), where the desktop has the same key.
                 if (stand != null) LocalAfloat.current?.let { if (airs && Workshop.now.mine && !it.on) FloatKey(Modifier.align(Alignment.TopEnd).padding(top = headOf(stand).dp + 2.dp, end = 4.dp), it.enter) }
@@ -1710,27 +1721,51 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     fun begin() { atFoot = false; raised = true; following = true }
 
     /** Upright a throw can reach the newest line, never switch to live. */
-    fun settle(top: Int, scrolling: Boolean, more: Boolean, landscape: Boolean, past: Boolean, band: Boolean): Boolean {
+    fun settle(top: Int, scrolling: Boolean, more: Boolean, landscape: Boolean, past: Boolean, band: Boolean, older: Boolean): Boolean {
         if (placing > 0) return false
         if (hand && scrolling && !atFoot) cursor = ""
         if (landscape && hand && scrolling && more && atFoot) atFoot = false
         // A replay is not left by a throw from further up: that stops on the newest line.
         else if (landscape && hand && !more && !atFoot && !past && !(band && far)) { hand = false; asked = "live"; return false }
-        // A fling can keep running against the edge for seconds. Spring back as soon as it hits.
-        if (held || scrolling && !(hand && !landscape && !atFoot && top < rest)) return false
+        // A fling can keep running against the edge for seconds. Spring back as soon as it hits. One toward OLDER lines, from a
+        // page caught before it had landed, is on its way out of there by itself.
+        if (held || scrolling && (older || !(hand && !landscape && !atFoot && top < rest))) return false
         hand = false
         return !landscape && (atFoot && top != 0 || !atFoot && top < rest)
     }
+    /** Down the list, faster and faster, until June's place is in sight. What is too far to pass in that time is skipped at full speed. */
+    private suspend fun run(priority: MutatePriority) {
+        val page = list.layoutInfo.viewportSize.height
+        list.scroll(priority) {
+            var was = withFrameNanos { it }
+            var t = 0f
+            while (top == Int.MAX_VALUE && t < RUN) {
+                val now = withFrameNanos { it }
+                val dt = minOf((now - was) / 1e6f, 25f)
+                was = now
+                t += dt
+                if (scrollBy(page * RUNS * dt * minOf(1f, t / RUN)) == 0f) break
+            }
+        }
+        if (top == Int.MAX_VALUE) { list.scrollToItem(list.layoutInfo.totalItemsCount - 1); list.scroll(priority) { scrollBy(top - page * 0.9f) } }
+    }
     suspend fun place(change: suspend () -> Unit) { placing++; try { change() } finally { placing-- } }
-    /** Over to where the reader is now. What is left of the gesture that did it goes no further. */
-    suspend fun snap(moving: Boolean, priority: MutatePriority = MutatePriority.PreventUserInput) = place {
+    /**
+     * Over to where the reader is now. What is left of the gesture that did it goes no further, but the list on its way in
+     * gives way to the next finger: its spring runs on for half a second after it looks landed, and a stroke refused at its
+     * beginning is lost whole. From lines far above June live it RUNS down to her, so that she comes up from where she is
+     * (Jon, 2026-12-30). With her picture up already there is nothing to come.
+     */
+    suspend fun snap(moving: Boolean, priority: MutatePriority = MutatePriority.PreventUserInput, runs: Boolean = false) = place {
         hand = false
         val end = list.layoutInfo.totalItemsCount - 1
         if (end < 0) return@place
         val to = if (atFoot) 0 else rest
+        if (moving && runs && atFoot && top == Int.MAX_VALUE) run(priority)
         if (top == Int.MAX_VALUE) { list.scrollToItem(end); if (to > 0) { withFrameNanos { }; list.scrollBy(-to.toFloat()) }; return@place }
+        if (!atFoot && priority == MutatePriority.PreventUserInput) list.scroll(priority) { }
         val by = (top - to).toFloat()
-        list.scroll(priority) {
+        list.scroll(if (atFoot) priority else MutatePriority.Default) {
             if (!moving) scrollBy(by)
             else {
                 var gone = 0f
@@ -1745,6 +1780,10 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     }
 }
 
+/** How long the list gathers speed on its way to June live, ms, and the speed she then comes up with, in pages a ms. */
+private const val RUN = 110f
+private const val RUNS = 0.014f
+
 /** Whether her sheet, UP dp high, is at the top of a page TALL dp high, where letting go of it goes live. */
 internal fun tops(up: Float, tall: Float) = up > tall - 16f
 
@@ -1757,6 +1796,8 @@ internal class StagePull(private val give: Float) {
     private var ready = false
     private var pulled = 0f
     private var crossed = false
+    /** How far past the newest line it was taken hold of, as when the page was still on its way in: it can be put back there. */
+    private var least = -give
 
     fun start(atFoot: Boolean, gap: Int, previousHeld: Boolean = false) {
         live = atFoot
@@ -1764,6 +1805,7 @@ internal class StagePull(private val give: Float) {
         ready = live || gap <= 1 && !previousHeld
         pulled = 0f
         crossed = false
+        least = if (live) -give else minOf(-give, gap.toFloat())
     }
 
     /** Distance left for the list to move, or null to switch once. Gap is the distance to the newest line. */
@@ -1771,7 +1813,7 @@ internal class StagePull(private val give: Float) {
         if (crossed) return 0f
         if (!live && gap > 1) ready = false
         // A throw or a stroke from higher up gets only a small bounce, even on a single large frame.
-        if (!ready || !direct) return if (live) 0f else by.coerceAtLeast(-maxOf(0f, gap + give))
+        if (!ready || !direct) return if (live) 0f else by.coerceAtLeast(-maxOf(0f, gap - least))
         val sign = if (live) 1f else -1f
         val before = pulled
         pulled = (before + sign * by).coerceAtLeast(0f)
@@ -1917,6 +1959,30 @@ private fun Page(
             else item(key = "stage") { Box(Modifier.fillMaxWidth().height(DeckHeight)) }
         }
         if (none && !here) Text("Nothing here.", Modifier.align(Alignment.Center), color = palette.muted, style = palette.type.body)
+        // A hand on the sheet, or on the keys at its foot, moves it. The keys keep their taps until it has moved.
+        var begun by remember { mutableStateOf(false) }
+        val pull = Modifier.draggable(
+            rememberDraggableState { d ->
+                if (!reader.rising) {
+                    val was = tops(goal - pulled, tall)
+                    pulled = (pulled + d / density.density).coerceAtLeast(goal - tall)
+                    if (!begun && pulled < 0f) { begun = true; hold() }
+                    if (tops(goal - pulled, tall) != was) tick()
+                }
+            }, androidx.compose.foundation.gestures.Orientation.Vertical,
+            onDragStarted = { begun = false },
+            onDragStopped = { v ->
+                val at = goal - pulled
+                if (reader.rising) Unit
+                // Let go at the very top, and only there, it goes on to June live (Jon, 2026-12-29).
+                else if (tops(at, tall)) reader.rising = true
+                // Only a hard throw, or all but the keys gone, folds it.
+                else if (reader.raised) { if (at < DeckHeight.value + 60 || v > 1400 * density.density) reader.raised = false else reader.size = at.coerceIn(least, most) }
+                // Thrown back down, it stays folded, however far up it was.
+                else if (pulled < -40 && v < 900 || v < -900) { if (at >= least) reader.size = at.coerceIn(least, most); reader.raised = true; reader.following = true }
+                pulled = 0f
+            },
+        )
         if (up > 0f && !here) {
             // Folded, the keys stand on the page itself, with nothing drawn round them. The corners are the raised picture's.
             val corner = (14f * ((up - DeckHeight.value) / 60f).coerceIn(0f, 1f)).dp
@@ -1926,27 +1992,7 @@ private fun Page(
             Box(
                 Modifier.align(Alignment.TopStart).offset(0.dp, (tall - up).dp).fillMaxWidth().height(maxOf(stands, up).dp).clip(round).background(palette.page)
                     // What is done on the sheet stays on it, not on the lines behind.
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .draggable(
-                        rememberDraggableState { d ->
-                            if (!reader.rising) {
-                                val was = tops(goal - pulled, tall)
-                                pulled = (pulled + d / density.density).coerceAtLeast(goal - tall)
-                                if (tops(goal - pulled, tall) != was) tick()
-                            }
-                        }, androidx.compose.foundation.gestures.Orientation.Vertical,
-                        onDragStarted = { hold() },
-                        onDragStopped = { v ->
-                            val at = goal - pulled
-                            if (reader.rising) Unit
-                            // Let go at the very top, and only there, it goes on to June live (Jon, 2026-12-29).
-                            else if (tops(at, tall)) reader.rising = true
-                            // Only a hard throw, or all but the keys gone, folds it.
-                            else if (reader.raised) { if (at < DeckHeight.value + 60 || v > 1400 * density.density) reader.raised = false else reader.size = at.coerceIn(least, most) }
-                            else if (pulled < -40 || v < -900) { if (at >= least) reader.size = at.coerceIn(least, most); reader.raised = true; reader.following = true }
-                            pulled = 0f
-                        },
-                    ),
+                    .pointerInput(Unit) { detectTapGestures { } }.then(pull),
             ) {
                 if (band && up > DeckHeight.value + 2) {
                     june(raised, Modifier.fillMaxWidth().height(stands.dp).graphicsLayer {
@@ -1958,8 +2004,9 @@ private fun Page(
                 }
             }
         }
-        deck(Modifier.align(Alignment.BottomCenter))
-        now(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp + bleed, bottom = DeckHeight + 10.dp))
+        deck(Modifier.align(Alignment.BottomCenter).then(if (here) Modifier else pull))
+        // Not over the picture a hand is drawing up, whose words are there.
+        if (up <= DeckHeight.value + 2) now(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp + bleed, bottom = DeckHeight + 10.dp))
     }
 }
 

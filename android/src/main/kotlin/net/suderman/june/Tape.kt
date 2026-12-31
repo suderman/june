@@ -120,7 +120,7 @@ half4 main(float2 at) {
 /** desktop/stage-pause.frag in Android's shading language: a still, and over it only the tracking of a tape on pause. */
 private const val PAUSE = """
 uniform shader source;
-uniform float2 size; uniform float time; uniform float dp;
+uniform float2 size; uniform float time; uniform float dp; uniform float span;
 float hash(float2 p) { p = fract(p * float2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 97.31); }
 float noise(float x, float seed) { float i = floor(x); float f = x - i; return mix(hash(float2(i, seed)), hash(float2(i + 1.0, seed)), f * f * (3.0 - 2.0 * f)); }
 half4 main(float2 at) {
@@ -131,7 +131,7 @@ half4 main(float2 at) {
     float shift = 0.0;
     for (int i = 0; i < 4; i++) {
         float n = float(i);
-        float middle = i == 3 ? all.y : all.y * (0.15 + 0.25 * n + 0.030 * sin(time * (0.37 + 0.08 * n) + n * 2.1) + 0.008 * sin(time * (1.9 + 0.5 * n) + n * 4.0));
+        float middle = i == 3 ? all.y : span * (0.15 + 0.25 * n + 0.030 * sin(time * (0.37 + 0.08 * n) + n * 2.1) + 0.008 * sin(time * (1.9 + 0.5 * n) + n * 4.0));
         float reach = clamp(all.y * 0.016, 4.0, 13.0) * (0.7 + 0.8 * noise(time * 0.8, 40.0 + n));
         float within = 1.0 - smoothstep(0.55, 1.0, abs(p.y - middle) / reach + 0.5 * (noise(time * 3.0, row + 300.0 * n) - 0.5));
         float pull = 0.6 * sin(p.y * 0.16 + time * (4.0 + n) + n * 2.0) + 1.5 * (noise(time * 5.0, row + 700.0 + 300.0 * n) - 0.5);
@@ -149,17 +149,23 @@ half4 main(float2 at) {
 }
 """
 
+/** A still of a held picture and what it is of, kept while the picture itself is away. */
+internal class Kept { var picture: ImageBitmap? = null; var of = "" }
+
 /**
- * Radio June's PICTURE, held while it is ON pause as a video recorder holds a tape, as desktop/StagePause.qml: a still of it is
- * taken and stays, with only the tracking wriggling over it. Come upon already paused, or with one of HOLDS another, it is
+ * Radio June's PICTURE or a replay's, held while it is ON pause as a video recorder holds a tape, as desktop/StagePause.qml: a
+ * still of it is taken and stays, with only the tracking wriggling over it. Come upon already paused, or with one of HOLDS another, it is
  * watched until that has settled and she is READY, and taken then. Without motion the tracking stands still as well.
+ * What was taken is KEPT, if anywhere, for when it is put away and brought back. The bands wander over the top CLEAR dp, above
+ * the words, or over all of it for 0.
  */
 @Composable
-internal fun Paused(on: Boolean, moves: Boolean, seen: Boolean, holds: List<Any?>, ready: () -> Boolean, picture: @Composable () -> Unit) {
+internal fun Paused(on: Boolean, moves: Boolean, seen: Boolean, holds: List<Any?>, ready: () -> Boolean, kept: Kept? = null, clear: Float = 0f, picture: @Composable () -> Unit) {
     val live = rememberGraphicsLayer()
     val shown = rememberGraphicsLayer()
     val shader = remember { RuntimeShader(PAUSE) }
-    var still by remember { mutableStateOf<ImageBitmap?>(null) }
+    val of = holds.joinToString("|")
+    var still by remember { mutableStateOf(kept?.takeIf { on && it.of == of }?.picture) }
     var time by remember { mutableFloatStateOf(0f) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     // What it was last seen playing with: a pause over just that is taken at once.
@@ -167,13 +173,15 @@ internal fun Paused(on: Boolean, moves: Boolean, seen: Boolean, holds: List<Any?
     val now = holds.map { it.toString() } + size.toString()
     SideEffect { if (!on) played[0] = now }
     LaunchedEffect(on, now) {
-        still = null
-        if (!on) return@LaunchedEffect
+        if (kept != null && size == IntSize.Zero) return@LaunchedEffect
+        still = kept?.takeIf { on && it.of == of }?.picture?.takeIf { it.width == size.width && it.height == size.height }
+        if (!on || still != null) return@LaunchedEffect
         if (played[0] != now) { delay(1500); while (!ready()) delay(100) }
         played[0] = null
         // Once it has been drawn into its layer.
         repeat(2) { withFrameNanos { } }
         still = runCatching { live.toImageBitmap() }.getOrNull()
+        kept?.let { it.picture = still; it.of = of }
     }
     LaunchedEffect(on, moves, seen) { if (on && moves && seen) while (true) { delay(40); withFrameNanos { }; time += 0.05f } }
     Box(Modifier.fillMaxSize().onSizeChanged { size = it }.drawWithContent {
@@ -183,6 +191,7 @@ internal fun Paused(on: Boolean, moves: Boolean, seen: Boolean, holds: List<Any?
         shader.setFloatUniform("size", this.size.width, this.size.height)
         shader.setFloatUniform("time", time)
         shader.setFloatUniform("dp", density)
+        shader.setFloatUniform("span", if (clear > 0f) minOf(clear, this.size.height / density) else this.size.height / density)
         shown.renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "source").asComposeRenderEffect()
         shown.record { if (taken == null) drawLayer(live) else drawImage(taken) }
         drawLayer(shown)
