@@ -22,6 +22,13 @@ import kotlin.math.max
  */
 internal class Cue(val words: String, val at: Float, val until: Float, val starts: List<Float>?, val murmur: List<Int>)
 
+/** What living.act should do when speech is dropped without failing: pause a replay, defer unheard live lines on recording, or cut. */
+internal fun dropAction(band: Boolean, recording: Boolean, said: Float): String = when {
+    band -> "pause"
+    recording -> if (said <= 0f) "defer" else "defer-next"
+    else -> "cut"
+}
+
 /**
  * What is being said on the phone's living comic and how far along it is. The rules say which line comes when
  * (android/js/living.mjs); this carries them out with June's one voice here (Speech.kt), or at reading speed without it, as
@@ -34,6 +41,7 @@ internal class Telling(
     /** From a line's start until whoever says it has turned to it, ms. */
     private val lead: Long,
     private val act: (String) -> Unit,
+    private val recording: () -> Boolean = { Dictation.recording },
     private val words: suspend (JSONArray, String) -> JSONObject?,
 ) : Lines {
     /** The stage as the rules last had it. */
@@ -321,9 +329,13 @@ internal class Telling(
         val left = coming
         if (was.isNotEmpty() || left.isNotEmpty()) Log.i(TAG, "telling: dropped failed=$failed beat=$was left=${left.size}")
         beat = ""; coming = emptyList()
-        // A voice that failed leaves the line to be read; anything else ends it, and a replay waits to go on.
+        // A voice that failed leaves the line to be read; recording keeps unheard lines queued, and anything else ends it.
         if (failed) { if (was.isNotEmpty()) unsaid += was }
-        else if ((was.isNotEmpty() || left.isNotEmpty()) && scene?.optBoolean("aloud") == true && on == "playing") act(if (scene?.optBoolean("band") == true) "pause" else "close")
+        else if ((was.isNotEmpty() || left.isNotEmpty()) && scene?.optBoolean("aloud") == true && on == "playing") {
+            val action = dropAction(scene?.optBoolean("band") == true, recording(), said)
+            if (action != "pause") { run?.cancel(); telling = false; late = false }
+            act(action)
+        }
     }
 
     private var stale = false

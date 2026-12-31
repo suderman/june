@@ -149,6 +149,27 @@ class DictationTest {
         assertEquals(1, dictating.sent)
     }
 
+    @Test fun restedFiresOnlyOnceRecordingAndRecognitionFinish() {
+        var rests = 0
+        dictating.rested = { rests++ }
+        speak()
+        assertEquals(0, rests)
+        dictating.finish()
+        assertEquals(0, rests)
+        hearing.says("Meta Muse")
+        assertTrue(rests >= 1)
+        val afterSend = rests
+        speak()
+        dictating.cancel()
+        assertTrue(rests > afterSend)
+        val afterCancel = rests
+        speak()
+        microphone.stopped!!("Interrupted")
+        assertEquals("still recognising", afterCancel, rests)
+        hearing.says("Kept words")
+        assertTrue(rests > afterCancel)
+    }
+
     @Test fun nothingHeardSendsNothingAndSaysSo() {
         speak(loud = 20)
         dictating.finish()

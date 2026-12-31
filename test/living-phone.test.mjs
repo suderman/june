@@ -309,3 +309,37 @@ test("a tap on the room behind her asks for what answers there, a thing in it or
 	assert.equal(comic.touch({ ...how, ...point(0.25, 0.3), visiting: true }), null, "one at a time");
 	assert.equal(comic.touch({ ...how, ...point(0.9, 0.9) }), null);
 });
+
+test("a reply arriving while Jon records waits, resumes when recording ends, and survives his sent message", () => {
+	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: true };
+	const items = [user("1", "Check Muse", at(15, 23)), june("2", "Checking now.", at(15, 23))];
+	comic.read(me, items, how);
+	// Reply arrives while recording: held silently, counted on deck.
+	items.push(june("3", "Muse CLI is one route.", at(15, 24)));
+	const held = comic.read(me, items, { ...how, recording: true }).stage;
+	assert.deepEqual([held.play, held.ring, held.waiting], [false, false, 1]);
+	// Recording ends before Jon's message echoes back: beats unchanged, yet Meta Muse starts aloud at once.
+	const resumed = comic.read(me, items, { ...how, recording: false }).stage;
+	assert.deepEqual([resumed.line, resumed.play, resumed.aloud, resumed.news, resumed.waiting], ["3", true, true, true, 0]);
+	// Jon's recorded message echoes back: Meta Muse keeps playing on the same turn.
+	items.push(user("4", "Top bar misses now.", at(15, 24)));
+	const echoed = comic.read(me, items, { ...how, recording: false }).stage;
+	assert.deepEqual([echoed.line, echoed.play, echoed.turn], ["3", true, resumed.turn]);
+	// June's reply to the top-bar message queues behind Meta Muse and plays next.
+	items.push(june("5", "Sent Pax to fix it.", at(15, 24)));
+	const queued = comic.read(me, items, { ...how, recording: false }).stage;
+	assert.deepEqual([queued.line, queued.waiting], ["3", 1]);
+	const next = comic.act(me, "ended", false);
+	assert.deepEqual([next.line, next.play, next.aloud, next.waiting], ["5", true, true, 0]);
+	assert.equal(comic.act(me, "ended", false).play, false);
+	// Race: if a live reply started just before recording barred it, defer puts it back until recording ends.
+	items.push(june("6", "One more thing.", at(15, 25)));
+	const racing = comic.read(me, items, { ...how, recording: false }).stage;
+	assert.deepEqual([racing.line, racing.play], ["6", true]);
+	const deferred = comic.act(me, "defer", true);
+	assert.deepEqual([deferred.play, deferred.waiting], [false, 1]);
+	const after = comic.read(me, items, { ...how, recording: false }).stage;
+	assert.deepEqual([after.line, after.play, after.aloud, after.waiting], ["6", true, true, 0]);
+	// Non-recording drop ("cut") clears live play cleanly.
+	assert.equal(comic.act(me, "cut", false).play, false);
+});

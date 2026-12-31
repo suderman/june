@@ -141,4 +141,30 @@ class SpeechTest {
             assertNull(outputKey(type, address))
         assertNull(outputKey(AudioDeviceInfo.TYPE_USB_HEADSET, "card=2;device=0"))
     }
+
+    @Test fun deferredRepliesKeepOrderDeduplicateAndClear() {
+        val deferred = DeferredReplies(limit = 3)
+        assertTrue(deferred.isEmpty)
+        deferred.add("")
+        deferred.add("10")
+        deferred.add("10")
+        deferred.add("11")
+        deferred.add("12")
+        deferred.add("13")
+        assertFalse(deferred.isEmpty)
+        assertEquals(listOf("11", "12", "13"), deferred.takeAll())
+        assertTrue(deferred.isEmpty)
+        deferred.add("14")
+        deferred.clear()
+        assertTrue(deferred.isEmpty)
+    }
+
+    @Test fun dropActionDefersUnheardLiveLinesOnlyOnRecording() {
+        assertEquals("pause", dropAction(band = true, recording = true, said = 0f))
+        assertEquals("pause", dropAction(band = true, recording = false, said = 2f))
+        assertEquals("defer", dropAction(band = false, recording = true, said = 0f))
+        assertEquals("defer-next", dropAction(band = false, recording = true, said = 0.5f))
+        assertEquals("cut", dropAction(band = false, recording = false, said = 0f))
+        assertEquals("cut", dropAction(band = false, recording = false, said = 1.5f))
+    }
 }

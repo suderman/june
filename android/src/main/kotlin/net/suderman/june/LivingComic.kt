@@ -1190,21 +1190,23 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     // Anything but the present, with nothing over it: what comes then waits.
     var replaying by remember { mutableStateOf(false) }
     val away = !reader.atFoot || sorting || replaying || viewing != null || covered
+    val recording = Dictation.capturing
     val under = androidx.compose.runtime.rememberUpdatedState(covered || viewing != null)
     androidx.compose.runtime.SideEffect { clicks.under = { under.value || sheets?.open?.isNotEmpty() == true || tasks.active != null } }
     val nowAway by androidx.compose.runtime.rememberUpdatedState(away)
+    val nowRecording by androidx.compose.runtime.rememberUpdatedState(recording)
     // One thing at a time goes to the rules, and what they answer is taken up in that order.
     val order = remember { kotlinx.coroutines.sync.Mutex() }
     val telling = remember(decisions, screen, link, airs) {
         lateinit var made: Telling
-        val tell: (String) -> Unit = if (airs) ({ what -> radio(what, made.scene) }) else ({ what -> scope.launch { order.withLock { decisions.callOrNull("living.act", screen, what, nowAway)?.let {
+        val tell: (String) -> Unit = if (airs) ({ what -> radio(what, made.scene) }) else ({ what -> scope.launch { order.withLock { decisions.callOrNull("living.act", screen, what, nowAway || nowRecording)?.let {
             val was = made.scene?.optBoolean("band") == true
             made.take(if (it == "null") null else JSONObject(it))
             // On past the newest line is live.
             if (what == "after" && was && made.scene?.optBoolean("band") == false) reader.asked = "live"
         } } } })
         // The radio does not wait for her to be ready: its words are up as they are heard.
-        made = Telling(scope, if (airs) Workshop.seen else link.speech.teller, if (moving && !airs) 380 else 60, tell) { parts, mouth -> decisions.callOrNull("living.words", screen, parts, mouth)?.let(::JSONObject) }
+        made = Telling(scope, if (airs) Workshop.seen else link.speech.teller, if (moving && !airs) 380 else 60, tell, recording = { Dictation.capturing }) { parts, mouth -> decisions.callOrNull("living.words", screen, parts, mouth)?.let(::JSONObject) }
         made to tell
     }
     val act = telling.second
@@ -1230,12 +1232,12 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         onDispose { lifecycle.removeObserver(watch) }
     }
     androidx.compose.runtime.DisposableEffect(stage) { onDispose { stage.detach() } }
-    LaunchedEffect(away, scene?.optInt("waiting")) { if (!away && scene != null && past == null) act("reach") }
+    LaunchedEffect(away, recording, scene?.optInt("waiting")) { if (!away && !recording && scene != null && past == null) act("reach") }
     val auto = !airs && link.speech.mode != SpeechMode.Manual && past == null
     // What a whole new view brings, or was there when the scroll came into sight, is no news.
     var looked by remember { mutableStateOf(-1 to -1) }
     val how = JSONObject().put("past", past?.date ?: "").put("today", link.today).put("attached", "").put("dark", palette.neon)
-        .put("filter", filter)
+        .put("filter", filter).put("recording", recording)
     if (airs) Workshop.now.let { how.put("air", JSONObject().put("line", it.line).put("turn", Workshop.turn).put("stands", it.stands).put("mine", it.mine).put("mute", it.mute).put("reason", it.reason).put("state", it.state)) }
     var sentDays by remember(decisions, screen) { mutableStateOf<Map<String, JSONArray>?>(null) }
     val items = link.shownItems

@@ -37,7 +37,7 @@ export function exchanges(beats) {
 export const exchangeOf = (beats, i) => exchanges(beats).find((e) => e.includes(i)) ?? [i];
 
 export function open(history, auto = true) {
-	const s = { beats: history, scene: [], waiting: [], missed: {}, play: null, auto, ring: false, met: history.length };
+	const s = { beats: history, scene: [], waiting: [], held: {}, missed: {}, play: null, auto, ring: false, met: history.length };
 	return Object.assign(s, { scene: sceneOf(history, lastSaid(history)) });
 }
 /** The last thing anyone said, past any note after it. */
@@ -58,7 +58,7 @@ export function reread(s, beats) {
 	const on = list.length > 0 && list.every((i) => i >= 0 && of(beats[i]) === of(now));
 	const band = s.play !== null && s.play.where === "band" && list.every((i) => i >= 0);
 	const play = band ? Object.assign({}, s.play, { list }) : on ? Object.assign({}, s.play, { list: list.includes(at) ? list : list.concat([at]) }) : !known && now.who === "june" ? { list: [at], k: 0, where: "live", on: "playing", aloud: false } : null;
-	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], missed: {}, play });
+	return set(s, { beats, met: beats.length, scene: sceneOf(beats, at), waiting: [], held: {}, missed: {}, play });
 }
 /**
  * Radio June as BEATS has it (radio.mjs): line ID is on the live stage, `on` "playing", "paused" or "done", and
@@ -67,7 +67,7 @@ export function reread(s, beats) {
 export function aired(s, beats, id, on, anew) {
 	const at = id === "" ? -1 : beats.findIndex((b) => b.id === id), was = s.play ? s.beats[s.play.list[s.play.k]] : null;
 	const list = !anew && was && was.id === id && s.play.list[0] === at ? s.play.list : [at];
-	return set(s, { beats, met: beats.length, waiting: [], missed: {}, scene: [at < 0 ? beats.length - 1 : at], play: at < 0 ? null : { list, k: 0, where: "live", on, aloud: true } });
+	return set(s, { beats, met: beats.length, waiting: [], held: {}, missed: {}, scene: [at < 0 ? beats.length - 1 : at], play: at < 0 ? null : { list, k: 0, where: "live", on, aloud: true } });
 }
 /** The newest thing June or a clanker said, acted out again live and in silence. */
 export function tell(s) {
@@ -91,10 +91,12 @@ export function moved(s, beats) {
 }
 /**
  * The same conversation as June's daemon has it now, for a scroll with voices. What June or a clanker has finished saying
- * since is said in its turn, or waits for a reader who is `away`; what is still being written has nothing to say yet.
- * With `fresh` false all of it was there before anyone looked, and none of it is news.
+ * since is said in its turn, or waits for a reader who is `away` or `recording`; what is still being written has nothing
+ * to say yet. Replies held while `recording` survive the recorded message arriving so they are spoken or shown once
+ * recording ends instead of being skipped over. With `fresh` false all of it was there before anyone looked, and none of
+ * it is news.
  */
-export function follow(s, beats, away, fresh = true) {
+export function follow(s, beats, away, fresh = true, recording = false) {
 	const to = moved(s, beats), whole = (list) => list.every((i) => i >= 0);
 	const kept = s.waiting.map((unit) => unit.map(to)).filter(whole);
 	// Every part of a reply is unfinished while its last one is.
@@ -112,20 +114,29 @@ export function follow(s, beats, away, fresh = true) {
 		if (b.who === "note" || is(b) || b.text === "") continue;
 		if (units.length > 0 && last(last(units)) === i - 1 && of(beats[i - 1]) === of(b)) last(units).push(i); else units.push([i]);
 	}
-	const missed = {};
+	const missed = {}, held = {};
 	for (const i of Object.keys(s.missed)) if (to(Number(i)) >= 0) missed[to(Number(i))] = true;
-	const over = (unit) => !fresh || last(unit) < mine;
+	for (const i of Object.keys(s.held ?? {})) if (to(Number(i)) >= 0) held[to(Number(i))] = true;
+	if (recording) {
+		for (const unit of units) for (const i of unit) held[i] = true;
+		if (!away) for (const unit of kept) for (const i of unit) held[i] = true;
+	}
+	const isHeld = (unit) => unit.some((i) => held[i]);
+	const over = (unit) => !fresh || (last(unit) < mine && !isHeld(unit));
 	const waiting = kept.concat(units);
 	for (const unit of waiting) if (over(unit)) for (const i of unit) missed[i] = true;
 	const left = waiting.filter((unit) => !over(unit));
+	const keptHeld = {};
+	for (const unit of left) for (const i of unit) if (held[i]) keptHeld[i] = true;
 	const list = s.play ? s.play.list.map(to) : [];
-	const play = s.play && whole(list) && !(s.play.where === "live" && (mine >= 0 || !fresh)) ? Object.assign({}, s.play, { list }) : null;
+	const liveCut = s.play && s.play.where === "live" && (!fresh || (mine >= 0 && !s.play.held));
+	const play = s.play && whole(list) && !liveCut ? Object.assign({}, s.play, { list }, mine >= 0 && s.play.held ? { held: false } : {}) : null;
 	// On Manual, in the present, her words are acted as they are written.
-	if (!away && !s.auto && !(play && play.aloud) && left.length === units.filter((unit) => !over(unit)).length) return Object.assign(reread(s, beats), { missed });
+	if (!away && !recording && !s.auto && !(play && play.aloud) && left.length === units.filter((unit) => !over(unit)).length && !left.some(isHeld)) return Object.assign(reread(s, beats), { missed });
 	let at = left.length > 0 ? left[0][0] - 1 : beats.length - 1;
 	while (at > 0 && (beats[at].who === "note" || is(beats[at]))) at--;
-	const next = set(s, { beats, missed, play, waiting: left, met: away && fresh && met >= 0 ? Math.max(met, mine) + 1 : beats.length, scene: play && play.where === "live" ? sceneOf(beats, last(list)) : sceneOf(beats, Math.max(0, at)) });
-	if (away) return Object.assign(next, { ring: s.auto && kept.length === 0 && left.length > 0 });
+	const next = set(s, { beats, missed, held: keptHeld, play, waiting: left, met: away && fresh && met >= 0 ? Math.max(met, mine) + 1 : beats.length, scene: play && play.where === "live" ? sceneOf(beats, last(list)) : sceneOf(beats, Math.max(0, at)) });
+	if (away || recording) return Object.assign(next, { ring: !recording && s.auto && kept.length === 0 && left.length > 0 });
 	return left.length > 0 && !(play && (play.aloud || !s.auto)) ? step(next, s.auto) : next;
 }
 /** What stands on the stage with beat `i`: whoever she answers, and her answer. */
@@ -156,23 +167,39 @@ export function step(s, aloud) {
 	const unit = s.waiting[0];
 	if (!unit) return set(s, {});
 	const rest = s.waiting.slice(1), met = Math.max(s.met, rest.length > 0 ? rest[0][0] : s.beats.length);
+	const held = Object.assign({}, s.held);
+	let kept = false;
+	for (const i of unit) if (held[i]) { kept = true; delete held[i]; }
+	// If this reply waited for a recording whose user message has not echoed back yet, let it finish when that echo arrives.
+	const awaits = kept && !s.beats.slice(last(unit) + 1).some((b) => b.who === "user");
 	// `news` was not asked for: what may not be read aloud unasked is not.
-	return set(s, { waiting: rest, scene: sceneOf(s.beats, last(unit)), met, play: { list: unit, k: 0, where: "live", on: "playing", aloud: Boolean(aloud), news: true } });
+	return set(s, { waiting: rest, held, scene: sceneOf(s.beats, last(unit)), met, play: Object.assign({ list: unit, k: 0, where: "live", on: "playing", aloud: Boolean(aloud), news: true }, awaits ? { held: true } : {}) });
+}
+/** Recording interrupted live playback: keep unheard lines waiting so they are said once recording ends. */
+export function defer(s, includeCurrent = true) {
+	const p = s.play;
+	if (!p || p.where !== "live") return s;
+	const rest = p.list.slice(includeCurrent ? p.k : p.k + 1);
+	const held = Object.assign({}, s.held);
+	for (const i of rest) held[i] = true;
+	for (const unit of s.waiting) for (const i of unit) held[i] = true;
+	const waiting = rest.length > 0 ? [rest].concat(s.waiting) : s.waiting;
+	return set(s, { play: null, waiting, held });
 }
 /** The line being said has ended. */
-export function ended(s, away) {
+export function ended(s, away, recording = false) {
 	const p = s.play;
 	if (!p || p.on !== "playing") return s;
 	if (p.k + 1 < p.list.length) return set(s, { play: Object.assign({}, p, { k: p.k + 1 }) });
 	if (p.where === "band") { const on = after(s, last(p.list), 1); return on < 0 ? set(s, { play: Object.assign({}, p, { on: "done" }) }) : from(s, on); }
 	const quiet = set(s, { play: null });
-	return (p.aloud || !s.auto) && !away && s.waiting.length > 0 ? step(quiet, s.auto) : quiet;
+	return (p.aloud || !s.auto) && !away && !recording && s.waiting.length > 0 ? step(quiet, s.auto) : quiet;
 }
 /** The reader is done with the line being said. As when it has gone by, but one that is held stays held on the next. */
-export function skip(s, away) {
+export function skip(s, away, recording = false) {
 	const p = s.play;
-	if (!p || p.on !== "paused") return ended(s, away);
-	const next = ended(set(s, { play: Object.assign({}, p, { on: "playing" }) }), away);
+	if (!p || p.on !== "paused") return ended(s, away, recording);
+	const next = ended(set(s, { play: Object.assign({}, p, { on: "playing" }) }), away, recording);
 	return next.play && next.play.on === "playing" ? set(next, { play: Object.assign({}, next.play, { on: "paused" }) }) : next;
 }
 /** The lines a replay beginning on line `i` says before it goes on to the next exchange. Nobody says a note. */
@@ -191,9 +218,10 @@ export function after(s, i, by) {
 export function dayStart(s, i) { const n = s.beats.findIndex((b) => b.day === s.beats[i].day && b.who !== "note"); return n < 0 ? i : n; }
 /** The replay stands at line `i` and goes on through the conversation, or holds there with `on` "paused". */
 export function from(s, i, on = "playing") {
-	const list = linesFrom(s, i), missed = Object.assign({}, s.missed);
-	for (const n of list) delete missed[n];
-	return set(s, { missed, play: { list, k: 0, where: "band", on, aloud: true } });
+	const list = linesFrom(s, i), missed = Object.assign({}, s.missed), held = Object.assign({}, s.held);
+	for (const n of list) { delete missed[n]; delete held[n]; }
+	const waiting = s.waiting.filter((unit) => !unit.every((n) => list.includes(n)));
+	return set(s, { missed, held, waiting, play: { list, k: 0, where: "band", on, aloud: true } });
 }
 /**
  * The replay moved to the exchange `by` away (-1 back, 1 on), or with "day" to the first of its day. It stays paused if it
@@ -220,8 +248,8 @@ export function now(s) {
 	const kept = s.play && s.play.where === "live" && (s.play.aloud || s.waiting.length === 0) ? s.play : null;
 	return s.waiting.length > 0 && !kept ? step(set(s, { play: null }), s.auto) : set(s, { play: kept, met: s.waiting.length > 0 ? s.met : s.beats.length });
 }
-/** To the present by hand: the first thing missed is there to read, and nothing sounds. */
-export const reach = (s) => (s.waiting.length > 0 && !s.play ? step(s, false) : set(s, s.waiting.length > 0 ? {} : { met: s.beats.length }));
+/** To the present by hand: the first thing missed is there to read, and nothing sounds unless it waited for a recording. */
+export const reach = (s) => (s.waiting.length > 0 && !s.play ? step(s, s.waiting[0].some((i) => s.held && s.held[i]) ? s.auto : false) : set(s, s.waiting.length > 0 ? {} : { met: s.beats.length }));
 /** On to the next one now, over whatever she is saying. */
 export const more = (s) => step(set(s, { play: null }), s.auto);
 export const setAuto = (s, auto) => set(s, { auto, play: !auto && s.play && s.play.where === "live" ? null : s.play });
@@ -233,7 +261,7 @@ export function send(s, beat) {
 	const was = last(s.beats);
 	const later = was.day === beat.day && minutes(was.time) > minutes(beat.time) ? was.time : beat.time;
 	const beats = s.beats.concat([Object.assign({}, beat, { time: later })]);
-	return set(s, { beats, missed, waiting: [], play: null, scene: [beats.length - 1], met: beats.length });
+	return set(s, { beats, missed, held: {}, waiting: [], play: null, scene: [beats.length - 1], met: beats.length });
 }
 /** The beat being said or last said on the live stage, and whoever it answers. */
 export function shown(s) {

@@ -207,6 +207,21 @@ internal enum class Ending { Said, Failed, Taken }
 private const val PIECE = 3840
 private const val REST = 7200
 
+/** Replies that arrived while Jon was recording in classic Strip mode, kept in order until recording ends. */
+internal class DeferredReplies(private val limit: Int = 12) {
+    private val items = ArrayDeque<String>()
+    val isEmpty get() = items.isEmpty()
+
+    fun add(item: String) {
+        if (item.isEmpty() || item in items) return
+        while (items.size >= limit) items.removeFirst()
+        items.addLast(item)
+    }
+
+    fun takeAll(): List<String> = items.toList().also { items.clear() }
+    fun clear() = items.clear()
+}
+
 /**
  * Speaks June's replies on the current output. IN BACKGROUND it speaks only what it is asked to (Speaking.kt). For the
  * PROGRAMME, Radio June (Workshop.kt), it says that one's lines alone: Automatic is nothing to it, the sound is asked for
@@ -220,7 +235,13 @@ class Speech(context: Context, private val background: Boolean = false, private 
         internal fun quiet() {
             Workshop.give()
             Recital.giveWay()
-            listeners.toList().forEach { if (it.busy) it.hush() }
+            listeners.toList().forEach { if (it.busy) it.quietForRecording() }
+        }
+
+        /** Jon finished recording and recognition: speak any replies deferred meanwhile on classic Strip screens. */
+        internal fun unquiet() {
+            if (Dictation.capturing || Dictation.listening) return
+            listeners.toList().forEach { it.releaseDeferred() }
         }
 
         /** June speaks here, or is about to, other than on the radio. */
@@ -346,6 +367,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private var focus: AudioFocusRequest? = null
     private var active = false
     private var route: Route? = null
+    private val deferred = DeferredReplies()
 
     private fun current() = Route.now(manager)
 
@@ -444,6 +466,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private fun cancel() {
         val notify = generation.isNotEmpty()
         generation = ""
+        deferred.clear()
         stop()
         playing = ""
         state = "idle"
@@ -457,6 +480,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (!active || version != outputVersion) return
         val key = route?.key ?: return
         if (current() != route) return refresh()
+        if (next == SpeechMode.Manual) deferred.clear()
         prefs.edit().putString(key, next.wire).apply()
         choose(next)
     }
@@ -512,6 +536,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
     internal fun replay(gesture: SpeechGesture) {
         if (!gesture.current(playing, outputVersion)) return
+        deferred.clear()
         if (gesture.ticket.isEmpty()) return choose(mode, if (gesture.active) null else gesture.item)
         if (gesture != this.gesture(gesture.item, true)) return
         hold()
@@ -572,11 +597,11 @@ class Speech(context: Context, private val background: Boolean = false, private 
         stage?.dropped(failed)
     }
 
-    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false, how: Ending = Ending.Failed, lines: List<String>? = null) {
+    private fun choose(next: SpeechMode, item: String? = null, restore: Boolean = false, arrived: Boolean = false, how: Ending = Ending.Failed, lines: List<String>? = null, stageLines: Boolean = lines != null) {
         if (!active || route == null || current() != route) { refresh(); return }
         stop()
-        if (staged && lines == null) drop()
-        staged = lines != null
+        if (staged && !stageLines) drop()
+        staged = stageLines
         news = staged && arrived
         line = ""
         turn = ""
@@ -596,6 +621,18 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
     /** Another app has the sound: drop what was being said, and go on listening for new replies. */
     internal fun hush() = choose(mode, restore = true, how = Ending.Taken)
+
+    private fun quietForRecording() {
+        if (!staged && !programme && !background && mode != SpeechMode.Manual && state == "loading" && playing.isNotEmpty()) deferred.add(playing)
+        hush()
+    }
+
+    private fun releaseDeferred() {
+        if (staged || programme || background || !active || barred || busy || mode == SpeechMode.Manual || deferred.isEmpty) return
+        val batch = deferred.takeAll()
+        Log.i(TAG, "speech: resuming ${batch.size} deferred reply(s)")
+        choose(mode, item = batch.singleOrNull(), arrived = true, lines = batch.takeIf { it.size > 1 }, stageLines = false)
+    }
 
     /** This phone's voice failed, not the output: drop what was queued and keep the mode. Never try kit's instead. */
     private fun broken() {
@@ -628,8 +665,12 @@ class Speech(context: Context, private val background: Boolean = false, private 
         if (!sound) return
         whole = false
         if ((next == "text") != words) return broken()
-        // Never into Jon's own recording: the words are on the screen, and he can play them.
-        if (barred) { Log.i(TAG, "speech: barred item=${reply.optString("item").ifEmpty { "-" }}"); return hush() }
+        // Never into Jon's own recording: defer arrived Strip replies until recording ends; Living Comic holds its own.
+        if (barred) {
+            if (!staged && !programme && !background && Dictation.recording && mode != SpeechMode.Manual && playing.isNotEmpty()) deferred.add(playing)
+            Log.i(TAG, "speech: barred item=${reply.optString("item").ifEmpty { "-" }}")
+            return hush()
+        }
         val ticket = reply.optString("ticket")
         if (reply.optBoolean("pausable")) pauseTicket = ticket
         if (staged) tell(reply, ticket)
@@ -642,7 +683,10 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private val barred get() = Dictation.recording || only.let { it != null && it !== this }
 
     private fun start(ticket: String, sound: () -> Sound) {
-        if (barred) return hush()
+        if (barred) {
+            if (!staged && !programme && !background && Dictation.recording && mode != SpeechMode.Manual && playing.isNotEmpty()) deferred.add(playing)
+            return hush()
+        }
         runCatching { play(sound().also { if (!staged || news) attention.open(it, generation, playing); news = false }, ticket) }.onFailure { cancel(); state = "unavailable" }
     }
 

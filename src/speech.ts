@@ -302,7 +302,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 						if (owner === listener) owner = undefined;
 						generation = requestId;
 						own = req.own === true;
-						const automatic = (own || !req.arrived) && (mode === "auto" || mode === "all");
+						const automatic = (own || app || !req.arrived) && (mode === "auto" || mode === "all");
 						if (automatic && req.restore && app && owner?.app && owner.device === device) owner.away(true);
 						listener.auto = automatic;
 						filtered = mode !== "all";
@@ -313,7 +313,7 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 							item: req.item, text: req.read.text,
 							from: { kind: "worker", id: req.item, text: "", harness: String(req.read.harness ?? ""), ...(req.read.clanker ? { clanker: String(req.read.clanker) } : {}), title: "", signal: "" },
 						} : undefined;
-						lines = local && req.items !== undefined;
+						lines = local && req.items !== undefined && (own || !req.arrived);
 						let replaced: string | undefined;
 						// The radio has one listener of its own (src/radio.ts), so its lines take June's voice from no other screen.
 						const programme = lines && req.items!.length > 0 && req.items!.every((id) => radio.has(id));
@@ -342,11 +342,15 @@ export function speechHub(render: (text: string, signal: AbortSignal) => Promise
 					}
 					send({ type: "speech", requestId, generation, state: "ack" });
 					// Explicit Play authorizes just this eligible item. Never replay an item on restore or completion.
-					if (!req.restore && (mode === "manual" || mode === "auto" || mode === "all") && req.item &&
-						!enqueue(req.item, req.arrived === true && filtered)) {
+					const batch = req.items ? req.items.slice(0, 40) : req.item ? [req.item] : [];
+					if (!req.restore && (mode === "manual" || mode === "auto" || mode === "all") && batch.length > 0) {
+						let queued = false;
+						for (const id of batch) if (enqueue(id, req.arrived === true && filtered)) queued = true;
 						// Nothing in an arrived reply that may be read aloud is no failure.
-						if (req.arrived) send({ type: "speech", generation, state: "idle" });
-						else failed();
+						if (!queued) {
+							if (req.arrived) send({ type: "speech", generation, state: "idle" });
+							else failed();
+						}
 					}
 				},
 				away,

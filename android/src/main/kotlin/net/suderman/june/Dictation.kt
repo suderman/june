@@ -25,6 +25,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -151,9 +152,11 @@ internal class Dictating(private val microphone: Microphone, private val hearing
 
     private var now by mutableStateOf(Stage.Idle)
     var stage get() = now
-        private set(value) { now = value; changed?.invoke(value) }
+        private set(value) { now = value; changed?.invoke(value); if (!open && !underway && !listening) rested?.invoke() }
     /** Told each new stage. */
     var changed: ((Stage) -> Unit)? = null
+    /** Told once recording, recognition and sending have all stopped. */
+    var rested: (() -> Unit)? = null
     /** Why the recording is kept, or why nothing was sent. */
     var notice by mutableStateOf("")
     /** What its button does with a kept recording. */
@@ -226,6 +229,7 @@ internal class Dictating(private val microphone: Microphone, private val hearing
             heard = got
             failed = got == null
             if (stage == Stage.Working) settle(now)
+            if (!open && !underway && !listening) rested?.invoke()
         }
     }
 
@@ -533,26 +537,28 @@ internal object PowerHold {
 
 /** The phone's dictations: the one June's screens share as they do the draft (Outbox.kt), and hands-free ones (HandsFree.kt). */
 internal object Dictation {
-    private var made: Dictating? = null
+    private var made by mutableStateOf<Dictating?>(null)
     /** Spoken without a screen and not sent: they wait here for Jon to see them. */
     private val kept = mutableStateListOf<Dictating>()
     /** Those being spoken without a screen: one, and what follows it. */
-    private val free = ArrayList<Dictating>()
+    private val free = mutableStateListOf<Dictating>()
 
     /** MESSAGE is spoken without a screen. */
     fun begins(message: Dictating) {
         free.removeAll { it.stage == Dictating.Stage.Idle || it.stage == Dictating.Stage.Kept }
+        message.rested = { Speech.unquiet() }
         free += message
     }
 
     fun of(context: Context): Dictating = made ?: context.applicationContext.let { app ->
         Dictating(PhoneMicrophone(app), Ear(app), PhoneAlert(app)) { words, done -> Delivery.send(app, "chat", words, emptyList(), voice = true, done = done) }
-    }.also { made = it }
+    }.also { it.rested = { Speech.unquiet() }; made = it }
 
     /** One for each clanker's compose bar (Jon, 2026-12-29), apart from June's, so what is said to one can only go to it. */
-    private val asides = HashMap<String, Dictating>()
+    private val asides = mutableStateMapOf<String, Dictating>()
     fun aside(context: Context, key: String): Dictating = asides.getOrPut(key) {
         context.applicationContext.let { app -> Dictating(PhoneMicrophone(app), Ear(app), PhoneAlert(app)) { _, done -> done(IllegalStateException("nobody to tell")) } }
+            .also { it.rested = { Speech.unquiet() } }
     }
 
     /** What the bar shows: a message that waits for him, once the screen's own is done with. */
@@ -569,6 +575,8 @@ internal object Dictation {
     val onScreen get() = made?.open == true || asides.values.any { it.open }
     /** June keeps quiet while Jon speaks (Speech.kt). */
     val recording get() = onScreen || free.any { it.open }
+    /** Jon is recording, or June's own compose bar is still transcribing/sending what he just spoke. */
+    val capturing get() = recording || made?.underway == true
     /** Something spoken without a screen is still on its way to the outbox. */
     val underway get() = free.any { it.underway }
     /** She waits with making more speech while his is recognised, in the same process. */

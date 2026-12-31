@@ -251,6 +251,7 @@ Item {
       under: comic.under
       hushed: comic.shell.quiet || listening
       listening: comic.shell.ear.stage === "recording"
+      recording: comic.shell.ear.stage !== ""
       motion: Qt.styleHints.accessibility?.motionPreference === 1 ? "still" : "full"
       onLink: url => comic.link(url)
       onTask: report => {

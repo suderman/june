@@ -125,13 +125,16 @@ FocusScope {
   property bool covered: false
   readonly property bool away: covered || !atFoot || sorting || band || selecting || choosing
   property bool choosing: false
+  // The user is recording or transcribing a voice message: replies wait and survive the sent message.
+  property bool recording: false
+  onRecordingChanged: if (!recording && !away && !resting && spoken && t.waiting.length > 0 && !(t.play && (t.play.aloud || !t.auto))) take(Talk.step(t, t.auto))
   // The time of day, as often as June being done with what she last said needs it.
   property real moment: Date.now()
   Timer { interval: 15000; repeat: true; running: talk.visible; triggeredOnStart: true; onTriggered: talk.moment = Date.now() }
   property bool going: false
   // Back in the present by hand: the first thing missed is there to read, unspoken.
   onAwayChanged: arriveByHand()
-  function arriveByHand() { if (!away && !going && (waiting > 0 || t.met < t.beats.length) && t.play === null) take(Talk.reach(t)); }
+  function arriveByHand() { if (!away && !recording && !going && (waiting > 0 || t.met < t.beats.length) && t.play === null) take(Talk.reach(t)); }
   // Moving about in one step: what lies between, which may look like the present for an instant, does not count.
   function move(change) { if (going) { change(); return; } going = true; change(); going = false; arriveByHand(); }
 
@@ -179,7 +182,7 @@ FocusScope {
     moment = Date.now();
     if (air) { tuned(beats); return; }
     const was = t, top = was.beats[first]?.id, to = Talk.moved(was, beats), stood = was.beats.indexOf(june.beat);
-    t = spoken ? Talk.follow(was, beats, away, fresh) : Talk.reread(was, beats);
+    t = spoken ? Talk.follow(was, beats, away, fresh, recording) : Talk.reread(was, beats);
     if (resting) t = Talk.close(t);
     if (t.ring) voice.chime();
     rehang(top);
@@ -303,7 +306,7 @@ FocusScope {
     const to = Math.max(cold ? 0 : up.at, wanted, 0) + 1;
     if (line.writing && to >= all.length) return;
     const held = t.play.on === "paused";
-    if (to >= all.length && (cold || !aloud || held && voice.all(line))) { saidOut(Talk.skip(t, away)); return; }
+    if (to >= all.length && (cold || !aloud || held && voice.all(line))) { saidOut(Talk.skip(t, away, recording)); return; }
     if (cold) { wanted = to; return; }
     if (to < all.length) up = { at: to, lit: aloud ? 0 : -1 };
     if (!aloud) { saidSoFar = all[to].at; return; }
@@ -356,10 +359,10 @@ FocusScope {
       else if (talk.wanted >= 0) { talk.saidSoFar = talk.ready[talk.wanted]?.at ?? 0; talk.wanted = -1; }
     }
   }
-  // The voice was cut off: a replay waits to go on, and in the present it is over.
-  function cutOff() { if (t.play && t.play.aloud && t.play.on === "playing") take(band ? Talk.pause(t) : Talk.close(t)); }
+  // The voice was cut off: a replay waits to go on, recording defers unheard live lines, and anything else ends it.
+  function cutOff() { if (t.play && t.play.aloud && t.play.on === "playing") take(band ? Talk.pause(t) : recording ? Talk.defer(t, saidSoFar <= 0) : Talk.close(t)); }
   Connections { target: talk.speaker; function onEnded() { talk.lineEnded(); } function onDropped() { talk.cutOff(); } }
-  function lineEnded() { if (air) return; heard = 1; saidOut(Talk.ended(t, away)); }
+  function lineEnded() { if (air) return; heard = 1; saidOut(Talk.ended(t, away, recording)); }
   function saidOut(next) {
     if (air) { air.pass(); return; }
     // The replay has caught up: with June up, on to June live. Folded away, the reader is somewhere of their own.

@@ -533,3 +533,26 @@ test("Radio June is heard on one device without taking June's voice from another
 	player.control({ op: "speech", mode: "manual", requestId: "c", local: true, items: ["2"] });
 	assert.equal(phone.listening(), false, "a line of the chat takes it, as ever");
 });
+
+test("foreground app catch-up plays deferred replies in order, keeps ownership, and filters sensitive text", () => {
+	const out: Speech[] = [];
+	const hub = speechHub(async () => "AAAA");
+	const phone = hub.session(collect(out), "phone");
+	const items = [june("1", "The door code is 0429."), june("2", "Muse CLI is one route."), june("3", "And Muse Chat MCP.")];
+	phone.observe({ type: "view", reset: true, items, earlier: false, state: {} as never });
+	// Foreground app (app = true) resumes deferred items after recording on Filtered mode.
+	phone.control({ op: "speech", mode: "auto", requestId: "r1", local: true, arrived: true, items: ["1", "2", "3"] }, true);
+	assert.ok(hub.listening("phone"), "foreground app keeps automatic ownership");
+	// A fresh reply arriving mid-catch-up queues behind the deferred batch in order.
+	phone.observe(put(june("4", "Sent Pax to fix the top bar.")));
+	const said: string[] = [];
+	for (let last = out.findLast(r => r.state !== "ack"); last?.state === "text"; last = out.findLast(r => r.state !== "ack")) {
+		said.push(last.text!);
+		phone.control({ op: "speech", mode: "ended", requestId: "e" + said.length, ticket: last.ticket }, true);
+	}
+	assert.deepEqual(said, ["Muse CLI is one route.", "And Muse Chat MCP.", "Sent Pax to fix the top bar."]);
+	// If every deferred item is sensitive on Filtered mode, it settles to idle (not unavailable).
+	phone.control({ op: "speech", mode: "auto", requestId: "r2", local: true, arrived: true, items: ["1"] }, true);
+	assert.equal(out.findLast(r => r.state !== "ack")?.state, "idle");
+	phone.close();
+});

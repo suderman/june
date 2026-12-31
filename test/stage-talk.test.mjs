@@ -314,3 +314,70 @@ test("a window that comes up with her news has her say it again, live and in sil
 	const mine = Talk.open(beats.slice(0, 1), false);
 	assert.equal(Talk.tell(mine), mine, "the user's own words are not hers to say");
 });
+
+test("replies arriving while recording wait silently, survive the sent message, and play in order", () => {
+	const u1 = b("j1", "15:23"), a1 = b("a1", "15:23"), muse = b("a2", "15:24", { text: "Muse CLI" });
+	const u2 = b("j2", "15:24", { text: "Top bar" }), a3 = b("a3", "15:24", { text: "Sent Pax" });
+	const u3 = b("j3", "15:25", { text: "Later typed" });
+	// Order A: reply arrives while recording, recording ends, then recorded user message echoes, then next reply arrives.
+	let s = Talk.open([u1, a1], true);
+	s = Talk.follow(s, [u1, a1, muse], false, true, true);
+	assert.deepEqual([s.play, s.ring, s.waiting.length, s.met], [null, false, 1, 3], "held silently while recording");
+	s = Talk.step(s, s.auto);
+	assert.deepEqual([said(s), s.play.held], [["a2", "live", "playing", true], true]);
+	s = Talk.follow(s, [u1, a1, muse, u2], false, true, false);
+	assert.deepEqual([said(s), s.play.held, s.beats.map((x) => x.id)], [["a2", "live", "playing", true], false, ["j1", "a1", "a2", "j2"]], "recorded message echo does not cut off catch-up");
+	s = Talk.follow(s, [u1, a1, muse, u2, a3], false, true, false);
+	assert.deepEqual([said(s)[0], s.waiting.length], ["a2", 1], "reply to recorded message queues behind catch-up");
+	s = Talk.ended(s, false);
+	assert.deepEqual([said(s), s.waiting.length], [["a3", "live", "playing", true], 0]);
+	// A later typed message still interrupts an ordinary live reply once the recorded echo has passed.
+	assert.equal(Talk.follow(s, [u1, a1, muse, u2, a3, u3], false, true, false).play, null);
+
+	// Order B: recorded user message arrives BEFORE recording finishes; held reply still survives and plays first.
+	let t = Talk.open([u1, a1], true);
+	t = Talk.follow(t, [u1, a1, muse], false, true, true);
+	t = Talk.follow(t, [u1, a1, muse, u2], false, true, true);
+	assert.deepEqual([t.play, t.waiting.length, Object.keys(t.missed)], [null, 1, []], "survives recorded message while still transcribing");
+	t = Talk.follow(t, [u1, a1, muse, u2, a3], false, true, false);
+	assert.deepEqual([said(t)[0], t.waiting.length], ["a2", 1], "plays Meta Muse first, then top-bar reply");
+	t = Talk.ended(t, false);
+	assert.deepEqual([said(t)[0], t.waiting.length], ["a3", 0]);
+
+	// Manual mode: held while recording, survives sent message, surfaced silently (never spoken unasked).
+	let m = Talk.open([u1, a1], false);
+	m = Talk.follow(m, [u1, a1, muse], false, true, true);
+	assert.deepEqual([m.play, m.ring, m.waiting.length], [null, false, 1]);
+	m = Talk.follow(m, [u1, a1, muse, u2], false, true, false);
+	assert.deepEqual([said(m), m.waiting.length], [["a2", "live", "playing", false], 0]);
+
+	// Recording while scrolled away: no chime, survives sent message, and reach speaks it aloud on Automatic.
+	let w = Talk.open([u1, a1], true);
+	w = Talk.follow(w, [u1, a1, muse], true, true, true);
+	assert.deepEqual([w.ring, w.waiting.length], [false, 1]);
+	w = Talk.follow(w, [u1, a1, muse, u2], true, true, false);
+	assert.deepEqual([w.waiting.length, w.play], [1, null]);
+	assert.deepEqual(said(Talk.reach(w)), ["a2", "live", "playing", true]);
+	// Replaying it manually in Chat clears it from waiting so it is never spoken twice.
+	const replayed = Talk.from(w, 2);
+	assert.deepEqual([replayed.waiting.length, Object.keys(replayed.held).length], [0, 0]);
+});
+
+test("deferring live playback on recording keeps unheard lines and never duplicates a spoken one", () => {
+	const u1 = b("j1", "15:23"), c1 = b("c1", "15:24", { text: "Done" }), a1 = b("a1", "15:24", { text: "Nice" }), a2 = b("a2", "15:24", { text: "More" });
+	let s = Talk.arrive(Talk.open([u1], true), [c1, a1], false);
+	s = Talk.arrive(s, [a2], false);
+	assert.deepEqual([said(s)[0], s.waiting.length], ["c1", 1]);
+	// Interrupted before any word was heard: keep c1, a1, and queued a2.
+	const unheard = Talk.defer(s, true);
+	assert.deepEqual([unheard.play, unheard.waiting.map((u) => ids(unheard, u))], [null, [["c1", "a1"], ["a2"]]]);
+	// Interrupted after c1 was already being spoken: drop c1 (no duplicate), keep unheard a1 and a2.
+	const mid = Talk.defer(s, false);
+	assert.deepEqual([mid.play, mid.waiting.map((u) => ids(mid, u))], [null, [["a1"], ["a2"]]]);
+	// Single-line reply interrupted mid-speech: nothing duplicated.
+	const one = Talk.arrive(Talk.open([u1], true), [a1], false);
+	assert.deepEqual(Talk.defer(one, false).waiting, []);
+	// Reconnect (!fresh) never replays stale held items.
+	const stale = Talk.follow(unheard, [...unheard.beats, b("a3", "15:30")], false, false, false);
+	assert.deepEqual([stale.play, stale.waiting.length], [null, 0]);
+});

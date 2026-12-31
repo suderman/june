@@ -197,6 +197,9 @@ export function living(art) {
 		if (what === "pause") return talk.pause(t);
 		// Only a replay is closed: what she is saying live goes on.
 		if (what === "close") return p !== null && p.where === "band" ? talk.close(t) : t;
+		if (what === "cut") return p !== null && p.where === "live" ? talk.close(t) : t;
+		if (what === "defer") return talk.defer(t, true);
+		if (what === "defer-next") return talk.defer(t, false);
 		if (what === "more") return talk.more(t);
 		// An exchange on or back, or the first of the day, from the replay. Live, back is the one on the stage itself. Past the newest is now.
 		if (what === "before" || what === "after" || what === "day") {
@@ -246,10 +249,13 @@ export function living(art) {
 			my.day = how.past;
 			if (beats.length === 0) { my.t = null; my.sent = {}; return { ids: [], rows: {}, stage: null }; }
 			const auto = how.voiced === true && how.auto === true;
+			const recording = how.recording === true;
 			if (!same) take(my, talk.open(beats, auto));
 			else {
 				if (my.t.auto !== auto) take(my, talk.setAuto(my.t, auto));
-				if (beats.length !== my.t.beats.length || beats.some((b, i) => b !== my.t.beats[i])) take(my, how.voiced ? talk.follow(my.t, beats, how.away === true, how.fresh !== false) : talk.reread(my.t, beats), talk.moved(my.t, beats));
+				const changed = beats.length !== my.t.beats.length || beats.some((b, i) => b !== my.t.beats[i]);
+				if (changed) take(my, how.voiced ? talk.follow(my.t, beats, how.away === true, how.fresh !== false, recording) : talk.reread(my.t, beats), talk.moved(my.t, beats));
+				else if (how.voiced && !recording && !how.away && my.t.waiting.length > 0 && !(my.t.play && (my.t.play.aloud || !my.t.auto))) take(my, talk.step(my.t, my.t.auto));
 				else if (my.t.ring) take(my, Object.assign({}, my.t, { ring: false }));
 			}
 			return Object.assign(rowsOf(my, how), { working: how.past ? "" : history.atWork(how.state, items, auto) });

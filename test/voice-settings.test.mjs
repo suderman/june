@@ -748,6 +748,47 @@ Item {
       tryVerify(() => words() !== "", 3000);
       compare(words(), "And this one is the third of them, up after it.", "and it plays on from there");
     }
+    function test_recording_defers_reply() {
+      root.automatic = true;
+      loader.active = true;
+      const talk = loader.item;
+      const fakeSpeaker = Qt.createQmlObject(
+        'import QtQuick; QtObject { ' +
+        'property bool on: true; property var tracks: ({}); property string beat: ""; property bool playing: false; property var opened: []; ' +
+        'signal ended(); signal dropped(); ' +
+        'function has(id) { return true; } ' +
+        'function open(id, lines, news) { beat = id; opened = opened.concat([id]); } ' +
+        'function say(id) { beat = id; } ' +
+        'function stop() { beat = ""; playing = false; } ' +
+        'function pause() {} function resume() {} function chime() {} ' +
+        'function seconds() { return 0; } function length() { return 1; } function frame() { return -1; } ' +
+        'function made() { return false; } function all() { return false; } ' +
+        'function skip() {} function cut() {} function pass() {} }', root);
+      talk.speaker = fakeSpeaker;
+      tryCompare(talk, "first", 0);
+      talk.recording = true;
+      const muse = { id: "m85", who: "june", text: "Muse CLI is one route.", time: "12:35", day: "2026-01-02" };
+      const sent = { id: "m86", who: "user", text: "Top bar misses now.", time: "12:35", day: "2026-01-02" };
+      const reply = { id: "m87", who: "june", text: "Sent Pax.", time: "12:35", day: "2026-01-02" };
+      talk.reread(root.history.concat([muse]), true);
+      compare([talk.t.play, talk.waiting, fakeSpeaker.opened.length], [null, 1, 0], "held while recording");
+      talk.recording = false;
+      compare([talk.line.id, talk.waiting, fakeSpeaker.opened[0]], ["m85", 0, "m85"], "resumed once recording stops");
+      talk.reread(root.history.concat([muse, sent]), true);
+      compare(talk.line.id, "m85", "recorded message echo does not cut off catch-up");
+      talk.reread(root.history.concat([muse, sent, reply]), true);
+      compare([talk.line.id, talk.waiting], ["m85", 1], "next reply queues behind catch-up");
+      fakeSpeaker.ended();
+      compare([talk.line.id, talk.waiting], ["m87", 0], "next reply plays in order");
+      // Race: dropped by recording before any word played defers it back to waiting.
+      talk.recording = true;
+      fakeSpeaker.dropped();
+      compare([talk.t.play, talk.waiting], [null, 1], "unheard live line deferred on recording drop");
+      talk.recording = false;
+      compare([talk.line.id, talk.waiting], ["m87", 0], "deferred line resumes when recording stops");
+      talk.speaker = null;
+      fakeSpeaker.destroy();
+    }
     function cleanup() { loader.active = false; loader.anchors.fill = root; }
   }
 }
