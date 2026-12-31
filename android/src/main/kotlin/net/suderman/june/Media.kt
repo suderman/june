@@ -489,7 +489,10 @@ internal fun ZoomPicture(picture: ImageBitmap, name: String, close: () -> Unit) 
     )
 }
 
-/** A video or a recording at ADDRESS, played with the phone's own player and controls. */
+/**
+ * A video or a recording at ADDRESS, played with the phone's own player and controls. The picture is as large as fits
+ * with its own proportions, in the middle of a frame as wide as it is given, which the controls span.
+ */
 @Composable
 internal fun Player(address: String, modifier: Modifier = Modifier) {
     var failed by remember(address) { mutableStateOf(false) }
@@ -499,7 +502,13 @@ internal fun Player(address: String, modifier: Modifier = Modifier) {
     }
     AndroidView(
         factory = { context: Context ->
-            android.widget.VideoView(context).apply {
+            val video = object : android.widget.VideoView(context) {
+                // Told exact sizes, it takes the largest of its own shape within them; told limits, a small video stays small.
+                override fun onMeasure(width: Int, height: Int) = super.onMeasure(
+                    MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(width), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(height), MeasureSpec.EXACTLY),
+                )
+            }.apply {
                 val controls = android.widget.MediaController(context)
                 controls.setAnchorView(this)
                 setMediaController(controls)
@@ -507,8 +516,11 @@ internal fun Player(address: String, modifier: Modifier = Modifier) {
                 setOnErrorListener { _, _, _ -> failed = true; true }
                 setVideoURI(Uri.parse(address))
             }
+            android.widget.FrameLayout(context).apply {
+                addView(video, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER))
+            }
         },
         modifier = modifier,
-        onRelease = { it.stopPlayback() },
+        onRelease = { (it.getChildAt(0) as android.widget.VideoView).stopPlayback() },
     )
 }
