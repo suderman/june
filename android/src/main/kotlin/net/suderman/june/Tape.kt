@@ -5,6 +5,7 @@ import android.graphics.RuntimeShader
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
@@ -38,7 +39,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -73,6 +77,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The height of the living comic's media keys, which stand on the foot of the page. */
 internal val DeckHeight = 58.dp
@@ -219,6 +225,60 @@ internal fun NoSignal(modifier: Modifier) = Canvas(modifier.semantics { contentD
     val y = Math.round(size.height * 0.488f - 17 * unit / 2).toFloat()
     drawRect(Color.Black, Offset(x, y), Size(84 * unit, 17 * unit))
     Letters.forEachIndexed { row, line -> for (run in Regex("#+").findAll(line)) drawRect(Color.White, Offset(x + (7 + run.range.first) * unit, y + (5 + row) * unit), Size(run.value.length * unit, unit)) }
+}
+
+/** desktop/stage-static.frag in Android's shading language. */
+private const val STATIC = """
+uniform float2 size; uniform float time; uniform float amount; uniform float dp;
+float hash(float2 p) { p = fract(p * float2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 97.31); }
+half4 main(float2 at) {
+    float2 p = at / dp;
+    float beat = mod(floor(time * 20.0 + 0.5), 97.0);
+    float2 cell = floor(p / float2(3.0, 2.0));
+    float speck = hash(cell + float2(beat * 17.0, beat * 31.0));
+    float roll = 0.86 + 0.14 * sin(at.y / size.y * 11.0 - time * 5.0);
+    float grey = mix(0.06, 0.82, speck * speck) * roll;
+    float holds = hash(float2(floor(p.y / 6.0), beat + 3.0));
+    float on = step(hash(cell.yx + float2(beat * 13.0, beat * 7.0)), amount * 1.5 - 0.5 * holds);
+    return half4(half3(float3(0.97, 1.0, 1.04) * grey * on), on);
+}
+"""
+
+/**
+ * The static between the test card and the broadcast (Jon, 2026-12-30), as desktop/StageStatic.qml: from the moment it is no
+ * longer SILENT until the first story is ANNOUNCED or already SAID, and then the picture comes through it.
+ */
+@Composable
+internal fun Static(silent: Boolean, announced: Boolean, said: Boolean, moves: Boolean, modifier: Modifier) {
+    val card = remember { booleanArrayOf(false) }
+    // There from the very frame the card goes.
+    val amount = remember(silent) { mutableFloatStateOf(if (card[0] && !silent) 1f else 0f) }
+    SideEffect { card[0] = silent }
+    var time by remember { mutableFloatStateOf(0f) }
+    val shader = remember { RuntimeShader(STATIC) }
+    val named by rememberUpdatedState(announced)
+    val there by rememberUpdatedState(announced || said)
+    LaunchedEffect(silent) {
+        if (amount.floatValue == 0f) return@LaunchedEffect
+        withTimeoutOrNull(4000) {
+            val from = android.os.SystemClock.uptimeMillis()
+            snapshotFlow { there }.first { it }
+            // An announcement takes a moment to cover the stage (StageRadio.kt Bumper).
+            if (named) delay(300)
+            delay(700 - (android.os.SystemClock.uptimeMillis() - from))
+        }
+        if (moves) animate(1f, 0f, animationSpec = tween(450)) { it, _ -> amount.floatValue = it }
+        amount.floatValue = 0f
+    }
+    if (amount.floatValue <= 0f) return
+    LaunchedEffect(moves) { if (moves) while (true) { delay(40); withFrameNanos { }; time += 0.05f } }
+    Canvas(modifier.semantics { contentDescription = "Tuning in" }) {
+        shader.setFloatUniform("size", size.width, size.height)
+        shader.setFloatUniform("time", time)
+        shader.setFloatUniform("amount", amount.floatValue)
+        shader.setFloatUniform("dp", density)
+        drawRect(ShaderBrush(shader))
+    }
 }
 
 /** The tape running to another scene, as desktop/StageTape.qml: `way` is -1 back, 1 on and 0 at rest. */

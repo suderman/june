@@ -66,6 +66,26 @@ test("the phone's test card has the same colours and letters", async () => {
 	assert.deepEqual(inks(card, /0xFF([0-9A-F]{6})/g), bars);
 });
 
+test("static stands from the moment the test card goes until the broadcast has a picture", { skip: !qml, timeout: 30000 }, (t) => run(t, ["StageStatic.qml", "stage-static.frag.qsb"], `
+Item {
+  width: 300; height: 200
+  Component { id: made; StageStatic { width: 300; height: 200 } }
+  TestCase {
+    name: "Static"; when: windowShown
+    function test_waits() {
+      const snow = createTemporaryObject(made, parent);
+      verify(!snow.visible);
+      snow.start(); compare(snow.amount, 1); verify(snow.visible, "at once");
+      wait(1000); compare(snow.amount, 1, "nothing to show yet");
+      snow.there = true; tryCompare(snow, "visible", false, 1500);
+      snow.start(); wait(300); compare(snow.amount, 1, "long enough to be seen, however soon the picture is there");
+      snow.stop(); verify(!snow.visible); wait(900); verify(!snow.visible, "off again, it stays away");
+    }
+    function test_gives_up() { const snow = createTemporaryObject(made, parent); snow.start(); wait(3500); compare(snow.amount, 1); tryCompare(snow, "visible", false, 2000); }
+    function test_still() { const snow = createTemporaryObject(made, parent, { moves: false, there: true }); snow.start(); compare(snow.amount, 1); tryCompare(snow, "amount", 0, 1200); }
+  }
+}`));
+
 test("Stop leaves the radio's lens up, and only another device taking it over closes it", { skip: !qml, timeout: 30000 }, (t) => run(t, ["Radio.qml", "radio.mjs", "sounds.mjs"], `
 Item {
   QtObject { id: june; property bool linked: true; property string livingSounds: "off"; property int n: 0; property var juneVoice: ({ busy: "", playing: false }); property var ear: ({ stage: "" }); signal submitted(); function rid() { return "r" + ++n; } function send(m) {} function say(w) {} }

@@ -231,6 +231,7 @@ FocusScope {
   // Paused, its picture is held as a tape is, and with nothing broadcast there is none.
   readonly property bool frozen: air !== null && air.s.on && air.s.paused
   readonly property bool offAir: air !== null && !air.s.on && !air.s.wanted
+  onOffAirChanged: if (offAir || air === null) tuning.stop(); else tuning.start()
   // A word bursts out as a line that deserves one ends.
   readonly property var burst: air?.s.pop ?? null
   onBurstChanged: if (burst !== null && !resting) june.pop(burst.word)
@@ -1031,6 +1032,7 @@ FocusScope {
   StageTape { id: tape; parent: june.parent; anchors.fill: parent; z: 1 }
   StagePause { parent: june.parent; anchors.fill: parent; stage: june; on: talk.frozen; winds: tape.running; moves: talk.motion !== "still" }
   Loader { parent: june.parent; anchors.fill: parent; active: talk.offAir; sourceComponent: StageNoSignal {} }
+  StageStatic { id: tuning; parent: june.parent; anchors.fill: parent; moves: talk.motion !== "still"; there: june.announced || talk.air !== null && (talk.air.s.phase === "saying" || talk.air.s.phase === "paused") }
 
   // ---- The radio's picture in a window of its own, and back ----
   Row {

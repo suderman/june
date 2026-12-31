@@ -181,6 +181,8 @@ Item {
   // The picture is held (StagePause.qml): she stops where she is and goes on from there, and nothing on the stage is poked.
   property bool held: false
   readonly property bool drawn: figure.ready
+  // A story's name covers the whole stage.
+  readonly property bool announced: billing.on !== null && billing.way >= 1
   property string where: Direct.DESK
   function belongs() { return roams ? Direct.whereabouts(Date.now(), hour, quiet(), done, scenery.rooms.map(r => r.id)) : Direct.DESK; }
   onRoamsChanged: if (idling) where = belongs()
@@ -826,7 +828,7 @@ Item {
     readonly property real beside: stage.view.faceX > stage.width / 2 ? stage.view.faceX - stage.view.face * 0.8 - width : stage.view.faceX + stage.view.face * 0.8
     x: Math.max(8, Math.min(stage.width - width - 8, beside)); y: Math.max(stage.head + 10, stage.view.faceY - stage.view.face * 0.5 - height / 2)
   }
-  StageBumper { objectName: "stageBumper"; anchors.fill: parent; on: stage.bumper; moves: stage.moving; head: stage.head; foot: stage.foot }
+  StageBumper { id: billing; objectName: "stageBumper"; anchors.fill: parent; on: stage.bumper; moves: stage.moving; head: stage.head; foot: stage.foot }
   StageCrawl { id: crawl; objectName: "stageCrawl"; anchors { left: parent.left; right: parent.right; top: parent.top } visible: any && stage.height > 260; headlines: stage.headlines; runs: stage.runs; moves: stage.full; tone: stage.tone }
 
   // ---- The subtitles ----
