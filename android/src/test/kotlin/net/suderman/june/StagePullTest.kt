@@ -30,6 +30,14 @@ class StagePullTest {
         }
     }
 
+    @Test fun queuedMotionCannotCrossOrHoldBackARegrab() {
+        pull.start(false, -24, previousHeld = true)
+        assertEquals(0f, pull.move(-200f, -24, true)!!, 0.001f)
+        assertEquals(36f, pull.move(36f, -24, true))
+        pull.start(false, 0)
+        assertNull(pull.move(-120f, 0, true))
+    }
+
     @Test fun velocityCannotFinishAShortPull() {
         pull.start(true, 0)
         pull.move(40f, 0, true)
@@ -43,5 +51,29 @@ class StagePullTest {
         val down = pull.move(-80f, 0, true)!!
         assertEquals(20f, down + pull.move(100f, down.toInt(), true)!!, 0.01f)
         assertEquals(-44f, pull.move(-400f, 20, true))
+    }
+
+    @Test fun regrabDuringReboundReversesImmediatelyWithoutCrossing() {
+        // Finger returns mid-rebound (gap < 0, previousHeld = false) and immediately drags into history.
+        pull.start(false, -14, previousHeld = false)
+        assertEquals(50f, pull.move(50f, -14, true)!!, 0.001f)
+        // Reversing back toward the end within that same stroke cannot cross to live.
+        assertEquals(-60f, pull.move(-400f, 36, true)!!, 0.001f)
+        // A separate fresh upward pull from rebound still resists until threshold.
+        pull.start(false, -11, previousHeld = false)
+        val shortPull = pull.move(-60f, -11, true)!!
+        assertTrue(shortPull in -40f..-1f)
+        assertNull(pull.move(-70f, -40, true))
+    }
+
+    @Test fun elasticStretchGrowsMonotonicallyWithResistance() {
+        val give = 24f
+        val s0 = stretch(0f, give)
+        val s1 = stretch(60f, give)
+        val s2 = stretch(180f, give)
+        val s3 = stretch(600f, give)
+        assertEquals(0f, s0, 0.001f)
+        assertTrue(s1 in 25f..36f)
+        assertTrue(s2 > s1 && s3 > s2 && s3 < give * 6.5f)
     }
 }

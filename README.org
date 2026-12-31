@@ -19,6 +19,8 @@ When nobody needs her, June finds something to do. She throws paper planes, eats
 
 The three lenses are *chat*, *studio* and *radio*. Studio opens in the middle with Just June. On the phone, drag down for Chat and its date tabs. Drag up to bring Radio June into view from below, then down to return to Studio. On desktop, scroll up toward Chat and down toward Radio. Tap *chat* from Studio or Radio to return to the line you were reading. Drag or scroll from Studio to start at the newest message. On desktop and Android, scrolling through chat stops at the newest message. Scroll down again from there to return to live June. The chat holds what you, June and the clankers said, by day, and you can go on writing to June while you read it. The magnifier in the empty compose bar, or a swipe along the bar, searches all of it; swipe back to write. Press the time beside a line and June plays the conversation again from there, in the light of that hour. The media keys pause, skip and go back to live.
 
+On Android, the Studio and Radio pictures stretch under your thumb. Let go after a short drag and the picture springs back. When Chat bounces at the newest message, you can grab it immediately and drag back into history.
+
 @@html:<a href="docs/images/june-chat.webp">@@ @@html:<img src="docs/images/june-chat.webp" width="560" alt="The chat page. A week of days runs along the top. Below are messages between the user and June, reports from the clankers Reed and Fern in zigzag balloons, and June's last line drawn as a comic panel. Media keys and a search field are at the foot." />@@ @@html:</a>@@
 
 The phone has the same lenses. In Chat history, the green triangle and time show where Play will start. Long-press a message there to answer it, copy it or replay from it.

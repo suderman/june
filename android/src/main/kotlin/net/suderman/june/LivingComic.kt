@@ -84,6 +84,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -1314,7 +1315,8 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         snapshotFlow { listOf(reader.top, list.isScrollInProgress, reader.rest, list.canScrollForward, reader.hand, reader.held, reader.placing) }.collectLatest {
             // Between a finger's lift and its throw the page stands still for an instant. That is not yet its end.
             if (!list.isScrollInProgress) delay(48)
-            if (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying)) scope.launch { reader.snap(moving) }
+            // A rebound can take over a fling, but must yield to the next finger.
+            if (reader.settle(reader.top, list.isScrollInProgress, list.canScrollForward, landscape, past != null, replaying)) scope.launch { reader.snap(moving, MutatePriority.Default) }
         }
     }
     // A replay brings each line it says into sight over the sheet, until the reader scrolls.
@@ -1549,18 +1551,9 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
         }
         val june: @Composable (JSONObject?, Modifier) -> Unit = { stand, mod ->
             // On the stage a stroke selects one adjacent lens. Within Chat the list handles its own scrolling.
-            val swipe = if (afloat || !reader.atFoot || past != null || !Workshop.able) Modifier else Modifier.pointerInput(airs) {
-                var dy = 0f
-                val threshold = minOf(120.dp.toPx(), size.height * 0.4f)
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = {
-                        when {
-                            dy >= threshold -> { tick(); if (airs) Workshop.chat() else leave() }
-                            !airs && dy <= -threshold -> { tick(); Workshop.watch() }
-                        }
-                    },
-                ) { _, by -> dy += by }
+            val swipe = Modifier.lensDrag(!afloat && reader.atFoot && past == null && Workshop.able, airs, moving) { up ->
+                tick()
+                if (up) Workshop.watch() else if (airs) Workshop.chat() else leave()
             }
             if (departing != null && stand != null && scene != null) LaunchedEffect(departing) {
                 travel.animateTo(1f, tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
@@ -1730,16 +1723,24 @@ private class Reader(private val list: androidx.compose.foundation.lazy.LazyList
     }
     suspend fun place(change: suspend () -> Unit) { placing++; try { change() } finally { placing-- } }
     /** Over to where the reader is now. What is left of the gesture that did it goes no further. */
-    suspend fun snap(moving: Boolean) = place {
+    suspend fun snap(moving: Boolean, priority: MutatePriority = MutatePriority.PreventUserInput) = place {
         hand = false
         val end = list.layoutInfo.totalItemsCount - 1
         if (end < 0) return@place
         val to = if (atFoot) 0 else rest
         if (top == Int.MAX_VALUE) { list.scrollToItem(end); if (to > 0) { withFrameNanos { }; list.scrollBy(-to.toFloat()) }; return@place }
         val by = (top - to).toFloat()
-        list.scroll(androidx.compose.foundation.MutatePriority.PreventUserInput) {
+        list.scroll(priority) {
             if (!moving) scrollBy(by)
-            else { var gone = 0f; androidx.compose.animation.core.animate(0f, by, animationSpec = if (atFoot) tween(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing) else FLIES) { v, _ -> gone += scrollBy(v - gone) } }
+            else {
+                var gone = 0f
+                val motion = if (atFoot) tween<Float>(320, easing = androidx.compose.animation.core.LinearOutSlowInEasing) else FLIES
+                androidx.compose.animation.core.animate(0f, by, animationSpec = motion) { v, _ ->
+                    // Chat's date tabs can change the resting edge during the slide from Studio.
+                    val shift = if (atFoot) 0 else to - rest
+                    gone += scrollBy(v + shift - gone)
+                }
+            }
         }
     }
 }
@@ -1757,9 +1758,10 @@ internal class StagePull(private val give: Float) {
     private var pulled = 0f
     private var crossed = false
 
-    fun start(atFoot: Boolean, gap: Int) {
+    fun start(atFoot: Boolean, gap: Int, previousHeld: Boolean = false) {
         live = atFoot
-        ready = live || gap <= 1
+        // Compose can deliver the tail of a drag after the next down. It cannot earn a lens change.
+        ready = live || gap <= 1 && !previousHeld
         pulled = 0f
         crossed = false
     }
@@ -1807,9 +1809,54 @@ private fun Modifier.stageScroll(reader: Reader, present: Boolean, leave: () -> 
     return pointerInput(pull) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            pull.start(reader.atFoot, gap())
+            pull.start(reader.atFoot, gap(), reader.held)
         }
     }.nestedScroll(holds)
+}
+
+/** Keep the deck still. Stretch the picture away from the edge the finger left. */
+@Composable
+private fun Modifier.lensDrag(enabled: Boolean, airs: Boolean, moving: Boolean, cross: (Boolean) -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val crossNow by androidx.compose.runtime.rememberUpdatedState(cross)
+    var distance by remember(airs) { mutableStateOf(0f) }
+    var returnTrip by remember(airs) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    LaunchedEffect(enabled) {
+        if (!enabled && distance != 0f && returnTrip?.isActive != true) {
+            if (moving) returnTrip = scope.launch {
+                androidx.compose.animation.core.animate(distance, 0f, animationSpec = FLIES) { v, _ -> distance = v }
+            } else distance = 0f
+        }
+    }
+    val gesture = if (!enabled) this else pointerInput(airs, moving) {
+        val threshold = minOf(120.dp.toPx(), size.height * 0.4f)
+        var dy = 0f
+        fun release() {
+            if (distance != 0f) returnTrip = scope.launch {
+                androidx.compose.animation.core.animate(distance, 0f, animationSpec = FLIES) { v, _ -> distance = v }
+            }
+        }
+        detectVerticalDragGestures(
+            onDragStart = { returnTrip?.cancel(); dy = 0f },
+            onDragCancel = { release() },
+            onDragEnd = {
+                release()
+                if (dy >= threshold || !airs && dy <= -threshold) crossNow(dy < 0f)
+            },
+        ) { _, by ->
+            // A regrab inherits the picture's position, never credit toward a switch.
+            dy += by
+            if (moving) distance += by
+        }
+    }
+    return gesture.drawWithContent {
+        if (distance == 0f || size.height == 0f) drawContent()
+        else {
+            val extra = stretch(abs(distance), minOf(24.dp.toPx(), size.height * 0.08f))
+            val edge = if (distance > 0) 0f else size.height
+            withTransform({ clipRect(); scale(1f, 1f + extra / size.height, Offset(0f, edge)) }) { this@drawWithContent.drawContent() }
+        }
+    }
 }
 
 /** How far June's place comes for a pull of PULLED px: six tenths of it at first, then ever less (StageScroll.qml stretch). */
