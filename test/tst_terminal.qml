@@ -11,6 +11,7 @@ Item {
     property string reports: ""
     onInput: (bytes, automatic) => { if (!automatic) reports += bytes.toString(); }
   }
+  Image { id: stripImage; visible: false }
   TextEdit { id: field; visible: false }
 
   TestCase {
@@ -72,6 +73,14 @@ Item {
       compare(image.pixel(x, h * 1.2), "#0000ff");
       for (let y = h * 2 + 1; y < h * 3; y++) compare(image.pixel(x, y), screen.background, "a missing picture is blank");
       mouseClick(screen, x, h * 1.2);
+      compare(screen.pictureSamples([stripImage]).length, 0);
+      stripImage.source = "data:image/png;base64," + png.split(";")[1].split("\x1b")[0];
+      tryCompare(stripImage, "status", Image.Ready);
+      const samples = screen.pictureSamples([stripImage]);
+      compare(samples.length, 2);
+      compare(samples[0][0].pixels.length, 1024);
+      compare(samples[0][0].aspect, 1);
+      compare(samples[0][0].pixels, samples[1][0].pixels);
       const tapped = screen.tappedPicture();
       compare(tapped.at, 0);
       compare(tapped.set.length, 1);

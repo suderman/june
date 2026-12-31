@@ -2279,6 +2279,36 @@ export function mediaPreview(ref, url) {
 }
 
 /**
+ * Kitty sends pixels without filenames. Compare only pictures already decoded for this terminal's reply strip.
+ * Both clients reduce them to 32 × 32 ARGB pixels. Allow rounding during resampling, but reject a changed patch
+ * even on a mostly blank screenshot. A tie, a missing candidate or two different tiles claiming one file is unsafe.
+ */
+export function terminalOriginals(tiles, strip) {
+	function same(a, b) {
+		if (Math.abs(a.aspect / b.aspect - 1) > 0.015) return false;
+		const x = a.pixels, y = b.pixels;
+		if (x.length !== 1024 || y.length !== x.length) return false;
+		// At most three levels RMS across RGB, with a separate limit on any one channel in a cell.
+		let error = 0;
+		for (let j = 0; j < x.length; j++) {
+			const p = x[j], q = y[j];
+			for (let shift = 0; shift <= 24; shift += 8) {
+				const d = ((p >>> shift) & 255) - ((q >>> shift) & 255);
+				if (Math.abs(d) > 24) return false;
+				error += d * d;
+			}
+		}
+		return error <= x.length * 3 * 3 ** 2;
+	}
+	if (!strip.length || strip.some(s => !s)) return tiles.map(() => -1);
+	const matches = tiles.map(tile => {
+		const found = strip.findIndex(s => same(tile, s));
+		return found < 0 || strip.some((s, i) => i > found && same(tile, s)) ? -1 : found;
+	});
+	return matches.map(i => matches.indexOf(i) === matches.lastIndexOf(i) ? i : -1);
+}
+
+/**
  * A link TARGET as the heading's file would follow it: a file: link relative to that file (file:data/..., file:./x,
  * file:../x) starts from DIR, the Org file's folder (the heading read's `dir`), so it opens as any other file link
  * does. Other links, absolute file links, and any link without a DIR are left as they are.

@@ -426,7 +426,11 @@ data class Previewing(
     val note: Style.Palette? = null,
     // Terminal pixels stay in memory. Their key is only for stepping and floating on this device.
     val inlineImage: ImageBitmap? = null,
-)
+    val originalPath: String? = null,
+) {
+    internal suspend fun picture(attachments: Attachments?): ImageBitmap? =
+        if (inlineImage == null) attachments?.image(path) else originalPath?.let { attachments?.image(it) } ?: inlineImage
+}
 
 /** Everything a note's message brought, every picture (not only the three drawn) then every file, as the preview steps through them. */
 private fun brought(item: JSONObject, el: JSONObject): List<Previewing> {
@@ -461,7 +465,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     var page by remember(shown) { mutableStateOf(1) }
     val playing = remember(set, at) { Playing() }
     // A PDF's page count: -1 while asking, 0 when it cannot be read.
-    val pages by produceState(-1, shown) {
+    val pages by produceState(if (shown.kind == "pdf") -1 else 0, shown) {
         value = if (shown.kind != "pdf") 0 else attachments?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
     }
     // The picture shown, a picture file or a PDF's current page: a list while loading, then one bitmap, or none when it
@@ -469,7 +473,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     val got by produceState<List<ImageBitmap>?>(null, shown, page, pages) {
         value = null
         val bytes = when {
-            shown.kind == "picture" -> { value = listOfNotNull(shown.inlineImage ?: attachments?.image(shown.path)); return@produceState }
+            shown.kind == "picture" -> { value = listOfNotNull(shown.picture(attachments)); return@produceState }
             shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/$page")
             else -> return@produceState
         }

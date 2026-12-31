@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -115,10 +116,40 @@ internal class TaskMedia(val attachments: Attachments, private val host: String,
     fun previewing(ref: JSONObject): Previewing =
         Previewing(ref.optString("kind"), "media/${host.ifEmpty { "any" }}/${Uri.encode(ref.optString("path"))}", ref.optString("name"))
 
+    /** Use only the strip's decoded pictures. A terminal must never supply a filename to resolve its own pixels. */
+    suspend fun originals(tiles: List<Previewing>, refs: List<JSONObject>, decisions: Decisions): List<Previewing> {
+        val strip = refs.filter { it.optString("kind") == "picture" }.map(::previewing)
+        if (strip.isEmpty()) return tiles
+        val images = strip.map { thumbs[it.path] ?: return tiles }
+        return withContext(Dispatchers.Default) {
+            val result = decisions.callOrNull("board.terminalOriginals",
+                JSONArray(tiles.map { samplePicture(it.inlineImage!!) }), JSONArray(images.map(::samplePicture)))
+                ?: return@withContext tiles
+            val matches = JSONArray(result)
+            tiles.mapIndexed { i, tile ->
+                val original = strip.getOrNull(matches.optInt(i, -1))
+                if (original == null) tile else tile.copy(name = original.name, originalPath = original.path)
+            }
+        }
+    }
+
     /** A picture, or a PDF's first page, small; null when it cannot be had. */
     suspend fun thumb(of: Previewing): ImageBitmap? = thumbs[of.path]
         ?: attachments.bytes(if (of.kind == "pdf") "${of.path}/page/1" else of.path)
             ?.let { withContext(Dispatchers.Default) { sampled(it, 480) } }?.also { thumbs.put(of.path, it) }
+}
+
+// Android's bilinear filter samples just four pixels. Start on a power-of-two grid so every halving averages
+// complete 2 × 2 blocks. Rounding odd dimensions at each step drops enough text to miss the same screenshot.
+private fun samplePicture(image: ImageBitmap): JSONObject {
+    fun grid(n: Int) = (Integer.highestOneBit(n - 1) * 2).coerceIn(32, 1024)
+    var bitmap = android.graphics.Bitmap.createScaledBitmap(image.asAndroidBitmap(), grid(image.width), grid(image.height), true)
+    while (bitmap.width > 32 || bitmap.height > 32) {
+        bitmap = android.graphics.Bitmap.createScaledBitmap(bitmap, maxOf(32, bitmap.width / 2), maxOf(32, bitmap.height / 2), true)
+    }
+    val pixels = IntArray(32 * 32)
+    bitmap.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+    return JSONObject().put("aspect", image.width.toDouble() / image.height).put("pixels", JSONArray(pixels))
 }
 
 internal val LocalTaskMedia = staticCompositionLocalOf<TaskMedia?> { null }
@@ -221,7 +252,7 @@ internal fun MediaSheet(
     val shown = window.current
     val stepping = window.set.size > 1
 
-    val pages by produceState(-1, shown, attachments) {
+    val pages by produceState(if (shown.kind == "pdf") -1 else 0, shown, attachments) {
         value = if (shown.kind != "pdf") 0
         else attachments?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
     }
@@ -229,7 +260,7 @@ internal fun MediaSheet(
         value = null
         val bytes = when {
             shown.kind == "picture" -> {
-                value = listOfNotNull(shown.inlineImage ?: attachments?.image(shown.path))
+                value = listOfNotNull(shown.picture(attachments))
                 return@produceState
             }
             shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/${window.page}")

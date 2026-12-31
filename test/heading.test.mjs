@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkStats, dialogThread, documentLink, documentName, documentPage, fromHeadingFile, headingLine, inlineRuns, markdownRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
-import { keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
+import { terminalOriginals, keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
 const DELEGATED = `* LOOK [#A] Prototype a privacy-limited research helper :research:june:
 SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
@@ -476,4 +476,21 @@ Body.
 	assert.equal(readHeading("* TODO Plain\n:LOGBOOK:\n- State \"TODO\"       from \"WORK\"       [2026-12-14 Mon 10:30]\n:END:\n").dialog, null);
 	// A linked document is read whole, with no dialog taken out of it.
 	assert.equal(readHeading(text, true).dialog, null);
+});
+
+test("terminal pictures use only unambiguous matches in the reply strip, in terminal order", () => {
+	const sample = (color, aspect = 1.85) => ({ aspect, pixels: Array(1024).fill(color) });
+	const menu = sample(0xfffefefe);
+	menu.pixels.fill(0xff223344, 0, 150);
+	const reduced = { aspect: 502 / 272, pixels: menu.pixels.map(p => p - 0x010101) };
+	const controls = sample(0xff333333, 0.5);
+	const changed = { ...menu, pixels: menu.pixels.slice() };
+	changed.pixels[12] = 0xffffffff;
+	assert.deepEqual(terminalOriginals([controls, reduced], [menu, controls]), [1, 0]);
+	assert.deepEqual(terminalOriginals([reduced], [changed]), [-1], "a local edit on a mostly white screenshot");
+	assert.deepEqual(terminalOriginals([reduced], [menu, reduced]), [-1], "two plausible originals");
+	assert.deepEqual(terminalOriginals([menu, reduced], [menu]), [-1, -1], "two tiles cannot both claim one file");
+	assert.deepEqual(terminalOriginals([menu], [{ ...menu, aspect: 1 }]), [-1]);
+	assert.deepEqual(terminalOriginals([menu], [menu, null]), [-1]);
+	assert.deepEqual(terminalOriginals([menu], []), [-1]);
 });

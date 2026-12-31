@@ -85,7 +85,8 @@ Item {
   property string mediaDir: ""
   property string evidenceBase: ""
   property string putAway: ""
-  readonly property bool showingSaid: composing && said.key !== "" && said.key !== putAway && mediaBase !== ""
+  property bool separate: false
+  readonly property bool showingSaid: !separate && composing && said.key !== "" && said.key !== putAway && mediaBase !== ""
   signal previewMedia(var item)
   // The preview's own keys while one is open over the terminal (Esc, h and l, zoom), before the program sees them.
   property var previewKey: null
@@ -270,9 +271,18 @@ Item {
       gesturePolicy: TapHandler.DragThreshold
       grabPermissions: PointerHandler.ApprovesTakeOverByAnything
       onTapped: {
+        const strip = saidThumbs.pictures();
+        const samples = screen.pictureSamples?.(strip.map(tile => tile.image));
         const item = screen.tappedPicture?.();
-        if (item?.set) pane.previewMedia(item);
-        else pane.toProgram();
+        if (!item?.set) { pane.toProgram(); return; }
+        if (samples?.length === 2) {
+          const matches = Board.terminalOriginals(Array.from(samples[0]), Array.from(samples[1]));
+          const set = Array.from(item.set, (entry, i) => {
+            const tile = strip[matches[i]];
+            return tile ? Object.assign({}, entry, { originalUrl: tile.url, name: tile.modelData.name }) : entry;
+          });
+          pane.previewMedia(Object.assign({}, set[item.at], { set, at: item.at }));
+        } else pane.previewMedia(item);
       }
       onDoubleTapped: if (!("localSelection" in screen) && pane.modal && !screen.hasSelection && screen.activeFocus) stream.expectCopy()
     }
@@ -468,7 +478,8 @@ Item {
       id: saidThumbs
       compact: true
       width: parent.width - 28
-      refs: pane.showingSaid ? pane.said.refs : []
+      // Keep only pictures decoded when the strip is hidden. It takes no space in a separate window.
+      refs: pane.showingSaid ? pane.said.refs : pane.live ? pane.said.refs.filter(r => r.kind === "picture") : []
       base: pane.mediaBase
       host: pane.mediaHost
       onOpened: item => pane.previewMedia(item)

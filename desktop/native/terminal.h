@@ -102,6 +102,7 @@ class TerminalScreen : public QQuickPaintedItem {
   Q_INVOKABLE QVariantMap find(const QString& needle, int step);
   // The pressed picture and its row as a gallery item. Called only once the pane knows this was a tap.
   Q_INVOKABLE QVariantMap tappedPicture();
+  Q_INVOKABLE QVariantList pictureSamples(const QVariantList& strip);
   // What a Ctrl+click at the cell under (X, Y) would open: the cell's OSC 8 hyperlink, else the run of text around it
   // up to spaces and quotes (terminal.mjs linkIn finds the link in it).
   Q_INVOKABLE QString linkAt(qreal x, qreal y);

@@ -283,7 +283,9 @@ internal fun TerminalPage(
         onDispose { lifecycle.removeObserver(observer) }
     }
     // June's terminal Emacs has no agents to switch between.
-    val agents = if (editor || context is FrameActivity) emptyList() else agentsOf(link)
+    val workers = if (editor) emptyList() else agentsOf(link)
+    val replyWorker = workers.firstOrNull { it.matches(target) }?.worker
+    val agents = if (context is FrameActivity) emptyList() else workers
     val here = agents.firstOrNull { it.matches(target) }
     var picking by remember { mutableStateOf(false) }
     // A long press: the terminal's text in a sheet, to select and copy with Android's own handles, or paste.
@@ -372,13 +374,34 @@ internal fun TerminalPage(
         }
     }
     val folder by androidx.compose.runtime.rememberUpdatedState(here?.worker?.optString("cwd").orEmpty())
+    val said = replyWorker?.optJSONObject("said")
+    val saidMedia by androidx.compose.runtime.produceState<JSONObject?>(null, decisions, said?.optString("text"), said?.opt("at"), replyWorker?.optString("cwd")) {
+        value = if (decisions == null || said == null) null
+        else runCatching { JSONObject(decisions.call("board.saidMedia", replyWorker)) }.getOrNull()
+    }
+    val saidKey = saidMedia?.optString("key").orEmpty()
+    // A separate terminal has no picker or reply strip. Decode the same candidates without changing its grid.
+    LaunchedEffect(media, saidKey, active) {
+        if (active && context is FrameActivity && media != null) {
+            for (ref in saidMedia?.optJSONArray("refs").objects()) {
+                if (ref.optString("kind") == "picture") launch { media.thumb(media.previewing(ref)) }
+            }
+        }
+    }
+    val showSaid = context !is FrameActivity && !editor && media != null && saidKey.isNotEmpty() && putAwayMedia[target.key] != saidKey
     val tapScope = androidx.compose.runtime.rememberCoroutineScope()
-    DisposableEffect(view, media, decisions, editor) {
+    DisposableEffect(view, media, decisions, editor, saidKey, active) {
+        var pictureJob: kotlinx.coroutines.Job? = null
         view.onPictures = { pictures, at ->
             val set = pictures.map { image ->
                 Previewing("picture", "terminal/${image.generationId}", "Terminal image", inlineImage = image.asImageBitmap())
             }
-            showInTaskbar?.invoke(set, at) ?: run { viewing = set to at }
+            pictureJob?.cancel()
+            val refs = saidMedia?.optJSONArray("refs").objects()
+            pictureJob = tapScope.launch {
+                val resolved = if (media != null && decisions != null) media.originals(set, refs, decisions) else set
+                showInTaskbar?.invoke(resolved, at) ?: run { viewing = resolved to at }
+            }
         }
         view.onTapText = if (editor || media == null || decisions == null) null else { text, at ->
             tapScope.launch {
@@ -387,15 +410,8 @@ internal fun TerminalPage(
                 if (ref != null) { view.hideKeyboard(); media.show(listOf(media.previewing(ref)), 0) } else view.showKeyboard()
             }
         }
-        onDispose { view.onTapText = null; view.onPictures = null }
+        onDispose { pictureJob?.cancel(); view.onTapText = null; view.onPictures = null }
     }
-    val said = if (editor) null else here?.worker?.optJSONObject("said")
-    val saidMedia by androidx.compose.runtime.produceState<JSONObject?>(null, decisions, said?.optString("text"), said?.opt("at"), folder) {
-        value = if (decisions == null || said == null) null
-        else runCatching { JSONObject(decisions.call("board.saidMedia", here?.worker)) }.getOrNull()
-    }
-    val saidKey = saidMedia?.optString("key").orEmpty()
-    val showSaid = !editor && media != null && saidKey.isNotEmpty() && putAwayMedia[target.key] != saidKey
     var saidPx by remember { mutableIntStateOf(0) }
     val saidDp = with(androidx.compose.ui.platform.LocalDensity.current) { (if (showSaid) saidPx else 0).toDp() }
     val pillBg = palette.pill

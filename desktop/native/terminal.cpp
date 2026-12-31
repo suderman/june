@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QStyleHints>
 #include <QWheelEvent>
+#include <QtQuick/private/qquickimagebase_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
 #include <algorithm>
@@ -917,6 +918,28 @@ void TerminalScreen::picturePress(QPointF at) {
     if (a->id == hit->id) m_pressedIndex = m_pressedPictures.size();
     m_pressedPictures.append(image);
   }
+}
+
+// Read the strip's decoded images before the Image item crops them to fit its tile. No file lookup or second download.
+QVariantList TerminalScreen::pictureSamples(const QVariantList& strip) {
+  if (strip.isEmpty() || m_pressedPictures.isEmpty()) return {};
+  auto sample = [](const QImage& image) {
+    const auto small = image.scaled(32, 32, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32);
+    QVariantList pixels;
+    pixels.reserve(1024);
+    for (int y = 0; y < small.height(); ++y)
+      for (int x = 0; x < small.width(); ++x) pixels.append(int(small.pixel(x, y)));
+    return QVariantMap{{"aspect", double(image.width()) / image.height()}, {"pixels", pixels}};
+  };
+  QVariantList samples;
+  for (const auto& item : strip) {
+    auto* shot = qobject_cast<QQuickImageBase*>(item.value<QObject*>());
+    if (!shot || shot->status() != QQuickImageBase::Ready || shot->image().isNull()) return {};
+    samples.append(sample(shot->image()));
+  }
+  QVariantList tiles;
+  for (const auto& image : std::as_const(m_pressedPictures)) tiles.append(sample(image));
+  return {tiles, samples};
 }
 
 QVariantMap TerminalScreen::tappedPicture() {

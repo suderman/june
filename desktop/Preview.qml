@@ -46,6 +46,7 @@ Item {
     if (!floatable) return;
     const shown = { kind: kind, url: what.url, name: what.name, page: page };
     if (what.terminalKey) shown.terminalKey = what.terminalKey;
+    if (what.originalUrl) shown.originalUrl = what.originalUrl;
     if (playerLoader.item) shown.start = playerLoader.item.now();
     const item = Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at });
     close();
@@ -188,7 +189,12 @@ Item {
       visible: preview.kind === "picture" || preview.kind === "pdf"
       fillMode: Image.PreserveAspectFit
       asynchronous: true
-      source: preview.kind === "picture" ? preview.what.url : preview.kind === "pdf" && preview.pages > 0 ? preview.what.url + "/page/" + preview.page : ""
+      property bool originalFailed: false
+      onStatusChanged: if (status === Image.Error && original) originalFailed = true
+      readonly property string original: preview.what?.originalUrl ?? ""
+      onOriginalChanged: originalFailed = false
+      source: preview.kind === "picture" ? (original && !originalFailed ? original : (preview.what?.url ?? ""))
+        : preview.kind === "pdf" && preview.pages > 0 ? preview.what.url + "/page/" + preview.page : ""
       sourceSize.width: 4096
       sourceSize.height: 4096
     }

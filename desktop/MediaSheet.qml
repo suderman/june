@@ -52,6 +52,7 @@ Item {
   function toWindow() {
     const shown = { kind: kind, url: what.url, name: what.name, page: pageNo };
     if (what.terminalKey) shown.terminalKey = what.terminalKey;
+    if (what.originalUrl) shown.originalUrl = what.originalUrl;
     if (playerLoader.item) { shown.start = playerLoader.item.now(); playerLoader.item.rest(); }
     windowed(Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at }));
   }
@@ -318,8 +319,12 @@ Item {
           visible: page.kind === "picture" || page.kind === "pdf"
           fillMode: Image.PreserveAspectFit
           asynchronous: true
+          property bool originalFailed: false
+          onStatusChanged: if (status === Image.Error && original) originalFailed = true
+          readonly property string original: page.what?.originalUrl ?? ""
+          onOriginalChanged: originalFailed = false
           source: !page.visible ? ""
-            : page.kind === "picture" ? (page.what?.url ?? "")
+            : page.kind === "picture" ? (original && !originalFailed ? original : (page.what?.url ?? ""))
             : page.kind === "pdf" && page.pages > 0 ? (page.what?.url ?? "") + "/page/" + page.pageNo : ""
           sourceSize.width: 4096
           sourceSize.height: 4096

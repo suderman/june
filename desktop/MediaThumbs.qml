@@ -23,12 +23,25 @@ Flow {
     opened(Object.assign({}, set[at], { set: set, at: at }));
   }
 
+  // The terminal compares its inline pictures with these decoded thumbnails before cropping.
+  function pictures() {
+    const pictures = [];
+    for (let i = 0; i < tiles.count; i++) {
+      const tile = tiles.itemAt(i);
+      if (!tile) return [];
+      if (tile.modelData.kind === "picture") pictures.push(tile);
+    }
+    return pictures;
+  }
+
   Repeater {
-    model: thumbs.visible ? thumbs.refs : []
+    id: tiles
+    model: thumbs.visible || (thumbs.compact && thumbs.base !== "") ? thumbs.refs : []
     delegate: Item {
       id: tile
       required property var modelData
       required property int index
+      readonly property alias image: shot
       readonly property string url: Board.mediaUrl(thumbs.base, thumbs.host, modelData.path)
       readonly property bool still: modelData.kind === "picture" || modelData.kind === "pdf"
       objectName: "mediaThumb"

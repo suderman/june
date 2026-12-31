@@ -217,7 +217,15 @@ Item {
     const workers = typeof board?.workers?.length === "number" ? Array.from(board.workers) : [];
     return workers.find(w => w && w.host === target?.host && w.terminal === target?.terminal) ?? null;
   }
-  readonly property var saidNow: Board.saidMedia(worker)
+  readonly property var saidNow: {
+    if (!pinned) return Board.saidMedia(worker);
+    // A separate window has just a session link and no agent picker. Use the shell's board for pictures only.
+    const workers = Array.from(shell?.agentsBoard?.workers ?? []);
+    const reply = workers.find(w => w?.host === target?.host && Terms.isTarget({
+      target: { link: w.herdrLink, host: w.host, terminal: w.terminal }, session: w.session
+    }, target));
+    return Board.saidMedia(reply);
+  }
   property var saidShown: ({ key: "", refs: [] })
   onSaidNowChanged: if (saidNow.key !== saidShown.key) saidShown = saidNow
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
@@ -602,9 +610,11 @@ Item {
           item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
         }
         if (item.previewMedia) {
-          item.said = Qt.binding(() => overlay.saidShown);
-          item.mediaBase = Qt.binding(() => overlay.shell?.media ?? "");
+          // Set the host before the thumbnails can load, or they first ask for the path on any host.
           item.mediaHost = Qt.binding(() => overlay.target?.host ?? "");
+          item.mediaBase = Qt.binding(() => overlay.shell?.media ?? "");
+          if ("separate" in item) item.separate = overlay.pinned;
+          item.said = Qt.binding(() => overlay.saidShown);
           item.mediaDir = Qt.binding(() => overlay.worker?.cwd ?? "");
           item.evidenceBase = Qt.binding(() => overlay.shell?.evidence ?? "");
           item.previewMedia.connect(shown => {
