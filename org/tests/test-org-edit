@@ -871,7 +871,7 @@ check "trash refuses asana.org" has "$out" "not a writable live Org file"
 # Nightly upkeep: archive.org keeps this month; earlier months go to archive/YYYY-MM.org, made only when needed.
 mkdir -p "$HOME/org/projects/rot" "$HOME/org/projects/rot/archive/2026-09-17-old-task" "$HOME/org/.hidden"
 rot="$HOME/org/projects/rot"
-this_month=$(date +%Y-%m)
+this_month=$(TZ="$date_zone" date +%Y-%m)
 printf '* TODO Rot\n' >"$rot/rot.org"
 cat >"$rot/archive.org" <<EOF
 #+STARTUP: overview

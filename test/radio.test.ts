@@ -873,7 +873,7 @@ test("the daemon carries the programme apart from the chat, and June's chat know
 	let system = "";
 	faux.setResponses([(ctx) => { system = JSON.stringify(ctx.messages.filter((m) => m.role === "system")); return fauxAssistantMessage("The gate one."); }]);
 	const agenda = agendaOf(told("gate"));
-	const daemon = await openTestDaemon({ ...tmp, faux, radio: { sources: { agenda: async () => agenda, agents: async () => agentsOf(), page: async () => "", steps: async () => [], sky: () => undefined, names: () => CREW, watch: () => () => {} }, ask: async () => "" } });
+	const daemon = await openTestDaemon({ ...tmp, faux, radio: { now: () => NOW, sources: { agenda: async () => agenda, agents: async () => agentsOf(), page: async () => "", steps: async () => [], sky: () => undefined, names: () => CREW, watch: () => () => {} }, ask: async () => "" } });
 	t.after(() => daemon.close());
 	const replies: Reply[] = [];
 	const client = await Client.open(tmp.paths.socket);
