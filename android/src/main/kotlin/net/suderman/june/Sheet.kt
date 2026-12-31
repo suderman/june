@@ -86,7 +86,7 @@ internal val LocalSheetGate = androidx.compose.runtime.staticCompositionLocalOf<
  * A bare sheet's pull, for a page that draws the sheet's top itself (a task's ticket): DRAG moves the sheet with the
  * finger, RELEASE lets go at a velocity (far or fast enough puts it away, else it springs back), DISMISS puts it away.
  */
-internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit, val dismiss: () -> Unit)
+internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit, val dismiss: () -> Unit, val cancel: () -> Unit = {})
 
 internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<SheetPull?> { null }
 

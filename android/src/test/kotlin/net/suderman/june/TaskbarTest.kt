@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TaskbarTest {
+    @Test fun closeOnlyAfterADeliberatePullReleasedAtTheBottom() {
+        assertTrue(bottomRelease(420f, 10f, 0f, 2f))
+        assertFalse(bottomRelease(120f, 10f, 0f, 2f))
+        assertFalse(bottomRelease(420f, 60f, 0f, 2f))
+        assertFalse(bottomRelease(420f, 10f, 22f, 2f))
+    }
+
+    @Test fun hidingTheStripDoesNotCloseTabsOrChangeSelection() {
+        val bar = Taskbar(Nav())
+        bar.open("a", "deskTask")
+        bar.open("b", "floorTask")
+        bar.retracted = true
+        assertEquals("b", bar.current?.key)
+        bar.dismiss(bar.current!!)
+        assertTrue(bar.retracted)
+        assertEquals("a", bar.tickets.single().key)
+        bar.dismiss(bar.tickets.single())
+        assertFalse(bar.retracted)
+    }
+
     @Test fun reopenInSavedOrderWithoutTakingFocusOrReopeningClosedTickets() {
         var saved = ""
         fun restart() = Taskbar(Nav(), saved) { saved = it }
@@ -168,6 +188,23 @@ class TaskbarTest {
         assertTrue(name.matches(Regex("media:[0-9a-f]{32}")))
         assertEquals(name, mediaIdentity("media:bot:/tmp/private plan.pdf"))
         assertTrue(name != mediaIdentity("media:kit:/tmp/private plan.pdf"))
+    }
+
+    @Test fun reopeningAfterAGallerySwipeKeepsTheOriginalTabKey() {
+        val sent = mutableListOf<org.json.JSONObject>()
+        val bar = Taskbar(Nav(), sendSync = { sent.add(it) })
+        val files = listOf(Previewing("picture", "11/file/2", "bench.png"), Previewing("video", "11/file/3", "lamp.mp4"))
+        val ticket = bar.openMedia(MediaWindow(files))
+        ticket.media!!.step(1)
+        bar.minimize()
+        bar.open(ticket.key, ticket.source)
+        val entry = sent.last().getJSONObject("item")
+        assertEquals(ticket.key, entry.getString("key"))
+        assertEquals(1, entry.getInt("at"))
+        assertEquals("lamp.mp4", entry.getString("name"))
+        bar.dismiss(ticket)
+        assertEquals(ticket.key, sent.last().getString("key"))
+        assertTrue(bar.tickets.isEmpty())
     }
 
     @Test fun syncedTaskbarReconcilesTasksMediaAndEvidenceMinimized() {

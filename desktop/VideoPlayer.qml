@@ -96,7 +96,7 @@ Item {
       Text {
         anchors.centerIn: parent
         text: root.playing ? "⏸" : "♪"
-        font.pixelSize: 42; color: "#e4e8f2"
+        font.pixelSize: 42; color: Theme.surfaceInk
       }
       MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePlay() }
     }
@@ -120,11 +120,11 @@ Item {
       text: "Could not play here (" + (player.errorString || "unsupported format") + ")."
       color: "#d7dbe3"; font.pixelSize: 14
     }
-    Rectangle {
+    TaskTool {
       anchors.horizontalCenter: parent.horizontalCenter
-      width: extText.implicitWidth + 28; height: 34; radius: 17; color: "#ffffff"
-      Text { id: extText; anchors.centerIn: parent; text: "open in browser"; color: "#1b1a1f"; font.pixelSize: 13; font.bold: true }
-      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.external(root.source) }
+      label: "Open in browser"; symbol: "↗"
+      Rectangle { anchors.fill: parent; z: -1; radius: 6; color: Theme.surface }
+      onClicked: root.external(root.source)
     }
   }
 
@@ -134,46 +134,51 @@ Item {
     visible: !root.failed
     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
     height: 44
-    color: Qt.rgba(0.08, 0.09, 0.13, 0.92)
+    color: Theme.surface
 
     Row {
       anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
       spacing: 10
 
-      Rectangle {
-        width: 32; height: 32; radius: 16; anchors.verticalCenter: parent.verticalCenter
-        color: playArea.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
-        Text { anchors.centerIn: parent; text: root.playing ? "⏸" : "▶"; color: "#e4e8f2"; font.pixelSize: 14 }
-        MouseArea { id: playArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.togglePlay() }
+      TaskTool {
+        anchors.verticalCenter: parent.verticalCenter
+        symbol: root.playing ? "⏸" : "▶"
+        label: root.playing ? "Pause" : "Play"
+        onClicked: root.togglePlay()
       }
 
       Text {
         id: timeLabel
         anchors.verticalCenter: parent.verticalCenter
         text: root.formatTime(player.position) + " / " + root.formatTime(player.duration)
-        color: "#b8c0d2"; font.family: "CommitMono"; font.pixelSize: 12
+        visible: controls.width >= 340
+        color: Theme.surfaceInk; font.family: Theme.caption; font.pixelSize: 12
       }
 
       Item {
         id: scrub
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(60, controls.width - 20 - 32 - timeLabel.implicitWidth - 32 - 32 - 40)
-        height: 28
+        width: Math.max(0, controls.width - 20 - 3 * 36 - (timeLabel.visible ? timeLabel.implicitWidth + 40 : 30))
+        height: 40
+        Accessible.role: Accessible.Slider
+        Accessible.name: "Seek"
+        Accessible.onIncreaseAction: root.seekBy(5000)
+        Accessible.onDecreaseAction: root.seekBy(-5000)
         Rectangle {
           anchors.verticalCenter: parent.verticalCenter
           width: parent.width; height: 5; radius: 2.5
-          color: Qt.rgba(1, 1, 1, 0.18)
+          color: Theme.rule
           Rectangle {
             width: parent.width * root.progress
             height: parent.height; radius: parent.radius
-            color: "#89b4fa"
+            color: Theme.accent
           }
         }
         Rectangle {
           x: Math.max(0, Math.min(parent.width - width, parent.width * root.progress - width / 2))
           anchors.verticalCenter: parent.verticalCenter
           width: 12; height: 12; radius: 6
-          color: "#e4e8f2"
+          color: Theme.surfaceInk
         }
         MouseArea {
           anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -182,20 +187,20 @@ Item {
         }
       }
 
-      Rectangle {
+      TaskTool {
         id: loopBtn
         property bool looping: true
-        width: 32; height: 32; radius: 16; anchors.verticalCenter: parent.verticalCenter
-        color: looping ? Qt.rgba(0.54, 0.71, 0.98, 0.25) : loopArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
-        Text { anchors.centerIn: parent; text: "↻"; color: loopBtn.looping ? "#89b4fa" : "#8a93a5"; font.pixelSize: 15 }
-        MouseArea { id: loopArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: loopBtn.looping = !loopBtn.looping }
+        anchors.verticalCenter: parent.verticalCenter
+        label: looping ? "Disable loop" : "Loop"
+        symbol: "↻"
+        Rectangle { anchors.fill: parent; radius: 6; z: -1; color: loopBtn.looping ? Qt.alpha(Theme.accent, 0.25) : "transparent" }
+        onClicked: looping = !looping
       }
-
-      Rectangle {
-        width: 32; height: 32; radius: 16; anchors.verticalCenter: parent.verticalCenter
-        color: muteArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
-        Text { anchors.centerIn: parent; text: audioOut.muted ? "🔇" : "🔊"; color: "#e4e8f2"; font.pixelSize: 14 }
-        MouseArea { id: muteArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: audioOut.muted = !audioOut.muted }
+      TaskTool {
+        anchors.verticalCenter: parent.verticalCenter
+        label: audioOut.muted ? "Unmute" : "Mute"
+        symbol: audioOut.muted ? "🔇" : "🔊"
+        onClicked: audioOut.muted = !audioOut.muted
       }
     }
   }

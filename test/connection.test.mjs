@@ -103,7 +103,7 @@ test("Qt renders artifact beats in both looks, bounds previews and copies full l
 	const dir = await mkdtemp(join(tmpdir(), "june-artifacts-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "ConsolePanel.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "SceneThings.qml", "SceneVisit.qml", "SceneSheet.qml", "rooms.mjs", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Artifact.qml", "ArtifactButton.qml", "ArtifactIcon.qml", "Preview.qml", "TaskTool.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "ConsolePanel.qml", "Panel.qml", "SpeechButtons.qml", "Balloon.qml", "ClankerBalloon.qml", "Backdrop.qml", "Scenery.qml", "SceneThings.qml", "SceneVisit.qml", "SceneSheet.qml", "rooms.mjs", "FileCard.qml", "Code.mjs", "console.mjs", "compose.mjs", "strip.mjs", "flags.mjs", "clankers.mjs", "light.mjs", "live.mjs", "scenery.mjs", "keys.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	await copyFile(new URL("../shared/task-states.mjs", import.meta.url), join(dir, "ui", "shared", "task-states.mjs"));
@@ -439,7 +439,7 @@ ShellRoot {
       Quickshell.clipboardText = "reset";
       modal.show({kind:"artifact", name:"Full", text:raw});
       // Preview's button belongs to its bottom row.
-      for (const row of modal.children) for (const child of row.children) if (child.objectName === "copy") child.clicked();
+      for (const row of modal.children) for (const child of row.children) if (child.objectName === "copy") child.clicked(null);
       if (Quickshell.clipboardText !== raw) console.error("PREVIEW_COPY_FAILED");
       else console.log("CLIPBOARD_EXACT");
       Qt.quit();
@@ -787,7 +787,7 @@ test("Qt's preview shows a picture over the strip, hands it to the desktop on re
 	const dir = await mkdtemp(join(tmpdir(), "june-preview-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Preview.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "Code.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Preview.qml", "TaskTool.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "Code.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
 	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
@@ -1802,7 +1802,7 @@ Item {
           verify(!link.visible,"a loose task names no project to open");
           mouseClick(handle,20,15); wait(50);
           compare(root.projects.length,0);
-          verify(out.visible && at(out)>=at(number)+number.width && at(out)+out.width>handle.width-12,"the arrow is last");
+          verify(out.visible && at(out)>=grip.x+grip.width && at(number)>=at(out)+out.width && at(number)+number.width>handle.width-12,"the number follows the arrow");
           mouseClick(out,out.width-2,2);
           compare(root.framed,[loose]);
           verify(c.visible);
@@ -1851,17 +1851,17 @@ Item {
     compare(opened.y,0)
     wait(180)
     compare(opened.reveal,1)
-    mousePress(w,560,74,Qt.LeftButton)
-    for(let step=1;step<=6;step++) mouseMove(w,560+step*35,74,8,Qt.LeftButton)
-    mouseRelease(w,770,74,Qt.LeftButton)
+    mousePress(w,560,w.taskbarHeight+20,Qt.LeftButton)
+    for(let step=1;step<=6;step++) mouseMove(w,560+step*35,w.taskbarHeight+20,8,Qt.LeftButton)
+    mouseRelease(w,770,w.taskbarHeight+20,Qt.LeftButton)
     wait(400)
     const landing=opened.x
     verify(landing>665 && landing<=665+210*1.25,"landing "+landing)
-    mousePress(w,landing+130,74,Qt.LeftButton)
-    mouseMove(w,landing+30,74,20,Qt.LeftButton)
-    mouseMove(w,landing-40,74,20,Qt.LeftButton)
+    mousePress(w,landing+130,w.taskbarHeight+20,Qt.LeftButton)
+    mouseMove(w,landing+30,w.taskbarHeight+20,20,Qt.LeftButton)
+    mouseMove(w,landing-40,w.taskbarHeight+20,20,Qt.LeftButton)
     wait(120)
-    mouseRelease(w,landing-40,74,Qt.LeftButton)
+    mouseRelease(w,landing-40,w.taskbarHeight+20,Qt.LeftButton)
     wait(230)
     fuzzyCompare(opened.x,landing-170,1)
     const chip=taskbar.itemAtIndex(0)
@@ -2059,9 +2059,9 @@ Item {
     compare(taskbar.count,2)
     const bottom=a.mapToItem(w,0,a.height).y;
     compare(bottom,w.height)
-    mousePress(w,110,72,Qt.LeftButton)
-    mouseMove(w,110,112,Qt.LeftButton)
-    mouseRelease(w,110,112,Qt.LeftButton)
+    mousePress(w,110,w.taskbarHeight+18,Qt.LeftButton)
+    mouseMove(w,110,w.taskbarHeight+58,Qt.LeftButton)
+    mouseRelease(w,110,w.taskbarHeight+58,Qt.LeftButton)
     wait(160)
     compare(a.y,40)
     compare(a.mapToItem(w,0,a.height).y,bottom)
@@ -2267,6 +2267,43 @@ Item {
     compare(legacy.cards[1].x,15)
     legacy.destroy()
   }
+  function test_gripsAndGallery() {
+    root.stored=""
+    const mw=restart.createObject(root)
+    const task=mw.open("a","desk")
+    const files=["one","two"].map(name => ({name,kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2F"+name}))
+    const media=mw.floatMedia(Object.assign({},files[0],{set:files,at:0}))
+    wait(180)
+    const bar=findChild(mw,"taskbarGrip"), full=mw.room
+    mouseDrag(bar,44,10,0,-40,Qt.LeftButton)
+    verify(mw.room>full && bar.visible)
+    compare(mw.cards.length,2)
+    mouseDrag(bar,44,10,0,40,Qt.LeftButton)
+    compare(mw.room,full)
+    mouseDrag(media.page,250,200,-135,0,Qt.LeftButton)
+    compare(media.page.title,"two")
+    mw.minimize(media,false)
+    tryVerify(() => !media.page)
+    compare(media.taskTitle,"two")
+    mw.raise(media)
+    wait(200)
+    compare(media.page.title,"two")
+    mouseDrag(media.page,120,200,135,0,Qt.LeftButton)
+    compare(media.page.title,"one")
+    const grip=findChild(media.page,"mediaGrip")
+    const start=grip.mapToItem(mw,28,15)
+    mousePress(mw,start.x,start.y,Qt.LeftButton)
+    mouseMove(mw,start.x,mw.height-5,30,Qt.LeftButton)
+    mouseMove(mw,start.x,start.y+90,30,Qt.LeftButton)
+    mouseRelease(mw,start.x,start.y+90,Qt.LeftButton)
+    compare(mw.cards.length,2)
+    const again=grip.mapToItem(mw,28,15)
+    mouseDrag(mw,again.x,again.y,0,mw.height-again.y-5,Qt.LeftButton)
+    compare(mw.cards.length,1)
+    compare(mw.cards[0],task)
+    mw.destroy()
+    wait(200)
+  }
   function test_mediaWindows() {
     root.stored=""
     const mw=restart.createObject(root)
@@ -2430,7 +2467,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 8 passed, 0 failed/);
+	assert.match(output, /Totals: 9 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

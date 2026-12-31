@@ -106,7 +106,8 @@ Item {
 
   function loadItem(next) {
     if (!next) return;
-    set = Array.isArray(next.set) && next.set.length > 0 ? next.set : [next];
+    // A set passed through a QML signal can be a QVariantList.
+    set = next.set?.length > 0 ? Array.from(next.set) : [next];
     at = Math.max(0, Math.min(set.length - 1, next.at ?? 0));
     look(set[at] ?? next);
     pageNo = next.page ?? 1;
@@ -130,6 +131,10 @@ Item {
   function step(by) { if (!stepping) return; at = (at + by + set.length) % set.length; look(set[at]); }
   function next() { if (paging && pageNo < pages) pageNo++; else step(1); }
   function previous() { if (paging && pageNo > 1) pageNo--; else step(-1); }
+  function swipe(dx, dy) {
+    if (zoom !== 1 || Math.abs(dx) < 64 || Math.abs(dx) <= Math.abs(dy)) return;
+    if (dx < 0) next(); else previous();
+  }
   function scrollBy(dy) {
     const maxY = Math.max(0, wordsFlick.contentHeight - wordsFlick.height);
     wordsFlick.contentY = Math.max(0, Math.min(maxY, wordsFlick.contentY + dy));
@@ -215,7 +220,10 @@ Item {
       DragHandler {
         target: null
         enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition); else page.sheet.settle(centroid.velocity)
+        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition)
+        onGrabChanged: (transition, point) => {
+          if (transition === PointerDevice.UngrabExclusive && page.sheet) page.sheet.settle(point.velocity, point.scenePosition);
+        }
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
       MouseArea {
@@ -413,6 +421,7 @@ Item {
         anchors.fill: parent
         visible: page.zoomable
         cursorShape: page.zoom === 1 ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property point press
         property point last
         property bool dragged: false
         function fromMiddle(x, y) { return Qt.point(x - stage.x - stage.width / 2, y - stage.y - stage.height / 2); }
@@ -436,12 +445,16 @@ Item {
             if ((x.done && y.done) || (page.panX === wasX && page.panY === wasY)) hand.still();
           }
         }
-        onPressed: mouse => { still(); last = Qt.point(mouse.x, mouse.y); dragged = false; }
-        onReleased: if (dragged) pan(0, 0, true)
+        onPressed: mouse => { still(); press = last = Qt.point(mouse.x, mouse.y); dragged = false; }
+        onReleased: mouse => {
+          if (!dragged) return;
+          if (page.zoom === 1) page.swipe(mouse.x - press.x, mouse.y - press.y);
+          else pan(0, 0, true);
+        }
         onPositionChanged: mouse => {
           if (!dragged && Math.hypot(mouse.x - last.x, mouse.y - last.y) < 6) return;
           dragged = true;
-          pan(mouse.x - last.x, mouse.y - last.y, false);
+          if (page.zoom > 1) pan(mouse.x - last.x, mouse.y - last.y, false);
           last = Qt.point(mouse.x, mouse.y);
         }
         onDoubleClicked: mouse => {
@@ -458,6 +471,20 @@ Item {
         PinchHandler {
           target: null
           onScaleChanged: delta => { hand.still(); const at = hand.fromMiddle(centroid.position.x, centroid.position.y); page.zoomBy(delta, at.x, at.y, 0, 0); }
+        }
+      }
+      // Leave the player's bottom row to its seek bar.
+      Item {
+        visible: !page.zoomable && page.stepping
+        width: parent.width
+        height: parent.height - (playerLoader.active ? 56 : 0)
+        DragHandler {
+          target: null
+          yAxis.enabled: false
+          onGrabChanged: (transition, point) => {
+            if (transition !== PointerDevice.UngrabExclusive) return;
+            page.swipe(point.scenePosition.x - point.scenePressPosition.x, point.scenePosition.y - point.scenePressPosition.y);
+          }
         }
       }
     }

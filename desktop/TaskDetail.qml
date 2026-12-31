@@ -1376,7 +1376,10 @@ Item {
       DragHandler {
         target: null
         enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition); else page.sheet.settle(centroid.velocity)
+        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition)
+        onGrabChanged: (transition, point) => {
+          if (transition === PointerDevice.UngrabExclusive && page.sheet) page.sheet.settle(point.velocity, point.scenePosition);
+        }
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
       Item {
@@ -1393,15 +1396,25 @@ Item {
         Band {
           id: ticketBand
           height: parent.height
-          middle: page.sheet ? grip.width : dismiss.width
+          middle: page.sheet ? grip.width : 0
           radius: ticket.corner
           readonly property string tags: (page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : ""
           label: page.projectLinked ? "" : ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + tags
+          TaskTool {
+            id: popOut
+            objectName: "taskPopOut"
+            height: 28
+            anchors.verticalCenter: parent.verticalCenter
+            label: "Open in new window or switch to it"
+            symbol: "↗"
+            visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
+            onClicked: page.threads.openFrame(page.detail.key, page.view)
+          }
           // The short number copies the whole ID, for links and Emacs.
           Words {
             anchors.verticalCenter: parent.verticalCenter
             rightPadding: 6
-            width: Math.min(implicitWidth, Math.max(0, ticketBand.middleX - 10 - (popOut.visible ? popOut.width + 8 : 0)))
+            width: Math.min(implicitWidth, Math.max(0, ticketBand.middleX - 10 - (popOut.visible ? popOut.width + 8 : dismiss.visible ? dismiss.width + 2 : 0)))
             elide: Text.ElideRight
             objectName: "taskNumber"
             role: "number"
@@ -1418,17 +1431,13 @@ Item {
             }
           }
           TaskTool {
-            id: popOut
-            objectName: "taskPopOut"
-            height: 28
+            id: dismiss
+            visible: page.sheet === null
             anchors.verticalCenter: parent.verticalCenter
-            label: "Open in new window or switch to it"
-            symbol: "↗"
-            visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
-            onClicked: page.threads.openFrame(page.detail.key, page.view)
+            label: "Dismiss"
+            symbol: "×"
+            onClicked: page.back()
           }
-          // Clear of the sheet's resize corner.
-          Item { visible: popOut.visible; width: 4; height: 1 }
         }
         // The project opens on the desk; the tags after it are only words, and the first to go where it is narrow.
         MouseArea {
@@ -1465,16 +1474,6 @@ Item {
           elide: Text.ElideRight
           text: Theme.consoleStyle ? ticketBand.tags.toLowerCase() : ticketBand.tags.toUpperCase()
           color: Qt.alpha(Theme.surfaceInk, 0.85)
-        }
-        // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
-        TaskTool {
-          id: dismiss
-          visible: page.sheet === null
-          x: ticketBand.middleX
-          anchors.verticalCenter: parent.verticalCenter
-          label: "Dismiss"
-          symbol: "×"
-          onClicked: page.back()
         }
         TaskTool {
           id: grip

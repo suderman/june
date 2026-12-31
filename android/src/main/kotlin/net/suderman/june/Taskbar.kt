@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -109,6 +110,7 @@ internal class Taskbar(
 ) {
     private val sources = listOf("floorTask", "deskTask", "terminalTask", "mediaTask")
     val tickets = mutableStateListOf<Ticket>()
+    var retracted by mutableStateOf(false)
     private var syncing = false
     private var appliedSyncRev = -1
     // One fractional split for the whole workspace, including newly opened tasks.
@@ -193,7 +195,8 @@ internal class Taskbar(
             .put("kind", "task")
             .put("key", ticket.key)
             .put("source", sourceToSync(ticket.source))
-        val entry = parsePreviewing(m.current) ?: return null
+        // Swiping changes the file, but reopening and closing still address the original tab.
+        val entry = parsePreviewing(m.current)?.put("key", ticket.key) ?: return null
         if (entry.optString("kind") == "media" && m.set.size > 1) {
             val arr = JSONArray()
             for (s in m.set) {
@@ -455,7 +458,7 @@ internal class Taskbar(
             persist()
             if (ticket.media?.current?.inlineImage == null) pushSync(JSONObject().put("action", "dismiss").put("key", ticket.key))
         }
-        if (tickets.isEmpty()) overview = false
+        if (tickets.isEmpty()) { overview = false; retracted = false }
     }
 
     fun move(ticket: Ticket, delta: Int) {
@@ -488,6 +491,7 @@ internal class Taskbar(
 internal val LocalTaskbar = staticCompositionLocalOf<Taskbar> { error("Taskbar missing") }
 internal val LocalOpenMedia = staticCompositionLocalOf<((List<Previewing>, Int) -> Unit)?> { null }
 internal val TaskbarHeight = 56.dp
+internal val TaskbarGripHeight = 24.dp
 
 // Observe the original touch. Leave gestures to the board.
 internal fun Modifier.sheetOrigin(taskbar: Taskbar) = pointerInput(taskbar) {
@@ -669,23 +673,52 @@ private fun TaskbarList(link: Link, taskbar: Taskbar, attachments: Attachments?,
 
 // The start point decides which gesture owns the drag. Leave taps, vertical
 // scrolling and the bottom bar alone, even when the sheet is partially open.
-private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Boolean = false) = pointerInput(taskbar, swipe, headerOnly) {
+internal fun bottomRelease(distance: Float, remaining: Float, reversal: Float, dp: Float): Boolean =
+    distance >= 96 * dp && remaining <= 24 * dp && reversal <= 8 * dp
+
+private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Boolean, pull: SheetPull) = pointerInput(taskbar, swipe, headerOnly, pull) {
     val threshold = 52.dp.toPx()
-    val headerLimit = 56.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val limit = if (headerOnly) headerLimit else size.height / 2f
-        if (down.position.y >= limit || taskbar.tickets.size < 2) return@awaitEachGesture
+        val y = down.position.y
+        val initialHeight = size.height
+        val limit = if (headerOnly) 48.dp.toPx() else size.height / 2f
+        if (y >= limit) return@awaitEachGesture
+        // Only the grip can close. Track the finger in the fixed viewport, even past the resize limit.
+        val grip = y < 48.dp.toPx() && abs(down.position.x - size.width / 2f) <= 26.dp.toPx()
+        var vertical = false
+        var peak = down.position.y
         var horizontal = false
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 if (event.changes.size != 1) break
                 val change = event.changes.first()
-                val delta = change.position - down.position
-                if (!horizontal && delta.getDistance() > viewConfiguration.touchSlop) {
-                    if (abs(delta.y) >= abs(delta.x)) break
-                    horizontal = true
+                // The resize changes the header's origin. Measure from the fixed bottom edge
+                // so the uncovered board above the sheet can still receive touches.
+                val remaining = size.height - change.position.y
+                val fingerY = initialHeight - remaining
+                val delta = Offset(change.position.x - down.position.x, fingerY - y)
+                if (!horizontal && !vertical && delta.getDistance() > viewConfiguration.touchSlop) {
+                    if (abs(delta.y) >= abs(delta.x)) {
+                        if (!grip) break
+                        vertical = true
+                    } else {
+                        if (taskbar.tickets.size < 2) break
+                        horizontal = true
+                    }
+                }
+                if (vertical) {
+                    if (change.isConsumed) break
+                    peak = maxOf(peak, fingerY)
+                    pull.drag(change.positionChange().y)
+                    change.consume()
+                    if (!change.pressed) {
+                        vertical = false
+                        if (bottomRelease(delta.y, remaining, peak - fingerY, density)) pull.dismiss()
+                        else pull.release(0f)
+                        break
+                    }
                 }
                 if (horizontal) {
                     change.consume()
@@ -697,6 +730,7 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, headerOnly: Bo
                 }
             }
         } finally {
+            if (vertical) pull.cancel()
             if (horizontal) swipe.settle()
         }
     }
@@ -743,7 +777,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
         }
     }
     // Reveal a newly added chip without selecting it or moving the current sheet.
-    LaunchedEffect(ticket, taskbar.overview, taskbar.added) {
+    LaunchedEffect(ticket, taskbar.overview, taskbar.added, taskbar.retracted) {
         val reveal = taskbar.added ?: ticket ?: return@LaunchedEffect
         if (taskbar.overview || swipe.shift != 0f) return@LaunchedEffect
         withFrameNanos { }
@@ -821,12 +855,12 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         dragging = true
                         position = (position + delta).coerceIn(0f, room)
                     }, {
-                        if (dragging) {
-                            if (position > room * 0.9f) taskbar.minimize()
-                            else if (!ime) taskbar.resize(position.coerceAtMost(lowest) / room)
-                        }
+                        if (dragging && !ime) taskbar.resize(position.coerceAtMost(lowest) / room)
                         dragging = false
-                    }, { dismiss(ticket) })
+                    }, {
+                        dragging = false
+                        if (taskbar.current === ticket) dismiss(ticket)
+                    }, cancel = { dragging = false })
                 }
                 val offset = with(density) { (if (dragging) position.coerceAtMost(lowest) else resting).toDp() }
                 val origin = remember(ticket) {
@@ -840,7 +874,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         progress.animateTo(1f, tween(130))
                     } else {
                         val index = taskbar.tickets.indexOf(ticket)
-                        if (index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.key == ticket.key }) strip.scrollToItem(index)
+                        if (!taskbar.retracted && !landscape && index >= 0 && strip.layoutInfo.visibleItemsInfo.none { it.key == ticket.key }) strip.scrollToItem(index)
                         val chip = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.key == ticket.key }
                         destination = Offset(with(density) { 8.dp.toPx() } + (chip?.let { it.offset + it.size / 2f } ?: 0f),
                             with(density) { -taskbarSpace.toPx() / 2 - offset.toPx() })
@@ -848,9 +882,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         taskbar.returned(ticket)
                     }
                 }
-                // Measure gestures in the stationary viewport. Moving the pointer handler
-                // with the sheet would feed its own translation back into the drag.
-                val gesture = if (foreground && !returning) Modifier.taskSwipe(taskbar, swipe, headerOnly = ticket.isMedia) else Modifier
+                val gesture = if (foreground && !returning) Modifier.taskSwipe(taskbar, swipe, headerOnly = ticket.isMedia, pull = pull) else Modifier
                 Column(Modifier.fillMaxSize().padding(top = offset).then(gesture).then(slide).graphicsLayer {
                     val enter = progress.value
                     translationX = 0f
@@ -868,7 +900,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                         scaleY = scaleX
                         translationX = (destination.x - size.width / 2) * (1 - enter)
                         translationY = (destination.y - size.height / 2) * (1 - enter)
-                    } else if (dragging) translationY = (position - lowest).coerceAtLeast(0f) * 0.35f
+                    } else if (dragging) translationY = (position - lowest).coerceAtLeast(0f)
                     alpha *= ticket.presence.value
                     scaleX *= 0.88f + 0.12f * ticket.presence.value
                     scaleY = scaleX
@@ -876,7 +908,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                     CompositionLocalProvider(LocalSheetPull provides pull) {
                         saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
                             val mediaWindow = ticket.media
-                            if (mediaWindow != null) {
+                            if (mediaWindow != null) key(mediaWindow, mediaWindow.at) {
                                 MediaSheet(mediaWindow, attachments, taskbar, decisions) { dismiss(ticket) }
                             } else {
                                 TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
@@ -889,7 +921,22 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
         }
         if (taskbar.tickets.isNotEmpty() && (!landscape || taskbar.overview)) {
             BackHandler(enabled = taskbar.overview) { taskbar.overview = false }
-            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
+            if (!landscape && !taskbar.overview) {
+                val hidden = taskbar.retracted
+                Grabber({ taskbar.retracted = !hidden },
+                    Modifier.align(Alignment.TopCenter).offset(y = taskbarSpace - TaskbarGripHeight)
+                        .width(96.dp).height(TaskbarGripHeight).pointerInput(hidden) {
+                            var travel = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { travel = 0f },
+                                onDragEnd = {
+                                    if (abs(travel) >= 12.dp.toPx()) taskbar.retracted = travel < 0
+                                },
+                            ) { _, dy -> travel += dy }
+                        },
+                    if (hidden) "Show taskbar" else "Hide taskbar")
+            }
+            if (!taskbar.retracted || taskbar.overview) Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(p.page).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 AnimatedContent(
                     taskbar.overview, Modifier.weight(1f),
                     transitionSpec = {

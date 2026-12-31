@@ -967,10 +967,9 @@ internal fun TaskSheet(
                                 )
                                 if (after.isNotEmpty()) Text(if (p.console) after.lowercase() else after.uppercase(), Modifier.weight(1f, fill = false), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
-                            if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
-                            else Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                            if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                WindowButton(key, view = view)
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
                                     if (p.console) number else "№ $number",
@@ -981,7 +980,7 @@ internal fun TaskSheet(
                                         }.padding(start = 3.dp, end = 10.dp, top = 16.dp, bottom = 16.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                WindowButton(key, view = view)
+                                if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
@@ -1483,7 +1482,7 @@ private fun DocTools(modifier: Modifier, reading: Reading, sections: (() -> Unit
 
 private val ToolTask by lazy { strokeIcon("Task", "M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5ZM8.5 12.5l2.5 2.5 4.5-5.5") }
 private val ToolEdit by lazy { strokeIcon("Edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
-private val ToolHome by lazy { strokeIcon("Home", "M5 5l14 14M19 5L5 19") }
+internal val ToolHome by lazy { strokeIcon("Home", "M5 5l14 14M19 5L5 19") }
 
 /** The heading's session links that none of THREADS (board.mjs taskThreads) stands for, as board.mjs strayLinks. */
 private fun strayLinks(page: JSONObject?, threads: List<JSONObject>): List<JSONObject> {

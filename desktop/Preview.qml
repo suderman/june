@@ -369,46 +369,38 @@ Item {
   Row {
     anchors.top: parent.top; anchors.topMargin: 16; anchors.right: parent.right; anchors.rightMargin: 16
     spacing: 10
-    Button { objectName: "previous"; label: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
-    Button { objectName: "next"; label: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
-    Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
-    Button { objectName: "float"; label: "float"; visible: preview.floatable; onClicked: preview.floatIt() }
-    Button { objectName: "external"; label: "open in browser"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
-    Button { objectName: "close"; label: "✕"; onClicked: preview.close() }
+    Button { objectName: "previous"; label: "Previous page"; symbol: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
+    Button { objectName: "next"; label: "Next page"; symbol: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
+    Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy full text"; symbol: copied.running ? "✓" : "⧉"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
+    Button { objectName: "float"; label: "Float on taskbar"; symbol: "▣"; visible: preview.floatable; onClicked: preview.floatIt() }
+    Button { objectName: "external"; label: "Open in browser"; symbol: "↗"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
+    Button { objectName: "close"; label: "Close preview"; symbol: "×"; onClicked: preview.close() }
   }
 
   // Between the things a message brought: a large arrow at each side, clear of what is shown.
-  Button { objectName: "back"; label: "‹"; big: true; visible: preview.stepping; anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; onClicked: preview.step(-1) }
-  Button { objectName: "forward"; label: "›"; big: true; visible: preview.stepping; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; onClicked: preview.step(1) }
+  Button { objectName: "back"; label: "Previous item"; symbol: "←"; big: true; visible: preview.stepping; anchors.left: parent.left; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; onClicked: preview.step(-1) }
+  Button { objectName: "forward"; label: "Next item"; symbol: "→"; big: true; visible: preview.stepping; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; onClicked: preview.step(1) }
 
   Timer { id: copied; interval: 1600 }
   onWhatChanged: copied.stop()
 
-  component Button: Rectangle {
-    id: button
-    property string label: ""
+  component Button: TaskTool {
     property bool dim: false
     property bool big: false
-    signal clicked()
-    width: big ? 48 : text.implicitWidth + 28
-    height: big ? 48 : 34
+    width: big ? 48 : 44
+    height: width
     activeFocusOnTab: true
-    Accessible.role: Accessible.Button
-    Accessible.name: label
-    Accessible.onPressAction: clicked()
-    Keys.onReturnPressed: clicked()
-    Keys.onSpacePressed: clicked()
-    border.width: activeFocus ? 3 : 0
-    border.color: Theme.highlight
-    radius: height / 2
-    color: "#ffffff"
-    opacity: dim ? 0.4 : area.containsMouse ? 1 : 0.88
-    Text {
-      id: text
-      anchors.centerIn: parent
-      text: button.label
-      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: button.big ? 26 : 14; color: "#1b1a1f"
+    enabled: !dim
+    opacity: dim ? 0.55 : 1
+    Keys.onReturnPressed: clicked(null)
+    Keys.onSpacePressed: clicked(null)
+    Rectangle {
+      anchors.fill: parent
+      z: -1
+      radius: 8
+      color: parent.objectName === "float" ? Theme.chipFill : Theme.surface
+      border.width: parent.activeFocus ? 3 : 1
+      border.color: parent.activeFocus ? Theme.highlight : parent.objectName === "float" ? Theme.chipLine : Theme.rule
     }
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
   }
 }

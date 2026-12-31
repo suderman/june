@@ -488,19 +488,10 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
         if (shown.kind == "pdf" && page + by in 1..pages) page += by
         else if (stepping) at = (at + by + set.size) % set.size
     }
-    // The gesture below is set up once per set; it must reach the newest step, which knows the current page.
-    val stepNow by androidx.compose.runtime.rememberUpdatedState(step)
     val ground = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val swipe = with(androidx.compose.ui.platform.LocalDensity.current) { 64.dp.toPx() }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable(ground, null, onClick = close)
-            .pointerInput(set) {
-                var dragged = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { dragged = 0f },
-                    onDragEnd = { if (dragged <= -swipe) stepNow(1) else if (dragged >= swipe) stepNow(-1) },
-                ) { _, dx -> dragged += dx }
-            }.clipToBounds().then(inset),
+.gallerySwipe(set, step).clipToBounds().then(inset),
     ) {
         Box(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 48.dp, start = 12.dp, end = 12.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
             val inner = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -546,28 +537,28 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.kind == "pdf" && pages > 1) {
-                PreviewButton("‹", enabled = page > 1) { page-- }
-                PreviewButton("›", enabled = page < pages) { page++ }
+                PreviewButton("Previous page", ToolPrevious, enabled = page > 1) { page-- }
+                PreviewButton("Next page", ToolNext, enabled = page < pages) { page++ }
             }
             // Only looking leaves nothing behind; kept, it goes on as a sheet from the same page or moment.
-            if (float != null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("float") {
+            if (float != null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("Float on taskbar", FloatIcon) {
                 val kept = MediaWindow(set, at).also { it.page = page; it.playing = playing.take() }
                 close()
                 float(kept)
             }
             if (shown.kind == "artifact") CopyArtifact(shown.text.orEmpty())
-            else if (shown.inlineImage == null && shown.kind != "evidence") PreviewButton("open in browser") {
+            else if (shown.inlineImage == null && shown.kind != "evidence") PreviewButton("Open in browser", OpenIcon) {
                 val address = attachments?.url(shown.path)
                 val opened = address != null && runCatching {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess
                 if (opened) { close(); leave() } else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
             }
-            PreviewButton("✕", onClick = close)
+            PreviewButton("Close preview", ToolHome, onClick = close)
         }
         if (stepping) {
-            Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart).padding(start = 6.dp)) { PreviewButton("‹") { step(-1) } }
-            Box(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 6.dp)) { PreviewButton("›") { step(1) } }
+            Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart).padding(start = 6.dp)) { PreviewButton("Previous item", ToolPrevious) { step(-1) } }
+            Box(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 6.dp)) { PreviewButton("Next item", ToolNext) { step(1) } }
         }
         Text(
             (if (stepping && shown.kind != "picture") "${at + 1} of ${set.size}  ·  " else "") + shown.name + if (shown.kind == "pdf" && pages > 0) "  ·  page $page of $pages" else "",
@@ -593,8 +584,10 @@ private fun CopyArtifact(text: String, icon: Boolean = false) {
         contentDescription = "Copy full text"
         stateDescription = if (copied > 0) "Copied" else ""
     }) { ArtifactIcon(if (copied > 0) "check" else "copy", if (copied > 0) Color(0xFFC3E88D) else Style.cardInk) }
-    else androidx.compose.material3.TextButton(onClick = { copy() }, modifier = Modifier.heightIn(min = 48.dp).background(Color.White, RoundedCornerShape(6.dp))) {
-        Text(if (copied > 0) "Copied" else "Copy", color = Style.ink, style = noteBody.copy(fontSize = 14.sp))
+    else Box(Modifier.size(48.dp).background(LocalPalette.current.surface, RoundedCornerShape(10.dp))) {
+        androidx.compose.material3.IconButton(onClick = { copy() }, modifier = Modifier.semantics {
+            contentDescription = if (copied > 0) "Copied" else "Copy full text"
+        }) { ArtifactIcon(if (copied > 0) "check" else "copy", LocalPalette.current.surfaceInk) }
     }
 }
 
@@ -689,11 +682,32 @@ internal fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString 
     }
 }
 
+private val FloatIcon by lazy { strokeIcon("Float", "M3 5h18v14H3z M3 9h18 M11 12h7v4h-7z") }
+
 @Composable
-internal fun PreviewButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        Modifier.alpha(if (enabled) 1f else 0.4f).background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(50)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 7.dp),
-    ) { Text(label, style = noteBody.copy(fontSize = 14.sp, color = Style.ink, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)) }
+internal fun PreviewButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val primary = icon == FloatIcon || icon == PlayIcon || icon == PauseIcon
+    val shape = p.corner(10.dp)
+    androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled,
+        modifier = Modifier.size(48.dp).background(if (primary) p.chipFill else p.surface, shape)
+            .border(1.dp, if (primary) p.chipLine else p.rule, shape),
+    ) {
+        androidx.compose.material3.Icon(icon, label, Modifier.size(22.dp), tint = (if (primary) p.chipInk else p.surfaceInk).copy(alpha = if (enabled) 1f else 0.4f))
+    }
+}
+
+@Composable
+internal fun Modifier.gallerySwipe(set: List<Previewing>, step: (Int) -> Unit): Modifier {
+    val stepNow by androidx.compose.runtime.rememberUpdatedState(step)
+    return pointerInput(set) {
+        val swipe = 64.dp.toPx()
+        var dragged = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { dragged = 0f },
+            onDragEnd = { if (dragged <= -swipe) stepNow(1) else if (dragged >= swipe) stepNow(-1) },
+        ) { _, dx -> dragged += dx }
+    }
 }
 
 /**

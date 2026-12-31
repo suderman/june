@@ -665,7 +665,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     if (!afloat) was[0] = if (!fromSheet && isCompactLandscape(cfg.screenWidthDp, cfg.screenHeightDp)) 1 else 0
     val landscape = was[0] == 1
     val taskbarSpace by androidx.compose.animation.core.animateDpAsState(
-        if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarHeight else 0.dp,
+        if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarGripHeight + (if (taskbar.retracted) 0.dp else TaskbarHeight) else 0.dp,
         androidx.compose.animation.core.tween(120), label = "Taskbar",
     )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
@@ -830,7 +830,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                 }
             } else Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
-                if (header != null) Box(
+                if (header != null && (!boards || landscape || taskbar.tickets.isEmpty())) Box(
                     Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(width = 36.dp, height = 4.dp)
                         .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
                 )

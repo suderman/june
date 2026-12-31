@@ -144,7 +144,7 @@ Item {
     if (!c.isMedia) return { kind: "task", key: c.key, source: ["floor", "desk", "terminal"].includes(c.source) ? c.source : "desk" };
     const parsed = parseMediaItem(c.media);
     if (!parsed) return null;
-    if (parsed.kind === "media" && Array.isArray(c.media?.set) && c.media.set.length > 1) {
+    if (parsed.kind === "media" && c.media?.set?.length > 1) {
       const set = [];
       for (const s of c.media.set) {
         const ps = parseMediaItem(s);
@@ -269,7 +269,33 @@ Item {
     }
   }
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
-  readonly property int taskbarHeight: listed.length ? 54 : 0
+  property bool retracted: false
+  readonly property int taskbarHeight: listed.length ? (retracted ? 20 : 74) : 0
+  TaskTool {
+    objectName: "taskbarGrip"
+    visible: workspaceRoot.listed.length > 0 && !workspaceRoot.overview
+    anchors.horizontalCenter: parent.horizontalCenter
+    y: workspaceRoot.taskbarHeight - height
+    width: 88; height: 20
+    z: workspaceRoot.serial + 1
+    symbol: ""
+    label: workspaceRoot.retracted ? "Show taskbar" : "Hide taskbar"
+    onClicked: workspaceRoot.retracted = !workspaceRoot.retracted
+    DragHandler {
+      target: null
+      xAxis.enabled: false
+      onGrabChanged: (transition, point) => {
+        if (transition !== PointerDevice.UngrabExclusive) return;
+        const dy = point.scenePosition.y - point.scenePressPosition.y;
+        if (Math.abs(dy) >= 12) workspaceRoot.retracted = dy < 0;
+      }
+    }
+    Rectangle {
+      anchors.centerIn: parent
+      width: 36; height: 4; radius: 2
+      color: parent.containsMouse ? Theme.accent : Theme.surfaceMuted
+    }
+  }
   Item {
     id: surface
     y: workspaceRoot.taskbarHeight
@@ -412,7 +438,7 @@ Item {
     minimize(c, false);
     cards = cards.filter(t => t !== c);
     if (wasPeek) peek = null;
-    if (!cards.length) overview = hidden = false;
+    if (!cards.length) overview = hidden = retracted = false;
     if (!wasPeek && !c.media?.terminalKey) pushTaskbar({ action: "dismiss", key });
     c.destroy(motion ? 160 : 0);
   }
@@ -479,7 +505,8 @@ Item {
       property string savedTrail: ""
       property bool savedFolded: false
       readonly property var taskEntry: isMedia ? null : Board.findTask(workspaceRoot.tasks, key)
-      readonly property string taskTitle: isMedia ? (page?.title ?? media?.name ?? "") : (page?.detail?.title ?? taskEntry?.title ?? key)
+      readonly property var selection: media?.set?.[media.at] ?? media
+      readonly property string taskTitle: isMedia ? (page?.title ?? selection?.name ?? "") : (page?.detail?.title ?? taskEntry?.title ?? key)
       readonly property string taskState: isMedia ? "" : (page ? (page.orgState ?? "") : (Board.applyEntry(taskEntry, workspaceRoot.shell?.pendingEdits?.[key], "")?.state ?? taskEntry?.state ?? ""))
       readonly property string taskDayLabel: {
         if (isMedia) return "";
@@ -491,8 +518,8 @@ Item {
         if (!t) return "";
         return Board.stampShort(t.scheduled || t.deadline || t.timestamp || "");
       }
-      readonly property string mediaKind: isMedia ? (page?.kind ?? media?.kind ?? "picture") : ""
-      readonly property string mediaThumb: isMedia ? (page ? (page.thumbUrl ?? "") : (mediaKind === "picture" ? (media?.url ?? "") : "")) : ""
+      readonly property string mediaKind: isMedia ? (page?.kind ?? selection?.kind ?? "picture") : ""
+      readonly property string mediaThumb: isMedia ? (page ? (page.thumbUrl ?? "") : (mediaKind === "picture" ? (selection?.url ?? "") : "")) : ""
       function openMedia(item) { return workspaceRoot.openMedia(item, column); }
       property bool custom: false
       readonly property real centerX: Math.round((workspaceRoot.width - workspaceRoot.centerWidth) / 2)
@@ -659,7 +686,14 @@ Item {
       property real lastMove: 0
       property real pulledHeight
       property real originalInset
+      property real pressY
+      property real peakY
+      property bool fromGrip
       function startMove(press, pointer) {
+        const local = mapFromItem(null, press);
+        fromGrip = Math.abs(local.x - width / 2) <= 28 && local.y <= 36;
+        pressY = press.y;
+        peakY = pointer.y;
         stopMotion();
         originalInset = inset;
         travel = Qt.point(0, 0);
@@ -691,6 +725,7 @@ Item {
         } else if (wide) workspaceRoot.minimize(card, false);
       }
       function moveBy(dx, dy) {
+        peakY = Math.max(peakY, pressY + dy);
         travel = Qt.point(dx, dy);
         lastMove = Date.now();
         if (!wide) {
@@ -712,15 +747,18 @@ Item {
         posX = Math.max(0, Math.min(workspaceRoot.width - width, px));
         posY = py < 12 ? 0 : Math.min(workspaceRoot.room - height, py > workspaceRoot.room - height - 12 ? workspaceRoot.room - height : py);
       }
-      function settle(velocity) {
+      function settle(velocity, release) {
+        if (fromGrip && release && release.y - pressY >= 96 && peakY - release.y <= 8 &&
+            surface.mapFromItem(null, release).y >= workspaceRoot.room - 24) {
+          if (!wide) workspaceRoot.split = originalInset;
+          dismissed();
+          return;
+        }
         const dx = travel.x, dy = travel.y;
         if (!wide) {
           if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
             workspaceRoot.split = originalInset;
             workspaceRoot.cycle(dx < 0 ? 1 : -1);
-          } else if (startY + dy > workspaceRoot.room * 0.9) {
-            workspaceRoot.split = originalInset;
-            workspaceRoot.minimize(card);
           }
           return;
         }
@@ -911,7 +949,7 @@ Item {
     anchors.right: parent.right
     width: workspaceRoot.overview ? Math.min(parent.width, 620) : parent.width
     clip: true
-    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, chips.count * 44 + 10) : workspaceRoot.taskbarHeight
+    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, chips.count * 44 + 10) : Math.max(0, workspaceRoot.taskbarHeight - 20)
     z: workspaceRoot.serial + 1
     color: Theme.paper
     bottomLeftRadius: workspaceRoot.overview ? 12 : 0

@@ -83,6 +83,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import org.json.JSONArray
@@ -271,7 +273,7 @@ internal fun MediaSheet(
     val displayTitle = if (shown.kind == "evidence") window.titleOverride.ifEmpty { shown.name } else shown.name
 
     Column(Modifier.fillMaxSize()) {
-        // Window band: drag vertically to resize/minimize, swipe horizontally to switch taskbar items.
+        // Window band: drag vertically to resize or close, swipe horizontally to switch taskbar items.
         Column(Modifier.fillMaxWidth().background(p.surface).then(headerPull).then(headerTap)) {
             Row(
                 Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp),
@@ -312,11 +314,14 @@ internal fun MediaSheet(
         }
 
         // Media stage.
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C))) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C)).gallerySwipe(window.set) { by ->
+            if (shown.kind == "pdf" && window.page + by in 1..pages) window.page += by
+            else window.step(by)
+        }) {
             Box(
                 Modifier.fillMaxSize().padding(
                     top = if (shown.kind == "evidence") 0.dp else 8.dp,
-                    bottom = if (shown.kind == "evidence") 0.dp else if (stepping || (shown.kind == "pdf" && pages > 0)) 44.dp else 8.dp,
+                    bottom = if (shown.kind == "evidence") 0.dp else if (stepping || (shown.kind == "pdf" && pages > 0)) 56.dp else 8.dp,
                     start = if (shown.kind == "evidence") 0.dp else 8.dp,
                     end = if (shown.kind == "evidence") 0.dp else 8.dp,
                 ),
@@ -380,10 +385,7 @@ internal fun MediaSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (stepping) {
-                        Box(
-                            Modifier.size(36.dp).clickable { window.step(-1) },
-                            contentAlignment = Alignment.Center,
-                        ) { Text("‹", color = Color.White, fontSize = 20.sp) }
+                        PreviewButton("Previous item", ToolPrevious) { window.step(-1) }
                     } else Spacer(Modifier.width(8.dp))
                     Text(
                         buildString {
@@ -398,10 +400,7 @@ internal fun MediaSheet(
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     )
                     if (stepping) {
-                        Box(
-                            Modifier.size(36.dp).clickable { window.step(1) },
-                            contentAlignment = Alignment.Center,
-                        ) { Text("›", color = Color.White, fontSize = 20.sp) }
+                        PreviewButton("Next item", ToolNext) { window.step(1) }
                     } else Spacer(Modifier.width(8.dp))
                 }
             }
@@ -518,7 +517,7 @@ private fun Modifier.zooming(place: MutableState<Zoomed>, view: IntSize, fitted:
 
 /**
  * A video at ADDRESS, as large as fits, to look at closely as [zooming] says, playing or paused; or a recording, when it is
- * only SOUND. It goes on from where PLAYING has it. A tap on it shows or hides the phone's own controls, along the bottom, and one beside it closes the preview.
+ * only SOUND. A tap shows or hides the transport, and one beside it closes the preview.
  */
 @Composable
 internal fun Player(address: String, sound: Boolean, playing: Playing, close: () -> Unit) = key(address, playing) {
@@ -526,26 +525,79 @@ internal fun Player(address: String, sound: Boolean, playing: Playing, close: ()
     var view by remember { mutableStateOf(IntSize.Zero) }
     var fitted by remember { mutableStateOf(0f to 0f) }
     var failed by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val controls = remember { android.widget.MediaController(context).apply { isEnabled = false } }
+    var ready by remember { mutableStateOf(false) }
+    var controls by remember { mutableStateOf(false) }
     if (failed) Text("It could not be played here. Open it in the browser instead.", color = Color.White)
     else Box((if (sound) Modifier.fillMaxWidth().height(160.dp).background(Color.Black) else Modifier.fillMaxSize()).onSizeChanged { view = it }.clipToBounds()) {
         AndroidView(
             factory = {
-                val player = PlayerView(it, address, playing, { controls.isEnabled = true; controls.show(3_000) }) { failed = true }
+                val player = PlayerView(it, address, playing, { ready = true; controls = true }) { failed = true }
                 player.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> fitted = (r - l).toFloat() to (b - t).toFloat() }
                 android.widget.FrameLayout(it).apply {
                     addView(player, android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))
-                    controls.setAnchorView(this)
-                    controls.setMediaPlayer(player)
                 }
             },
             modifier = Modifier.matchParentSize(),
             update = { it.getChildAt(0).apply { scaleX = at.value.scale; scaleY = at.value.scale; translationX = at.value.x; translationY = at.value.y } },
-            onRelease = { controls.hide(); (it.getChildAt(0) as PlayerView).release() },
+            onRelease = { (it.getChildAt(0) as PlayerView).release() },
         )
         Box(Modifier.matchParentSize().zooming(at, view, fitted) { beside ->
-            if (beside) close() else if (controls.isShowing) controls.hide() else if (controls.isEnabled) controls.show()
+            if (beside) close() else if (ready) controls = !controls
         })
+
+        if (controls) playing.view?.let { player ->
+            Transport(player, Modifier.align(Alignment.BottomCenter)) { controls = false }
+        }
+    }
+}
+
+private val Rewind by lazy { strokeIcon("Rewind", "M11 6L3 12l8 6z M21 6l-8 6 8 6z") }
+private val Forward by lazy { strokeIcon("Forward", "M3 6l8 6-8 6z M13 6l8 6-8 6z") }
+
+@Composable
+private fun Transport(player: PlayerView, modifier: Modifier, hide: () -> Unit) {
+    val p = LocalPalette.current
+    var position by remember { mutableStateOf(player.currentPosition) }
+    var running by remember { mutableStateOf(player.isPlaying) }
+    var touched by remember { mutableStateOf(0) }
+    var seeking by remember { mutableStateOf(false) }
+    val duration = player.duration.coerceAtLeast(1)
+    LaunchedEffect(player) {
+        while (true) {
+            running = player.isPlaying
+            if (!seeking) position = player.currentPosition
+            kotlinx.coroutines.delay(200)
+        }
+    }
+    LaunchedEffect(touched, running, seeking) {
+        if (running && !seeking) { kotlinx.coroutines.delay(3000); hide() }
+    }
+    fun seek(ms: Int) {
+        position = ms.coerceIn(0, duration)
+        player.seekTo(position)
+        touched++
+    }
+    fun time(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+    Column(modifier.background(p.surface, p.corner(10.dp)).padding(horizontal = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(time(position), style = p.type.meta.copy(color = p.surfaceInk))
+            androidx.compose.material3.Slider(
+                value = position.toFloat(), valueRange = 0f..duration.toFloat(),
+                onValueChange = { seeking = true; position = it.toInt() },
+                onValueChangeFinished = { seeking = false; seek(position) },
+                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.surfaceInk, activeTrackColor = p.surfaceInk, inactiveTrackColor = p.rule),
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Seek" },
+            )
+            Text(time(duration), style = p.type.meta.copy(color = p.surfaceInk))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            PreviewButton("Rewind 5 seconds", Rewind) { seek(position - 5000) }
+            PreviewButton(if (running) "Pause" else "Play", if (running) PauseIcon else PlayIcon) {
+                if (player.isPlaying) player.pause() else player.start()
+                running = player.isPlaying
+                touched++
+            }
+            PreviewButton("Forward 15 seconds", Forward) { seek(position + 15000) }
+        }
     }
 }
