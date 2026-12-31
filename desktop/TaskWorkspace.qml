@@ -380,6 +380,12 @@ Item {
     return c;
   }
   function openMedia(item, column = "chat") { if (item) looked(item, column); }
+  // A terminal's small copy KEY has its whole picture at URL: wherever it is open shows that.
+  signal sharpened(string key, string url, string name)
+  function sharpen(key, url, name) {
+    sharpened(key, url, name);
+    for (const c of cards) if (c.media?.terminalKey === key || c.media?.set?.some(e => e.terminalKey === key)) c.media = Board.sharpened(c.media, key, url, name);
+  }
   function floatMedia(item, column = "chat") {
     if (!item) return null;
     const key = canonicalMediaKey(item);
@@ -406,7 +412,7 @@ Item {
     current = c;
     c.minimized = false;
     c.z = ++serial;
-    if (entering) c.enter(press, switching);
+    if (entering) { shield.away(); c.enter(press, switching); }
     if (motion && switching && previous !== c && c.page?.flipIn)
       c.page.flipIn(step || (listed.indexOf(c) > listed.indexOf(previous) ? 1 : -1));
     Qt.callLater(revealCurrent);
@@ -681,7 +687,7 @@ Item {
         resizeSheet.stop();
       }
       function focusKeys() { catcher.forceActiveFocus(); }
-      function minimize() { workspaceRoot.minimize(card); }
+      function minimize() { shield.over(card, workspaceRoot.minimize); }
       // Qt clears activeTranslation before onActiveChanged reports release.
       property real startX
       property real startY
@@ -735,7 +741,7 @@ Item {
       function dropMove() { closes = false; if (!wide) workspaceRoot.split = originalInset; }
       // Up to full height with its ticket open.
       function stretch() { previousFold = false; if (lowered) toggleSize(); }
-      function dismissed() { workspaceRoot.dismiss(card); }
+      function dismissed() { shield.over(card, workspaceRoot.dismiss); }
       function openProject(file) { workspaceRoot.openProject(file); }
       function flip(delta) {
         const next = delta < 0 ? previousTask : nextTask;
@@ -969,6 +975,26 @@ Item {
     }
   }
 
+  // Where a sheet's header just was, for as long as a second click may belong to the first: a double click on − or ×
+  // poked June behind it (Jon, 2026-12-31).
+  MouseArea {
+    id: shield
+    objectName: "sheetShield"
+    visible: guard.running
+    z: workspaceRoot.serial + 1
+    acceptedButtons: Qt.AllButtons
+    // LEAVE takes sheet C away. A sheet brought up after that ends it (raise).
+    function over(c, leave) {
+      const at = c.mapToItem(parent, 0, 0);
+      x = at.x; y = at.y; width = c.width; height = 40;
+      leave(c);
+      guard.restart();
+    }
+    function away() { guard.stop(); }
+    onPressed: guard.restart()
+    onWheel: event => event.accepted = true
+    Timer { id: guard; interval: Qt.styleHints.mouseDoubleClickInterval }
+  }
   // Retain delegates across moves so the pointer grab and displacement animations survive.
   ListModel { id: chips }
   MouseArea {

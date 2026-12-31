@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkStats, dialogThread, documentLink, documentName, documentPage, fromHeadingFile, headingLine, inlineRuns, markdownRuns, orgRows, parseDialog, participant, propertyGroup, readBlocks, readHeading, runsHtml, secretProperty, taskPage } from "../desktop/heading.mjs";
 import { parseDialog as boardParseDialog } from "../src/board.ts";
-import { terminalOriginals, keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
+import { sessionOriginals, sharpened, terminalOriginals, threadPictures, keptStamp, pendingTask, stampLabel, taskDetail } from "../desktop/board.mjs";
 
 const DELEGATED = `* LOOK [#A] Prototype a privacy-limited research helper :research:june:
 SCHEDULED: <2026-12-08 Tue 09:00 +1w> DEADLINE: <2026-12-19 Sat -2d>
@@ -493,4 +493,32 @@ test("terminal pictures use only unambiguous matches in the reply strip, in term
 	assert.deepEqual(terminalOriginals([menu], [{ ...menu, aspect: 1 }]), [-1]);
 	assert.deepEqual(terminalOriginals([menu], [menu, null]), [-1]);
 	assert.deepEqual(terminalOriginals([menu], []), [-1]);
+	// Among the session's own pictures one that cannot be read is passed over, and a copy of one is not a second one.
+	assert.deepEqual(sessionOriginals([reduced], [null, controls, menu, { ...menu }]), [2]);
+	const grey = sample(0xff808080);
+	const off = (by, pixels = grey.pixels) => ({ aspect: grey.aspect, pixels: pixels.map((p) => p + by) });
+	assert.deepEqual(sessionOriginals([grey], [off(0x040404), off(-0x040404)]), [-1], "two as near as each other");
+	assert.deepEqual(sessionOriginals([grey], [off(-0x080808)]), [-1], "none near");
+	const patched = grey.pixels.map((p, i) => (i < 20 ? p + 0x303030 : p));
+	assert.deepEqual(sessionOriginals([grey], [off(-0x020202, patched), off(-0x020202)]), [1], "not the screenshot from before a small change");
+	assert.deepEqual(sessionOriginals([grey], [off(-0x040404)], true), [-1], "a nearer one may still come");
+	assert.deepEqual(sessionOriginals([grey], [off(-0x040404)]), [0]);
+	assert.deepEqual(sessionOriginals([reduced], [null]), [-1]);
+});
+
+test("a session's pictures are the ones sent, read and named, newest first, and one found takes its small copy's place", () => {
+	const thread = { items: [
+		{ kind: "you", text: "look at ~/shots/a.png", pictures: ["/tmp/s/images/2.png", "/tmp/s/images/3.png"] },
+		{ kind: "tools", count: 2, names: ["Read"], pictures: ["/src/read.png"] },
+		{ kind: "said", text: "See /src/after.png and /src/film.mp4, beside /src/read.png." },
+		{ kind: "you", text: "", pictures: ["/tmp/s/images/7.png"] },
+	] };
+	assert.deepEqual(threadPictures(thread, "/src").map((p) => p.path), ["/tmp/s/images/7.png", "/src/after.png", "/src/read.png", "/tmp/s/images/3.png", "/tmp/s/images/2.png", "~/shots/a.png"]);
+	assert.equal(threadPictures(thread)[0].name, "Image #7");
+	assert.deepEqual(threadPictures(null), []);
+	const one = { terminalKey: "1", url: "data:1" }, two = { terminalKey: "2", url: "data:2" };
+	const better = sharpened({ ...one, at: 0, set: [one, two] }, "2", "https://x/2.png", "Image #2");
+	assert.equal(better.originalUrl, undefined);
+	assert.deepEqual(better.set, [one, { ...two, originalUrl: "https://x/2.png", name: "Image #2" }]);
+	assert.equal(sharpened(two, "2", "u", "n").originalUrl, "u");
 });

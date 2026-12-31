@@ -88,6 +88,11 @@ Item {
   property bool separate: false
   readonly property bool showingSaid: !separate && composing && said.key !== "" && said.key !== putAway && mediaBase !== ""
   signal previewMedia(var item)
+  // The session's own pictures (board.mjs threadPictures), asked for once one of the terminal's small copies is opened
+  // that the reply strip does not have; and the whole one found for the copy KEY.
+  property var sentPictures: []
+  signal wantPictures()
+  signal foundPicture(string key, string url, string name)
   // The preview's own keys while one is open over the terminal (Esc, h and l, zoom), before the program sees them.
   property var previewKey: null
   Timer { id: rereadSaid; interval: 2500; onTriggered: pane.wantMessages() }
@@ -273,16 +278,19 @@ Item {
       onTapped: {
         const strip = saidThumbs.pictures();
         const samples = screen.pictureSamples?.(strip.map(tile => tile.image));
-        const item = screen.tappedPicture?.();
-        if (!item?.set) { pane.toProgram(); return; }
+        const tapped = screen.tappedPicture?.();
+        if (!tapped?.set) { pane.toProgram(); return; }
+        const known = Array.from(tapped.set, e => Object.assign({}, e, originals.found[String(e.terminalKey ?? "")] ?? {}));
+        const item = Object.assign({}, known[tapped.at], { set: known, at: tapped.at });
         if (samples?.length === 2) {
           const matches = Board.terminalOriginals(Array.from(samples[0]), Array.from(samples[1]));
-          const set = Array.from(item.set, (entry, i) => {
+          const set = known.map((entry, i) => {
             const tile = strip[matches[i]];
             return tile ? Object.assign({}, entry, { originalUrl: tile.url, name: tile.modelData.name }) : entry;
           });
           pane.previewMedia(Object.assign({}, set[item.at], { set, at: item.at }));
-        } else pane.previewMedia(item);
+          originals.seek(set);
+        } else { pane.previewMedia(item); originals.seek(item.set); }
       }
       onDoubleTapped: if (!("localSelection" in screen) && pane.modal && !screen.hasSelection && screen.activeFocus) stream.expectCopy()
     }
@@ -474,6 +482,47 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     anchors.bottomMargin: pane.composeBottom + compose.oneLine + compose.suggestTray + 6
+    MediaThumbs {
+      id: originals
+      // The tapped copies' keys in order, "" for one whose original is known; none while nothing is sought.
+      property var keys: []
+      // Originals found before, by key, so another press shows them at once.
+      property var found: ({})
+      property int most: 8
+      property string tried: ""
+      visible: false; compact: true
+      base: pane.mediaBase
+      host: pane.mediaHost
+      refs: keys.length > 0 ? pane.sentPictures.slice(0, most) : []
+      function seek(set) {
+        keys = Array.from(set, e => e.originalUrl ? "" : String(e.terminalKey ?? ""));
+        most = 8; tried = "";
+        if (!keys.some(k => k !== "")) { keys = []; return; }
+        pane.wantPictures();
+        giveUp.restart();
+      }
+      // The newest eight first, then eight more at a time.
+      function look() {
+        const tiles = pictures();
+        if (tiles.length === 0 || tiles.some(t => t.image.status === Image.Loading || t.image.status === Image.Null)) return;
+        const now = tiles.map(t => t.url).join("\n");
+        if (now === tried) return;
+        tried = now;
+        const more = most < Math.min(32, pane.sentPictures.length);
+        const ready = tiles.filter(t => t.image.status === Image.Ready);
+        const samples = ready.length > 0 ? screen.pictureSamples?.(ready.map(t => t.image)) : null;
+        if (samples?.length === 2) Board.sessionOriginals(Array.from(samples[0]), Array.from(samples[1]), more).forEach((n, i) => {
+          if (n < 0 || !keys[i]) return;
+          found[keys[i]] = { originalUrl: ready[n].url, name: ready[n].modelData.name };
+          pane.foundPicture(keys[i], ready[n].url, ready[n].modelData.name);
+          keys[i] = "";
+        });
+        if (!keys.some(k => k !== "")) keys = [];
+        else if (more) most += 8;
+      }
+      Timer { interval: 100; repeat: true; running: originals.keys.length > 0; onTriggered: originals.look() }
+      Timer { id: giveUp; interval: 20000; onTriggered: originals.keys = [] }
+    }
     MediaThumbs {
       id: saidThumbs
       compact: true

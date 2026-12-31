@@ -53,6 +53,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import org.json.JSONObject
 
 /**
@@ -374,6 +375,8 @@ internal fun TerminalPage(
         }
     }
     val folder by androidx.compose.runtime.rememberUpdatedState(here?.worker?.optString("cwd").orEmpty())
+    // Opened by its session's link, the terminal is the one the board has it in.
+    val sessionTerminal by androidx.compose.runtime.rememberUpdatedState(target.terminal.ifEmpty { replyWorker?.optString("terminal").orEmpty() })
     val said = replyWorker?.optJSONObject("said")
     val saidMedia by androidx.compose.runtime.produceState<JSONObject?>(null, decisions, said?.optString("text"), said?.opt("at"), replyWorker?.optString("cwd")) {
         value = if (decisions == null || said == null) null
@@ -399,7 +402,18 @@ internal fun TerminalPage(
             pictureJob?.cancel()
             val refs = saidMedia?.optJSONArray("refs").objects()
             pictureJob = tapScope.launch {
-                val resolved = if (media != null && decisions != null) media.originals(set, refs, decisions) else set
+                val matched = if (media != null && decisions != null) media.originals(set, refs, decisions) else set
+                // One the reply strip does not have, such as a picture the user sent, is looked for in the session itself.
+                val resolved = if (editor || media == null || decisions == null || sessionTerminal.isEmpty() || !link.threadSupported || matched.all { it.originalPath != null }) matched else {
+                    val found = tapScope.async {
+                        val key = "terminal|$attachedHost|$sessionTerminal"
+                        val before = link.threads[key]
+                        link.fetchThread(JSONObject().put("key", key).put("host", attachedHost).put("terminal", sessionTerminal).put("live", true))
+                        val thread = kotlinx.coroutines.withTimeoutOrNull(15_000) { androidx.compose.runtime.snapshotFlow { link.threads[key] }.first { it != null && it !== before } } ?: before
+                        if (thread == null || thread.has("error")) emptyMap() else media.sessionOriginals(matched, thread, folder, decisions)
+                    }
+                    matched.mapIndexed { i, tile -> if (tile.originalPath != null) tile else tile.copy(finding = tapScope.async { found.await()[i] }) }
+                }
                 showInTaskbar?.invoke(resolved, at) ?: run { viewing = resolved to at }
             }
         }

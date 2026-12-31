@@ -23,7 +23,7 @@ On Android, the Studio and Radio pictures stretch under your thumb. Let go after
 
 @@html:<a href="docs/images/june-chat.webp">@@ @@html:<img src="docs/images/june-chat.webp" width="560" alt="The chat page. A week of days runs along the top. Below are messages between the user and June, reports from the clankers Reed and Fern in zigzag balloons, and June's last line drawn as a comic panel. Media keys and a search field are at the foot." />@@ @@html:</a>@@
 
-Drag the grip under the taskbar up to hide the tabs and down to bring them back. On Android, you can also drag any page header to hide or show the tabs. Pull a sheet up flush against the tabs to cover the taskbar grip. Pull the sheet down to uncover it. Tap *−* or the grip in a sheet's header to put it aside, and *×* to close its tab. Neither stops the agent. Dragging the grip to the bottom edge also closes the tab. In a media preview, choose *Float on taskbar* to keep the gallery open while you work. Swipe across the picture to change files.
+Drag the grip under the taskbar up to hide the tabs and down to bring them back. On Android, you can also drag any page header to hide or show the tabs. Pull a sheet up flush against the tabs to cover the taskbar grip. Pull the sheet down to uncover it. Tap *−* in a sheet's header to put it aside, and *×* to close its tab. Neither stops the agent. Dragging the header to the bottom edge also closes the tab. In a media preview, choose *Float on taskbar* to keep the gallery open while you work. Swipe across the picture to change files.
 
 The phone has the same lenses. In Chat history, the green triangle and time show where Play will start. Long-press a message there to answer it, copy it or replay from it.
 

@@ -125,7 +125,7 @@ class FrameActivity : ComponentActivity() {
         Canvas(icon).apply {
             drawColor(android.graphics.Color.parseColor(if (terminal) "#264362" else if (media) "#1B1E2B" else "#853C27"))
             paint.textSize = 54f
-            drawText(if (terminal) ">_" else if (media) "▶" else "№", 96f, 84f, paint)
+            drawText(if (terminal) ">_" else if (media) "▶" else "Nº", 96f, 84f, paint)
             paint.textSize = if (number.length == 3) 58f else 46f
             drawText(number, 96f, 142f, paint)
         }

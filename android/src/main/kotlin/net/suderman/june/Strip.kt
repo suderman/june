@@ -427,9 +427,12 @@ data class Previewing(
     // Terminal pixels stay in memory. Their key is only for stepping and floating on this device.
     val inlineImage: ImageBitmap? = null,
     val originalPath: String? = null,
+    /** Where the original is, once found in the session (TaskMedia.sessionOriginals); the small copy shows until then. */
+    val finding: kotlinx.coroutines.Deferred<String?>? = null,
 ) {
     internal suspend fun picture(attachments: Attachments?): ImageBitmap? =
-        if (inlineImage == null) attachments?.image(path) else originalPath?.let { attachments?.image(it) } ?: inlineImage
+        if (inlineImage == null) attachments?.image(path)
+        else (originalPath ?: runCatching { finding?.await() }.getOrNull())?.let { attachments?.image(it) } ?: inlineImage
 }
 
 /** Everything a note's message brought, every picture (not only the three drawn) then every file, as the preview steps through them. */
@@ -473,7 +476,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     val got by produceState<List<ImageBitmap>?>(null, shown, page, pages) {
         value = null
         val bytes = when {
-            shown.kind == "picture" -> { value = listOfNotNull(shown.picture(attachments)); return@produceState }
+            shown.kind == "picture" -> { shown.inlineImage?.let { value = listOf(it) }; value = listOfNotNull(shown.picture(attachments)); return@produceState }
             shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/$page")
             else -> return@produceState
         }

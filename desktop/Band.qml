@@ -1,4 +1,4 @@
-// A ticket's or card's header band: a small-caps LABEL on screentone and a NUMBER ("№ 4F2A") at the right, then what
+// A ticket's or card's header band: a small-caps LABEL on screentone and a NUMBER ("Nº 4F2A") at the right, then what
 // TRAILS it (the item's children), over a rule. The console opens its frame: "┌─ label".
 import QtQuick
 
@@ -33,7 +33,7 @@ Item {
     x: band.middle > 0 && endX - width < band.middleX + band.middle ? band.middleX - width - 6 : endX - width
     anchors.verticalCenter: parent.verticalCenter
     role: "number"
-    text: band.number === "" ? "" : (Theme.consoleStyle ? band.number : "№ " + band.number)
+    text: band.number === "" ? "" : (Theme.consoleStyle ? band.number : "Nº " + band.number)
     color: Theme.surfaceMuted
   }
   Row {

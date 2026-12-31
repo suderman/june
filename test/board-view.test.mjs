@@ -1096,16 +1096,29 @@ test("an Org dispatch prompt reads as Org: headings, joined lines and items, ver
 	assert.equal(threadHtml("a /path/ and +x+ =y= in `z`"), '<p style="margin-top:0px; margin-bottom:0px">a /path/ and +x+ =y= in <code style="font-family:monospace">z</code></p>');
 });
 
-test("a long thread folds its middle between the first prompt and the user's last words", () => {
-	const row = (kind, text = "x") => ({ kind, text });
-	const long = [row("you", "Fix the older thread blind spot"), row("work"), row("said"), row("work"), row("said"), row("you"), row("work"), row("said")];
-	assert.deepEqual(threadFold(long), { from: 1, to: 5, hidden: 4, words: 6 });
-	// No later words from the user: the last two rows stay.
-	const one = [row("you", "Go"), row("work"), row("said"), row("work"), row("said")];
-	assert.deepEqual(threadFold(one), { from: 1, to: 3, hidden: 2, words: 1 });
-	// Too short to fold.
-	assert.equal(threadFold([row("you"), row("work"), row("said")]).hidden, 0);
+test("a long thread keeps its first and last rows, and its middle opens in growing steps", () => {
+	const rows = (n, you = []) => Array.from({ length: n }, (_, i) => ({ key: String(i), kind: i === 0 || you.includes(i) ? "you" : "said", text: i === 0 ? "Fix the older thread" : "x" }));
+	const at = (f) => [f.from, f.to, f.hidden, f.at, f.left, f.step];
+	// Too little to be worth folding: all of it shows.
+	for (const n of [0, 1, 3, 8, 11]) assert.equal(threadFold(rows(n)).hidden, 0, `${n} rows`);
 	assert.equal(threadFold(undefined).hidden, 0);
+	assert.deepEqual(at(threadFold(rows(12))), [3, 8, 5, 3, 5, 5]);
+	assert.equal(threadFold(rows(12)).label, "⋯ show all 5");
+	assert.equal(threadFold(rows(12)).words, 4);
+	// The end reaches back to the user's last words.
+	assert.deepEqual(at(threadFold(rows(30, [20]))), [3, 20, 17, 3, 17, 10]);
+	// Ten, then as many again as are open, and never a remainder too small to be worth a click.
+	const long = rows(200), seen = [];
+	let opened = 0, f = threadFold(long, opened);
+	assert.equal(f.label, "⋯ show 10 of 193");
+	while (f.left > 0) { seen.push(f.step); assert.ok(f.step <= Math.max(10, opened) || f.step === f.left); opened += f.step; f = threadFold(long, opened); }
+	assert.deepEqual(seen, [10, 10, 20, 40, 80, 33]);
+	assert.deepEqual([f.at, f.to, f.left, f.label], [196, 196, 0, ""]);
+	assert.equal(threadFold(rows(21)).step, 14, "ten and a remainder of four are one step");
+	// Its end is held as rows come, so nothing folds under the reader; nor does a thread that was short when it opened.
+	assert.deepEqual(at(threadFold(rows(40), 0, threadFold(rows(30)).hold)), at(threadFold(rows(30))));
+	assert.equal(threadFold(rows(40), 0, threadFold(rows(8)).hold).hidden, 0);
+	assert.equal(threadFold(rows(40), 1e6, threadFold(rows(30)).hold).left, 0);
 });
 
 test("the live line says what a session is doing from the moment words go to it until its answer", () => {

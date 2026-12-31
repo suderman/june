@@ -883,20 +883,39 @@ export function strayLinks(links, threads) {
 	return (links ?? []).filter((l) => !known.some((s) => String(l.target).indexOf(s) >= 0));
 }
 
+/** A preview's ITEM, and what it steps through, with the terminal's small copy KEY given its whole picture's URL and NAME. */
+export function sharpened(item, key, url, name) {
+	const better = (e) => (e?.terminalKey === key ? Object.assign({}, e, { originalUrl: url, name }) : e);
+	return item?.set ? Object.assign({}, better(item), { set: Array.from(item.set, better) }) : better(item);
+}
+
+/** What a folded thread keeps in view at each end, the fewest rows worth folding, and the first step in opening them. */
+const FOLD = { head: 3, tail: 4, least: 5, step: 10 };
+
 /**
- * A long thread's middle, folded (Jon, 2026-12-14): the first prompt stays, then from the user's last words (or, with
- * none after the first, the last two rows) to the end; ROWS (threadRows) between are FROM to TO, exclusive, HIDDEN of
- * them. Fewer than two to hide folds nothing. WORDS counts the first prompt's words, for its clamp's link.
+ * A long thread's middle, folded as GitHub folds a long discussion (Jon, 2026-12-31): the first rows and the last ones
+ * stay, the last ones from the user's last words on, and ROWS (threadRows) FROM to TO, exclusive, HIDDEN of them, fold.
+ * It opens from the top down a step at a time, OPENED rows of it so far: the next STEP is ten rows, then as many again
+ * as are open. The rows AT to TO are still folded, LEFT of them, and LABEL offers the next step. HOLD, from the first
+ * fold of a thread, keeps its end there as rows arrive, so nothing folds under the reader. WORDS counts the first
+ * prompt's words, for its clamp's link.
  */
-export function threadFold(rows) {
+export function threadFold(rows, opened, hold) {
 	const list = Array.isArray(rows) ? rows : [];
 	const n = list.length;
-	let lastYou = -1;
-	for (let i = n - 1; i > 0; i--) if (list[i]?.kind === "you") { lastYou = i; break; }
-	const tail = lastYou > 0 ? lastYou : Math.max(1, n - 2);
-	const hidden = tail - 1;
 	const words = n > 0 && list[0]?.kind === "you" ? String(list[0].text ?? "").split(/\s+/).filter(Boolean).length : 0;
-	return hidden >= 2 ? { from: 1, to: tail, hidden, words } : { from: 0, to: 0, hidden: 0, words };
+	const from = FOLD.head;
+	let to = Math.max(0, n - FOLD.tail);
+	if (hold === "none") to = 0;
+	else if (hold) to = Math.max(0, list.findIndex((r) => Number(r.key) >= Number(hold)));
+	else for (let i = n - 1; i > 0; i--) if (list[i]?.kind === "you") { to = Math.min(to, i); break; }
+	const hidden = to - from;
+	if (hidden < FOLD.least) return { from: 0, to: 0, hidden: 0, words, at: 0, left: 0, step: 0, label: "", hold: "none" };
+	const at = from + Math.min(hidden, Math.max(0, opened ?? 0));
+	const left = to - at;
+	const next = Math.max(FOLD.step, at - from);
+	const step = left - next < FOLD.least ? left : next;
+	return { from, to, hidden, words, at, left, step, label: left > 0 ? (step < left ? `⋯ show ${step} of ${left}` : `⋯ show all ${left}`) : "", hold: String(list[to].key) };
 }
 
 const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -1194,6 +1213,27 @@ export function threadRows(thread, now, show, lined) {
 	const limit = Math.max(1, show ?? 40);
 	const from = Math.max(0, out.length - limit);
 	return { rows: out.slice(from), hidden: from, earlier: thread?.earlier === true, empty: out.length === 0 ? emptyThread(thread) : "" };
+}
+
+/**
+ * The pictures of a session's THREAD (the daemon's reply), newest first and each once: those the user sent, as Claude
+ * keeps them whole, those the agent read, and those its words name. A terminal shows a small copy of each; terminalOriginals finds
+ * which is which.
+ */
+export function threadPictures(thread, dir) {
+	const out = [];
+	const seen = {};
+	const items = Array.isArray(thread?.items) ? thread.items : [];
+	for (let i = items.length - 1; i >= 0; i--) {
+		const it = items[i];
+		const sent = (Array.isArray(it.pictures) ? it.pictures : []).map((p) => ({ path: String(p), kind: mediaKind(String(p)), name: pictureName(String(p)) }));
+		for (const r of sent.reverse().concat(mediaRefs(it.text, dir))) {
+			if (r.kind !== "picture" || seen[r.path]) continue;
+			seen[r.path] = true;
+			out.push(r);
+		}
+	}
+	return out;
 }
 
 /**
@@ -2284,28 +2324,51 @@ export function mediaPreview(ref, url) {
  * even on a mostly blank screenshot. A tie, a missing candidate or two different tiles claiming one file is unsafe.
  */
 export function terminalOriginals(tiles, strip) {
-	function same(a, b) {
-		if (Math.abs(a.aspect / b.aspect - 1) > 0.015) return false;
-		const x = a.pixels, y = b.pixels;
-		if (x.length !== 1024 || y.length !== x.length) return false;
-		// At most three levels RMS across RGB, with a separate limit on any one channel in a cell.
-		let error = 0;
-		for (let j = 0; j < x.length; j++) {
-			const p = x[j], q = y[j];
-			for (let shift = 0; shift <= 24; shift += 8) {
-				const d = ((p >>> shift) & 255) - ((q >>> shift) & 255);
-				if (Math.abs(d) > 24) return false;
-				error += d * d;
-			}
-		}
-		return error <= x.length * 3 * 3 ** 2;
-	}
+	// At most three levels RMS across RGB, with a separate limit on any one channel in a cell.
+	const same = (a, b) => pictureError(a, b, 24) <= 9;
 	if (!strip.length || strip.some(s => !s)) return tiles.map(() => -1);
-	const matches = tiles.map(tile => {
+	return eachOnce(tiles.map(tile => {
 		const found = strip.findIndex(s => same(tile, s));
 		return found < 0 || strip.some((s, i) => i > found && same(tile, s)) ? -1 : found;
-	});
+	}));
+}
+
+/** The mean square difference of samples A and B, or infinite when their shapes or any channel in a cell differ too much. */
+function pictureError(a, b, most) {
+	if (Math.abs(a.aspect / b.aspect - 1) > 0.015) return Infinity;
+	const x = a.pixels, y = b.pixels;
+	if (x.length !== 1024 || y.length !== x.length) return Infinity;
+	let error = 0;
+	for (let j = 0; j < x.length; j++) {
+		const p = x[j], q = y[j];
+		for (let shift = 0; shift <= 24; shift += 8) {
+			const d = ((p >>> shift) & 255) - ((q >>> shift) & 255);
+			if (Math.abs(d) > most) return Infinity;
+			error += d * d;
+		}
+	}
+	return error / (x.length * 3);
+}
+
+/** MATCHES with every place more than one claims taken from them all. */
+function eachOnce(matches) {
 	return matches.map(i => matches.indexOf(i) === matches.lastIndexOf(i) ? i : -1);
+}
+
+/**
+ * The place in a session's own PICTURES (threadPictures), sampled alike, of each of TILES, or -1; null for one that could
+ * not be read. Claude's small copies are 160 or so pixels wide, and one measured 2.6 levels RMS from its original and 40
+ * from the others (2026-12-31), so the nearest within 6 is it, unless another is nearly as near: a screenshot from before
+ * a small change. While MORE pictures are still to come, only one within 3 is taken, since a nearer one may be among them.
+ * Of two copies of one picture the first stands for both.
+ */
+export function sessionOriginals(tiles, pictures, more) {
+	const twin = (i, j) => pictures[i].aspect === pictures[j].aspect && pictures[i].pixels.every((p, k) => p === pictures[j].pixels[k]);
+	return eachOnce(tiles.map(tile => {
+		const near = pictures.map((p, i) => ({ i, error: p ? pictureError(tile, p, 64) : Infinity })).filter(x => x.error <= (more ? 9 : 36)).sort((a, b) => a.error - b.error || a.i - b.i);
+		const next = near.slice(1).find(x => !twin(near[0].i, x.i));
+		return near.length === 0 || (next && next.error < 2 * near[0].error + 1) ? -1 : near[0].i;
+	}));
 }
 
 /**

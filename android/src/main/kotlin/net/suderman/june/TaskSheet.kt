@@ -110,11 +110,14 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -180,7 +183,8 @@ internal class Threads(
     val of: (String) -> JSONObject?,
     val fetch: (JSONObject) -> Unit,
     val say: (JSONObject, String, org.json.JSONArray, (Boolean, String) -> Unit) -> Unit,
-    val rows: suspend (JSONObject?, Int, Boolean) -> JSONObject?,
+    /** The thread's rows (board.mjs threadRows) and their fold (threadFold), so many of its middle open, its end held; LINED while the live line shows. */
+    val rows: suspend (JSONObject?, Int, String, Boolean) -> JSONObject?,
     val activity: (String) -> JSONObject?,
     val poll: (JSONObject) -> Unit,
     val live: suspend (JSONObject, JSONObject?, Long) -> JSONObject,
@@ -291,35 +295,39 @@ internal fun BackLink(text: String, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** A ticket's Emacs or Herdr link, drawn as the tab bar draws them; ONHOLD (Herdr) lists every session. */
+/**
+ * A folder tab's door to its program, drawn as the tab bar draws it, at the END or start of MODIFIER, which is its half of
+ * the tab; ONHOLD (Herdr) lists every session.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun TicketLink(glyph: Glyph, name: String, enabled: Boolean, onClick: () -> Unit, onHold: (() -> Unit)? = null) {
+private fun TicketLink(glyph: Glyph, name: String, tight: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier, end: Boolean, onHold: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    // Console's bracketed word is wider than the glyph's 48 dp square, so it widens the target rather than wrap.
     Box(
-        (if (p.console) Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp) else Modifier.size(48.dp))
-            .semantics { role = Role.Button; contentDescription = "Open in $name" }
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onHold).graphicsLayer { alpha = if (enabled) 1f else 0.35f },
-        contentAlignment = Alignment.Center,
+        (if (enabled) modifier.semantics { role = Role.Button; contentDescription = "Open in $name" }.combinedClickable(onClick = onClick, onLongClick = onHold)
+        else modifier.semantics { role = Role.Button; contentDescription = "Open in $name"; disabled() }).graphicsLayer { alpha = if (enabled) 1f else 0.35f },
+        contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        if (p.console) Text("[${name.lowercase()}]", Modifier.padding(horizontal = 4.dp), style = p.type.number.copy(color = p.surfaceInk), maxLines = 1, softWrap = false)
+        if (p.console) Text(if (tight) name.lowercase() else "[${name.lowercase()}]", style = p.type.number.copy(color = p.surfaceInk), maxLines = 1, softWrap = false)
         else Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { glyph(glyph, p.surfaceInk, p.surface) } }
     }
 }
 
 /**
- * The sheet's tabs on the ticket's bottom edge (Jon, 2026-12-14), in five columns as the navbar has its icons: the
- * terminal's door (TERMINAL) and floor, June's column, desk and the editor's door (EDITOR). The folder tab follows AT,
- * the pager's place (0 floor, 1 desk), open at its foot to the view below; a tap on a tab goes there, and on the one
- * showing, back to its top (PICK). A question waiting (ASKED) is marked on sessions.
+ * The sheet's tabs on the ticket's bottom edge (Jon, 2026-12-14): session with the terminal's door, June's key, outline
+ * with the editor's door. Each tab's name and door stand together in its middle (Jon, 2026-12-31: at its far ends they
+ * looked bad), and the door's half of the tab opens the program. The folder tab follows AT, the pager's place (0 floor,
+ * 1 desk), open at its foot to the view below; a tap on a tab goes there, and on the one showing, back to its top
+ * (PICK). A question waiting (ASKED) is marked on sessions.
  */
 @Composable
-private fun TicketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Unit, editor: @Composable () -> Unit, watch: @Composable () -> Unit, pick: (Int) -> Unit) {
+private fun TicketTabs(at: Float, asked: Boolean, terminal: @Composable (Modifier, Boolean) -> Unit, editor: @Composable (Modifier, Boolean) -> Unit, watch: @Composable (androidx.compose.ui.unit.Dp) -> Unit, pick: (Int) -> Unit) {
     val p = LocalPalette.current
     val line = if (p.console) 1.dp else 1.5.dp
     val tab = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp).background(p.surface)) {
         val cell = maxWidth / 5
+        val latestPick by androidx.compose.runtime.rememberUpdatedState(pick)
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(line).background(p.line))
         // The folder tab: page-coloured, edged but for its foot, over the ticket's bottom edge.
         val x = lerp(6.dp, cell * 3, at.coerceIn(0f, 1f))
@@ -340,69 +348,76 @@ private fun TicketTabs(at: Float, asked: Boolean, terminal: @Composable () -> Un
                     drawPath(path, p.line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
                 },
         )
-        Row(Modifier.fillMaxSize().padding(top = 6.dp)) {
-            Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { terminal() }
-            for ((i, name) in listOf(0 to "session", 1 to "outline")) {
-                if (i == 1) Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { watch() }
-                val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val wide = cell * 2 - 6.dp
+        // Where the console's brackets would run over the folder tabs' edges, which say the same, they go.
+        val tight = p.console && cell < 96.dp
+        val space = if (tight) 5.dp else 8.dp
+        for ((i, name) in listOf(0 to "session", 1 to "outline")) {
+            val on = (1f - kotlin.math.abs(at - i)).coerceIn(0f, 1f) > 0.5f
+            val label = if (p.console && on && !tight) "[$name]" else name
+            fun long(text: String, style: androidx.compose.ui.text.TextStyle) = with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() }
+            val doorWide = if (p.console) long((if (i == 0) "herdr" else "emacs").let { if (tight) it else "[$it]" }, p.type.number) else 24.dp
+            val asks = i == 0 && asked
+            val words = long(label, p.type.button) + if (asks) 22.dp else 0.dp
+            // The door's half runs from the tab's edge to the middle of the space before its name.
+            val half = ((wide + doorWide - words) / 2).coerceIn(doorWide + space / 2, wide)
+            val door: @Composable () -> Unit = { (if (i == 0) terminal else editor)(Modifier.width(half).fillMaxHeight().padding(start = if (i == 0) 0.dp else space / 2, end = if (i == 0) space / 2 else 0.dp), tight) }
+            Row(
+                Modifier.offset(x = if (i == 0) 6.dp else cell * 3, y = 6.dp).size(width = wide, height = 40.dp)
+                    // Under a door with nothing to open, the tab.
+                    .pointerInput(i) { detectTapGestures { latestPick(i) } },
+            ) {
+                if (i == 0) door()
                 Row(
-                    Modifier.width(cell).fillMaxHeight()
+                    Modifier.width(wide - half).fillMaxHeight()
                         // One node says all of it: Compose gives a described row with words in it a second one, without its being selected.
                         .clearAndSetSemantics {
-                            role = Role.Tab; selected = on; contentDescription = if (i == 0 && asked) "$name, a question waiting" else name
+                            role = Role.Tab; selected = on; contentDescription = if (asks) "$name, a question waiting" else name
                             onClick { pick(i); true }
                         }
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pick(i) },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { pick(i) }
+                        .padding(start = if (i == 0) space / 2 else 0.dp, end = if (i == 0) 0.dp else space / 2),
+                    horizontalArrangement = if (i == 0) Arrangement.Start else Arrangement.End, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // The console's brackets go where they would run over the folder tab's edge, which says the same.
-                    val label = if (p.console && on && cell >= 96.dp) "[$name]" else name
                     Text(label, style = p.type.button.copy(color = if (on) p.pageInk else p.muted), maxLines = 1, softWrap = false)
-                    if (i == 0 && asked) Text(
+                    if (asks) Text(
                         "?", Modifier.padding(start = 4.dp).background(p.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 5.dp),
                         style = p.type.label.copy(color = p.page),
                     )
                 }
+                if (i == 1) door()
             }
-            Box(Modifier.width(cell).fillMaxHeight(), contentAlignment = Alignment.Center) { editor() }
         }
+        Box(Modifier.offset(x = cell * 2, y = 6.dp).size(width = cell, height = 40.dp), contentAlignment = Alignment.Center) { watch(cell) }
     }
 }
 
 /**
- * June's star in the tabs' middle column (Jon, 2026-12-14: plain, like a mail app's), over its word, since the star alone
- * did not say what it was for (Jon, 2026-12-31): an outline while she does not watch the task, a gold key while she does.
- * It has no folder tab, since it turns something on rather than going somewhere. A tap asks her to watch, or to stop.
+ * June's key in the tabs' middle column of WIDE: outlined while she does not watch the task, gold while she does. Its word
+ * alone says it (Jon, 2026-12-31: a star over it was cramped). It has no folder tab, since it turns something on rather
+ * than going somewhere. A tap asks her to watch, or to stop.
  */
 @Composable
-private fun WatchKey(on: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun WatchKey(on: Boolean, enabled: Boolean, wide: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val p = LocalPalette.current
     val gold = if (p.console) Color(0xFFFFD36B) else if (p.neon) Color(0xFFFFC247) else Color(0xFFFFD257)
-    // On gold the marks are dark in every scheme.
+    // On gold the word is dark in every scheme.
     val ink = if (on) Color(0xFF2A1F00) else p.surfaceMuted
     val shape = p.corner(8.dp)
     Box(
-        Modifier.size(width = 68.dp, height = 40.dp).semantics { role = Role.Switch; selected = on; contentDescription = if (on) "June is watching this task; stop" else "Ask June to watch this task" }
-            .clickable(enabled = enabled, onClick = onClick).graphicsLayer { alpha = if (enabled) 1f else 0.4f },
+        Modifier.width(wide).fillMaxHeight().semantics { role = Role.Switch; selected = on; contentDescription = if (on) "June is watching this task; stop" else "Ask June to watch this task" }
+            .clickable(enabled = enabled, interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick).graphicsLayer { alpha = if (enabled) 1f else 0.4f },
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            Modifier.width(62.dp).height(34.dp).background(if (on) gold else Color.Transparent, shape).border(1.dp, if (on) gold else p.surfaceMuted.copy(alpha = 0.45f), shape),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        Box(
+            Modifier.width((wide - 6.dp).coerceAtMost(68.dp)).height(28.dp).background(if (on) gold else Color.Transparent, shape).border(1.dp, if (on) gold else p.surfaceMuted.copy(alpha = 0.45f), shape).padding(horizontal = 3.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(16.dp)) {
-                val s = size.width / 24f
-                val pts = listOf(12f to 2.8f, 14.8f to 8.6f, 21.1f to 9.5f, 16.5f to 13.9f, 17.6f to 20.2f, 12f to 17.2f, 6.4f to 20.2f, 7.5f to 13.9f, 2.9f to 9.5f, 9.2f to 8.6f)
-                val path = androidx.compose.ui.graphics.Path().apply {
-                    pts.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * s, y * s) else lineTo(x * s, y * s) }
-                    close()
-                }
-                if (on) drawPath(path, ink)
-                drawPath(path, ink, style = androidx.compose.ui.graphics.drawscope.Stroke(1.9f * s, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-            }
             BasicText(
                 if (on) "watching" else "watch", style = p.type.label.copy(color = ink, letterSpacing = 0.sp), maxLines = 1, softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp),
+                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.5.sp),
             )
         }
     }
@@ -1051,7 +1066,7 @@ internal fun TaskSheet(
                                     // The short number copies the whole ID, for links and Emacs.
                                     number = {
                                         Text(
-                                            if (p.console || wide < 380.dp) number else "№ $number",
+                                            if (p.console || wide < 380.dp) number else "Nº $number",
                                             Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
                                                 .clickable {
                                                     if (id.isNotEmpty()) copy(context, "ID", id)
@@ -1065,7 +1080,8 @@ internal fun TaskSheet(
                                     },
                                 )
                                 // On a narrow screen the grip gives way first, so the three buttons keep their size.
-                                if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.width((wide - 144.dp * 2).coerceIn(24.dp, 52.dp)), "Drag to resize, tap to minimize", onDoubleTap = expand)
+                                // It is no button (Jon, 2026-12-31): − minimizes.
+                                if (context !is FrameActivity) Handle(Modifier.width((wide - 144.dp * 2).coerceIn(24.dp, 52.dp)))
                                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                     WindowButton(key, view = view)
                                     if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
@@ -1215,9 +1231,9 @@ internal fun TaskSheet(
             // The tab showing is a folder tab open to the view under it; its door opens the raw view of the same thing.
             TicketTabs(
                 at = pager.currentPage + pager.currentPageOffsetFraction, asked = d.optBoolean("asked"),
-                terminal = { TicketLink(Glyph.Terminal, "Herdr", herdr != null, { herdr?.let(actions.open) }, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null) },
-                editor = { TicketLink(Glyph.Editor, "Emacs", emacs != null, { emacs?.let(actions.editor) }) },
-                watch = { if (actions.watch != null && d.optString("id").isNotEmpty()) WatchKey(watched, enabled = !readOnly && !locked) { actions.watch.invoke(!watched) } },
+                terminal = { half, tight -> TicketLink(Glyph.Terminal, "Herdr", tight, herdr != null, { herdr?.let(actions.open) }, half, end = true, onHold = if (sessions.size > 1) ({ editor = "sessions" }) else null) },
+                editor = { half, tight -> TicketLink(Glyph.Editor, "Emacs", tight, emacs != null, { emacs?.let(actions.editor) }, half, end = false) },
+                watch = { cell -> if (actions.watch != null && d.optString("id").isNotEmpty()) WatchKey(watched, enabled = !readOnly && !locked, wide = cell) { actions.watch.invoke(!watched) } },
                 pick = { go(it) },
             )
             if (!readOnly && (busy || notice.isNotEmpty() || pageNote.startsWith("error") || page?.optBoolean("stale") == true)) Row(
@@ -1631,11 +1647,13 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         }
     }
     // The picked session's thread (board.mjs threadRows of the daemon's thread reply), read again whenever the session
-    // moves; its newest 40 rows, and 40 more each time the reader asks for earlier ones.
+    // moves.
     val s = sv?.picked
     val sessionKey = s?.optString("key") ?: ""
     val read = if (s != null) sv.threads.of(sessionKey) else null
-    var show by remember(sessionKey) { mutableStateOf(40) }
+    // How many rows of its middle are open, and where the middle's end is held while the sheet is up (board.mjs threadFold).
+    var opened by remember(sessionKey) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var foldHold by remember(sessionKey) { mutableStateOf("") }
     // The live line (board.mjs liveShow): what the session is doing, from the moment words go to it until its answer;
     // asked of the daemon every two seconds while this view is in front and the session is at work.
     val inFront = showing && LocalSheetCover.current?.showing != false
@@ -1661,17 +1679,16 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         if (turnSeen.isNotEmpty() && turnSeen != turn) s?.let { sv?.threads?.fetch(it) }
         turnSeen = turn
     }
-    val rows by androidx.compose.runtime.produceState<JSONObject?>(null, read, show, live != null) { value = if (sv != null && read != null && !read.has("error")) runCatching { sv.threads.rows(read, show, live != null) }.getOrNull() else null }
+    val rows by androidx.compose.runtime.produceState<JSONObject?>(null, read, opened, foldHold, live != null) { value = if (sv != null && read != null && !read.has("error")) runCatching { sv.threads.rows(read, opened, foldHold, live != null) }.getOrNull() else null }
     LaunchedEffect(sessionKey, s?.optString("stamp")) { if (s != null && s.optBoolean("readable")) sv.threads.fetch(s) }
     val rowList = rows?.optJSONArray("rows").objects()
-    val hidden = rows?.optInt("hidden") ?: 0
     val note = when {
         s == null -> ""
         !s.optBoolean("readable") -> "${s.optString("who")} sessions cannot be read here yet; open its terminal."
         read == null -> "reading…"
         read.has("error") -> read.optString("error")
         rows != null && rowList.isEmpty() -> rows?.optString("empty") ?: ""
-        rows?.optBoolean("earlier") == true && hidden == 0 -> "Earlier turns are in the session's terminal."
+        rows?.optBoolean("earlier") == true -> "Earlier turns are in the session's terminal."
         else -> ""
     }
     val lastFinal = rowList.lastOrNull { it.optBoolean("final") }?.optString("text") ?: d.optJSONObject("reply")?.optString("text") ?: ""
@@ -1681,10 +1698,13 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     val foldFrom = fold?.optInt("from") ?: 0
     val foldTo = fold?.optInt("to") ?: 0
     val foldHidden = fold?.optInt("hidden") ?: 0
-    var middleOpen by remember(sessionKey) { mutableStateOf(false) }
+    // The rows still folded, from FOLDAT to FOLDTO; the fold's own item stands there, once all are open, too.
+    val foldAt = fold?.optInt("at") ?: 0
+    val foldLeft = fold?.optInt("left") ?: 0
+    LaunchedEffect(sessionKey, fold?.optString("hold")) { if (foldHold.isEmpty() && rowList.isNotEmpty()) foldHold = fold?.optString("hold").orEmpty() }
     var promptOpen by remember(sessionKey) { mutableStateOf(false) }
     val lastFinalIndex = rowList.indexOfLast { it.optBoolean("final") }
-    val rowsShown = if (foldHidden == 0) rowList.size else if (middleOpen) rowList.size + 1 else rowList.size - foldHidden + 1
+    val rowsShown = if (foldHidden == 0) rowList.size else rowList.size - foldLeft + 1
     if (thread.isEmpty() && said.waiting.isEmpty() && sv == null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             sessionsHead()
@@ -1702,6 +1722,51 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
     // the whole of a long newest message's end.
     val end = (if (stray.isNotEmpty()) 1 else 0) + (if (sv != null) 1 + rowsShown else 0) + (if (earlierFold) 1 else 0) +
         (if (earlierOpen) said.earlier.size else 0) + (if (said.asks != null) 1 else 0) + (if (live != null) 1 else 0) + said.waiting.size
+    // Opening the middle, the next rows come where the button was and it slides down past them (OPENING). Folding it, the
+    // rows of it on the screen roll up over the button, which keeps its place, and the rest go at once (ROLLING, ROLLED
+    // of their height left).
+    val foldBase = (if (stray.isNotEmpty()) 1 else 0) + 1 + (if (earlierFold) 1 else 0) + (if (earlierOpen) said.earlier.size else 0)
+    val foldNow = foldAt * 1000 + foldLeft
+    var opening by remember(sessionKey) { mutableStateOf(false) }
+    var openedFrom by remember(sessionKey) { mutableStateOf<Int?>(null) }
+    var rolling by remember(sessionKey) { mutableStateOf<Triple<Int, IntRange, Int>?>(null) }
+    val rolled = remember(sessionKey) { Animatable(1f) }
+    val rollRows = rolling?.takeIf { it.first == foldNow }?.second
+    val folding = androidx.compose.runtime.rememberCoroutineScope()
+    fun openMiddle() {
+        if (opening || rolling != null) return
+        val step = fold?.optInt("step") ?: 0
+        // From here on, so the list has every row's place before any of them moves.
+        opening = true
+        folding.launch {
+            repeat(2) { androidx.compose.runtime.withFrameNanos {} }
+            openedFrom = foldNow
+            opened = if (step >= foldLeft) 1_000_000 else opened + step
+            kotlinx.coroutines.delay(500)
+            opening = false
+        }
+    }
+    fun closeMiddle() {
+        if (opening || rolling != null) return
+        val shown = list.layoutInfo.visibleItemsInfo
+        val button = shown.firstOrNull { it.key == "fold|$sessionKey" } ?: return
+        val some = shown.map { it.index - foldBase }.filter { it in foldFrom until foldAt }
+        val kept = (some.minOrNull() ?: foldAt) until foldAt
+        rolling = Triple(foldNow, kept, button.offset)
+        folding.launch {
+            val at = foldBase + foldFrom + kept.count()
+            rolled.snapTo(1f)
+            list.requestScrollToItem(at, -button.offset)
+            rolled.animateTo(0f, tween(280)) { if (rolling != null) list.requestScrollToItem(at, -button.offset) }
+            // Until the rows without them are here, they stay rolled up.
+            opened = 0
+        }
+    }
+    // Held by its place and not by its item, the list keeps what is above the new rows still, whatever is at its top.
+    androidx.compose.runtime.SideEffect {
+        if (openedFrom != null && openedFrom != foldNow) { list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset); openedFrom = null }
+        rolling?.let { (was, _, offset) -> if (was != foldNow) { list.requestScrollToItem(foldBase + foldFrom, -offset); rolling = null } }
+    }
     // Opened for an agent's reply or a question, it goes to the newest once, at once.
     LaunchedEffect(toNewest) {
         if (toNewest) {
@@ -1749,7 +1814,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         val keys = HashMap<String, Int>()
         if (stray.isNotEmpty()) item(key = "sessions") { sessionsHead() }
         if (sv != null && s != null) {
-            item(key = "thread-head") { ThreadHead(sv, colours, note, hidden) { show += 40 } }
+            item(key = "thread-head") { ThreadHead(sv, colours, note) }
         }
         if (earlierFold) item(key = "earlier") {
             Text(
@@ -1776,25 +1841,31 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
         }
         if (sv != null && s != null) {
             rowList.forEachIndexed { i, r ->
-                if (foldHidden > 0 && !middleOpen && i >= foldFrom && i < foldTo) {
-                    if (i == foldFrom) item(key = "fold|$sessionKey") {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.6f)))
-                            PressTab("⋯ $foldHidden in the middle · show", { middleOpen = true }, small = true)
+                if (foldHidden > 0 && i == (if (foldLeft > 0) foldAt else foldTo)) item(key = "fold|$sessionKey") {
+                    Box((if (opening) Modifier.animateItem(fadeInSpec = null, placementSpec = tween(280), fadeOutSpec = null) else Modifier).fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
+                        if (foldLeft > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.6f)))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (foldLeft > 0) PressTab(fold?.optString("label").orEmpty(), ::openMiddle, small = true)
+                            if (foldAt > foldFrom) PressTab(if (foldLeft > 0) "fold" else "fold the middle again", ::closeMiddle, kind = Press.Quiet, small = true)
                         }
                     }
-                    return@forEachIndexed
                 }
+                if (foldHidden > 0 && i >= foldAt && i < foldTo) return@forEachIndexed
+                val rolls = rollRows != null && i >= foldFrom && i < foldAt
+                if (rolls && i !in rollRows!!) return@forEachIndexed
                 item(key = "row|$sessionKey|" + r.optString("kind") + r.optString("key")) {
-                    ThreadRow(
-                        r, open, s.optString("who"), s.optString("agent"), colours,
-                        clamp = if (i == 0 && r.optString("kind") == "you") (if (promptOpen) -1 else fold?.optInt("words") ?: 0) else 0,
-                        onPrompt = { promptOpen = !promptOpen },
-                        copyText = if (i == lastFinalIndex) lastFinal else "", session = sessionKey,
-                    )
-                }
-                if (foldHidden > 0 && middleOpen && i == foldTo - 1) item(key = "refold|$sessionKey") {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { PressTab("fold the middle again", { middleOpen = false }, kind = Press.Quiet, small = true) }
+                    Box(when {
+                        rolls -> Modifier.clipToBounds().graphicsLayer { alpha = rolled.value }.layout { it, room -> it.measure(room).let { row -> layout(row.width, (row.height * rolled.value).toInt()) { row.place(0, 0) } } }
+                        opening -> Modifier.animateItem(fadeInSpec = tween(280), placementSpec = tween(280), fadeOutSpec = tween(150))
+                        else -> Modifier
+                    }) {
+                        ThreadRow(
+                            r, open, s.optString("who"), s.optString("agent"), colours,
+                            clamp = if (i == 0 && r.optString("kind") == "you") (if (promptOpen) -1 else fold?.optInt("words") ?: 0) else 0,
+                            onPrompt = { promptOpen = !promptOpen },
+                            copyText = if (i == lastFinalIndex) lastFinal else "", session = sessionKey,
+                        )
+                    }
                 }
             }
         }
@@ -1917,7 +1988,7 @@ private fun runStatus(t: JSONObject): String = when {
  * (‹ ›, newest first as taskThreads lists them) and the list of them all. Then the thread's notes.
  */
 @Composable
-private fun ThreadHead(sv: SessionView, colours: Colours, note: String, hidden: Int, earlier: () -> Unit) {
+private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
     val p = LocalPalette.current
     val s = sv.picked
     val at = sv.all.indexOfFirst { it.optString("key") == s.optString("key") }.coerceAtLeast(0)
@@ -1951,10 +2022,6 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String, hidden: 
             }
         }
         if (note.isNotEmpty()) Text(note, style = p.type.lettering.copy(color = p.muted))
-        if (hidden > 0) Text(
-            (if (p.console) "[show earlier]" else "▴ show earlier") + " · $hidden",
-            Modifier.heightIn(min = 40.dp).clickable(onClick = earlier).padding(vertical = 10.dp), style = p.type.label.copy(color = p.accent),
-        )
     }
 }
 
@@ -2023,8 +2090,10 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
         return
     }
     val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.8f).dp
-    // The first prompt, clamped to a few lines (CLAMP its word count; -1 opened, 0 not the first).
-    val clamped = clamp > 0
+    // The first prompt, clamped to a few lines (CLAMP its word count; -1 opened, 0 not the first) if it has more.
+    val fewLines = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.roundToPx() }
+    var long by remember(text) { mutableStateOf(false) }
+    val clamped = clamp > 0 && long
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = Alignment.End) {
         // A message of pictures alone has no bubble, only them.
         if (text.isNotEmpty()) Box(
@@ -2033,7 +2102,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             androidx.compose.foundation.text.selection.SelectionContainer {
-                ThreadWords(text, p.type.body.copy(color = p.noteInk), linkInk, mono, if (clamped) Modifier.heightIn(max = 140.dp).clipToBounds() else Modifier)
+                ThreadWords(text, p.type.body.copy(color = p.noteInk), linkInk, mono, if (clamp > 0) Modifier.heightIn(max = 140.dp).clipToBounds().onSizeChanged { long = it.height >= fewLines } else Modifier)
             }
             if (clamped) Box(Modifier.matchParentSize().drawWithContent {
                 drawContent()
@@ -2042,7 +2111,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
             })
         }
         MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 6.dp))
-        if (clamp != 0) Text(
+        if (clamp < 0 || clamped) Text(
             if (clamped) "whole prompt · $clamp words" else "clamp the prompt",
             Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable(onClick = onPrompt).padding(horizontal = 4.dp, vertical = 10.dp),
             style = p.type.button.copy(color = p.noteInk, textDecoration = TextDecoration.Underline),

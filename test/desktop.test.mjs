@@ -1963,14 +1963,15 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	// The thread's messages are stops, each of the user's starting a turn for [ and ]; a folded middle is one stop, and
 	// once open its messages are too, with the way to fold them again after them.
 	const said = ["you", "work", "agent", "you", "agent", "you", "agent"].map((kind, i) => ({ kind, key: i }));
-	const middle = { from: 2, to: 5, hidden: 3 };
-	assert.deepEqual(K.threadStops(said, middle, false).map(x => x.key), ["msg:0", "msg:1", "middle", "msg:5", "msg:6"]);
-	assert.deepEqual(K.threadStops(said, middle, true).map(x => x.key), ["msg:0", "msg:1", "msg:2", "msg:3", "msg:4", "middle", "msg:5", "msg:6"]);
-	const floor = K.taskDetailItems({ view: "dialog", runCount: 2, threadMore: true, thread: K.threadStops(said, middle, false), live: true, editable: true });
-	assert.deepEqual(floor.map(x => x.key), ["ticket", "run", "more", "msg:0", "msg:1", "middle", "msg:5", "msg:6", "live", "reply"]);
+	const middle = { from: 2, to: 5, hidden: 3, at: 2, left: 3 };
+	assert.deepEqual(K.threadStops(said, middle).map(x => x.key), ["msg:0", "msg:1", "middle", "msg:5", "msg:6"]);
+	assert.deepEqual(K.threadStops(said, { ...middle, at: 3, left: 2 }).map(x => x.key), ["msg:0", "msg:1", "msg:2", "middle", "msg:5", "msg:6"]);
+	assert.deepEqual(K.threadStops(said, { ...middle, at: 5, left: 0 }).map(x => x.key), ["msg:0", "msg:1", "msg:2", "msg:3", "msg:4", "middle", "msg:5", "msg:6"]);
+	const floor = K.taskDetailItems({ view: "dialog", runCount: 2, thread: K.threadStops(said, middle), live: true, editable: true });
+	assert.deepEqual(floor.map(x => x.key), ["ticket", "run", "msg:0", "msg:1", "middle", "msg:5", "msg:6", "live", "reply"]);
 	const walk = [];
 	for (let i = 0, next; walk.length < 20; i = next) { next = K.stepGroup(floor, i, 1); if (next === i) break; walk.push(floor[next].key); }
-	assert.deepEqual(walk, ["run", "more", "msg:0", "msg:5", "live", "reply"]);
+	assert.deepEqual(walk, ["run", "msg:0", "msg:5", "live", "reply"]);
 	assert.deepEqual(K.taskDetailItems({ view: "dialog", runCount: 2, runsOpen: true }).map(x => x.key), ["ticket", "run", "run:0", "run:1"]);
 	// Typing a hint's letters: more to come, the one meant, a letter taken back, and anything else cancels.
 	const letters = [{ code: "a" }, { code: "sd" }, { code: "sf" }];

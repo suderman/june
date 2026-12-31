@@ -84,6 +84,7 @@ Item {
       const tapped = screen.tappedPicture();
       compare(tapped.at, 0);
       compare(tapped.set.length, 1);
+      compare(screen.pictureSamples([stripImage]).length, 2, "still compared while its original is looked for");
       verify(tapped.url.startsWith("data:image/png;base64,"));
       compare(screen.reports, "");
       mouseClick(screen, x, h * 2.5);

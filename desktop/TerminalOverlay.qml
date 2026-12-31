@@ -208,7 +208,10 @@ Item {
   readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
   readonly property var pane: paneLoader.item
   // The session's own words, for copying a selection as the agent wrote it (TerminalPane.messages).
-  readonly property string threadKey: target?.terminal ? "terminal|" + target.host + "|" + target.terminal : ""
+  readonly property string sessionTerminal: target?.terminal || (speaker?.terminal ?? "")
+  readonly property string sessionHost: target?.host || (speaker?.host ?? "")
+  readonly property string threadKey: sessionTerminal !== "" ? "terminal|" + sessionHost + "|" + sessionTerminal : ""
+  function readThread() { if (threadKey !== "") shell?.fetchThread({ key: threadKey, host: sessionHost, terminal: sessionTerminal, live: true }); }
   readonly property var messages: editor ? [] : Terms.sessionMessages(board, target, shell?.threads?.[threadKey] ?? null)
   // The board's worker in the terminal on show, and the media its last reply names, kept while that stays the same so
   // the thumbnails are not made again with every board.
@@ -217,15 +220,12 @@ Item {
     const workers = typeof board?.workers?.length === "number" ? Array.from(board.workers) : [];
     return workers.find(w => w && w.host === target?.host && w.terminal === target?.terminal) ?? null;
   }
-  readonly property var saidNow: {
-    if (!pinned) return Board.saidMedia(worker);
-    // A separate window has just a session link and no agent picker. Use the shell's board for pictures only.
-    const workers = Array.from(shell?.agentsBoard?.workers ?? []);
-    const reply = workers.find(w => w?.host === target?.host && Terms.isTarget({
-      target: { link: w.herdrLink, host: w.host, terminal: w.terminal }, session: w.session
-    }, target));
-    return Board.saidMedia(reply);
-  }
+  // Whose pictures these are. Opened from a task, or in a separate window with no agent picker, the terminal has just a
+  // session link, and the board says whose it is.
+  readonly property var speaker: editor ? null : worker ?? Array.from((pinned ? shell?.agentsBoard?.workers : board?.workers) ?? []).find(w => w && (!target?.host || w.host === target.host) && Terms.isTarget({
+    target: { link: w.herdrLink, host: w.host, terminal: w.terminal }, session: w.session
+  }, target)) ?? null
+  readonly property var saidNow: Board.saidMedia(speaker)
   property var saidShown: ({ key: "", refs: [] })
   onSaidNowChanged: if (saidNow.key !== saidShown.key) saidShown = saidNow
   readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
@@ -607,16 +607,21 @@ Item {
           if (item.prompts !== undefined) item.prompts = prompter;
           item.ear = Qt.binding(() => overlay.shell?.ear ?? null);
           item.suggestions = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? [] : overlay.worker.suggestions ?? []);
-          item.wantMessages.connect(() => { if (overlay.threadKey !== "") overlay.shell?.fetchThread({ key: overlay.threadKey, host: overlay.target.host, terminal: overlay.target.terminal, live: true }); });
+          item.wantMessages.connect(() => overlay.readThread());
         }
         if (item.previewMedia) {
           // Set the host before the thumbnails can load, or they first ask for the path on any host.
-          item.mediaHost = Qt.binding(() => overlay.target?.host ?? "");
+          item.mediaHost = Qt.binding(() => overlay.sessionHost);
           item.mediaBase = Qt.binding(() => overlay.shell?.media ?? "");
           if ("separate" in item) item.separate = overlay.pinned;
           item.said = Qt.binding(() => overlay.saidShown);
-          item.mediaDir = Qt.binding(() => overlay.worker?.cwd ?? "");
+          item.mediaDir = Qt.binding(() => overlay.speaker?.cwd ?? "");
           item.evidenceBase = Qt.binding(() => overlay.shell?.evidence ?? "");
+          if ("sentPictures" in item) {
+            item.sentPictures = Qt.binding(() => overlay.editor ? [] : Board.threadPictures(overlay.shell?.threads?.[overlay.threadKey] ?? null, overlay.speaker?.cwd));
+            item.wantPictures.connect(() => overlay.readThread());
+            item.foundPicture.connect((key, url, name) => { mediaPreview.sharpen(key, url, name); overlay.workspace?.sharpen?.(key, url, name); });
+          }
           item.previewMedia.connect(shown => {
             if (overlay.workspace && typeof overlay.workspace.openMedia === "function") overlay.workspace.openMedia(shown, "chat");
             else mediaPreview.show(shown);

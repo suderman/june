@@ -1065,6 +1065,7 @@ FloatingWindow {
     covered: preview.open
     hushed: preview.open && (preview.kind === "video" || preview.kind === "audio")
     onLooked: (item, column) => win.showMedia(item, column)
+    onSharpened: (key, url, name) => preview.sharpen(key, url, name)
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
     anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin

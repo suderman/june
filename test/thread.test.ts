@@ -66,6 +66,12 @@ test("the pictures the user sent Claude are its kept copies, and a copy gone sta
 	]);
 });
 
+test("the pictures Claude read are named with its tool calls, each once", () => {
+	const read = (file_path: unknown) => ({ type: "tool_use", name: "Read", input: { file_path } });
+	const out = [head(`/h/.claude/projects/p/${CLAUDE}.jsonl`), j({ type: "assistant", timestamp: T, message: { id: "a", content: [read("/src/a.png"), read("/src/a.ts"), read("/src/a.png"), read("b.png"), read("/src/c.JPG"), { type: "tool_use", name: "Write", input: { file_path: "/src/w.png" } }] } })].join("\n");
+	assert.deepEqual(parseThread("claude", out).items, [{ kind: "tools", count: 6, names: ["Read", "Write"], at: Date.parse(T), pictures: ["/src/a.png", "/src/c.JPG"] }]);
+});
+
 test("a Codex thread takes messages and tool calls, its final answers marked, its injected context left out", () => {
 	const msg = (role: string, text: string, phase?: string) =>
 		j({ timestamp: T, type: "response_item", payload: { type: "message", id: `m-${text}`, role, ...(phase ? { phase } : {}), content: [{ type: role === "user" ? "input_text" : "output_text", text }] } });

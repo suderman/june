@@ -7,7 +7,7 @@ import { SAID_AGENTS, SESSION_FILE, SESSION_ID, time } from "./said.ts";
 export type ThreadItem =
 	| { kind: "you"; text: string; at?: number; pictures?: string[] }
 	| { kind: "said"; text: string; at?: number; final?: true }
-	| { kind: "tools"; count: number; names: string[]; at?: number };
+	| { kind: "tools"; count: number; names: string[]; at?: number; pictures?: string[] };
 
 /**
  * MISSING says why ITEMS is empty when that is June's failing, not a quiet session: "file" when no file of the session
@@ -179,10 +179,13 @@ function readItems(agent: string, output: string): { session?: string; size: num
 	};
 	const tool = (name: unknown, input: unknown, at: number | undefined) => {
 		said = undefined;
-		const last = items.at(-1);
+		let last = items.at(-1);
 		const n = typeof name === "string" && name !== "" ? name : "tool";
-		if (last?.kind === "tools") { last.count++; last.steps.push(stepWords(name, input)); if (!last.names.includes(n)) last.names.push(n); return; }
-		items.push({ kind: "tools", count: 1, names: [n], steps: [stepWords(name, input)], ...withAt(at) });
+		if (last?.kind === "tools") { last.count++; last.steps.push(stepWords(name, input)); if (!last.names.includes(n)) last.names.push(n); }
+		else items.push(last = { kind: "tools", count: 1, names: [n], steps: [stepWords(name, input)], ...withAt(at) });
+		// A picture the agent read, of which its terminal shows a small copy.
+		const read = n === "Read" ? (input as { file_path?: unknown } | undefined)?.file_path : undefined;
+		if (typeof read === "string" && read.startsWith("/") && /\.(png|jpe?g|gif|webp)$/i.test(read)) last.pictures = [...(last.pictures ?? []).filter((p) => p !== read), read].slice(-8);
 	};
 	const user = (content: any, at: number | undefined) => {
 		if (typeof content === "string") you(content, at);

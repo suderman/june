@@ -323,6 +323,7 @@ Item {
           onStatusChanged: if (status === Image.Error && original) originalFailed = true
           readonly property string original: page.what?.originalUrl ?? ""
           onOriginalChanged: originalFailed = false
+          retainWhileLoading: original !== ""
           source: !page.visible ? ""
             : page.kind === "picture" ? (original && !originalFailed ? original : (page.what?.url ?? ""))
             : page.kind === "pdf" && page.pages > 0 ? (page.what?.url ?? "") + "/page/" + page.pageNo : ""

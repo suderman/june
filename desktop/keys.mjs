@@ -76,23 +76,22 @@ export function stepCursor(length, current, delta) {
 }
 
 /**
- * The stops of a session's thread on the task sheet's floor: each message or turn of work, "msg", and the fold in its
- * middle (board.mjs threadFold), "middle", where it stands, or at its end once open. Each turn, from the user's words,
- * is a part, which [ and ] step.
+ * The stops of a session's thread on the task sheet's floor: each message or turn of work in view, "msg", and its FOLD
+ * (board.mjs threadFold), "middle", where the rows still folded are, or at the middle's end once all are open. Each
+ * turn, from the user's words, is a part, which [ and ] step.
  */
-export function threadStops(rows, fold, open) {
+export function threadStops(rows, fold) {
 	const out = [];
 	let turn = 0;
 	(rows || []).forEach((r, i) => {
 		if (r.kind === "you") turn++;
 		const part = "turn:" + turn;
-		const hidden = fold && fold.hidden > 0 && i >= fold.from && i < fold.to;
-		if (hidden && !open) {
-			if (i === fold.from) out.push({ kind: "middle", key: "middle", part });
+		if (fold && fold.left > 0 && i >= fold.at && i < fold.to) {
+			if (i === fold.at) out.push({ kind: "middle", key: "middle", part });
 			return;
 		}
 		out.push({ kind: "msg", key: "msg:" + r.key, index: i, part });
-		if (hidden && i === fold.to - 1) out.push({ kind: "middle", key: "middle", part });
+		if (fold && fold.hidden > 0 && fold.left === 0 && i === fold.to - 1) out.push({ kind: "middle", key: "middle", part });
 	});
 	return out;
 }
@@ -388,8 +387,7 @@ export function taskDetailItems(opts) {
 				out.push({ kind: "entry", group: "view", part: "earlier", key: "entry:" + i, index: i, entryKey: keys[i] || ("entry:" + i) });
 				links(counts[i], i, keys[i] || ("entry:" + i));
 			}
-			// The thread (THREAD, threadStops), after the way to its earlier turns, and what the session is doing now.
-			if (o.threadMore) out.push({ kind: "more", group: "view", part: "more", key: "more" });
+			// The thread (THREAD, threadStops), and what the session is doing now.
 			for (const s of Array.isArray(o.thread) ? o.thread : []) out.push(Object.assign({ group: "view" }, s));
 			if (o.live) out.push({ kind: "live", group: "view", part: "live", key: "live" });
 			if (o.hasAsked) {

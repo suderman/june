@@ -5,6 +5,7 @@
 // what a message brought" in docs/interfaces.org.
 import QtQuick
 import QtQuick.Controls
+import "board.mjs" as Board
 import "Code.mjs" as Code
 import "scroll.mjs" as Scroll
 
@@ -101,6 +102,12 @@ Item {
     else if (kind === "text") ask(item.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
   }
   function close() { what = null; set = []; at = 0; }
+  // The whole picture behind a terminal's small copy has been found: it takes its place, at the zoom it was at.
+  function sharpen(key, url, name) {
+    if (!open) return;
+    set = Board.sharpened({ set: set }, key, url, name).set;
+    if (what.terminalKey === key) what = Board.sharpened(what, key, url, name);
+  }
 
   // The next or previous of what the message brought, wrapping round.
   function step(by) { if (!stepping) return; at = (at + by + set.length) % set.length; look(set[at]); }
@@ -193,6 +200,7 @@ Item {
       onStatusChanged: if (status === Image.Error && original) originalFailed = true
       readonly property string original: preview.what?.originalUrl ?? ""
       onOriginalChanged: originalFailed = false
+      retainWhileLoading: original !== ""
       source: preview.kind === "picture" ? (original && !originalFailed ? original : (preview.what?.url ?? ""))
         : preview.kind === "pdf" && preview.pages > 0 ? preview.what.url + "/page/" + preview.page : ""
       sourceSize.width: 4096

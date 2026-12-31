@@ -787,9 +787,9 @@ test("Qt's preview shows a picture over the strip, hands it to the desktop on re
 	const dir = await mkdtemp(join(tmpdir(), "june-preview-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
-	for (const file of ["Preview.qml", "TaskTool.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "Code.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Preview.qml", "TaskTool.qml", "EvidenceView.qml", "evidence.mjs", "Glide.qml", "ScrubBar.qml", "scroll.mjs", "Code.mjs", "board.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	await mkdir(join(dir, "ui", "shared"));
-	await copyFile(new URL("../shared/harnesses.mjs", import.meta.url), join(dir, "ui", "shared", "harnesses.mjs"));
+	for (const file of ["harnesses.mjs", "task-states.mjs"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\nPreview 1.0 Preview.qml\n");
@@ -826,6 +826,21 @@ Item {
       const external = findChild(preview, "external");
       mouseClick(external, external.width / 2, external.height / 2);
       compare(root.external, String(Qt.resolvedUrl("picture.png")));
+    }
+    // A terminal's small copy shows until its original is found, and only the one it belongs to changes.
+    function test_small_copy_sharpens() {
+      const small = { kind: "picture", terminalKey: "7", url: String(Qt.resolvedUrl("doc/page/1")), name: "Terminal image" };
+      const other = Object.assign({}, small, { terminalKey: "8" });
+      preview.show(Object.assign({}, small, { set: [small, other], at: 0 }));
+      const picture = findChild(preview, "picture");
+      compare(String(picture.source), small.url);
+      preview.sharpen("9", "nowhere", "x"); compare(String(picture.source), small.url);
+      preview.sharpen("8", String(Qt.resolvedUrl("doc/page/2")), "Image #8"); compare(String(picture.source), small.url);
+      preview.sharpen("7", String(Qt.resolvedUrl("picture.png")), "Image #7");
+      compare(String(picture.source), String(Qt.resolvedUrl("picture.png"))); tryCompare(picture, "status", Image.Ready);
+      preview.next();
+      compare(String(picture.source), String(Qt.resolvedUrl("doc/page/2")));
+      preview.close(); preview.sharpen("7", "late", "x"); verify(!preview.open);
     }
     function test_close_button() {
       const close = findChild(preview, "close");
@@ -932,7 +947,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 12 passed, 0 failed/);
+	assert.match(output, /Totals: 13 passed, 0 failed/);
 });
 
 test("Qt's June lenses: days opens on today with a week strip, steps and opens days, and its search finds and opens moments", { skip: !qml, timeout: 20000 }, async (t) => {
@@ -1716,7 +1731,7 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
-test("Task sheets keep drafts, header state and geometry across gathering and layout changes", { skip: !qml, timeout: 60000 }, async (t) => {
+test("Task sheets keep drafts, header state and geometry across gathering and layout changes", { skip: !qml, timeout: 150000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-task-sheets-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
@@ -1776,6 +1791,7 @@ Item {
   TaskWorkspace { anchors.fill: parent; wide: true; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420 }
  }
  MouseArea { anchors.fill: parent; onClicked: w.open("a","floor",false,"chat") }
+ MouseArea { id: behind; property int clicks: -1; anchors.fill: parent; visible: clicks >= 0; onClicked: clicks++ }
  Item {
   id: normal
   anchors.fill: parent
@@ -1882,6 +1898,88 @@ Item {
     const other=mw.open("b","desk"); wait(200); verify(other.compact && other.page.folded)
     mw.destroy(); wait(50)
   }
+  // The handle is no button, and a second click on − or × is not one for what was behind the sheet.
+  function test_noClickGoesThroughASheet() {
+    root.stored=""
+    const mw=restart.createObject(root); behind.clicks=0
+    for (const wide of [true,false]) {
+      mw.wide=wide
+      const c=mw.open("a","floor"); wait(250)
+      const grip=findChild(c,"taskGrip").mapToItem(mw,28,17)
+      mouseClick(mw,grip.x,grip.y); wait(Qt.styleHints.mouseDoubleClickInterval+100); verify(c.visible && !c.minimized,"a click on the handle does nothing")
+      for (const name of ["taskMinimize","taskClose"]) {
+        mw.raise(c); wait(250)
+        const at=findChild(c,name).mapToItem(mw,18,14)
+        mouseClick(mw,at.x,at.y); verify(c.minimized)
+        for (let i=0;i<2;i++) { wait(200); mouseClick(mw,at.x,at.y) }
+        compare(behind.clicks,0,name)
+        tryCompare(findChild(mw,"sheetShield"),"visible",false); mouseClick(mw,at.x,at.y); compare(behind.clicks,1,"and then the place is what it shows"); behind.clicks=0
+        // Brought straight back, the sheet takes its own clicks.
+        if (name==="taskMinimize") { mw.raise(c); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized); mw.raise(c); verify(!findChild(mw,"sheetShield").visible); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized,"at once") }
+      }
+      wait(50)
+    }
+    mw.destroy(); behind.clicks=-1; wait(50)
+  }
+  // The door's half of a folder tab opens its program and the other half its view, with both drawn in the tab's middle.
+  function test_folderTabs() {
+    const board=root.agendaBoard; root.stored=""; root.opened=[]
+    root.agendaBoard={tasks: {w:{key:"w",id:"w1",state:"TODO",title:"Watch the kettle",project:"June",file:"projects/june/june.org",path:[],emacs:"projects/june/june.org::w"}}}
+    root.agentsBoard={workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"w",changedAt:Date.now(),herdrLink:"herdr:kit/claude:t1"}]}
+    const mw=restart.createObject(root); mw.wide=false; mw.anchors.fill=null; mw.height=700
+    for (const [width,look] of [[520,false],[340,false],[520,true],[340,true]]) {
+      Theme.consoleStyle=look; mw.width=width
+      const c=mw.open("w","floor"); c.page.view="dialog"; wait(300)
+      const label=width+(look?" console":"")
+      for (const [name,first,view] of [["session",true,"dialog"],["outline",false,"task"]]) {
+        wait(80)
+        const area=findChild(c,"taskTab:"+name), tab=area.parent, both=tab.children[1], door=[...both.children].find(x => x.kind!==undefined), words=[...both.children].find(x => x.text===name || x.text==="["+name+"]")
+        fuzzyCompare(both.x+both.width/2,tab.width/2,1,label); verify(both.x>=2 && both.x+both.width<=tab.width-2,label+" "+name+" "+both.width+" in "+tab.width)
+        verify(Math.abs((first ? words.x-door.x-door.width : door.x-words.x-words.width))<=8,label+" "+name+": close together, "+[door.x,door.width,words.x,words.width])
+        c.page.view=first ? "task" : "dialog"; wait(200)
+        verify(door.usable,name); root.opened=[]; mouseClick(tab,first ? 4 : tab.width-4,4); compare(root.opened.length,1,label+" "+name+": the door's half to its corner"); mw.raise(c); wait(200)
+        verify(c.page.view!==view)
+        c.page.view=first ? "task" : "dialog"; root.opened=[]
+        mouseClick(tab,first ? tab.width-4 : 4,4); compare(c.page.view,view,label+" the name's half"); compare(root.opened.length,0)
+      }
+      const key=findChild(c,"taskDetailWatch"), said=key.children[0]; verify(said.implicitWidth<=key.width-4,label+" watch fits"); root.watchedIds=["w1"]; wait(20)
+      verify(said.implicitWidth<=key.width-4,label+" watching fits "+said.implicitWidth+" in "+key.width); root.watchedIds=[]
+      mw.dismiss(c); wait(250)
+    }
+    Theme.consoleStyle=false; mw.destroy(); root.agendaBoard=board; root.agentsBoard=null; wait(50)
+  }
+  // A long session keeps its ends. Its middle unrolls in steps under what is above it, and rolls up under a button that keeps its place.
+  function test_middleUnrollsInSteps() {
+    root.stored=""
+    const at=Date.now(), items=[]
+    for (let i=0;i<30;i++) items.push({kind:"you",text:"question "+i,at},{kind:"said",text:("answer "+i+" ").repeat(30),final:true,at})
+    root.agentsBoard={workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"a",changedAt:at,herdrLink:"herdr:kit/claude:t1"}]}
+    const mw=restart.createObject(root); mw.wide=true
+    const c=mw.open("a","floor"); wait(250); root.threads={[c.page.thread.key]:{type:"thread",items,earlier:false}}; wait(500)
+    const p=c.page, view=findChild(c,"taskDetailScroll"), shown=() => find(c,x => x.objectName==="taskDetailMiddleShow" && x.visible), fold=() => find(c,x => x.objectName==="taskDetailMiddleFold" && x.visible)
+    const y=x => x.mapToItem(view,0,0).y, rows=() => p.threadView.rows.length-p.threadFold.left
+    compare(p.threadFold.hidden,53); compare(rows(),7); verify(!fold())
+    p.settleScroll(); view.contentY=0; wait(50)
+    const button=shown(), top=y(button), tall=view.contentHeight; compare(button.text,"⋯ show 10 of 53")
+    mouseClick(button); compare(rows(),17); compare(view.contentY,0,"what is above stays")
+    verify(view.contentHeight<tall+60,"it starts closed"); wait(120)
+    const part=view.contentHeight; verify(part>tall+20,"and unrolls"); wait(300); verify(view.contentHeight>part+20)
+    compare(view.contentY,0); verify(y(shown())>top+200,"the button moves down past them"); compare(shown().text,"⋯ show 10 of 43")
+    // New words at the end leave the fold where it is.
+    root.threads={[p.thread.key]:{type:"thread",items:items.concat([{kind:"you",text:"one more",at},{kind:"said",text:"done",final:true,at}]),earlier:false}}; wait(400)
+    compare(p.threadFold.left,43); compare(p.threadFold.to,56)
+    for (let i=0;p.threadFold.left>0 && i<9;i++) { p.openMiddle(); wait(420) }
+    compare(rows(),62); verify(!shown()); compare(fold().text,"fold the middle again")
+    p.settleScroll(); view.contentY=Math.max(0,view.contentY+y(fold())-120); wait(80)
+    const held=y(fold()); let off=0
+    mouseClick(fold()); for (let i=0;i<9;i++) { wait(30); const f=fold() ?? shown(); if (f) off=Math.max(off,Math.abs(y(f)-held)) }
+    wait(250); compare(p.threadFold.left,53); compare(p.middleOpened,0)
+    const now=shown(); verify(view.contentY<=0 || Math.abs(y(now)-held)<3,"the button is where it was "+y(now)+" "+held); verify(view.contentY<=0 || off<30,"all the way "+off)
+    // From the keyboard, the next rows take the cursor.
+    verify(p.navItems.some(x => x.kind==="middle"))
+    mw.destroy(); root.agentsBoard=null; root.threads={}; wait(50)
+  }
+  function find(item,test) { if (test(item)) return item; for (const x of item.children) { const f=find(x,test); if (f) return f } return null }
   // A pull taken away before it is let go closes nothing, and leaves nothing faint.
   function test_interruptedPullLeavesNothingBehind() {
     root.stored=""
@@ -2267,7 +2365,7 @@ Item {
     verify(number.mapToItem(grip,0,0).x + number.width <= 0)
     verify(!findChild(a,"taskPopOut").visible)
     wait(160)
-    mouseClick(grip,28,15)
+    mouseClick(findChild(a,"taskMinimize"))
     compare(taskbar.count,2)
     wait(70)
     verify(a.reveal>0 && a.reveal<1 && a.visible)
@@ -2638,7 +2736,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 16 passed, 0 failed/);
+	assert.match(output, /Totals: 19 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

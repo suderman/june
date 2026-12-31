@@ -922,7 +922,8 @@ void TerminalScreen::picturePress(QPointF at) {
 
 // Read the strip's decoded images before the Image item crops them to fit its tile. No file lookup or second download.
 QVariantList TerminalScreen::pictureSamples(const QVariantList& strip) {
-  if (strip.isEmpty() || m_pressedPictures.isEmpty()) return {};
+  const auto shown = m_pressedPictures.isEmpty() ? m_tappedPictures : m_pressedPictures;
+  if (strip.isEmpty() || shown.isEmpty()) return {};
   auto sample = [](const QImage& image) {
     const auto small = image.scaled(32, 32, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32);
     QVariantList pixels;
@@ -938,7 +939,7 @@ QVariantList TerminalScreen::pictureSamples(const QVariantList& strip) {
     samples.append(sample(shot->image()));
   }
   QVariantList tiles;
-  for (const auto& image : std::as_const(m_pressedPictures)) tiles.append(sample(image));
+  for (const auto& image : shown) tiles.append(sample(image));
   return {tiles, samples};
 }
 
@@ -953,7 +954,7 @@ QVariantMap TerminalScreen::tappedPicture() {
     set.append(QVariantMap{{"kind", "picture"}, {"name", "Terminal image"}, {"terminalKey", QString::number(image.cacheKey())},
                            {"url", QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64())}});
   }
-  m_pressedPictures.clear();
+  m_tappedPictures = std::exchange(m_pressedPictures, {});
   QVariantMap item = set.at(m_pressedIndex).toMap();
   item.insert("set", set);
   item.insert("at", m_pressedIndex);

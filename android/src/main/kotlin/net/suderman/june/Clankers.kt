@@ -310,7 +310,7 @@ internal fun Band(label: String, number: String, modifier: Modifier = Modifier, 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier.weight(1f), style = p.type.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (number.isNotEmpty()) Text(if (p.console) number else "№ $number", Modifier.padding(end = 6.dp), style = p.type.number.copy(color = p.surfaceMuted))
+            if (number.isNotEmpty()) Text(if (p.console) number else "Nº $number", Modifier.padding(end = 6.dp), style = p.type.number.copy(color = p.surfaceMuted))
             trailing()
         }
         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))

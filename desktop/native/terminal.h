@@ -177,6 +177,8 @@ class TerminalScreen : public QQuickPaintedItem {
   std::vector<Picture> m_painted;
   void picturePress(QPointF at);
   QList<QImage> m_pressedPictures;
+  // The set last tapped, still compared while its originals are being found.
+  QList<QImage> m_tappedPictures;
   int m_pressedIndex = 0;
   QImage image(uint32_t id);
 

@@ -88,6 +88,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -131,6 +133,25 @@ internal class TaskMedia(val attachments: Attachments, private val host: String,
                 if (original == null) tile else tile.copy(name = original.name, originalPath = original.path)
             }
         }
+    }
+
+    /**
+     * Where the originals of TILES are, by their place, among the pictures of their session's THREAD (board.mjs
+     * threadPictures), the newest eight first and then eight more at a time.
+     */
+    suspend fun sessionOriginals(tiles: List<Previewing>, thread: JSONObject, dir: String, decisions: Decisions): Map<Int, String> {
+        val refs = JSONArray(decisions.callOrNull("board.threadPictures", thread, dir) ?: return emptyMap()).let { l -> List(minOf(l.length(), 32)) { previewing(l.getJSONObject(it)) } }
+        val found = mutableMapOf<Int, String>()
+        val shown = withContext(Dispatchers.Default) { JSONArray(tiles.map { samplePicture(it.inlineImage!!) }) }
+        val samples = mutableListOf<Any>()
+        for (some in refs.chunked(8)) {
+            val images = kotlinx.coroutines.coroutineScope { some.map { async { runCatching { thumb(it) }.getOrNull() } }.awaitAll() }
+            withContext(Dispatchers.Default) { samples.addAll(images.map { if (it == null) JSONObject.NULL else samplePicture(it) }) }
+            val at = JSONArray(decisions.callOrNull("board.sessionOriginals", shown, JSONArray(samples), samples.size < refs.size) ?: return found)
+            for (i in tiles.indices) if (i !in found) refs.getOrNull(at.optInt(i, -1))?.let { found[i] = it.path }
+            if (tiles.indices.all { tiles[it].originalPath != null || it in found }) break
+        }
+        return found
     }
 
     /** A picture, or a PDF's first page, small; null when it cannot be had. */
@@ -260,6 +281,7 @@ internal fun MediaSheet(
         value = null
         val bytes = when {
             shown.kind == "picture" -> {
+                shown.inlineImage?.let { value = listOf(it) }
                 value = listOfNotNull(shown.picture(attachments))
                 return@produceState
             }
