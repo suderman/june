@@ -523,7 +523,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                     androidx.compose.foundation.text.selection.SelectionContainer { Text(words.orEmpty(), style = noteBody.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp, color = Style.ink)) }
                 }
                 shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
-                    Player(address, still.fillMaxWidth().then(if (shown.kind == "audio") Modifier.height(160.dp) else Modifier))
+                    Player(address, shown.kind == "audio", close)
                 }
                 else -> Text(
                     when {

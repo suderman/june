@@ -1,6 +1,5 @@
 package net.suderman.june
 
-import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.core.AnimationState
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,6 +41,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
@@ -335,7 +336,7 @@ internal fun MediaSheet(
                         }
                     }
                     shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
-                        Player(address, Modifier.fillMaxWidth().then(if (shown.kind == "audio") Modifier.height(160.dp) else Modifier))
+                        Player(address, shown.kind == "audio") {}
                     }
                     else -> Text(
                         when {
@@ -410,117 +411,123 @@ internal fun zoom(it: Zoomed, by: Float, atX: Float, atY: Float, dx: Float, dy: 
     return Zoomed(scale, (atX + (it.x - atX) * ratio + dx).coerceIn(-roomX, roomX), (atY + (it.y - atY) * ratio + dy).coerceIn(-roomY, roomY))
 }
 
-/**
- * A preview's picture, fitted, to pinch and drag, a double tap going in and back out. A drag let go while moving
- * carries on and slows as a list does, each way until its edge, and the next touch catches it. Fitted, a drag is left to the
- * preview, which steps to the next thing; a tap beside the picture closes it, as one on the ground does.
- */
+/** A preview's picture, fitted, to look at closely as [zooming] says; a tap beside it closes it, as one on the ground does. */
 @Composable
 internal fun ZoomPicture(picture: ImageBitmap, name: String, close: () -> Unit) {
-    var at by remember { mutableStateOf(Zoomed()) }
+    val at = remember { mutableStateOf(Zoomed()) }
     var view by remember { mutableStateOf(IntSize.Zero) }
-    val size = view.width.toFloat() to view.height.toFloat()
-    val fit = minOf(size.first / picture.width, size.second / picture.height)
-    val fitted by rememberUpdatedState(picture.width * fit to picture.height * fit)
-    val window by rememberUpdatedState(size)
-    val shut by rememberUpdatedState(close)
-    val scope = rememberCoroutineScope()
-    val decay = rememberSplineBasedDecay<Offset>()
-    val slowest = LocalViewConfiguration.current.minimumFlingVelocity
+    val fit = minOf(view.width.toFloat() / picture.width, view.height.toFloat() / picture.height)
     Image(
         picture, name,
         Modifier.fillMaxSize().onSizeChanged { view = it }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { p -> at = if (at.scale > 1f) Zoomed() else zoom(at, TapZoom, p.x - window.first / 2, p.y - window.second / 2, 0f, 0f, fitted, window) },
-                    onTap = { p ->
-                        val (w, h) = fitted
-                        if (at.scale == 1f && (abs(p.x - window.first / 2) > w / 2 || abs(p.y - window.second / 2) > h / 2)) shut()
-                    },
-                )
-            }
-            .pointerInput(Unit) {
-                var gliding: Job? = null
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    gliding?.cancel()
-                    // How far one finger has dragged it and when it last moved, for its speed when let go; a second
-                    // finger starts that over, so a pinch does not throw the picture.
-                    val speed = VelocityTracker()
-                    var dragged = Offset.Zero
-                    var moved = 0L
-                    var before = 1
-                    do {
-                        val event = awaitPointerEvent()
-                        val fingers = event.changes.count { it.pressed }
-                        val now = event.changes.first().uptimeMillis
-                        if (fingers > 0 && fingers != before) { speed.resetTracking(); before = fingers }
-                        if (fingers > 1 || at.scale > 1f) {
-                            val c = event.calculateCentroid()
-                            val pan = event.calculatePan()
-                            val by = event.calculateZoom()
-                            if (c.isSpecified && (by != 1f || pan != Offset.Zero)) {
-                                at = zoom(at, by, c.x - window.first / 2, c.y - window.second / 2, pan.x, pan.y, fitted, window)
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                dragged += pan
-                                moved = now
-                                speed.addPosition(now, dragged)
-                            }
-                        }
-                        // Let go: a finger that had stopped first leaves it where it is.
-                        if (fingers == 0 && before == 1 && at.scale > 1f && now - moved < 50) {
-                            val v = speed.calculateVelocity().let { Offset(it.x, it.y) }
-                            if (v.getDistance() > slowest) gliding = scope.launch {
-                                var last = Offset.Zero
-                                AnimationState(Offset.VectorConverter, Offset.Zero, v).animateDecay(decay) {
-                                    val by = value - last
-                                    last = value
-                                    val was = at
-                                    at = zoom(at, 1f, 0f, 0f, by.x, by.y, fitted, window)
-                                    if (at == was && by != Offset.Zero) cancelAnimation()
-                                }
-                            }
-                        }
-                    } while (event.changes.any { it.pressed })
-                }
-            }
-            .graphicsLayer { scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y },
+            .zooming(at, view, picture.width * fit to picture.height * fit) { beside -> if (beside) close() }
+            .graphicsLayer { scaleX = at.value.scale; scaleY = at.value.scale; translationX = at.value.x; translationY = at.value.y },
         contentScale = ContentScale.Fit,
     )
 }
 
 /**
- * A video or a recording at ADDRESS, played with the phone's own player and controls. The picture is as large as fits
- * with its own proportions, in the middle of a frame as wide as it is given, which the controls span.
+ * Pinch and drag what fits FITTED of VIEW (width to height), its place kept in PLACE, a double tap going in and back out.
+ * A drag let go while moving carries on and slows as a list does, each way until its edge, and the next touch catches it.
+ * Fitted, a drag is left to the preview, which steps to the next thing. TAP hears a single tap, and whether it was beside
+ * the fitted thing.
  */
 @Composable
-internal fun Player(address: String, modifier: Modifier = Modifier) {
-    var failed by remember(address) { mutableStateOf(false) }
-    if (failed) {
-        Text("It could not be played here. Open it in the browser instead.", color = Color.White)
-        return
+private fun Modifier.zooming(place: MutableState<Zoomed>, view: IntSize, fitted: Pair<Float, Float>, tap: (beside: Boolean) -> Unit): Modifier {
+    var at by place
+    val fitted by rememberUpdatedState(fitted)
+    val window by rememberUpdatedState(view.width.toFloat() to view.height.toFloat())
+    val tapped by rememberUpdatedState(tap)
+    val scope = rememberCoroutineScope()
+    val decay = rememberSplineBasedDecay<Offset>()
+    val slowest = LocalViewConfiguration.current.minimumFlingVelocity
+    return this
+        .pointerInput(Unit) {
+            detectTapGestures(
+                onDoubleTap = { p -> at = if (at.scale > 1f) Zoomed() else zoom(at, TapZoom, p.x - window.first / 2, p.y - window.second / 2, 0f, 0f, fitted, window) },
+                onTap = { p ->
+                    val (w, h) = fitted
+                    tapped(at.scale == 1f && (abs(p.x - window.first / 2) > w / 2 || abs(p.y - window.second / 2) > h / 2))
+                },
+            )
+        }
+        .pointerInput(Unit) {
+            var gliding: Job? = null
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                gliding?.cancel()
+                // How far one finger has dragged it and when it last moved, for its speed when let go; a second
+                // finger starts that over, so a pinch does not throw the picture.
+                val speed = VelocityTracker()
+                var dragged = Offset.Zero
+                var moved = 0L
+                var before = 1
+                do {
+                    val event = awaitPointerEvent()
+                    val fingers = event.changes.count { it.pressed }
+                    val now = event.changes.first().uptimeMillis
+                    if (fingers > 0 && fingers != before) { speed.resetTracking(); before = fingers }
+                    if (fingers > 1 || at.scale > 1f) {
+                        val c = event.calculateCentroid()
+                        val pan = event.calculatePan()
+                        val by = event.calculateZoom()
+                        if (c.isSpecified && (by != 1f || pan != Offset.Zero)) {
+                            at = zoom(at, by, c.x - window.first / 2, c.y - window.second / 2, pan.x, pan.y, fitted, window)
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            dragged += pan
+                            moved = now
+                            speed.addPosition(now, dragged)
+                        }
+                    }
+                    // Let go: a finger that had stopped first leaves it where it is.
+                    if (fingers == 0 && before == 1 && at.scale > 1f && now - moved < 50) {
+                        val v = speed.calculateVelocity().let { Offset(it.x, it.y) }
+                        if (v.getDistance() > slowest) gliding = scope.launch {
+                            var last = Offset.Zero
+                            AnimationState(Offset.VectorConverter, Offset.Zero, v).animateDecay(decay) {
+                                val by = value - last
+                                last = value
+                                val was = at
+                                at = zoom(at, 1f, 0f, 0f, by.x, by.y, fitted, window)
+                                if (at == was && by != Offset.Zero) cancelAnimation()
+                            }
+                        }
+                    }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+}
+
+/**
+ * A video at ADDRESS, as large as fits, to look at closely as [zooming] says, playing or paused; or a recording, when it is
+ * only SOUND. A tap on it shows or hides the phone's own controls, along the bottom, and one beside it closes the preview.
+ */
+@Composable
+internal fun Player(address: String, sound: Boolean, close: () -> Unit) = key(address) {
+    val at = remember { mutableStateOf(Zoomed()) }
+    var view by remember { mutableStateOf(IntSize.Zero) }
+    var fitted by remember { mutableStateOf(0f to 0f) }
+    var failed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val controls = remember { android.widget.MediaController(context).apply { isEnabled = false } }
+    if (failed) Text("It could not be played here. Open it in the browser instead.", color = Color.White)
+    else Box((if (sound) Modifier.fillMaxWidth().height(160.dp).background(Color.Black) else Modifier.fillMaxSize()).onSizeChanged { view = it }.clipToBounds()) {
+        AndroidView(
+            factory = {
+                val player = PlayerView(it, address, { controls.isEnabled = true; controls.show(3_000) }) { failed = true }
+                player.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ -> fitted = (r - l).toFloat() to (b - t).toFloat() }
+                android.widget.FrameLayout(it).apply {
+                    addView(player, android.widget.FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER))
+                    controls.setAnchorView(this)
+                    controls.setMediaPlayer(player)
+                }
+            },
+            modifier = Modifier.matchParentSize(),
+            update = { it.getChildAt(0).apply { scaleX = at.value.scale; scaleY = at.value.scale; translationX = at.value.x; translationY = at.value.y } },
+            onRelease = { controls.hide(); (it.getChildAt(0) as PlayerView).release() },
+        )
+        Box(Modifier.matchParentSize().zooming(at, view, fitted) { beside ->
+            if (beside) close() else if (controls.isShowing) controls.hide() else if (controls.isEnabled) controls.show()
+        })
     }
-    AndroidView(
-        factory = { context: Context ->
-            val video = object : android.widget.VideoView(context) {
-                // Told exact sizes, it takes the largest of its own shape within them; told limits, a small video stays small.
-                override fun onMeasure(width: Int, height: Int) = super.onMeasure(
-                    MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(width), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(height), MeasureSpec.EXACTLY),
-                )
-            }.apply {
-                val controls = android.widget.MediaController(context)
-                controls.setAnchorView(this)
-                setMediaController(controls)
-                setOnPreparedListener { start(); controls.show(3_000) }
-                setOnErrorListener { _, _, _ -> failed = true; true }
-                setVideoURI(Uri.parse(address))
-            }
-            android.widget.FrameLayout(context).apply {
-                addView(video, android.widget.FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER))
-            }
-        },
-        modifier = modifier,
-        onRelease = { (it.getChildAt(0) as android.widget.VideoView).stopPlayback() },
-    )
 }
