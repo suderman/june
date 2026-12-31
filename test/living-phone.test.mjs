@@ -343,3 +343,21 @@ test("a reply arriving while Jon records waits, resumes when recording ends, and
 	// Non-recording drop ("cut") clears live play cleanly.
 	assert.equal(comic.act(me, "cut", false).play, false);
 });
+
+test("a clanker's report on the phone is said to its end over the user's message, and June's answer after it", () => {
+	const comic = living(() => art), me = comic.open(), how = { ...HOW, voiced: true, auto: true }, thinking = { ...how, state: { running: true } };
+	const items = [user("1", "Give it to Ada.", at(15, 15)), june("2", "Ada has it.", at(15, 15))];
+	comic.read(me, items, how);
+	items.push({ id: "3#w0", kind: "worker", text: "Radio stories reach June now.", harness: "codex", clanker: "Ada", title: "Radio", signal: "LOOK", at: at(15, 25) });
+	const report = comic.read(me, items, how).stage;
+	assert.deepEqual([report.line, report.play, report.aloud], ["3#w0", true, true]);
+	// His message is placed after it and June is thinking: the same turn goes on, so its sound does, and with a line being said she does not take to thinking aloud.
+	items.push(user("4", "The other one was skipped.", at(15, 25)));
+	const over = comic.read(me, items, thinking);
+	assert.deepEqual([over.working, over.stage.line, over.stage.play, over.stage.on, over.stage.turn], ["thinking", "3#w0", true, "playing", report.turn]);
+	items.push(june("5", "Neon is on it.", at(15, 25)));
+	const answered = comic.read(me, items, how).stage;
+	assert.deepEqual([answered.line, answered.turn, answered.waiting], ["3#w0", report.turn, 1]);
+	const next = comic.act(me, "ended", false);
+	assert.deepEqual([next.line, next.aloud, next.waiting], ["5", true, 0]);
+});

@@ -7,6 +7,8 @@
 //   - Going to now lands on the first one missed, and on Automatic goes through the rest in order.
 //   - A clanker's report and June's answer to it are one thing: they arrive, wait, count and play together.
 //   - On Manual nothing sounds by itself.
+//   - The user's own words end June's, but not a clanker's report: it is said to its end while June thinks about them, and
+//     her answer comes after it (Jon, 2026-12-31). Recording, pausing, skipping and stopping still stop it.
 //   - A replay goes on through the conversation from the line it began on, and stops when it has caught up. Rewind and
 //     fast-forward move it an exchange at a time and leave it playing or paused as it was (2026-12-28).
 //
@@ -104,7 +106,8 @@ export function follow(s, beats, away, fresh = true, recording = false) {
 	const was = open(s.beats), is = open(beats), known = {};
 	let end = -1, met = -1;
 	s.beats.forEach((b, i) => { const n = to(i); if (n < 0) return; if (!was(b)) { known[n] = true; end = Math.max(end, n); } if (i < s.met) met = Math.max(met, n); });
-	// The user's own words, from here or anywhere, close what stood open: whatever waited is above them to be read.
+	// The user's own words, from here or anywhere, close what stood open: whatever waited is above them to be read. But for a
+	// clanker's report, to a reader in the present: they were said to June, and were often on their way before it came.
 	let mine = -1;
 	const units = [];
 	for (let i = end + 1; fresh && end >= 0 && i < beats.length; i++) {
@@ -122,14 +125,16 @@ export function follow(s, beats, away, fresh = true, recording = false) {
 		if (!away) for (const unit of kept) for (const i of unit) held[i] = true;
 	}
 	const isHeld = (unit) => unit.some((i) => held[i]);
-	const over = (unit) => !fresh || (last(unit) < mine && !isHeld(unit));
+	const reports = (i) => beats[i].who === "clanker";
+	const over = (unit) => !fresh || (last(unit) < mine && !isHeld(unit) && (away || !reports(unit[0])));
 	const waiting = kept.concat(units);
 	for (const unit of waiting) if (over(unit)) for (const i of unit) missed[i] = true;
 	const left = waiting.filter((unit) => !over(unit));
 	const keptHeld = {};
 	for (const unit of left) for (const i of unit) if (held[i]) keptHeld[i] = true;
 	const list = s.play ? s.play.list.map(to) : [];
-	const liveCut = s.play && s.play.where === "live" && (!fresh || (mine >= 0 && !s.play.held));
+	const reporting = s.play !== null && s.play.where === "live" && whole(list) && reports(list[s.play.k]);
+	const liveCut = s.play && s.play.where === "live" && (!fresh || (mine >= 0 && !s.play.held && !reporting));
 	const play = s.play && whole(list) && !liveCut ? Object.assign({}, s.play, { list }, mine >= 0 && s.play.held ? { held: false } : {}) : null;
 	// On Manual, in the present, her words are acted as they are written.
 	if (!away && !recording && !s.auto && !(play && play.aloud) && left.length === units.filter((unit) => !over(unit)).length && !left.some(isHeld)) return Object.assign(reread(s, beats), { missed });

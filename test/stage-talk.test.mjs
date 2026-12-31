@@ -381,3 +381,43 @@ test("deferring live playback on recording keeps unheard lines and never duplica
 	const stale = Talk.follow(unheard, [...unheard.beats, b("a3", "15:30")], false, false, false);
 	assert.deepEqual([stale.play, stale.waiting.length], [null, 0]);
 });
+
+test("a clanker's report goes on when the user's message comes, and June's answer waits for its end", () => {
+	const u1 = b("j1", "15:24"), a1 = b("a1", "15:24"), c1 = b("c1", "15:25", { text: "Radio stories reach June now." }), u2 = b("j2", "15:25"), a2 = b("a2", "15:25"), a3 = b("a3", "15:25"), c2 = b("c2", "15:25");
+	const now = (s) => [said(s), s.waiting.map((unit) => ids(s, unit)), Object.keys(s.missed)];
+	const heard = ["c1", "live", "playing", true];
+	const start = Talk.follow(Talk.open([u1, a1], true), [u1, a1, c1], false);
+	assert.deepEqual(now(start), [heard, [], []]);
+	// Sent before it began and placed after it, the message leaves it be; June's words are written meanwhile, and then wait.
+	let s = Talk.follow(start, [u1, a1, c1, u2], false);
+	assert.deepEqual([now(s), ids(s, s.scene), s.met], [[heard, [], []], ["c1"], 4]);
+	s = Talk.follow(s, [u1, a1, c1, u2, b("live", "15:25", { writing: true })], false);
+	assert.deepEqual(now(s), [heard, [], []]);
+	s = Talk.follow(s, [u1, a1, c1, u2, a2], false);
+	assert.deepEqual(now(s), [heard, [["a2"]], []]);
+	s = Talk.ended(s, false);
+	assert.deepEqual([now(s), ids(s, s.scene)], [[["a2", "live", "playing", true], [], []], ["j2", "a2"]]);
+	assert.equal(Talk.ended(s, false).play, null, "each is said once");
+	// Held by the reader it stays held, and skipped it gives way at once.
+	const held = Talk.follow(Talk.pause(start), [u1, a1, c1, u2, a2], false);
+	assert.deepEqual([said(held)[2], held.waiting.length], ["paused", 1]);
+	assert.equal(said(Talk.skip(Talk.follow(start, [u1, a1, c1, u2, a2], false), false))[0], "a2");
+	// One whose turn had not come is still said, before June's answer: read in one go with the message, behind another, or behind June.
+	s = Talk.follow(Talk.open([u1, a1], true), [u1, a1, c1, u2], false);
+	assert.deepEqual(now(s), [heard, [], []]);
+	s = Talk.follow(Talk.follow(start, [u1, a1, c1, c2], false), [u1, a1, c1, c2, u2, a2], false);
+	assert.deepEqual(now(s), [heard, [["c2"], ["a2"]], []]);
+	s = Talk.follow(Talk.follow(Talk.open([u1], true), [u1, a1], false), [u1, a1, c1], false);
+	assert.equal(said(s)[0], "a1");
+	assert.deepEqual(now(Talk.follow(s, [u1, a1, c1, u2], false)), [heard, [], []], "June's own words still give way to the user's");
+	// June's own that waited behind it are above the message, marked, as before.
+	s = Talk.follow(Talk.follow(start, [u1, a1, c1, a3], false), [u1, a1, c1, a3, u2], false);
+	assert.deepEqual(now(s), [heard, [], ["3"]]);
+	// Elsewhere, the user's message still closes what waited; and after a break nothing goes on.
+	s = Talk.follow(Talk.follow(Talk.open([u1, a1], true), [u1, a1, c1], true), [u1, a1, c1, u2], true);
+	assert.deepEqual(now(s), [null, [], ["2"]]);
+	assert.equal(Talk.follow(start, [u1, a1, c1, u2], false, false).play, null);
+	// On Manual one the reader asked to hear goes on too.
+	s = Talk.pause(Talk.tell(Talk.open([u1, a1, c1], false)));
+	assert.deepEqual(said(Talk.follow(s, [u1, a1, c1, u2, a2], false)), heard);
+});

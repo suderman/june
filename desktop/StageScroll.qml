@@ -1091,7 +1091,8 @@ FocusScope {
     said: beat === null ? 0 : Talk.saidAt(beat)
     sun: talk.sun
     weather: talk.weather
-    working: talk.working
+    // While a clanker reports, from before its first word, she thinks to herself.
+    working: !talk.air && talk.line !== null && talk.line.who === "clanker" && talk.t.play.where === "live" ? "" : talk.working
     motion: talk.motion
     // A replay has the room to itself: nobody working now was there then.
     floorCrew: talk.band ? [] : talk.floorCrew

@@ -789,6 +789,42 @@ Item {
       talk.speaker = null;
       fakeSpeaker.destroy();
     }
+    function test_report_outlasts_message() {
+      root.automatic = true;
+      loader.active = true;
+      const talk = loader.item;
+      const fakeSpeaker = Qt.createQmlObject(
+        'import QtQuick; QtObject { ' +
+        'property bool on: true; property var tracks: ({}); property string beat: ""; property bool playing: false; property var opened: []; property int stops: 0; ' +
+        'signal ended(); signal dropped(); ' +
+        'function has(id) { return true; } ' +
+        'function open(id, lines, news) { beat = ""; opened = opened.concat([id]); } ' +
+        'function say(id) { beat = id; } ' +
+        'function stop() { beat = ""; playing = false; stops++; } ' +
+        'function pause() {} function resume() {} function chime() {} ' +
+        'function seconds() { return 0; } function length() { return 1; } function frame() { return -1; } ' +
+        'function made() { return false; } function all() { return false; } ' +
+        'function skip() {} function cut() {} function pass() {} }', root);
+      talk.speaker = fakeSpeaker;
+      tryCompare(talk, "first", 0);
+      const report = { id: "m85", who: "clanker", name: "Ada", harness: "codex", signal: "LOOK", text: "Radio stories reach June now.", time: "12:35", day: "2026-01-02" };
+      const sent = { id: "m86", who: "user", text: "The other one was skipped.", time: "12:35", day: "2026-01-02" };
+      const reply = { id: "m87", who: "june", text: "Neon is on it.", time: "12:35", day: "2026-01-02" };
+      talk.reread(root.history.concat([report]), true);
+      const stops = fakeSpeaker.stops;
+      // June thinks from before the report's first word: nothing shows on the stage, and the sound is not touched.
+      talk.working = "thinking";
+      talk.reread(root.history.concat([report, sent]), true);
+      compare([talk.line.id, talk.stage.working, talk.stage.toiling], ["m85", "", false], "the report goes on, and June thinks to herself");
+      tryCompare(fakeSpeaker, "beat", "m85");
+      talk.reread(root.history.concat([report, sent, reply]), true);
+      compare([talk.line.id, talk.waiting, fakeSpeaker.opened.join(), fakeSpeaker.stops], ["m85", 1, "m85", stops], "her answer waits, and the report is neither stopped nor begun again");
+      fakeSpeaker.ended();
+      compare([talk.line.id, talk.waiting, talk.stage.working], ["m87", 0, "thinking"], "then her answer");
+      talk.working = "";
+      talk.speaker = null;
+      fakeSpeaker.destroy();
+    }
     function cleanup() { loader.active = false; loader.anchors.fill = root; }
   }
 }
