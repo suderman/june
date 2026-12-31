@@ -616,7 +616,7 @@ internal suspend fun taskDetail(link: Link, decisions: Decisions, key: String): 
  * is how it was opened ("reply", "needs", "reopen" or ""), which picks the first view; ONFLIP steps to the next task.
  */
 @Composable
-internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, detail: JSONObject?, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }, foreground: Boolean = true) {
+internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, detail: JSONObject?, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }, foreground: Boolean = true, onProject: ((String) -> Unit)? = null) {
     val sheetPull = LocalSheetPull.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val outside = LocalUriHandler.current
@@ -758,6 +758,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
         actions = TaskSheetActions(
             edit = { _, what, undo -> change(k, what, undo) },
             undo = { link.taskUndo?.let { change(k, it, null) } },
+            project = onProject,
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
             watch = { on -> if (acts != null) acts.watch(k, on) else link.watchTask(k, on) },

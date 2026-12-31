@@ -1939,8 +1939,8 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(tv({ view: "task", viewCount: 2 }), ["ticket", "row:0", "row:1"]);
 	assert.deepEqual(tv({ view: "properties", viewCount: 1, renamable: true }), ["ticket", "title", "prop:0"]);
 	// Everything clickable on the ticket is a stop, in reading order (December 7), and Sessions' links lead its view.
-	assert.deepEqual(tv({ view: "dialog", band: ["id", "emacs", "herdr"], renamable: true, fields: ["handTo", "schedule", "deadline"], sessionCount: 2, earlierCount: 1 }),
-		["band:id", "band:emacs", "band:herdr", "ticket", "title", "field:handTo", "field:schedule", "field:deadline", "session:0", "session:1", "entry:0", "reply"]);
+	assert.deepEqual(tv({ view: "dialog", band: ["project", "id", "emacs", "herdr"], renamable: true, fields: ["handTo", "schedule", "deadline"], sessionCount: 2, earlierCount: 1 }),
+		["band:project", "band:id", "band:emacs", "band:herdr", "ticket", "title", "field:handTo", "field:schedule", "field:deadline", "session:0", "session:1", "entry:0", "reply"]);
 	const field = K.taskDetailItems({ view: "task", fields: ["schedule"] }).find(x => x.kind === "field");
 	assert.deepEqual([field.opens, field.group], ["schedule", "ticket"]);
 	assert.deepEqual(tv({ view: "dialog", hasAsked: true, askedKey: "a", earlierCount: 1, stateCount: 3, assignable: true, datable: true }), ["ticket", "moveTo", "handTo", "schedule", "deadline", "entry:0", "asked", "reply"]);

@@ -250,6 +250,14 @@ Item {
     pickProject = "";
   }
 
+  // The page of the project in FILE, from anywhere, whatever the desk was finding or picking.
+  function showProject(file) {
+    creatingTask = false;
+    field.text = "";
+    pickArea = "";
+    mode = "projects";
+    show({ projectFile: file });
+  }
   // A row with a task opens its page; a project row drills into that project; anything else opens where it can.
   function show(entry) {
     if ((entry.projectFile ?? "") !== "") {

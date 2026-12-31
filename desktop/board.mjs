@@ -2232,6 +2232,8 @@ export function taskDetail(task, user, today, now, pending, workers) {
 	if (task.review === "none") facts.push("no review");
 	return {
 		key: task.key, id: task.id ?? "", revision: task.revision ?? "", title: task.title, state: task.state ?? "", project: task.project, file: task.file,
+		// The file its project's page on the desk is for. A loose task (todo.org) or one from a feed has none.
+		projectFile: task.project && /^(projects|areas|finance)\//.test(task.file ?? "") ? task.file : "",
 		protected: task.protected === true, host: task.host ?? "", agent, starts: startsAt(task, today, now),
 		next: nextStates(task.state ?? "", task.protected === true),
 		renamable: task.protected !== true && RENAMABLE.includes(task.state ?? ""),

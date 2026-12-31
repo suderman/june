@@ -409,6 +409,12 @@ FloatingWindow {
     else if (lens === "search") { win.shell.pageOpen = false; masthead.openBrowse(); }
     else { win.shell.pageTab = lens === "settings" ? "settings" : "now"; win.shell.pageOpen = true; }
   }
+  // A project's own page, on the desk's projects lens.
+  function openProject(file) {
+    win.showPage("projects");
+    activeProjectsBoard().showProject(file);
+    win.enterNormal();
+  }
   function showPage(name) {
     masthead.closeBrowse();
     win.shell.windowTerminalOpen = false;
@@ -1066,6 +1072,7 @@ FloatingWindow {
     centerWidth: win.layout.strip
     sideWidth: win.layout.side
     onEdited: act => windowHistory.did(act)
+    onProjectOpened: file => win.openProject(file)
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
     onReleaseKeys: if (windowTerminal.open) windowTerminal.focusScreen(); else if (windowEditor.open) windowEditor.focusScreen(); else win.keysBack()
     onUnhandled: event => win.handleNormalKey(event)

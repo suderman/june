@@ -618,8 +618,11 @@ Item {
     assignable: page.changing && page.orgState !== "" && page.assignable && page.handoff === null,
     assignCount: page.assignCandidates.length,
   })
+  // On a sheet the band's project opens its page on the desk; a task outside any project has only the words.
+  readonly property bool projectLinked: sheet !== null && (detail?.projectFile ?? "") !== ""
   // The ticket's clickable parts that are there now, as keyboard stops (keys.mjs taskDetailItems).
   readonly property var bandStops: detail === null ? [] : [
+    projectLinked ? "project" : "",
     (detail.id ?? "") !== "" ? "id" : "",
     (detail.emacs ?? "") !== "" && detail.emacs !== "null" ? "emacs" : "",
     terminalLink !== "" ? "herdr" : "",
@@ -1049,7 +1052,8 @@ Item {
       return;
     }
     if (it.kind === "band") {
-      if (it.name === "id") page.copyText(page.detail.id);
+      if (it.name === "project") page.sheet.openProject(page.detail.projectFile);
+      else if (it.name === "id") page.copyText(page.detail.id);
       else page.follow(it.name === "emacs" ? "edit:" + page.detail.emacs : page.terminalLink);
       return;
     }
@@ -1389,14 +1393,15 @@ Item {
         Band {
           id: ticketBand
           height: parent.height
-          middle: page.sheet ? grip.width + 2 * dismiss.width : dismiss.width
+          middle: page.sheet ? grip.width : dismiss.width
           radius: ticket.corner
-          label: ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + ((page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : "")
+          readonly property string tags: (page.org?.tags ?? []).length > 0 ? " · " + page.org.tags.join(" ") : ""
+          label: page.projectLinked ? "" : ((page.detail?.project ?? "") !== "" ? page.detail.project : "Task") + tags
           // The short number copies the whole ID, for links and Emacs.
           Words {
             anchors.verticalCenter: parent.verticalCenter
             rightPadding: 6
-            width: Math.min(implicitWidth, Math.max(0, ticketBand.middleX - 10))
+            width: Math.min(implicitWidth, Math.max(0, ticketBand.middleX - 10 - (popOut.visible ? popOut.width + 8 : 0)))
             elide: Text.ElideRight
             objectName: "taskNumber"
             role: "number"
@@ -1412,22 +1417,64 @@ Item {
               onClicked: page.copyText(page.detail.id)
             }
           }
+          TaskTool {
+            id: popOut
+            objectName: "taskPopOut"
+            height: 28
+            anchors.verticalCenter: parent.verticalCenter
+            label: "Open in new window or switch to it"
+            symbol: "↗"
+            visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
+            onClicked: page.threads.openFrame(page.detail.key, page.view)
+          }
+          // Clear of the sheet's resize corner.
+          Item { visible: popOut.visible; width: 4; height: 1 }
         }
-        TaskTool {
-          anchors.right: grip.left
+        // The project opens on the desk; the tags after it are only words, and the first to go where it is narrow.
+        MouseArea {
+          id: projectLink
+          objectName: "taskProject"
+          visible: page.projectLinked
+          x: 10; y: 4
+          width: Math.min(projectName.implicitWidth + 8, ticketBand.middleX - 2 - x)
+          height: 28
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          Accessible.role: Accessible.Button
+          Accessible.name: "Open project " + (page.detail?.project ?? "")
+          Accessible.onPressAction: clicked(null)
+          onClicked: page.sheet.openProject(page.detail.projectFile)
+          StopMark { anchors.fill: projectName; anchors.margins: -3; shown: page.keyboardFocused && page.activeItemKey === "band:project" }
+          Words {
+            id: projectName
+            width: parent.width - 8
+            anchors.verticalCenter: parent.verticalCenter
+            role: "label"
+            elide: Text.ElideRight
+            text: Theme.consoleStyle ? "┌─ " + (page.detail?.project ?? "").toLowerCase() : (page.detail?.project ?? "").toUpperCase()
+            color: projectLink.containsMouse ? Theme.accent : Qt.alpha(Theme.surfaceInk, 0.85)
+            font.underline: projectLink.containsMouse
+          }
+        }
+        Words {
+          visible: page.projectLinked && width > 24
+          x: projectLink.x + projectLink.width - 8
+          width: Math.max(0, ticketBand.middleX - 6 - x)
           anchors.verticalCenter: parent.verticalCenter
-          label: "Open in new window or switch to it"
-          symbol: "↗"
-          visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
-          onClicked: page.threads.openFrame(page.detail.key, page.view)
+          role: "label"
+          elide: Text.ElideRight
+          text: Theme.consoleStyle ? ticketBand.tags.toLowerCase() : ticketBand.tags.toUpperCase()
+          color: Qt.alpha(Theme.surfaceInk, 0.85)
         }
+        // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
         TaskTool {
           id: dismiss
-          x: page.sheet ? grip.x + grip.width : ticketBand.middleX
+          visible: page.sheet === null
+          x: ticketBand.middleX
           anchors.verticalCenter: parent.verticalCenter
           label: "Dismiss"
           symbol: "×"
-          onClicked: if (page.sheet) page.sheet.dismissed(); else page.back()
+          onClicked: page.back()
         }
         TaskTool {
           id: grip

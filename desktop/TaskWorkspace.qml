@@ -32,6 +32,7 @@ Item {
   signal edited(var action)
   signal copyText(string text)
   signal releaseKeys()
+  signal projectOpened(string file)
   signal unhandled(var event)
   property var cards: []
   property var current: null
@@ -373,6 +374,12 @@ Item {
     }
   }
   function endPeek() { if (peek) dismiss(peek); }
+  // A project named on a sheet opens on the desk. Sheets that would cover it there go to the taskbar.
+  function openProject(file) {
+    const desk = wide ? (width + centerWidth) / 2 + Board.GAP : 0;
+    for (const c of cards.filter(c => c.visible && !c.minimized && c.x + c.width > desk)) minimize(c);
+    projectOpened(file);
+  }
   function minimize(c, animate = true) {
     if (!c || c.minimized) return;
     c.stopMotion();
@@ -665,6 +672,7 @@ Item {
         }
       }
       function dismissed() { workspaceRoot.dismiss(card); }
+      function openProject(file) { workspaceRoot.openProject(file); }
       function flip(delta) {
         const next = delta < 0 ? previousTask : nextTask;
         if (!next) { if (page?.bump) page.bump(delta); return; }
@@ -840,8 +848,10 @@ Item {
           readonly property bool east: modelData.endsWith("east")
           readonly property bool corner: (north || south) && (west || east)
           visible: card.floating || (!card.full && (card.frame.dock < 0 ? modelData === "east" : modelData === "west"))
-          width: corner ? 18 : west || east ? 6 : parent.width
-          height: corner ? 18 : north || south ? 6 : parent.height
+          // The top corners stop short of the project and the arrow at the header's ends.
+          readonly property int reach: north ? 12 : 18
+          width: corner ? reach : west || east ? 6 : parent.width
+          height: corner ? reach : north || south ? 6 : parent.height
           x: east ? parent.width - width : 0
           y: south ? parent.height - height : 0
           cursorShape: corner ? (north === west ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)

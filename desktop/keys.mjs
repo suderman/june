@@ -359,7 +359,7 @@ export function taskDetailItems(opts) {
 	// The redesigned page (VIEW set): the ticket's fields, each the control that changes it, then the one view shown.
 	if (o.view) {
 		// Everything on the ticket that a click works is a stop too, in reading order, and Return does what the click
-		// does: the band's links (BAND: "id", "emacs", "herdr" as shown), the state stamp, which is always one and opens
+		// does: the band's links (BAND: "project", "id", "emacs", "herdr" as shown), the state stamp, which is always one and opens
 		// the change rows, the title when it can be renamed, and the ticket's fields (FIELDS: "handTo", "schedule",
 		// "deadline" as they can be changed).
 		for (const name of Array.isArray(o.band) ? o.band : []) out.push({ kind: "band", name, group: "ticket", key: "band:" + name });

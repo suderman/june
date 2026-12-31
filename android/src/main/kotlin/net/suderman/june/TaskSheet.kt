@@ -162,6 +162,8 @@ internal class TaskSheetActions(
     val snooze: ((String) -> Unit)? = null,
     /** Open the next review or question in needs you, after this one is answered or snoozed (board.mjs nextNeed). */
     val nextNeed: () -> Unit = {},
+    /** Open a project's page on the desk, by its file; null in a window of the task's own. */
+    val project: ((String) -> Unit)? = null,
 )
 
 /**
@@ -947,19 +949,27 @@ internal fun TaskSheet(
                         detectTapGestures(onDoubleTap = { expand() })
                     }
                     Column(Modifier.fillMaxWidth()) {
+                        // Equal sides keep the middle centred, however long the project's name or the number.
                         Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val label = "$project${if (tags.isNotEmpty()) " · " + tags.joinToString(" ") else ""}"
-                                Text(if (p.console) "┌─ ${label.lowercase()}" else label.uppercase(), Modifier, style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                val label = if (p.console) "┌─ ${project.lowercase()}" else project.uppercase()
+                                val after = if (tags.isEmpty()) "" else " · " + tags.joinToString(" ")
+                                val style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f))
+                                val file = d.optString("projectFile")
+                                val go = actions.project?.takeIf { file.isNotEmpty() }
+                                // The project opens on the desk; the tags after it are only words, and the first to go where it is narrow.
+                                Text(
+                                    label,
+                                    if (go == null) Modifier.padding(start = 10.dp)
+                                    else Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button }
+                                        .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
+                                    style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (after.isNotEmpty()) Text(if (p.console) after.lowercase() else after.uppercase(), Modifier.weight(1f, fill = false), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            if (context !is FrameActivity) {
-                                // Keep the grip centred even before the task has a stable ID.
-                                Box(Modifier.width(48.dp)) { WindowButton(key, view = view) }
-                                Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
-                            }
-                            TaskbarButton("Dismiss", "×") {
-                                if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
-                            }
+                            // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
+                            if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
+                            else Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
                             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                 // The short number copies the whole ID, for links and Emacs.
                                 Text(
@@ -971,6 +981,7 @@ internal fun TaskSheet(
                                         }.padding(start = 3.dp, end = 10.dp, top = 16.dp, bottom = 16.dp),
                                     style = t.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
+                                WindowButton(key, view = view)
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))

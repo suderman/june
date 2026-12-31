@@ -1715,12 +1715,15 @@ import "ui"
 Item {
  id: root
  width: 1450; height: 940
- property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"example.org",path:[]}, b:{key:"b",state:"WORK",title:"Check the release",project:"June",file:"example.org",path:[]}}})
+ property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"projects/june/june.org",path:[]}, b:{key:"b",state:"WORK",title:"Check the release",project:"A project with a name far too long for half of a sheet header",file:"projects/long.org",path:[]}, "id:4f2a9c00-1111-4222-8333-444455556666":{key:"id:4f2a9c00-1111-4222-8333-444455556666",id:"4f2a9c00-1111-4222-8333-444455556666",state:"TODO",title:"Buy stamps",project:"Todo",file:"todo.org",path:[]}}})
  property var agentsBoard: null
  property var replyAttach: null
  property var agentsView: null
  property var pendingEdits: ({})
  property var taskNotice: ({})
+ property var framed: []
+ property var projects: []
+ function openFrame(key, view) { framed = framed.concat([key]) }
  property var headings: ({a:{text:"* TODO Design a task taskbar\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
  property var navItems: [{task:"a"},{task:"b"}]
  property var agents: navItems
@@ -1754,6 +1757,7 @@ Item {
  TaskWorkspace {
   id: w; anchors.fill: parent; wide: width > 950; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420
   columnsVisible: false; columnFocused: normal.activeFocus; history: moves
+  onProjectOpened: file => root.projects = root.projects.concat([file])
  }
  TestCase {
   name: "Workspace"; when: windowShown
@@ -1763,6 +1767,46 @@ Item {
     groups: [{x:0,width:400,kinds:["chat"]}]
   }
   History { id: moves; place: ({page:"columns",floorSheet:w.current?.key ?? ""}) }
+  function test_header() {
+    const loose="id:4f2a9c00-1111-4222-8333-444455556666";
+    for (const wide of [true, false]) {
+      root.width = wide ? 1450 : 400;
+      for (const key of ["a","b",loose]) {
+        root.projects=[]; root.framed=[];
+        const c=w.open(key,"desk"); wait(200);
+        const handle=findChild(c,"taskHandle"), grip=findChild(c,"taskGrip"), link=findChild(c,"taskProject"), number=findChild(c,"taskNumber"), out=findChild(c,"taskPopOut");
+        const at=item => item.mapToItem(handle,0,0).x;
+        compare(grip.x+grip.width/2,handle.width/2);
+        verify(at(number)>=grip.x+grip.width,"number past the grip");
+        if (key === loose) {
+          verify(!link.visible,"a loose task names no project to open");
+          mouseClick(handle,20,15); wait(50);
+          compare(root.projects.length,0);
+          verify(out.visible && at(out)>=at(number)+number.width && at(out)+out.width>handle.width-12,"the arrow is last");
+          mouseClick(out,out.width-2,2);
+          compare(root.framed,[loose]);
+          verify(c.visible);
+        } else {
+          verify(link.visible && at(link)+link.width<=grip.x,"the project keeps off the grip");
+          mouseDrag(link,12,15,0,40,Qt.LeftButton); wait(50);
+          compare(root.projects.length,0,"a drag is not a click");
+          w.split=0; wait(200);
+          mouseClick(link,3,3); wait(250);
+          compare(root.projects,[w.tasks[key].file]);
+          verify(c.minimized && !c.visible,"the sheet over the desk makes way");
+        }
+        w.dismiss(c); wait(200);
+      }
+    }
+    // Beside the desk, a sheet stays where it is.
+    root.width=1450; root.projects=[];
+    const floor=w.open("a","floor"); wait(200);
+    mouseClick(findChild(floor,"taskProject"),12,15); wait(200);
+    compare(root.projects,["projects/june/june.org"]);
+    verify(floor.visible && !floor.minimized);
+    w.dismiss(floor); wait(200);
+    root.width=1450; root.stored=""; root.sentTaskbar=[];
+  }
   function test_cards() {
     mousePress(row,40,20)
     wait(600)
@@ -2026,11 +2070,11 @@ Item {
     wait(50);
     compare(w.current,a)
     const number=findChild(a,"taskNumber");
-    // Even without a stable ID for the pop-out, keep the grip centred and Dismiss before the number.
+    // Even without a stable ID for the pop-out, keep the grip centred. A sheet has no x of its own.
     compare(grip.x + grip.width / 2, handle.width / 2)
-    const dismiss = handle.childAt(grip.x + grip.width + 1, handle.height / 2)
-    compare(dismiss.label, "Dismiss")
-    verify(number.mapToItem(dismiss,0,0).x >= dismiss.width)
+    verify(number.mapToItem(grip,0,0).x >= grip.width)
+    verify(!findChild(a,"taskPopOut").visible)
+    for (let x = 0; x < handle.width; x += 4) verify(handle.childAt(x, handle.height / 2)?.label !== "Dismiss", "x at " + x)
     wait(160)
     mouseClick(grip,28,15)
     compare(taskbar.count,2)
@@ -2335,7 +2379,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 7 passed, 0 failed/);
+	assert.match(output, /Totals: 8 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

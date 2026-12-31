@@ -710,7 +710,7 @@ internal fun stripPosition(index: Int, count: Int, shift: Float, pitch: Int, chi
 }
 
 @Composable
-internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp, landscape: Boolean = false) {
+internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, taskbarSpace: Dp, landscape: Boolean = false, onProject: (String) -> Unit = {}) {
     val p = LocalPalette.current
     val context = LocalContext.current
     val attachments = remember(context, link.pictureStamp, link.attachedPath, link.mediaPath, link.evidencePath, link.keepPictures) {
@@ -882,7 +882,7 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                                 MediaSheet(mediaWindow, attachments, taskbar, decisions) { dismiss(ticket) }
                             } else {
                                 TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
-                                    home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground)
+                                    home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.tickets.size > 1, tabs = ticket.tabs, foreground = foreground, onProject = onProject)
                             }
                         }
                     }

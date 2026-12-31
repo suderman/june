@@ -661,6 +661,9 @@ test("a task's page leads with the agent's latest entry when it asks", () => {
 	const d = taskDetail(t, "Alex", "2026-11-21");
 	assert.equal(d.ask, "2");
 	assert.equal(d.ticketNo, "AB12");
+	const page = (file) => taskDetail(task("id:x", { file }), "Alex", "2026-11-21").projectFile;
+	assert.deepEqual(["projects/demo/demo.org", "areas/house.org", "finance/finance.org", "todo.org", "feeds/asana.org", ""].map(page),
+		["projects/demo/demo.org", "areas/house.org", "finance/finance.org", "", "", ""], "only a project, area or finance file has a page to open");
 	assert.equal(taskDetail(task("id:x", { dialog: [{ who: "Agent", text: "Done." }] }), "Alex", "2026-11-21").ask, "", "only a task that asks leads with a question");
 });
 

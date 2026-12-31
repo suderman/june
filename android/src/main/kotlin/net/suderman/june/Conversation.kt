@@ -674,6 +674,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
     }
+    // A project named on a task's sheet: its page on the desk's projects lens, and the sheet to the taskbar.
+    val openProject: (String) -> Unit = { file ->
+        taskbar.minimize()
+        deskQuery = ""
+        deskLens = "projects"
+        places.parts.remove("deskNew")
+        places.parts.remove("deskArea")
+        places.parts["deskProject"] = file
+        if (board != chatPage + 1) pages.launch { pager.animateScrollToPage(first + chatPage + 1) }
+    }
     val onTabPage: (Int) -> Unit = { page ->
         taskbar.leavePage()
         if (board == page) {
@@ -1411,7 +1421,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace, landscape = landscape)
+                TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace, landscape = landscape, onProject = openProject)
             }
         }
     }
