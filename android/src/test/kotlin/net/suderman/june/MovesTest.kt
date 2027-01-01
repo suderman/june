@@ -16,8 +16,8 @@ class MovesTest {
         assertTrue(bar.tickets.isEmpty())
         bar.comeBack("a", "dialog", "docs")
         assertEquals("a", bar.current?.key)
-        assertEquals("dialog", nav.parts["deskTaskView"])
-        assertEquals("docs", nav.parts["deskTaskDocs"])
+        assertEquals("dialog", nav.parts["openTaskView"])
+        assertEquals("docs", nav.parts["openTaskDocs"])
     }
 
     @Test
@@ -26,11 +26,11 @@ class MovesTest {
         val bar = Taskbar(nav)
         bar.open("b", "deskTask")
         bar.open("a", "floorTask")
-        nav.parts["floorTaskView"] = "dialog"
+        nav.parts["openTaskView"] = "dialog"
         bar.comeBack("a", "task", "")
         assertEquals(listOf("b", "a"), bar.tickets.map { it.key })
         assertEquals("a", bar.current?.key)
-        assertEquals("task", nav.parts["floorTaskView"])
+        assertEquals("task", nav.parts["openTaskView"])
     }
 
     @Test

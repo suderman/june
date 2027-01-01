@@ -44,7 +44,7 @@ Item {
   readonly property bool hasEmacs: shell?.editorReady() ?? false
   readonly property var hosts: shell?.editorHosts ?? []
   readonly property string host: shell?.editorAsk?.host || shell?.editorHost || (hosts[0] ?? "")
-  // Dozens of sessions rest and Emacs keeps many buffers, both the last used first: the first few, until "more" is pressed
+  // Dozens of sessions rest, the last used first, and Emacs keeps many buffers, the last opened first: the first few, until "more" is pressed
   // or something is looked for.
   property bool allResting: false
   property bool allBuffers: false
@@ -54,7 +54,7 @@ Item {
     return group.agents.filter((a, i) => i < 6 || Terms.isTarget(a, terminals?.target));
   }
   readonly property var found: Terms.matchingBuffers(shell?.editorBuffers, finder.text)
-  readonly property var buffers: allBuffers || seeking ? found : found.slice(0, 8)
+  readonly property var buffers: allBuffers || seeking ? found : Terms.fewBuffers(found, 8)
   // How each clanker stood, as their rows are made anew.
   readonly property var crew: ({})
   property real now: Date.now()

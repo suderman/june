@@ -4,9 +4,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,13 +23,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.CoroutineScope
@@ -176,4 +190,67 @@ internal fun <T : Any> SlidingPages(
 internal fun LensPages(lenses: List<String>, lens: String, swipe: BarSwipe, modifier: Modifier, content: @Composable (String, Modifier) -> Unit) {
     val at = lenses.indexOf(lens)
     SlidingPages(lens, swipe, modifier, { at.compareTo(lenses.indexOf(it)) }, { lenses.getOrNull(at + it) }, content)
+}
+
+/** The one of LENSES that is WAY from AT, round past either end. */
+internal fun lensAfter(lenses: List<String>, at: String, way: Int): String = lenses[(lenses.indexOf(at) + way).mod(lenses.size)]
+
+/** How far a page is pulled down before letting go turns it to its next lens. */
+private val LensPull = 64.dp
+
+/**
+ * A page's list, which pulled down from its very top turns to NEXT, as pull to refresh feels (Jon, 2027-01-01); the back
+ * gesture goes round the other way (Conversation.kt). Its name comes into the gap, solid with a tick once letting go turns.
+ * A scroll that only ends at the top does not pull. None while NEXT is empty.
+ */
+@Composable
+internal fun PullToLens(next: String, onPick: (String) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val far = with(androidx.compose.ui.platform.LocalDensity.current) { LensPull.toPx() }
+    val to by rememberUpdatedState(next)
+    val pick by rememberUpdatedState(onPick)
+    var pulled by remember { mutableFloatStateOf(0f) }
+    // Said once a touch, at its first scroll: whether it began at the top, going down.
+    var pulls by remember { mutableStateOf<Boolean?>(null) }
+    val ready by remember(far) { derivedStateOf { pulled >= far } }
+    LaunchedEffect(ready) { if (ready) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.GestureThresholdActivate) }
+    val scroll = remember(far) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (pulled <= 0f || available.y >= 0f || source != NestedScrollSource.UserInput) return Offset.Zero
+                val used = maxOf(available.y, -pulled * 2)
+                pulled += used / 2
+                return Offset(0f, used)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (pulls == null && (consumed.y != 0f || available.y != 0f)) pulls = to.isNotEmpty() && consumed.y == 0f && available.y > 0f
+                if (pulls != true || available.y <= 0f) return Offset.Zero
+                pulled = (pulled + available.y / 2).coerceAtMost(far * 1.5f)
+                return Offset(0f, available.y)
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pulled <= 0f) return Velocity.Zero
+                if (pulled >= far && to.isNotEmpty()) pick(to)
+                scope.launch { animate(pulled, 0f, animationSpec = tween(220)) { v, _ -> pulled = v } }
+                return available
+            }
+        }
+    }
+    Box(modifier.clipToBounds().pointerInput(Unit) {
+        awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); pulls = null }
+    }.nestedScroll(scroll)) {
+        // The name it would turn to, which stays as it was while the page springs back.
+        var named by remember { mutableStateOf(next) }
+        LaunchedEffect(next, pulled == 0f) { if (pulled == 0f) named = next }
+        if (pulled > 0f) Text(
+            named, Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = (pulled / far).coerceIn(0f, 1f); translationY = (pulled - size.height) / 2 },
+            style = p.type.button.copy(color = if (ready) p.accent else p.muted, fontWeight = if (ready) FontWeight.Bold else FontWeight.Medium),
+        )
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = pulled }) { content() }
+    }
 }

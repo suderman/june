@@ -1,6 +1,5 @@
 package net.suderman.june
 
-import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
@@ -8,9 +7,9 @@ import org.json.JSONObject
 import kotlin.math.abs
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.Color
@@ -30,14 +29,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 
 /** What the gallery or a file's own window shows: SET, where in it, and its page or moment. */
 internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
@@ -68,26 +63,12 @@ internal class Ticket(key: String, var source: String, var from: String) {
     val presence = Animatable(1f)
     var view = ""
     var docs = ""
-    private var previousFold = 0f
-    /** The ticket's fold on a tall sheet, while this one is short. */
-    val openFold get() = previousFold
-
-    fun setCompact(compact: Boolean) {
-        val fold = tabs.fold
-        fold.startCompact = compact && fold.range == 0f
-        if (compact) previousFold = fold.progress
-        // Already open, it stays open: never shut by the sheet growing.
-        fold.px.floatValue = if (compact) fold.range else minOf(previousFold, fold.progress) * fold.range
-    }
 }
 
-/** A sheet whose top is this far down the room is short: its ticket folds, or it would leave its words no room. */
-internal const val ShortSheet = 0.3f
+/** The part of the place (Nav.kt) that names the task the open page shows. */
+internal const val OPEN = "openTask"
 
-/** How far a sheet whose top is POSITION down (a fraction of the room) folds its ticket: whole from ShortSheet. */
-internal fun sheetCompact(position: Float): Float = ((position - ShortSheet + 0.2f) / 0.2f).coerceIn(0f, 1f)
-
-/** The tasks kept open, which the open page lists (OpenList.kt), and the one whose sheet is up. Every device has the same list (src/taskbar.ts). */
+/** The tasks kept open, which the open page lists (OpenList.kt), and the one it shows. Every device has the same list (src/taskbar.ts). */
 internal class Taskbar(
     private val nav: Nav,
     saved: String = "",
@@ -98,16 +79,15 @@ internal class Taskbar(
     val tickets = mutableStateListOf<Ticket>()
     /** As the list shows them: the newest first. */
     val rows get() = tickets.asReversed()
-    /** The list, slid out over the sheet. */
+    /** The list, slid out over the task. */
     var drawer by mutableStateOf(false)
     /** The tasks in a window of their own, which stay on the list; FRONT brings one's window forward, if it has one. */
     var away by mutableStateOf(emptySet<String>())
     var front: (String) -> Boolean = { false }
     private var syncing = false
     private var appliedSyncRev = -1
-    // One fractional split for the whole workspace, including newly opened tasks.
-    var top by mutableFloatStateOf(0f)
-        private set
+    /** Turns June to the open page, where a task shows. */
+    var turn: () -> Unit = {}
 
     private fun pushSync(edit: JSONObject) {
         if (!syncing) sendSync?.invoke(edit)
@@ -234,36 +214,13 @@ internal class Taskbar(
         }
     }
 
-    /** The sheet whose own link asked for a terminal. The link may be down, so it can be a while coming, or never come. */
-    var toTerminal: Ticket? = null
-
-    /** A terminal comes on show: the sheet that asked for it makes way, however short; any other only as for a page. */
-    fun forTerminal() {
-        val asked = toTerminal
-        toTerminal = null
-        if (asked != null && asked === current) minimize() else if (source != "terminalTask") leavePage()
-    }
-
-    fun settleSheet(position: Float, room: Float, ime: Boolean) {
-        if (!ime) resize(position / room)
-    }
-
-    fun resize(position: Float) {
-        val compact = top >= ShortSheet
-        top = position.coerceIn(0f, 1f)
-        if (compact != (top >= ShortSheet)) tickets.forEach { it.setCompact(!compact) }
-        persist()
-    }
-
     private fun add(key: String, source: String, from: String) = Ticket(key, source, from).also {
-        if (top >= ShortSheet) it.setCompact(true)
         tickets.add(it)
     }
 
     // Restore the strip without navigating, marking anything read, or needing the boards online.
     init {
         val state = runCatching { JSONObject(saved) }.getOrNull()
-        top = state?.optDouble("top", 0.0)?.toFloat()?.takeIf { it in 0f..1f } ?: 0f
         // The first version stored just the ordered rows.
         val rows = state?.optJSONArray("tasks") ?: runCatching { JSONArray(saved) }.getOrNull()
         val seen = mutableSetOf<String>()
@@ -278,7 +235,7 @@ internal class Taskbar(
     private fun persist() {
         val rows = JSONArray()
         tickets.forEach { rows.put(JSONArray().put(it.key).put(it.source)) }
-        save(JSONObject().put("top", top).put("tasks", rows).toString())
+        save(JSONObject().put("tasks", rows).toString())
     }
 
     fun include(key: String, part: String, from: String): Ticket {
@@ -298,53 +255,37 @@ internal class Taskbar(
         private set
     var lastPress: Offset? = null
     var pressedAt = 0L
-    val source get() = sources.firstOrNull { !nav.parts[it].isNullOrEmpty() }
-    val active get() = source?.let { nav.parts[it] }
-    var returning by mutableStateOf<Ticket?>(null)
-        private set
+    val active get() = nav.parts[OPEN]?.ifEmpty { null }
     val current get() = tickets.firstOrNull { it.key == active }
 
-    fun leavePage() {
-        drawer = false
-        if (current != null && top == 0f) minimize()
+    /** Another page comes on show. The task stays, for when the open page is back. */
+    fun leavePage() { drawer = false }
+
+    /** Out of the document the task is reading, a level up; false when it reads none. */
+    fun leaveDocument(): Boolean {
+        val part = OPEN + "Docs"
+        val trail = nav.parts[part].orEmpty()
+        if (trail.isEmpty()) return false
+        Trail.back(trail).let { if (it.isEmpty()) nav.parts.remove(part) else nav.parts[part] = it }
+        return true
     }
 
-    fun back() {
-        if (source?.let { it + "Docs" in nav.parts } == true && nav.leave()) return
-        minimize()
-    }
-
-    fun minimize() {
-        returning = current
-        detach()
-    }
-
-    fun returned(ticket: Ticket) {
-        if (returning === ticket) returning = null
-    }
-
-    /** TICKET went to a window of its own: its sheet is gone at once, as that window comes over it, and it stays on the list. */
+    /** TICKET went to a window of its own: it is gone from the page at once, as that window comes over it, and it stays on the list. */
     fun movedOut(ticket: Ticket) {
-        returned(ticket)
         if (ticket === current) detach()
         away = away + ticket.key
     }
 
     private fun detach() {
-        val part = source ?: return
         current?.let {
-            it.view = nav.parts[part + "View"] ?: it.tabs.at
-            it.docs = nav.parts[part + "Docs"].orEmpty()
+            it.view = nav.parts[OPEN + "View"] ?: it.tabs.at
+            it.docs = nav.parts[OPEN + "Docs"].orEmpty()
         }
-        for (name in sources) {
-            nav.parts.remove(name)
-            nav.parts.remove(name + "View")
-            nav.parts.remove(name + "Docs")
-        }
+        for (part in listOf(OPEN, OPEN + "View", OPEN + "Docs")) nav.parts.remove(part)
         drawer = false
     }
 
-    /** KEY's sheet, or its own window while it has one. */
+    /** KEY on the open page, or its own window while it has one. */
     fun open(key: String, part: String, from: String = "", step: Int = 0) {
         if (key.isEmpty()) return
         if (front(key)) {
@@ -355,7 +296,7 @@ internal class Taskbar(
 
     private fun show(key: String, part: String, from: String = "", step: Int = 0) {
         drawer = false
-        returning = null
+        turn()
         if (key == active && current != null) return
         direction = current?.let {
             val index = rows.indexOfFirst { row -> row.key == key }
@@ -367,9 +308,9 @@ internal class Taskbar(
         } ?: 0
         detach()
         val ticket = include(key, part, from)
-        nav.parts[part] = key
-        if (ticket.view.isNotEmpty()) nav.parts[part + "View"] = ticket.view
-        if (ticket.docs.isNotEmpty()) nav.parts[part + "Docs"] = ticket.docs
+        nav.parts[OPEN] = key
+        if (ticket.view.isNotEmpty()) nav.parts[OPEN + "View"] = ticket.view
+        if (ticket.docs.isNotEmpty()) nav.parts[OPEN + "Docs"] = ticket.docs
         pushAdd(ticket)
     }
 
@@ -394,7 +335,7 @@ internal class Taskbar(
     fun moved(old: String, new: String) {
         if (old.isEmpty() || new.isEmpty() || old == new) return
         val ticket = tickets.firstOrNull { it.key == old } ?: return
-        source?.takeIf { active == old }?.let { nav.parts[it] = new }
+        if (active == old) nav.parts[OPEN] = new
         tickets.removeAll { it.key == new }
         ticket.key = new
         persist()
@@ -402,7 +343,6 @@ internal class Taskbar(
     }
 
     fun dismiss(ticket: Ticket) {
-        returned(ticket)
         if (ticket === current) detach()
         if (tickets.remove(ticket)) {
             persist()
@@ -438,6 +378,10 @@ internal class Taskbar(
 }
 
 internal val LocalTaskbar = staticCompositionLocalOf<Taskbar> { error("Taskbar missing") }
+/** What a task's page does with its place in June: DISMISS closes it, MOVED is it gone to a window of its own. */
+internal class TaskHold(val dismiss: () -> Unit, val moved: () -> Unit)
+
+internal val LocalTaskHold = staticCompositionLocalOf<TaskHold?> { null }
 internal val LocalOpenMedia = staticCompositionLocalOf<((List<Previewing>, Int) -> Unit)?> { null }
 /** The button for a list at the side, beside how many it holds. */
 internal val ListIcon by lazy { strokeIcon("List", "M4 6h16M4 12h16M4 18h16") }
@@ -470,16 +414,27 @@ internal fun ListButton(count: Int, what: String, ink: Color = LocalPalette.curr
     }
 }
 
-/** A list slid in from the left over what is there, as far as ≡ or a place beside it is pressed. */
+/** How far the back gesture draws a list out, or puts it back, before it is let go. */
+private const val DRAWN = 0.3f
+
+/** A list slid in from the left over what is there, as far as ≡, back or a place beside it. PULLED is how far a back gesture has come to bring it. */
 @Composable
-internal fun SideDrawer(open: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
+internal fun SideDrawer(open: Boolean, onClose: () -> Unit, pulled: Float = 0f, content: @Composable () -> Unit) {
     val p = LocalPalette.current
-    val out by animateFloatAsState(if (open) 1f else 0f, tween(190), label = "List")
+    var closing by remember { mutableFloatStateOf(0f) }
+    val out by animateFloatAsState(if (open) 1f - DRAWN * closing else DRAWN * pulled, if (pulled > 0f || closing > 0f) snap() else tween(190), label = "List")
     if (!open && out == 0f) return
-    BackHandler(enabled = open, onBack = onClose)
+    androidx.activity.compose.PredictiveBackHandler(enabled = open) { swipe ->
+        try {
+            swipe.collect { closing = it.progress }
+            onClose()
+        } finally {
+            closing = 0f
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = out }.background(Color.Black.copy(alpha = 0.5f))
-            .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Put the list away", onClick = onClose))
+            .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Put the list away", onClick = onClose) else Modifier))
         Row(Modifier.width(minOf(340.dp, maxWidth - 56.dp)).fillMaxHeight().graphicsLayer { translationX = -size.width * (1 - out) }.background(p.page)
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }
@@ -488,56 +443,22 @@ internal fun SideDrawer(open: Boolean, onClose: () -> Unit, content: @Composable
     }
 }
 
-// The start point decides which gesture owns the drag. Leave taps, vertical
-// scrolling and the bottom bar alone, even when the sheet is partially open.
-internal fun bottomRelease(distance: Float, remaining: Float, reversal: Float, dp: Float): Boolean =
-    distance >= 96 * dp && remaining <= 24 * dp && reversal <= 8 * dp
-
-private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, pull: SheetPull) = pointerInput(taskbar, swipe, pull) {
+// A sideways swipe on the upper half turns to the next task. Leave taps, scrolling and the lower half alone.
+private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe) = pointerInput(taskbar, swipe) {
     val threshold = 52.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val y = down.position.y
-        val initialHeight = size.height
-        if (y >= size.height / 2f) return@awaitEachGesture
-        // Only the grip can close. Track the finger in the fixed viewport, even past the resize limit.
-        val grip = y < 48.dp.toPx() && abs(down.position.x - size.width / 2f) <= 26.dp.toPx()
-        var vertical = false
-        var peak = down.position.y
+        if (down.position.y >= size.height / 2f) return@awaitEachGesture
         var horizontal = false
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 if (event.changes.size != 1) break
                 val change = event.changes.first()
-                // The resize changes the header's origin. Measure from the fixed bottom edge
-                // so the uncovered board above the sheet can still receive touches.
-                val remaining = size.height - change.position.y
-                val fingerY = initialHeight - remaining
-                val delta = Offset(change.position.x - down.position.x, fingerY - y)
-                val wasVertical = vertical
-                if (!horizontal && !vertical && delta.getDistance() > viewConfiguration.touchSlop) {
-                    if (abs(delta.y) >= abs(delta.x)) {
-                        if (!grip) break
-                        vertical = true
-                    } else {
-                        if (taskbar.neighbor(1) == null) break
-                        horizontal = true
-                    }
-                }
-                if (vertical) {
-                    if (change.isConsumed) break
-                    peak = maxOf(peak, fingerY)
-                    pull.drag(if (wasVertical) change.positionChange().y else delta.y)
-                    change.consume()
-                    val closes = bottomRelease(delta.y, remaining, peak - fingerY, density)
-                    pull.closing(closes)
-                    if (!change.pressed) {
-                        vertical = false
-                        if (closes) pull.dismiss()
-                        else pull.release(0f)
-                        break
-                    }
+                val delta = change.position - down.position
+                if (!horizontal && delta.getDistance() > viewConfiguration.touchSlop) {
+                    if (abs(delta.y) >= abs(delta.x) || taskbar.neighbor(1) == null) break
+                    horizontal = true
                 }
                 if (horizontal) {
                     change.consume()
@@ -549,24 +470,24 @@ private fun Modifier.taskSwipe(taskbar: Taskbar, swipe: BarSwipe, pull: SheetPul
                 }
             }
         } finally {
-            if (vertical) pull.cancel()
             if (horizontal) swipe.settle()
         }
     }
 }
 
+/**
+ * The task the open page shows, over its list and its find, edge to edge. NEAR says the page is in view or on its way, FRONT that it is the
+ * one on show, and PLACE moves this with its page as the pages slide.
+ */
 @Composable
-internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, onProject: (String) -> Unit = {}) {
+internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskbar: Taskbar, near: Boolean, front: Boolean, place: Modifier, onProject: (String) -> Unit = {}) {
     val p = LocalPalette.current
     val saved = rememberSaveableStateHolder()
     val swipe = rememberBarSwipe()
     val active = taskbar.active
     val ticket = taskbar.current
     // History can restore a task directly, without a tap on its row.
-    LaunchedEffect(active, taskbar.source) {
-        val source = taskbar.source ?: return@LaunchedEffect
-        if (active != null && ticket == null) taskbar.include(active, source, "reopen")
-    }
+    LaunchedEffect(active, ticket == null) { if (active != null && ticket == null) taskbar.include(active, "deskTask", "reopen") }
     LaunchedEffect(link.taskMoved) { taskbar.moved(link.taskMoved.first, link.taskMoved.second) }
     LaunchedEffect(link.syncedTaskbar) { taskbar.applySynced(link.syncedTaskbar) }
     val scope = rememberCoroutineScope()
@@ -578,12 +499,12 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
             taskbar.dismiss(item)
         }
     }
-    val requested = ticket ?: taskbar.returning?.takeIf { active == null }
+    val requested = ticket
     // Prepare only the two neighbors. Their pages stay unmounted until the drag starts.
     val details = remember { mutableStateMapOf<Ticket, JSONObject?>() }
     val nearby = listOfNotNull(requested, taskbar.neighbor(-1), taskbar.neighbor(1)).distinct()
-    // A chip can jump past the prepared neighbors. Keep the old sheet until
-    // the new detail is ready, so even that jump starts with two full sheets.
+    // A chip can jump past the prepared neighbors. Keep the old task until
+    // the new detail is ready, so even that jump starts with two full pages.
     var last by remember { mutableStateOf<Ticket?>(null) }
     val displayed = if (ticket != null && ticket !in details && swipe.shift == 0f)
         last?.takeIf { it in taskbar.tickets } ?: requested else requested
@@ -598,123 +519,46 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
             details[item] = detail
         }
     }
-    Box(Modifier.fillMaxSize().clipToBounds()) {
-        if (displayed != null) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),
+    Box(place.fillMaxSize().clipToBounds()) {
+        if (displayed != null && near) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),
             { if (it in taskbar.tickets) taskbar.direction else 0 }, taskbar::neighbor) { ticket, slide ->
-            val foreground = ticket === requested
-            val returning = ticket === taskbar.returning
-            val source = if (ticket === requested) taskbar.source ?: ticket.source else ticket.source
-            val viewPart = if (ticket === requested) source + "View" else ""
+            val foreground = ticket === requested && front
+            val viewPart = if (ticket === requested) OPEN + "View" else ""
             val flip: (Int) -> Boolean = { delta ->
                 val switched = taskbar.cycle(delta)
                 if (switched && link.doneFlash?.optString("key") == ticket.key) dismiss(ticket)
                 switched
             }
-            BackHandler(enabled = foreground && !returning) {
-                taskbar.back()
+            val hold = remember(ticket) {
+                TaskHold({ if (taskbar.current === ticket) dismiss(ticket) }, {
+                    saved.removeState(PageSlots.of(ticket.key))
+                    taskbar.movedOut(ticket)
+                })
             }
-            val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-                val room = constraints.maxHeight.coerceAtLeast(1).toFloat()
-                val density = LocalDensity.current
-                val lowest = (room - with(density) { 240.dp.toPx() }).coerceAtLeast(0f)
-                val target = (if (ime) 0f else taskbar.top * room).coerceAtMost(lowest)
-                var dragging by remember { mutableStateOf(false) }
-                var position by remember { mutableFloatStateOf(0f) }
-                var closing by remember { mutableStateOf(false) }
-                val haptic = LocalHapticFeedback.current
-                val resting by animateFloatAsState(if (dragging) position.coerceAtMost(lowest) else target,
-                    tween(if (dragging) 0 else 125), label = "Sheet height")
-                val pull = remember(ticket, room, ime) {
-                    val fold = ticket.tabs.fold
-                    // Where the pull began. The ticket folds and opens with the sheet under the finger, not on release.
-                    var began = 0f
-                    var then = 0f
-                    var open = 0f
-                    fun rest(change: () -> Unit) {
-                        if (dragging) fold.glide(scope) { fold.px.floatValue = began * fold.range; change() }
-                        dragging = false
-                        closing = false
-                    }
-                    SheetPull({ delta ->
-                        if (!dragging) {
-                            position = resting
-                            fold.stop()
-                            began = fold.progress
-                            then = sheetCompact(resting / room)
-                            open = if (taskbar.top >= ShortSheet) ticket.openFold else began
-                        }
-                        dragging = true
-                        position = (position + delta).coerceIn(0f, room)
-                        if (!ime) fold.px.floatValue = pulledFold(began, open, then, sheetCompact(position.coerceAtMost(lowest) / room)) * fold.range
-                    }, {
-                        // Left short, it is folded, even one the reader had opened there: open, it would take all the room.
-                        rest {
-                            taskbar.settleSheet(position.coerceAtMost(lowest), room, ime)
-                            if (!ime && taskbar.top >= ShortSheet) fold.px.floatValue = fold.range
-                        }
-                    }, {
-                        dragging = false
-                        if (taskbar.current === ticket) dismiss(ticket) else closing = false
-                    }, cancel = { rest {} }, closing = {
-                        if (it && !closing) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                        closing = it
-                    }, moved = {
-                        saved.removeState(PageSlots.of(ticket.key))
-                        taskbar.movedOut(ticket)
-                    })
-                }
-                val offset = with(density) { (if (dragging) position.coerceAtMost(lowest) else resting).toDp() }
-                val origin = remember(ticket) {
-                    taskbar.lastPress?.takeIf { android.os.SystemClock.uptimeMillis() - taskbar.pressedAt < 850 }
-                }
-                val direction = remember(ticket) { if (foreground) taskbar.direction else 1 }
-                val progress = remember { Animatable(if (direction == 0) 0f else 1f) }
-                var destination by remember { mutableStateOf(Offset.Zero) }
-                LaunchedEffect(returning) {
-                    if (!returning) {
-                        progress.animateTo(1f, tween(130))
-                    } else {
-                        // Toward the open page's tab, the last along the foot.
-                        destination = Offset(with(density) { maxWidth.toPx() } * 0.9f, room - with(density) { offset.toPx() })
-                        progress.animateTo(0f, tween(155))
-                        taskbar.returned(ticket)
-                    }
-                }
-                val gesture = if (foreground && !returning) Modifier.taskSwipe(taskbar, swipe, pull = pull) else Modifier
-                Column(Modifier.fillMaxSize().padding(top = offset).then(gesture).then(slide).graphicsLayer {
-                    val enter = progress.value
-                    translationX = 0f
-                    translationY = 0f
-                    alpha = enter
-                    transformOrigin = if (origin == null) TransformOrigin(0.5f, 0f) else TransformOrigin(
-                        (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                        ((origin.y - offset.toPx()) / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
-                    )
-                    scaleX = 0.78f + enter * 0.22f
-                    scaleY = scaleX
-                    if (returning) {
-                        transformOrigin = TransformOrigin.Center
-                        scaleX = 0.12f + 0.88f * enter
-                        scaleY = scaleX
-                        translationX = (destination.x - size.width / 2) * (1 - enter)
-                        translationY = (destination.y - size.height / 2) * (1 - enter)
-                    } else if (dragging) translationY = (position - lowest).coerceAtLeast(0f)
-                    alpha *= ticket.presence.value
-                    if (closing) alpha *= 0.5f
-                    scaleX *= 0.88f + 0.12f * ticket.presence.value
-                    scaleY = scaleX
-                }.background(p.page).border(1.dp, p.rule).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-                    CompositionLocalProvider(LocalSheetPull provides pull) {
-                        saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
-                            // On its way to its tab it is no longer in front, or it would turn back to the view it opened on.
-                            TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
-                                home = if (source == "deskTask") "task" else "dialog", hasNext = taskbar.neighbor(1) != null, tabs = ticket.tabs, foreground = foreground && !returning, onProject = onProject)
-                        }
+            // One opened from the list grows out of its row; from another page, it comes with this one.
+            val origin = remember(ticket) {
+                taskbar.lastPress?.takeIf { foreground && taskbar.direction == 0 && android.os.SystemClock.uptimeMillis() - taskbar.pressedAt < 850 }
+            }
+            val grown = remember { Animatable(if (origin == null) 1f else 0f) }
+            LaunchedEffect(Unit) { grown.animateTo(1f, tween(130)) }
+            val gesture = if (foreground) Modifier.taskSwipe(taskbar, swipe) else Modifier
+            Column(Modifier.fillMaxSize().then(gesture).then(slide).graphicsLayer {
+                val enter = grown.value
+                if (origin != null) transformOrigin = TransformOrigin(
+                    (origin.x / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f), (origin.y / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                )
+                alpha = enter * ticket.presence.value
+                scaleX = (0.78f + enter * 0.22f) * (0.88f + 0.12f * ticket.presence.value)
+                scaleY = scaleX
+            }.background(p.page).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+                CompositionLocalProvider(LocalTaskHold provides hold) {
+                    saved.SaveableStateProvider(PageSlots.of(ticket.key)) {
+                        TaskPage(link, decisions, colours, ticket.key, details[ticket], Modifier.fillMaxSize(), ticket.from, flip, viewPart,
+                            home = if (ticket.source == "deskTask") "task" else "dialog", hasNext = taskbar.neighbor(1) != null, tabs = ticket.tabs, foreground = foreground, onProject = onProject)
                     }
                 }
             }
         }
-        DoneFlash(link, active.orEmpty())
     }
+    DoneFlash(link, if (front) active.orEmpty() else "")
 }

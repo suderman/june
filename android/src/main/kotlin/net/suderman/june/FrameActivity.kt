@@ -45,7 +45,7 @@ internal fun MediaWindow.moved() = MediaWindow(set, at).also { it.page = page; i
 
 /** KEY's arrow. On a sheet (PULL) it moves the task out, LEAVING first; a terminal's page has nothing to close, and stays. */
 @Composable
-internal fun WindowButton(key: String, terminalInk: Color? = null, view: String = "task", docs: String = "", pull: SheetPull? = null, leaving: () -> Unit = {}) {
+internal fun WindowButton(key: String, terminalInk: Color? = null, view: String = "task", docs: String = "", hold: TaskHold? = null, leaving: () -> Unit = {}) {
     val context = LocalContext.current
     if (context is FrameActivity) return
     val target = frameIdentity(key) ?: return
@@ -61,7 +61,7 @@ internal fun WindowButton(key: String, terminalInk: Color? = null, view: String 
             runCatching { task.taskInfo?.baseIntent?.data == uri }.getOrDefault(false)
         }
         if (existing == null || runCatching { existing.moveToFront() }.isFailure) context.startActivity(intent)
-        pull?.moved?.invoke()
+        hold?.moved?.invoke()
     }
     if (terminalInk == null) TaskbarButton(label, WindowIcon, open)
     else IconButton(onClick = open) { Icon(WindowIcon, label, Modifier.size(20.dp), tint = terminalInk) }

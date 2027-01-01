@@ -39,8 +39,8 @@ class Nav {
     val parts = mutableStateMapOf<String, String>()
 
     /**
-     * A page's part as a string with DEFAULT when it has none. A sheet's view, the part named with View after it (a task
-     * sheet's tab, floorTaskView), and the documents its desk reads, named with Docs (Trail), belong to what it shows:
+     * A page's part as a string with DEFAULT when it has none. A task's view, the part named with View after it
+     * (openTaskView), and the documents its desk reads, named with Docs (Trail), belong to what it shows:
      * changing the sheet puts them away in the same step.
      */
     fun part(name: String, default: String = ""): ReadWriteProperty<Any?, String> = object : ReadWriteProperty<Any?, String> {
@@ -200,25 +200,6 @@ class Nav {
         return true
     }
 
-    // Where the system's Back goes: the entry before that is somewhere else, or -1.
-    private fun leaveTo(): Int {
-        var i = at
-        while (inPlace(i)) i--
-        return i - 1
-    }
-    val canLeave: Boolean get() = done.let { at > 0 && leaveTo() >= 0 }
-
-    /**
-     * The system's Back, which leaves what is on show: past the changes made there, keeping them, to the place before.
-     * A change that itself moved on (done & next) is undone by it, as by the bar's back.
-     */
-    fun leave(): Boolean {
-        val to = leaveTo()
-        if (at <= 0 || to < 0) return false
-        go(to, from = to + 1)
-        return true
-    }
-
     fun forward(): Boolean {
         if (!canForward) return false
         go(at + 1)
@@ -248,17 +229,19 @@ class Nav {
     }
 
     // The pages' parts as the place has them (the rest, OUTSIDE, Conversation puts back), then the step counted, and
-    // the changes it crossed put back or made again: going back, those of the entries after I up to FROM.
-    private fun go(i: Int, from: Int = at) {
+    // the changes it crossed put back or made again: going back, those of the entries after I. The task on the
+    // open page waits there while another page shows, so only a place on that page says which it is.
+    private fun go(i: Int) {
         val was = at
-        val undo = (from downTo i + 1).mapNotNull { n -> act(n)?.takeIf { it.has("undo") } }
+        val undo = (was downTo i + 1).mapNotNull { n -> act(n)?.takeIf { it.has("undo") } }
         val redo = (was + 1..i).mapNotNull { n -> act(n)?.takeIf { it.has("undo") } }
         at = i
         pending = entries[i]
         pendingAt = System.currentTimeMillis()
         target = entries[i]
         val kept = entries[i].filterKeys { it !in OUTSIDE && it !in ASIDE }
-        for (k in parts.keys.toList()) if (k !in kept) parts.remove(k)
+        val elsewhere = entries[i]["page"] != "open"
+        for (k in parts.keys.toList()) if (k !in kept && !(elsewhere && k.startsWith(OPEN))) parts.remove(k)
         parts.putAll(kept)
         seq++
         if (undo.isNotEmpty()) onCross?.invoke(undo, false)
@@ -275,7 +258,7 @@ class Nav {
         val ASIDE = setOf("title", "detail", "juneQuery", "juneFilter", "juneHit", "act", "talkHeld", "talkTime", "talkWords")
 
         /** The parts that name a task by its key. */
-        private val TASKS = setOf("floorTask", "deskTask", "terminalTask")
+        private val TASKS = setOf(OPEN)
 
         /** The same place, whatever its title (the wide desktop's focus the phone does not have); empty parts are none. */
         fun same(a: Map<String, String>, b: Map<String, String>): Boolean =
@@ -292,11 +275,10 @@ class Nav {
         private fun join(vararg parts: String?): String = parts.filterNot { it.isNullOrEmpty() }.joinToString(" · ")
 
         /**
-         * PLACE with the menu's line for it, as history.mjs describe: TITLE what it shows most closely (a sheet's task,
-         * clanker or host, else the page), DETAIL where. FLOOR_TASK and DESK_TASK are the open tasks' titles, TERMINAL
-         * the session's name.
+         * PLACE with the menu's line for it, as history.mjs describe: TITLE what it shows most closely (a task,
+         * clanker or host, else the page), DETAIL where. TASK is the open page's task's title, TERMINAL the session's name.
          */
-        fun describe(place: Map<String, String>, floorTask: String = "", deskTask: String = "", terminal: String = ""): Map<String, String> {
+        fun describe(place: Map<String, String>, task: String = "", terminal: String = ""): Map<String, String> {
             fun has(k: String) = !place[k].isNullOrEmpty()
             val day = place["day"]?.let(::dayName) ?: ""
             val floorLens = place["floor"] ?: "activity"
@@ -305,7 +287,6 @@ class Nav {
             val deskLens = join(place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
             fun viewName(v: String?) = when (v) { "dialog" -> "session"; "properties" -> "properties"; else -> "" }
             val floorSheet = when {
-                has("floorTask") -> floorTask.ifEmpty { "Task" } to join("floor", floorLens, viewName(place["floorTaskView"]), Trail.reading(place["floorTaskDocs"]))
                 has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"
                 place["floorNew"] == "1" -> "New clanker" to "floor"
                 has("floorHost") -> place["floorHost"]!! to "floor · host"
@@ -313,13 +294,13 @@ class Nav {
             }
             val line = when {
                 place["page"] == "terminal" && place["emacs"] == "1" -> "Emacs" to "terminal"
-                place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to join("terminal", if (has("terminalTask")) "task" else "")
-                place["page"] == "open" -> "Open" to ""
+                place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to "terminal"
+                place["page"] == "open" -> if (has(OPEN)) task.ifEmpty { "Task" } to join("open", viewName(place[OPEN + "View"]), Trail.reading(place[OPEN + "Docs"])) else "Open" to ""
                 place["juneSheet"] == "settings" -> "Settings" to ""
                 place["juneSheet"] == "1" -> "Plans" to day
                 place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)
                 place["page"] == "agents" -> floorSheet ?: ("Floor" to floorLens)
-                place["page"] == "projects" -> if (has("deskTask")) deskTask.ifEmpty { "Task" } to join("desk", deskLens, viewName(place["deskTaskView"]), Trail.reading(place["deskTaskDocs"])) else "Desk" to deskLens
+                place["page"] == "projects" -> "Desk" to deskLens
                 has("talk") -> (place["talkTime"].orEmpty().ifEmpty { "June" }) to place["talkWords"].orEmpty()
                 else -> "June" to join(day.ifEmpty { "today" }, if (has("moment")) "a moment" else "")
             }

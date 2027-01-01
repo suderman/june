@@ -541,11 +541,25 @@ An id: link names a heading rather than a file; Org finds it."
           (cons 'modified (if (and file (buffer-modified-p (or (buffer-base-buffer buffer) buffer))) t :json-false))
           (cons 'current (if (eq buffer current) t :json-false)))))
 
+;; Jon, 2027-01-01: a list ordered by use moved each buffer as he pressed it.
+(defvar june--buffer-seats (make-hash-table :test 'eq :weakness 'key)
+  "When each buffer first came on the clients' list, as a count.")
+(defvar june--buffer-seat 0 "The last count given in `june--buffer-seats'.")
+
+(defun june--seated (buffers)
+  "BUFFERS, most recent first, in the order they came on the list, newest first.
+Showing a buffer never moves it; only a new one goes on top."
+  (dolist (buffer (reverse buffers))
+    (unless (gethash buffer june--buffer-seats)
+      (puthash buffer (setq june--buffer-seat (1+ june--buffer-seat)) june--buffer-seats)))
+  (sort (copy-sequence buffers)
+        (lambda (a b) (> (gethash a june--buffer-seats) (gethash b june--buffer-seats)))))
+
 ;;;###autoload
 (defun june-terminal-buffers (&optional switch save)
   "The buffers of June's terminal frame as JSON, for her clients' buffer list.
 Each has its name, file, whether it has unsaved changes, and whether it is
-the one on show; the frame's own order, most recent first, leaving out
+the one on show; the newest on the list first (`june--seated'), leaving out
 hidden buffers and, but for the one on show, those named like *Messages*.
 With SWITCH, the buffer of that name is shown first; with SAVE, the
 buffer on show is saved first."
@@ -569,7 +583,7 @@ buffer on show is saved first."
                                        (or (eq buffer current) (not (string-prefix-p "*" name))))))
                               (buffer-list frame))))
       (json-encode (vconcat (mapcar (lambda (buffer) (june--buffer-row buffer current))
-                                    (seq-take shown 80)))))))
+                                    (june--seated (seq-take shown 80))))))))
 
 (defconst june-terminal-commands
   '(("previous" previous-buffer)

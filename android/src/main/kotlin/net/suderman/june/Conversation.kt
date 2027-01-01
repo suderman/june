@@ -352,7 +352,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // Where a file is opened from, as the recent files say it.
     var whereAt by remember { mutableStateOf("") }
     gallery?.let { window ->
-        val from = remember(window) { taskbar.current?.let { link.task(it.key)?.optString("title") }.orEmpty().ifEmpty { whereAt } }
+        val from = remember(window) { whereAt }
         MediaOverlay(window, served, decisions, pop = { openMediaWindow(context, it, taskbar.canonicalMediaKey(it.current)) }, seen = { taskbar.look(it, from) }) { gallery = null }
     }
     val evidenceStamp = link.pictureStamp
@@ -558,7 +558,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
-        taskbar.forTerminal()
+        taskbar.leavePage()
         emacsOn = false
         link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
@@ -588,8 +588,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             // What the user did is a step though the place stays (Nav.did).
             val done = places.done
             val onTerminal = pager.settledPage - firstNav == -1
-            val place = places.parts.toMap() + mapOf(
-                "page" to (pageNames[pager.settledPage - firstNav] ?: ""),
+            val page = pageNames[pager.settledPage - firstNav] ?: ""
+            // The open page's task is part of no other page's place.
+            val place = places.parts.filterKeys { page == "open" || !it.startsWith(OPEN) } + mapOf(
+                "page" to page,
                 "day" to (link.past?.date ?: ""),
                 "moment" to (link.past?.at ?: ""),
                 // The search, until a hit it opened lands.
@@ -608,8 +610,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             // Its line in the arrows' menu: the open tasks' titles and the session's name.
             done to Nav.describe(
                 place,
-                floorTask = place["floorTask"]?.let { link.task(it)?.optString("title") } ?: "",
-                deskTask = place["deskTask"]?.let { link.task(it)?.optString("title") } ?: "",
+                task = place[OPEN]?.let { link.task(it)?.optString("title") } ?: "",
                 terminal = if (onTerminal) link.terminal?.let { terminalName(link, it) } ?: "" else "",
             )
         }.collect { places.take(it.second) }
@@ -705,6 +706,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         LocalLandscape provides landscape,
     ) {
     val chatMenu = remember { mutableStateOf(false) }
+    // How far a back gesture has come to draw a list out.
+    var backPull by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val hMargin = if (landscape) 12.dp else 16.dp
     val railStart = if (boards && landscape) RailWidth else 0.dp
     val onTabLens: (String, String) -> Unit = lens@{ page, lens ->
@@ -724,9 +727,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
     }
-    // A project named on a task's sheet: its page on the desk's projects lens, and the sheet put aside.
+    // A project named on a task's sheet: its page on the desk's projects lens, the task left where it is.
     val openProject: (String) -> Unit = { file ->
-        taskbar.minimize()
+        taskbar.leavePage()
         deskQuery = ""
         deskLens = "projects"
         places.parts.remove("deskNew")
@@ -753,7 +756,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     androidx.compose.runtime.SideEffect {
         taskbar.front = { key -> frontWindow(context, key) }
-        whereAt = when (board) { -1 -> if (emacsOn) "Emacs" else link.terminal?.let { terminalName(link, it) }.orEmpty().ifEmpty { "terminal" }; chatPage -> "June"; chatPage + 1 -> "desk"; openRel -> "open"; else -> "floor" }
+        taskbar.turn = { if (pager.targetPage != first + openRel) pages.launch { settleOn(first + openRel) } }
+        whereAt = when (board) { -1 -> if (emacsOn) "Emacs" else link.terminal?.let { terminalName(link, it) }.orEmpty().ifEmpty { "terminal" }; chatPage -> "June"; chatPage + 1 -> "desk"; openRel -> taskbar.current?.let { link.task(it.key)?.optString("title") }.orEmpty().ifEmpty { "open" }; else -> "floor" }
     }
     val openFile: (SeenFile) -> Unit = { file ->
         openQuery = ""
@@ -766,6 +770,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         pages.launch { settleOn(first + chatPage + 1); deskNew++ }
     }) else null
     val onTabPage: (Int) -> Unit = { page ->
+        val listed = taskbar.drawer
         taskbar.leavePage()
         if (board == page) {
             val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
@@ -773,6 +778,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
                 chatPage -> if (pageOpen) juneSheet = "" else if (onDays || reading) juneToChat() else link.backToToday()
                 chatPage + 1 -> projectsReset++
+                openRel -> taskbar.drawer = !listed && taskbar.current != null
             }
         } else pages.launch { pager.animateScrollToPage(first + page) }
     }
@@ -1009,8 +1015,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                 }
-                // Back puts the search away first, but where its words are a step of their own.
-                androidx.activity.compose.BackHandler((!boards || board == chatPage) && searches && (!juneSearching || juneLens != "days" && link.past == null)) { juneUnseek() }
+                androidx.activity.compose.BackHandler(!boards && searches) { juneUnseek() }
                 if (link.checking) Text("Checking for updates…", Modifier.align(Alignment.Center), color = palette.muted)
             }
         }
@@ -1291,11 +1296,36 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             // The floor's and the desk's fields are in the bar too, so it stays up while typing there.
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || openWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
-            // Back goes back through the places (Nav.kt); with nowhere before, from the terminal to the board
-            // last settled on, as it did. An open sheet's own Back (Sheet.kt DetailSheet) steps back the same way.
-            androidx.compose.runtime.SideEffect { living.steps = places.canLeave }
-            androidx.activity.compose.BackHandler(enabled = places.canLeave || board < 0) {
-                if (!places.leave()) pages.launch { settleOn(lastBoard) }
+            // The back gesture turns a page to its other view and back (Jon, 2027-01-01): the terminal and a task to their
+            // list, June to her search, and the floor and the desk round their lenses, the other way from a pull down (PullToLens).
+            // It never goes back through the places, as the bar's rocker does, nor leaves June. What lies over a page takes it first.
+            androidx.activity.compose.PredictiveBackHandler { swipe ->
+                val task = board == openRel && taskbar.current != null
+                val document = task && !places.parts[OPEN + "Docs"].isNullOrEmpty()
+                try {
+                    swipe.collect { if (board < 0 || task && !document) backPull = it.progress }
+                    when {
+                        board < 0 -> terminalList = true
+                        document -> taskbar.leaveDocument()
+                        task -> taskbar.drawer = true
+                        board == chatPage && searches -> juneUnseek()
+                        board == chatPage && !onAir -> { seeking = true; juneAsk++ }
+                        // What is being looked for covers every lens, so that goes first.
+                        board == openRel -> openQuery = ""
+                        board in AgentsSections.indices -> if (floorQuery.isNotEmpty()) floorQuery = "" else floorLens = lensAfter(FloorLenses, floorLens, 1)
+                        board in projectPages -> if (deskQuery.isNotEmpty()) deskQuery = "" else deskLens = lensAfter(ProjectsSections, deskLens, -1)
+                    }
+                } finally {
+                    backPull = 0f
+                }
+            }
+            // With the keyboard up over a search with no words, one gesture leaves both: the keyboard would take the first.
+            val view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.DisposableEffect(view, typing && searches && board == chatPage && juneQuery.isEmpty()) {
+                val back = if (typing && searches && board == chatPage && juneQuery.isEmpty()) android.window.OnBackInvokedCallback { juneUnseek() } else null
+                val dispatcher = view.findOnBackInvokedDispatcher()
+                if (back != null) dispatcher?.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, back)
+                onDispose { if (back != null) dispatcher?.unregisterOnBackInvokedCallback(back) }
             }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
             // sheet leaves over at its last view would otherwise carry on into the next board. Putting the sheet away
@@ -1488,15 +1518,18 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, taskbar, onProject = openProject)
-                SideDrawer(taskbar.drawer, { taskbar.drawer = false }) {
+                val off = { openRel + first - pager.currentPage - pager.currentPageOffsetFraction }
+                val near by remember(openRel) { androidx.compose.runtime.derivedStateOf { off() < 1f } }
+                TaskLayer(link, ready, terminalColours, taskbar, near, board == openRel, Modifier.graphicsLayer { translationX = off() * size.width }, onProject = openProject)
+                LaunchedEffect(board) { if (board != openRel) taskbar.drawer = false; if (board >= 0) terminalList = false }
+                SideDrawer(taskbar.drawer && board == openRel, { taskbar.drawer = false }, if (board == openRel) backPull else 0f) {
                     var query by remember { mutableStateOf("") }
                     Column(Modifier.fillMaxSize()) {
                         OpenList(link, ready, taskbar, ownWindows, query, Modifier.weight(1f).fillMaxWidth(), newTask, openTicket, openFile)
                         DrawerField(query, { query = it }, "find a task or file…") { openFirst(link, taskbar, query, openTicket, openFile) }
                     }
                 }
-                SideDrawer(terminalList && board < 0 && taskbar.current == null, { terminalList = false }) {
+                SideDrawer(terminalList && board < 0, { terminalList = false }, if (board < 0) backPull else 0f) {
                     TerminalList(link, ready, terminalColours, terminalHeads, if (emacsOn) null else link.terminal ?: Terminals.last(context), emacsOn) { terminalList = false }
                 }
             }

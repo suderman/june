@@ -70,26 +70,6 @@ import kotlinx.coroutines.launch
 private val DismissDistance = 120.dp
 private const val DismissVelocity = 1800f
 
-/**
- * What a sheet's content says about where it is: ATTOP, whether a pull down from here would be past its very top (a
- * task's sheet: the view showing at its top, the ticket open). Content that sets nothing is at its top when its own
- * scrolling leaves a pull down unused.
- */
-internal class SheetGate {
-    var atTop: () -> Boolean = { true }
-}
-
-internal val LocalSheetGate = androidx.compose.runtime.staticCompositionLocalOf<SheetGate?> { null }
-
-/**
- * A bare sheet's pull, for a page that draws the sheet's top itself (a task's ticket): DRAG moves the sheet with the
- * finger, RELEASE lets go at a velocity (far or fast enough puts it away, else it springs back), DISMISS puts it away.
- * CLOSING says as it changes whether letting go here would close it.
- */
-internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit, val dismiss: () -> Unit, val cancel: () -> Unit = {}, val closing: (Boolean) -> Unit = {}, val moved: () -> Unit = {})
-
-internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<SheetPull?> { null }
-
 /** The sheet's grabber: a short bar. A tap puts the sheet away. */
 @Composable
 internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label: String = "Close") {
@@ -133,19 +113,12 @@ internal val LocalSheetSlot = androidx.compose.runtime.staticCompositionLocalOf<
  * pull down: on its handle, or anywhere on it when the gesture starts with its content already at the very top. A
  * gesture that scrolls the content back to its top stops there. CONTENT is the page, scrolling itself; it stays drawn
  * while the sheet slides away, so callers keep what it shows until then.
- *
- * A BARE sheet (a task's) has no handle row and no side margins: its page is the card, edge to edge, and draws the
- * grabber itself, pulling the sheet through LocalSheetPull from its top part only, so the rest of it only scrolls.
  */
 @Composable
-internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = false, content: @Composable () -> Unit) {
+internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val cover = LocalSheetCover.current
-    // Back steps back through the screen's places (Nav.kt) when there is somewhere to go, which puts this sheet away
-    // when it was opened from the place before, and goes where the user came from when it was opened with a page. What
-    // was changed on the sheet stays changed (Nav.leave).
-    val nav = LocalNav.current
-    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false) { if (nav == null || !nav.leave()) onDismiss() }
+    androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false) { onDismiss() }
     val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
     val token = remember { Any() }
     androidx.compose.runtime.DisposableEffect(cover, open) {
@@ -153,7 +126,6 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
         if (!open) cover?.open?.remove(token)
         onDispose { cover?.open?.remove(token) }
     }
-    val gate = remember { SheetGate() }
     val slot = remember(cover, token) { cover?.let { SheetSlot(it, token) } }
     Box(Modifier.fillMaxSize().clipToBounds()) {
         if (scrim > 0.01f) Box(
@@ -170,7 +142,6 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
             var pulled by remember { mutableFloatStateOf(0f) }
             // Decided once a gesture, at its first scroll: whether it may pull the sheet. Null until then.
             var armed by remember { mutableStateOf<Boolean?>(null) }
-            var topAtDown by remember { mutableStateOf(true) }
             // Let go: far or fast enough puts the sheet away, else it springs back.
             val release: (Float) -> Unit = { velocity ->
                 if (pulled > limit || (pulled > 0f && velocity > DismissVelocity)) onDismiss()
@@ -188,7 +159,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
 
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                         if (source != NestedScrollSource.UserInput) return Offset.Zero
-                        if (armed == null && (consumed.y != 0f || available.y != 0f)) armed = topAtDown && consumed.y == 0f && available.y > 0f
+                        if (armed == null && (consumed.y != 0f || available.y != 0f)) armed = consumed.y == 0f && available.y > 0f
                         if (available.y <= 0f || armed != true) return Offset.Zero
                         pulled += available.y
                         return Offset(0f, available.y)
@@ -203,7 +174,6 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
             }
             val shape = if (p.console) RectangleShape else RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
             val edge = 1.5.dp
-            val sheetPull = remember { SheetPull({ delta -> pulled = maxOf(0f, pulled + delta) }, release, onDismiss) }
             Column(
                 Modifier.fillMaxSize().padding(top = 10.dp).offset { IntOffset(0, pulled.roundToInt()) }
                     // Wider than the page by its border, and longer below, clipped there, so only the top edge and its
@@ -215,15 +185,13 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
                         val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
                         layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(-px, 0) }
                     }
-                    // Each touch starts a gesture: where the content is now decides whether it can pull. A bare sheet's
-                    // content never pulls; its page does, from its top.
-                    .then(if (bare) Modifier else Modifier.pointerInput(Unit) {
+                    // Each touch starts a gesture: where the content is now decides whether it can pull.
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                             armed = null
-                            topAtDown = gate.atTop()
                         }
-                    }.nestedScroll(pull))
+                    }.nestedScroll(pull)
                     // Clipped to its shape, so a page drawn to its top keeps the round corners; the edge over it.
                     .clip(shape).background(p.page)
                     .drawWithContent {
@@ -232,20 +200,19 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, bare: Boolean = f
                     }
                     // Taps on the sheet stay on it, not the board behind.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    // The content ends at the page's bottom, as before, above the clipped strip; a bare page starts below
-                    // the top edge.
-                    .padding(bottom = edge, top = if (bare) edge else 0.dp),
+                    // The content ends at the page's bottom, as before, above the clipped strip.
+                    .padding(bottom = edge),
             ) {
                 // The handle, the grabber in it: pulling the handle moves the sheet whatever its content's scroll.
-                if (!bare) Box(
+                Box(
                     Modifier.fillMaxWidth().height(44.dp).draggable(
                         rememberDraggableState { delta -> pulled = maxOf(0f, pulled + delta) },
                         Orientation.Vertical,
                         onDragStopped = { velocity -> release(velocity) },
                     ),
                 ) { Grabber(onDismiss, Modifier.align(Alignment.Center)) }
-                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (bare) 0.dp else BoardMargin)) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetGate provides gate, LocalSheetSlot provides slot, LocalSheetPull provides (if (bare) sheetPull else null)) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = BoardMargin)) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalSheetSlot provides slot) { content() }
                 }
             }
         }

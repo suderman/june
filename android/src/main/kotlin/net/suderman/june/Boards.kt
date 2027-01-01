@@ -600,7 +600,7 @@ internal suspend fun taskDetail(link: Link, decisions: Decisions, key: String): 
  */
 @Composable
 internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: String, detail: JSONObject?, modifier: Modifier, from: String = "", onFlip: (Int) -> Boolean = { false }, viewPart: String = "", home: String = "task", hasNext: Boolean = false, tabs: SheetTabs = remember { SheetTabs() }, foreground: Boolean = true, onProject: ((String) -> Unit)? = null) {
-    val sheetPull = LocalSheetPull.current
+    val hold = LocalTaskHold.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val outside = LocalUriHandler.current
     // A trip to another app (a file picker, a link) closes the link and empties the boards. The page keeps the copy it
@@ -649,7 +649,6 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
     val open = remember(media, outside, nav, docsPart, taskHost, openMedia, taskbar) {
         object : androidx.compose.ui.platform.UriHandler {
             override fun openUri(uri: String) {
-                if (uri.startsWith("herdr:")) taskbar.toTerminal = taskbar.current
                 if (!uri.startsWith("file:") && !uri.startsWith("id:")) return outside.openUri(uri)
                 scope.launch {
                     val doc = if (nav == null || !link.documentSupported) "" else runCatching { JSONArray("[" + decisions.call("heading.documentLink", uri) + "]").optString(0) }.getOrDefault("")
@@ -766,10 +765,10 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             done = { undo, title ->
                 change(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
                 link.doneFlash = JSONObject().put("key", k).put("title", title).put("at", System.currentTimeMillis()).apply { if (undo != null) put("undo", undo) }
-                // The stamp is seen to land before the sheet goes; the task is done either way.
+                // The stamp is seen to land before the task goes; the task is done either way.
                 scope.launch {
                     if (android.animation.ValueAnimator.areAnimatorsEnabled()) kotlinx.coroutines.delay(STAMP_MS)
-                    if (!onFlip(1)) sheetPull?.dismiss?.invoke()
+                    if (!onFlip(1)) hold?.dismiss?.invoke()
                 }
             },
             threads = Threads(
@@ -1027,7 +1026,8 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
             }
             AgentsWaiting(link, v)
             if (!landscape && v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active, patrol = patrol) }
-            LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
+            PullToLens(if (searching) "" else lensAfter(FloorLenses, lens, -1), { closeAll(); lens = it }, Modifier.weight(1f).fillMaxWidth()) {
+            LensPages(FloorLenses, lens, swipe, Modifier.fillMaxSize()) { shown, layer ->
             LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
                 if (landscape && v != null && colours != null && !searching) item(key = "rail") {
@@ -1135,6 +1135,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
+            }
             }
             }
         }
@@ -1544,7 +1545,8 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             else -> "No agenda saved"
         }
         if (label.isNotEmpty()) Text(label, Modifier.padding(horizontal = BoardMargin).padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
-        LensPages(ProjectsSections, lens, swipe, Modifier.weight(1f).fillMaxWidth().padding(top = if (landscape) 2.dp else 10.dp)) { shown, layer ->
+        PullToLens(if (q.isNotEmpty()) "" else lensAfter(ProjectsSections, lens, 1), { onLens(ProjectsSections.indexOf(it)) }, Modifier.weight(1f).fillMaxWidth().padding(top = if (landscape) 2.dp else 10.dp)) {
+        LensPages(ProjectsSections, lens, swipe, Modifier.fillMaxSize()) { shown, layer ->
             val v = viewFor(shown)
             if (shown == lens && (v != null || link.agenda == null)) androidx.compose.runtime.SideEffect { currentView = v }
             LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1616,6 +1618,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
+        }
         }
     }
     if (colours != null) {

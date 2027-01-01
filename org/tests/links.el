@@ -263,6 +263,15 @@
             ;; Switching shows the buffer in the frame's window.
             (june-terminal-buffers "one.org [June]")
             (should (equal (buffer-name (window-buffer (frame-selected-window frame))) "one.org [June]"))
+            ;; It stays where it was in the list, and only a buffer new to it goes on top.
+            (let ((names (lambda () (seq-intersection (mapcar (lambda (r) (alist-get 'name r)) (json-read-from-string (june-terminal-buffers)))
+                                                      '("one.org [June]" "one.org" "two.org" "three")))))
+              (should (equal (car (funcall names)) "two.org"))
+              (let ((before (funcall names)))
+                (with-current-buffer (get-buffer-create "three") (june--show (current-buffer)))
+                (should (equal (funcall names) (cons "three" before)))
+                (june-terminal-buffers "one.org [June]")
+                (should (equal (funcall names) (cons "three" before)))))
             (should-error (june-terminal-buffers "no such buffer") :type 'user-error)
             ;; Saving writes the one on show, through its base buffer.
             (with-current-buffer "one.org [June]" (goto-char (point-max)) (insert "x"))
@@ -279,7 +288,7 @@
             (should-error (june-terminal-command "kill-emacs") :type 'user-error))
         (set-frame-parameter frame 'june-terminal nil)
         (set-frame-parameter frame 'june-fresh nil)
-        (dolist (name '("one.org [June]" "one.org" "two.org"))
+        (dolist (name '("one.org [June]" "one.org" "two.org" "three"))
           (when (get-buffer name) (with-current-buffer name (set-buffer-modified-p nil)) (kill-buffer name)))
         (while (> (length (tab-bar-tabs)) 1) (tab-bar-close-tab))))))
 

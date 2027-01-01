@@ -95,6 +95,9 @@ export function matchingBuffers(buffers, query) {
 	return (buffers ? Array.from(buffers) : []).filter((b) => words.every((w) => (b.name + " " + (b.file ?? "")).toLowerCase().includes(w)));
 }
 
+/** The first COUNT of BUFFERS, with the one on show wherever it stands, so none moves as another is chosen. */
+export const fewBuffers = (buffers, count) => buffers.filter((b, i) => i < count || b.current);
+
 const GROUPS = [["alert", "Needs you", "needs you"], ["work", "At work", "at work"], ["rest", "Resting", "resting"]];
 
 /** AGENTS (floorAgents) as the terminal page's list has them: those that need the user, those at work, the rest; none empty. */

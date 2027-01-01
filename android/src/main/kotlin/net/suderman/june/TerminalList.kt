@@ -35,14 +35,14 @@ internal fun TerminalList(link: Link, decisions: Decisions, colours: Colours, he
     val view by produceState<JSONObject?>(null, heads, q) {
         value = runCatching { decisions.callObject("terminalList", org.json.JSONArray(heads), q) }.getOrNull() ?: value
     }
-    // Dozens of sessions rest and Emacs keeps many buffers, both the last used first: the first few, until the rest are asked for.
+    // Dozens of sessions rest, the last used first, and Emacs keeps many buffers, the last opened first: the first few and the one on show, until the rest are asked for.
     var allResting by remember { mutableStateOf(false) }
     var allBuffers by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { link.askBuffers(); delay(3_000) } }
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(20_000); value = System.currentTimeMillis() } }
     val hasEmacs = link.editorReady()
     val buffers = link.editorBuffers.objects().filter { hasWords(q, it.optString("name"), it.optString("file")) }
-    val fewBuffers = if (allBuffers || q.isNotEmpty()) buffers else buffers.take(8)
+    val fewBuffers = if (allBuffers || q.isNotEmpty()) buffers else buffers.filterIndexed { i, b -> i < 8 || b.optBoolean("current") }
     val groups = view?.optJSONArray("groups").objects()
     fun few(group: JSONObject): List<JSONObject> = group.optJSONArray("agents").objects().let { agents ->
         if (group.optString("mood") != "rest" || allResting || q.isNotEmpty()) agents else agents.filterIndexed { i, a -> i < 6 || target != null && headIs(a, target) }

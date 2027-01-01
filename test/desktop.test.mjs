@@ -2205,7 +2205,7 @@ test("recent files are named, found and headed by the day, and open from where t
 });
 
 test("the terminal page's list goes by what each session needs, and its head counts them", async () => {
-	const { terminalGroups, inGroups, terminalTally, matching, matchingBuffers } = await import("../desktop/terminal.mjs");
+	const { terminalGroups, inGroups, terminalTally, matching, matchingBuffers, fewBuffers } = await import("../desktop/terminal.mjs");
 	const agents = [
 		{ name: "Pi", mood: "rest", mark: "" }, { name: "Pax", mood: "work", mark: "" }, { name: "Fuss", mood: "alert", mark: "?" },
 		{ name: "Neon", mood: "work", mark: "" }, { name: "Biggs", mood: "rest", mark: "!" },
@@ -2217,6 +2217,9 @@ test("the terminal page's list goes by what each session needs, and its head cou
 	assert.equal(terminalTally(terminalGroups([agents[0]])), "1 resting");
 	assert.deepEqual([terminalGroups([]), terminalGroups(null), terminalTally([])], [[], [], ""]);
 	assert.deepEqual(matching(agents, "p").map((a) => a.name), ["Pi", "Pax"], "a search keeps the order");
+	// The first few keep their order whichever is on show, which is always among them.
+	const shows = (n) => fewBuffers([0, 1, 2, 3].map((i) => ({ name: i, current: i === n })), 2).map((b) => b.name);
+	assert.deepEqual([shows(0), shows(1), shows(3)], [[0, 1], [0, 1], [0, 1, 3]]);
 	const buffers = [{ name: "house.org", file: "~/org/house.org" }, { name: "*Help*", file: "" }];
 	assert.deepEqual([matchingBuffers(buffers, "ORG house").length, matchingBuffers(buffers, "help").length, matchingBuffers(buffers, "").length, matchingBuffers(undefined, "x").length], [1, 1, 2, 0]);
 });

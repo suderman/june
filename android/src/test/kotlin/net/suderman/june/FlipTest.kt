@@ -14,7 +14,7 @@ class FlipTest {
         taskbar.move(taskbar.current!!, -1)
         assertTrue(taskbar.cycle(1))
         assertEquals("a", taskbar.active)
-        assertEquals("floorTask", taskbar.source)
+        assertEquals("floorTask", taskbar.current!!.source)
         assertTrue(taskbar.cycle(1))
         assertEquals("b", taskbar.active)
         assertEquals(1, taskbar.direction)
@@ -23,12 +23,11 @@ class FlipTest {
         assertEquals("a", taskbar.active)
     }
 
-    @Test fun shortOrVerticalDragsKeepTheSheetAndHorizontalSwipesKeepTheSplit() {
+    @Test fun shortOrVerticalDragsKeepTheTaskAndHorizontalSwipesTurnIt() {
         val taskbar = Taskbar(Nav())
         taskbar.open("first", "deskTask")
         assertFalse(taskbar.finishSwipe(-80f, 0f, 52f))
         taskbar.open("second", "floorTask")
-        taskbar.resize(0.45f)
         assertFalse(taskbar.finishSwipe(-30f, 0f, 52f))
         assertFalse(taskbar.finishSwipe(75f, 90f, 52f))
         assertEquals("second", taskbar.active)
@@ -38,7 +37,14 @@ class FlipTest {
         assertTrue(taskbar.finishSwipe(80f, 5f, 52f))
         assertEquals("second", taskbar.active)
         assertEquals(-1, taskbar.direction)
-        assertEquals(0.45f, taskbar.top, 0.001f)
+    }
+
+    @Test fun aPullGoesRoundTheLensesAndBackGoesRoundTheOtherWay() {
+        fun round(lenses: List<String>, from: String, way: Int) = generateSequence(from) { lensAfter(lenses, it, way) }.drop(1).take(3).toList()
+        assertEquals(listOf("tasks", "projects", "agenda"), round(ProjectsSections, "agenda", 1))
+        assertEquals(listOf("projects", "tasks", "agenda"), round(ProjectsSections, "agenda", -1))
+        assertEquals(listOf("crew", "capacity", "activity"), round(FloorLenses, "activity", -1))
+        assertEquals(listOf("capacity", "crew", "activity"), round(FloorLenses, "activity", 1))
     }
 
     @Test fun previewDoesNotNavigateAndMatchesTheReleaseAcrossWraparound() {
@@ -55,19 +61,4 @@ class FlipTest {
         assertSame(preview, taskbar.current)
     }
 
-    @Test fun splitAppliesToExistingNewAndRestoredTickets() {
-        var saved = ""
-        val taskbar = Taskbar(Nav()) { saved = it }
-        taskbar.open("a", "deskTask")
-        taskbar.resize(0.54f)
-        taskbar.open("b", "floorTask")
-        assertTrue(taskbar.current!!.tabs.fold.startCompact)
-        taskbar.cycle(-1)
-        assertEquals(0.54f, taskbar.top, 0.001f)
-        val restored = Taskbar(Nav(), saved)
-        assertEquals(0.54f, restored.top, 0.001f)
-        assertTrue(restored.tickets.all { it.tabs.fold.startCompact })
-        restored.resize(0f)
-        assertTrue(restored.tickets.none { it.tabs.fold.startCompact })
-    }
 }

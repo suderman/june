@@ -20,26 +20,26 @@ class NavTest {
     }
 
     @Test fun theSamePlaceAgainAddsNothingAndEmptyPartsAreNone() {
-        val n = walk(at("chat"), at("chat", "floorTask" to ""))
+        val n = walk(at("chat"), at("chat", "openTask" to ""))
         assertEquals(0, n.at)
         assertFalse(n.canBack)
     }
 
     @Test fun backAndForwardGoThroughThePlacesAndPutThePartsBack() {
-        val n = walk(at("projects", "desk" to "tasks"), at("projects", "desk" to "tasks", "deskTask" to "id:a"))
-        n.parts["desk"] = "tasks"; n.parts["deskTask"] = "id:a"
+        val n = walk(at("open", "desk" to "tasks"), at("open", "desk" to "tasks", "openTask" to "id:a"))
+        n.parts["desk"] = "tasks"; n.parts["openTask"] = "id:a"
         assertTrue(n.back())
-        assertEquals("projects", n.target["page"])
-        assertEquals(null, n.parts["deskTask"])
+        assertEquals("open", n.target["page"])
+        assertEquals(null, n.parts["openTask"])
         assertEquals("tasks", n.parts["desk"])
         assertTrue(n.canForward)
         assertTrue(n.forward())
-        assertEquals("id:a", n.parts["deskTask"])
+        assertEquals("id:a", n.parts["openTask"])
         assertFalse(n.forward())
     }
 
     @Test fun puttingASheetAwayIsAStepBackSoForwardOpensItAgain() {
-        val n = walk(at("agents"), at("agents", "floorTask" to "id:a"))
+        val n = walk(at("agents"), at("open", "openTask" to "id:a"))
         n.take(at("agents"))
         assertEquals(0, n.at)
         assertTrue(n.canForward)
@@ -57,13 +57,24 @@ class NavTest {
     }
 
     @Test fun whatShowsWhileAStepLandsSettlesIntoItsEntry() {
-        val n = walk(at("chat"), at("projects", "deskTask" to "id:gone"))
+        val n = walk(at("chat"), at("open", "openTask" to "id:gone"))
         n.back()
         n.forward()
         // The page shows without the task, which has gone: that entry, not another.
         n.take(at("projects"))
         assertEquals(1, n.at)
         assertFalse(n.canForward)
+    }
+
+    @Test fun theOpenTaskWaitsWhileAStepShowsAnotherPage() {
+        val n = walk(at("agents"), at("open", "openTask" to "id:a"), at("open"))
+        n.parts["floorClanker"] = "pax"
+        n.back()
+        assertEquals(mapOf("openTask" to "id:a"), n.parts.toMap())
+        n.back()
+        assertEquals("the floor, and the task still on its own page", mapOf("openTask" to "id:a"), n.parts.toMap())
+        n.jump(2)
+        assertEquals("the open page's list, with none on show", emptyMap<String, String>(), n.parts.toMap())
     }
 
     @Test fun keepsAtMostLimitPlaces() {
@@ -74,7 +85,7 @@ class NavTest {
 
     @Test fun aPlacesTitleIsNotPartOfIt() {
         assertTrue(Nav.same(Nav.describe(at("chat")), at("chat", "title" to "other")))
-        val n = walk(Nav.describe(at("agents")), Nav.describe(at("agents"), floorTask = "x"))
+        val n = walk(Nav.describe(at("agents")), Nav.describe(at("agents"), task = "x"))
         assertEquals(0, n.at)
     }
 
@@ -91,8 +102,8 @@ class NavTest {
     }
 
     @Test fun aPlaceIsTitledByWhatItShowsMostClosely() {
-        fun t(p: Map<String, String>, floorTask: String = "", deskTask: String = "", terminal: String = "") =
-            Nav.describe(p, floorTask, deskTask, terminal).let { it["title"] to it["detail"] }
+        fun t(p: Map<String, String>, task: String = "", terminal: String = "") =
+            Nav.describe(p, task, terminal).let { it["title"] to it["detail"] }
         assertEquals("June" to "today", t(at("chat")))
         assertEquals("June" to "Dec 9", t(at("chat", "day" to "2026-12-09")))
         assertEquals("Plans" to "", t(at("chat", "juneSheet" to "1")))
@@ -100,25 +111,24 @@ class NavTest {
         assertEquals("Floor" to "crew", t(at("agents", "floor" to "crew")))
         assertEquals("Floor" to "capacity", t(at("agents", "floor" to "capacity")))
         assertEquals("pax" to "floor · clanker", t(at("agents", "floorClanker" to "pax")))
-        assertEquals("Fix the build" to "floor · activity", t(at("agents", "floorTask" to "id:a"), floorTask = "Fix the build"))
         assertEquals("Desk" to "tasks · WORK", t(at("projects", "desk" to "tasks", "deskState" to "WORK")))
         assertEquals("Desk" to "agenda · +2 days", t(at("projects", "deskDay" to "2")))
-        assertEquals("Write docs" to "desk · tasks", t(at("projects", "desk" to "tasks", "deskTask" to "id:b"), deskTask = "Write docs"))
+        assertEquals("Write docs" to "open", t(at("open", "openTask" to "id:b"), task = "Write docs"))
         assertEquals("pax (kit)" to "terminal", t(at("terminal"), terminal = "pax (kit)"))
         assertEquals("Open" to "", t(at("open")))
     }
 
     @Test fun aSheetsViewGoesWithItsTaskInOneStep() {
         val n = Nav()
-        var task by n.part("floorTask")
+        var task by n.part("openTask")
         task = "id:a"
-        n.parts["floorTaskView"] = "dialog"
+        n.parts["openTaskView"] = "dialog"
         task = "id:b"
-        assertEquals(null, n.parts["floorTaskView"])
-        n.parts["floorTaskView"] = "properties"
+        assertEquals(null, n.parts["openTaskView"])
+        n.parts["openTaskView"] = "properties"
         task = "id:b"
-        assertEquals("properties", n.parts["floorTaskView"])
-        assertEquals("Fix it" to "floor · activity · session", Nav.describe(at("agents", "floorTask" to "id:a", "floorTaskView" to "dialog"), floorTask = "Fix it").let { it["title"] to it["detail"] })
+        assertEquals("properties", n.parts["openTaskView"])
+        assertEquals("Fix it" to "open · session", Nav.describe(at("open", "openTask" to "id:a", "openTaskView" to "dialog"), task = "Fix it").let { it["title"] to it["detail"] })
     }
 
     @Test fun theDocumentsASheetReadsAreStepsOfTheirOwn() {
@@ -132,15 +142,15 @@ class NavTest {
         assertEquals(emptyList<Any>(), Trail.docs("{"))
         assertEquals(listOf("Fix it", "review.org", "a linked heading"), listOf("file:~/org/a/a.org::*Work/Fix it", "file:~/org/a/review.org", "id:16c9cb10-9615").map(Trail::name))
         // Each level is a place, back goes up one, and another task's sheet starts without them.
-        val sheet = at("projects", "deskTask" to "id:a")
-        val n = walk(sheet, sheet + ("deskTaskDocs" to one), sheet + ("deskTaskDocs" to two))
+        val sheet = at("open", "openTask" to "id:a")
+        val n = walk(sheet, sheet + ("openTaskDocs" to one), sheet + ("openTaskDocs" to two))
         assertEquals(2, n.at)
         n.back()
-        assertEquals(one, n.parts["deskTaskDocs"])
-        var task by n.part("deskTask")
+        assertEquals(one, n.parts["openTaskDocs"])
+        var task by n.part("openTask")
         task = "id:b"
-        assertEquals(null, n.parts["deskTaskDocs"])
-        assertEquals("Fix it" to "desk · agenda · reading review.org", Nav.describe(sheet + ("deskTaskDocs" to one), deskTask = "Fix it").let { it["title"] to it["detail"] })
+        assertEquals(null, n.parts["openTaskDocs"])
+        assertEquals("Fix it" to "open · reading review.org", Nav.describe(sheet + ("openTaskDocs" to one), task = "Fix it").let { it["title"] to it["detail"] })
     }
 
     @Test fun junesSearchIsOnePlaceAndBackFromAHitReturnsToIt() {
@@ -163,7 +173,7 @@ class NavTest {
     // What the user did (Acts.kt), as test/nav-history.test.mjs states the rules.
     private fun act(id: Int, key: String, did: String = "DONE") = org.json.JSONObject().put("id", id).put("key", key).put("title", key).put("did", did).put("undo", org.json.JSONObject())
     private class Crossed(n: Nav) { val log = mutableListOf<String>(); init { n.onCross = { a, again -> log += (if (again) "redo " else "undo ") + a.joinToString(",") { it.optString("id") } } } }
-    private fun desk(task: String) = at("projects", "deskTask" to task)
+    private fun desk(task: String) = at("open", "openTask" to task)
 
     @Test fun doneAndNextIsOneStepThatBackUndoesAndForwardMakesAgain() {
         val n = walk(at("projects"), desk("a"))
@@ -175,39 +185,22 @@ class NavTest {
         assertEquals("undoes DONE: a", n.crossing(-1))
         assertEquals("undoes DONE: a", n.menu(-1).last().detail)
         assertTrue(n.back())
-        assertEquals("a", n.target["deskTask"])
+        assertEquals("a", n.target["openTask"])
         n.take(desk("a"))
         assertEquals("redoes DONE: a", n.crossing(1))
         assertTrue(n.forward())
         assertEquals(listOf("undo $id", "redo $id"), c.log)
     }
 
-    @Test fun aChangeThatStaysIsItsOwnStepAndLeavingKeepsIt() {
+    @Test fun aChangeThatStaysIsItsOwnStep() {
         val n = walk(at("projects"), desk("a"))
         val c = Crossed(n)
         val ids = List(2) { n.did().also { id -> n.take(desk("a")); n.fill(id, act(id, "a", "a tick")) } }
         assertEquals(3, n.at)
-        // The system's Back leaves the sheet, past both, undoing neither; forward and back over them does.
-        assertTrue(n.canLeave)
-        assertTrue(n.leave())
-        assertEquals(0, n.at)
-        assertEquals(emptyList<String>(), c.log)
+        assertTrue(n.jump(0))
         assertTrue(n.jump(3))
         assertTrue(n.back())
-        assertEquals(listOf("redo ${ids[0]},${ids[1]}", "undo ${ids[1]}"), c.log)
-    }
-
-    @Test fun leavingAfterDoneAndNextUndoesIt() {
-        val n = walk(at("projects"), desk("a"))
-        val c = Crossed(n)
-        val id = n.did(); n.take(desk("b")); n.fill(id, act(id, "a"))
-        assertTrue(n.leave())
-        assertEquals("a", n.target["deskTask"])
-        assertEquals(listOf("undo $id"), c.log)
-        val alone = walk(desk("a"))
-        alone.did(); alone.take(desk("a"))
-        assertFalse(alone.canLeave)
-        assertFalse(alone.leave())
+        assertEquals(listOf("undo ${ids[1]},${ids[0]}", "redo ${ids[0]},${ids[1]}", "undo ${ids[1]}"), c.log)
     }
 
     @Test fun aRefusedChangeGoesAndTheOnesOwnUndoIsTheStepBack() {
@@ -229,7 +222,7 @@ class NavTest {
         val id = n.did(); n.take(desk("a")); n.fill(id, act(id, "a"))
         n.moved("a", "id:a")
         assertTrue(n.back())
-        assertEquals("id:a", n.target["deskTask"])
+        assertEquals("id:a", n.target["openTask"])
         n.take(desk("id:a"))
         n.forward()
         n.undone("id:a")

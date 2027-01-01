@@ -1192,7 +1192,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val away = !reader.atFoot || sorting || replaying || viewing != null || covered
     val recording = Dictation.capturing
     val under = androidx.compose.runtime.rememberUpdatedState(covered || viewing != null)
-    androidx.compose.runtime.SideEffect { clicks.under = { under.value || sheets?.open?.isNotEmpty() == true || tasks.active != null } }
+    androidx.compose.runtime.SideEffect { clicks.under = { under.value || sheets?.open?.isNotEmpty() == true } }
     val nowAway by androidx.compose.runtime.rememberUpdatedState(away)
     val nowRecording by androidx.compose.runtime.rememberUpdatedState(recording)
     // One thing at a time goes to the rules, and what they answer is taken up in that order.
@@ -1376,11 +1376,7 @@ internal fun LivingComic(link: Link, decisions: Decisions, avatar: Avatar, palet
     val news = if (waiting > 0) "$waiting new" else "Now"
     // How the exchange that is said stands, by the line that opens it.
     val replays = if (stage.near) Replays(scene?.optString("opener").orEmpty(), scene?.optString("on") == "paused") { play("replay:$it") } else null
-    // Back steps through where the tape has been (Conversation.kt); with no steps to take it closes the replay, then goes live.
-    val steps = hold.steps && hold.visitOn(past?.date).isNotEmpty()
-    androidx.activity.compose.BackHandler(seen && !steps && !reader.atFoot && past == null) { live() }
-    androidx.activity.compose.BackHandler(seen && !steps && band) { if (reader.raised && !landscape) reader.raised = false else act("close") }
-    // Back leaves a list of finds before it leaves June, and a day opens whole.
+    // Back leaves a list of finds before it brings the search, and a day opens whole.
     if (sorting) androidx.activity.compose.BackHandler { whole() }
     LaunchedEffect(link.landing) { whole() }
     var landed by remember { mutableIntStateOf(-1) }
@@ -1692,8 +1688,6 @@ internal class LivingHold {
     var visitLine by mutableStateOf("" to "")
     /** A step's visit to put back, and whether held, once the page that has it shows. */
     var wanted by mutableStateOf<Pair<String, Boolean>?>(null)
-    /** The back gesture steps through the visits, where the screen has places to step to. */
-    var steps by mutableStateOf(false)
     /** Go to a line by id; false when the list does not hold it. */
     var land: (String) -> Boolean = { false }
 }

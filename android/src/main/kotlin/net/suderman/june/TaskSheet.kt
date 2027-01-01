@@ -494,7 +494,6 @@ private fun TicketField(label: String, value: String, set: Boolean, enabled: Boo
 
 /** The ticket's fold, in pixels folded away, and how far it can go (expanded height less the folded line). */
 internal class Fold(val px: MutableFloatState) {
-    var startCompact = false
     /** How far it folds, as last measured; state, so a ticket that grows while folded stays folded. */
     var range by mutableFloatStateOf(0f)
     val folded get() = range > 0f && px.floatValue >= range - 0.5f
@@ -518,23 +517,12 @@ internal class Fold(val px: MutableFloatState) {
 }
 
 /**
- * The ticket's fold while the sheet is pulled. COMPACT (sheetCompact) says how far the height NOW wants it folded and
- * did where the pull began (THEN), which had it folded by START; OPEN is its fold on a tall sheet. It never jumps, so a
- * ticket the reader opened on a short sheet stays open under the finger.
- */
-internal fun pulledFold(start: Float, open: Float, then: Float, now: Float): Float = when {
-    now > then -> start + (1f - start) * (now - then) / (1f - then)
-    now < then -> minOf(start, open) + (start - minOf(start, open)) * now / then
-    else -> start
-}
-
-/**
  * Scrolling a view folds the ticket at the scroll's pace: moving away from the view's top folds it before the view
  * moves, while HIDDEN says the view has more below to show (Jon, 2026-12-14: no folding for nothing), and coming back
  * unfolds it once the view is back at its top. Every view, Dialog too, starts at its top. A scroll that ends partway
- * leaves it to the nearer end (TaskSheet), never half folded over its own words. While SHORT, it stays folded.
+ * leaves it to the nearer end (TaskSheet), never half folded over its own words.
  */
-private class FoldScroll(val fold: Fold, val short: () -> Boolean, val hidden: () -> Boolean) : NestedScrollConnection {
+private class FoldScroll(val fold: Fold, val hidden: () -> Boolean) : NestedScrollConnection {
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         val away = -available.y
         if (source == NestedScrollSource.UserInput) fold.stop()
@@ -546,7 +534,7 @@ private class FoldScroll(val fold: Fold, val short: () -> Boolean, val hidden: (
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         val back = available.y
-        if (back <= 0f || fold.px.floatValue <= 0f || short()) return Offset.Zero
+        if (back <= 0f || fold.px.floatValue <= 0f) return Offset.Zero
         val used = minOf(back, fold.px.floatValue)
         fold.px.floatValue -= used
         return Offset(0f, used)
@@ -612,9 +600,8 @@ private fun FoldingTicket(fold: Fold, band: @Composable () -> Unit, main: @Compo
         val rh = rp.sumOf { it.height }
         val lh = lp.sumOf { it.height }
         val range = (mh + rh - lh).coerceAtLeast(0).toFloat()
-        val f = if (fold.startCompact) range else resizedFold(px, fold.range, range)
+        val f = resizedFold(px, fold.range, range)
         if (fold.range != range) {
-            fold.startCompact = false
             fold.px.floatValue = f
             fold.range = range
         }
@@ -684,12 +671,12 @@ internal fun TaskSheet(
     val t = p.type
     val context = LocalContext.current
     val taskbar = LocalTaskbar.current
-    val sheetPull = LocalSheetPull.current
+    val hold = LocalTaskHold.current
     if (d == null) {
         Row(modifier.padding(8.dp)) {
             if (gone) Text("That task is no longer on the boards.", Modifier.weight(1f), style = t.lettering.copy(color = p.muted))
             TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
-                if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
+                if (context is FrameActivity) context.finishAndRemoveTask() else hold?.dismiss?.invoke()
             }
         }
         return
@@ -737,13 +724,7 @@ internal fun TaskSheet(
     }
     val fold = tabs.fold
     val scope = rememberCoroutineScope()
-    // A short sheet has no room for the open ticket: asked for there, it brings the sheet up with it.
-    val unfold: () -> Unit = {
-        fold.glide(scope) {
-            if (taskbar.top >= ShortSheet) taskbar.resize(0f)
-            fold.px.floatValue = 0f
-        }
-    }
+    val unfold: () -> Unit = { fold.glide(scope) { fold.px.floatValue = 0f } }
     val toTop: suspend () -> Unit = {
         val list = lists[pager.currentPage]
         if (list.firstVisibleItemIndex > 3) list.scrollToItem(0) else list.animateScrollToItem(0)
@@ -760,17 +741,9 @@ internal fun TaskSheet(
     val go: (Int) -> Unit = { i ->
         val to = i.coerceIn(0, views.size - 1)
         if (to != pager.settledPage || to != pager.targetPage) scope.launch { pager.animateScrollToPage(to) }
-        else if (taskbar.top >= ShortSheet) scope.launch { toTop() } else openTicket()
+        else openTicket()
     }
     val step: (Int) -> Unit = { dir -> go(pager.targetPage + dir) }
-    // The sheet puts itself away on a pull down only when the view showing was already at its very top, ticket open.
-    // A flip composes the next task's page before the last one leaves, so each page clears only its own answer.
-    val gate = LocalSheetGate.current
-    val here: () -> Boolean = remember(slot, deskList) { { atTop(lists[pager.currentPage]) && fold.px.floatValue <= 0.5f } }
-    androidx.compose.runtime.DisposableEffect(gate, here) {
-        gate?.atTop = here
-        onDispose { if (gate?.atTop === here) gate.atTop = { true } }
-    }
     // Opened for an agent's reply or a question, Dialog starts at the newest message; opened by hand, at its top.
     var toNewest by rememberSaveable(slot + "|newest") { mutableStateOf(dialogAtNewest(from, opening)) }
     // Keys: h and l (or the arrows) step views when the reading area has focus or the ticket is folded, else flip tasks.
@@ -1051,13 +1024,7 @@ internal fun TaskSheet(
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             // The terminal's door opens the session the thread shows, else the heading's newest link.
             val herdr = session?.optString("link")?.ifEmpty { null } ?: sessions.lastOrNull()
-            // A pull on the ticket moves the sheet. The reading area only scrolls.
-            val ticketPull = if (sheetPull == null) Modifier else Modifier.draggable(
-                rememberDraggableState { dy -> sheetPull.drag(dy) },
-                Orientation.Vertical,
-                onDragStopped = { v -> sheetPull.release(v) },
-            )
-            // In the band of a window of its own; on June's sheet, whose band has ≡, under the title.
+            // In the band of a window of its own; on June's open page, whose band has ≡, under the title.
             val banded = context is FrameActivity
             val projectName: @Composable () -> Unit = {
             val file = d.optString("projectFile")
@@ -1085,16 +1052,12 @@ internal fun TaskSheet(
             FoldingTicket(
                 fold,
                 band = {
-                    val expand: (() -> Unit)? = if (taskbar.top > 0f) ({ fold.glide(scope) { taskbar.resize(0f) } }) else null
-                    val taps = if (expand == null) Modifier else Modifier.pointerInput(taskbar) {
-                        detectTapGestures(onDoubleTap = { expand() })
-                    }
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val wide = maxWidth
                         Column {
                             // Equal sides keep the middle centred, however long the project's name or the number.
-                            Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                                // What it is at the left, what can be done with the sheet at the right: out to its own window,
+                            Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // What it is at the left, what can be done with it at the right: out to its own window,
                                 // and closed, its tab or its window, which leaves the task alone.
                                 if (context !is FrameActivity) Box(Modifier.weight(1f)) { ListButton(taskbar.tickets.size, "open tasks") { focusManager.clearFocus(); taskbar.drawer = true } }
                                 else SlipLabel(
@@ -1105,20 +1068,18 @@ internal fun TaskSheet(
                                         if (tags.isNotEmpty()) Text(tags.joinToString(" ").let { if (p.console) it.lowercase() else it.uppercase() }, style = t.label.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     },
                                 )
-                                // The bar puts the sheet aside (Jon, 2027-01-01); a window of its own has none.
-                                if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.size(52.dp, 48.dp), "Minimize")
                                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                     if (context is FrameActivity) TaskbarButton("Move back to June", HomeIcon) {
                                         context.goHome(GoingHome(key, view, reading?.trail.orEmpty(), reply, pending.toList()))
                                     }
                                     // The sheet moves: its unsent reply and files go along, and nothing stays here (Jon, 2027-01-01).
-                                    else WindowButton(key, view = view, docs = reading?.trail.orEmpty(), pull = sheetPull) {
+                                    else WindowButton(key, view = view, docs = reading?.trail.orEmpty(), hold = hold) {
                                         Moves.out[key] = GoingHome(key, words = reply, files = pending.toList())
                                         onReply("")
                                         pending.clear()
                                     }
                                     TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
-                                        if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
+                                        if (context is FrameActivity) context.finishAndRemoveTask() else hold?.dismiss?.invoke()
                                     }
                                 }
                             }
@@ -1257,7 +1218,7 @@ internal fun TaskSheet(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().background(p.surface).then(ticketPull),
+                modifier = Modifier.fillMaxWidth().background(p.surface),
             )
             // The tabs on the ticket's bottom edge, in the navbar's five columns so each sits over its icon there: the
             // terminal's door and floor at the left, desk and the editor's door at the right, June's column between.
@@ -1283,7 +1244,7 @@ internal fun TaskSheet(
             }
 
             // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
-            val scroll = remember(fold, deskList) { FoldScroll(fold, { taskbar.top >= ShortSheet }) { lists[pager.currentPage].canScrollForward } }
+            val scroll = remember(fold, deskList) { FoldScroll(fold) { lists[pager.currentPage].canScrollForward } }
             Box(Modifier.weight(1f).fillMaxWidth().onFocusChanged { contentFocused = it.hasFocus }) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     pager,
