@@ -153,8 +153,29 @@ FloatingWindow {
   }
   // In a narrow window, which of chat and the two boards shows (the shell keeps it, for `june-desktop tab`).
   readonly property string tab: shell.windowTab
+  // In a narrow window the pages lie side by side as on the phone: the one left goes out as the next comes in.
+  property string tabWas: shell.windowTab
+  property string leaving: ""
+  property real slid: 1
+  readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
+  readonly property var pageOrder: ["agents", "chat", "projects"]
+  readonly property int slideWay: pageOrder.indexOf(tab) > pageOrder.indexOf(leaving) ? 1 : -1
+  function slidePage() {
+    const was = tabWas;
+    tabWas = tab;
+    if (layout.columns || !visible || !motion || overBoards || was === tab) { pageSlides.stop(); leaving = ""; slid = 1; return; }
+    leaving = was; slid = 0;
+    pageSlides.restart();
+  }
+  NumberAnimation { id: pageSlides; target: win; property: "slid"; from: 0; to: 1; duration: 240; easing.type: Easing.OutCubic; onFinished: win.leaving = "" }
+  function pageUp(name) { return tab === name || leaving === name; }
+  function pageX(name) { return layout.columns || leaving === "" ? 0 : Math.round(column.width * (name === tab ? slideWay * (1 - slid) : -slideWay * slid)); }
+  // The open page comes over them from the right, its side of the bar, and goes back there; one a row grows into does not.
+  property real openOut: shell.windowTasksOpen ? 0 : 1
+  Behavior on openOut { enabled: !win.layout.columns && win.visible && win.motion && !windowTasks.growing; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
   onClosed: shell.windowShown = false
   onTabChanged: {
+    slidePage();
     if (!win.layout.columns && win.tab !== "chat") enterNormal();
     else if (win.visible && !win.normalMode && !win.searchBar) composer.focusInput();
   }
@@ -601,12 +622,12 @@ FloatingWindow {
     // Her rail, over the chat: now, promised, watching, next look; it opens her page.
     JuneRail {
       id: juneRail
-      visible: win.shell.linked && (win.layout.columns || win.tab === "chat") && !masthead.dated
+      visible: win.shell.linked && (win.layout.columns || win.pageUp("chat")) && !masthead.dated
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
+      anchors.leftMargin: 16 + win.pageX("chat")
+      anchors.rightMargin: 16 - win.pageX("chat")
       anchors.topMargin: 6 + Math.max(0, win.headBand - masthead.height)
       view: win.shell.juneRail
       says: win.shell.livingShown
@@ -616,12 +637,12 @@ FloatingWindow {
     // Her days lens's rail in its place: a week, the day on show marked.
     JuneDays {
       id: juneDays
-      visible: masthead.dated && (win.layout.columns || win.tab === "chat")
+      visible: masthead.dated && (win.layout.columns || win.pageUp("chat"))
       anchors.top: masthead.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
+      anchors.leftMargin: 16 + win.pageX("chat")
+      anchors.rightMargin: 16 - win.pageX("chat")
       anchors.topMargin: 6 + Math.max(0, win.headBand - masthead.height)
       browser: win.shell
       hits: juneFind.searching ? win.shell.hits : null
@@ -652,15 +673,15 @@ FloatingWindow {
       workspace: windowTasks
       id: narrowAgents
       compact: true
-      visible: !win.layout.columns && win.tab === "agents"
+      visible: !win.layout.columns && win.pageUp("agents")
       active: win.visible && visible
       motionActive: active && win.shell.windowVisible
-      anchors.top: toggles.bottom
+      anchors.top: masthead.bottom
       anchors.bottom: tabBar.top
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
+      anchors.leftMargin: 16 + win.pageX("agents")
+      anchors.rightMargin: 16 - win.pageX("agents")
       anchors.topMargin: 10
       anchors.bottomMargin: 8
       view: win.shell.agentsView
@@ -689,14 +710,14 @@ FloatingWindow {
       workspace: windowTasks
       id: narrowProjects
       compact: true
-      visible: !win.layout.columns && win.tab === "projects"
+      visible: !win.layout.columns && win.pageUp("projects")
       active: win.visible && visible
-      anchors.top: toggles.bottom
+      anchors.top: masthead.bottom
       anchors.bottom: tabBar.top
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
+      anchors.leftMargin: 16 + win.pageX("projects")
+      anchors.rightMargin: 16 - win.pageX("projects")
       anchors.topMargin: 10
       anchors.bottomMargin: 8
       agents: win.shell.agentsBoard
@@ -730,13 +751,13 @@ FloatingWindow {
     StripList {
       voice: win.shell.voice
       id: strip
-      visible: !win.shell.livingShown && (win.layout.columns || win.tab === "chat")
+      visible: !win.shell.livingShown && (win.layout.columns || win.pageUp("chat"))
       anchors.top: toggles.bottom
       anchors.bottom: win.belowTalk
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
+      anchors.leftMargin: 16 + win.pageX("chat")
+      anchors.rightMargin: 16 - win.pageX("chat")
       anchors.topMargin: 10
       anchors.bottomMargin: 16
       model: win.visible && !win.shell.livingShown ? win.shell.stripModel : null
@@ -768,10 +789,10 @@ FloatingWindow {
       lids: [windowTerminal, windowEditor, juneSheet, preview]
       tasks: windowTasks
       Binding { target: win.shell; property: "stageInWindow"; value: living.showing }
-      visible: win.shell.livingShown && (win.layout.columns || win.tab === "chat")
+      visible: win.shell.livingShown && (win.layout.columns || win.pageUp("chat"))
       // June has the column from edge to edge, and what was said keeps the strip's own margins.
       gutter: 16
-      anchors { left: parent.left; right: parent.right; top: toggles.bottom; topMargin: 6 }
+      anchors { left: parent.left; right: parent.right; top: toggles.bottom; topMargin: 6; leftMargin: win.pageX("chat"); rightMargin: -win.pageX("chat") }
       anchors.bottom: win.belowTalk
       anchors.bottomMargin: 8
       onPreview: item => win.lookAt(item)
@@ -806,6 +827,7 @@ FloatingWindow {
       onActed: win.shell.undoToast()
     }
 
+    SentBalloon { id: sentBalloon; box: composer }
     // What waits to go to June, just above the compose bar.
     PendingList {
       id: pendingList
@@ -813,7 +835,7 @@ FloatingWindow {
       anchors.right: composer.right
       anchors.bottom: composer.top
       anchors.bottomMargin: 8
-      visible: win.shell.pending.length > 0 && composer.visible
+      visible: win.shell.pending.length > 0 && composer.visible && (!sentBalloon.up || win.shell.pending.some(e => e.failed))
       entries: win.shell.pending
       onRetry: id => win.shell.retryPending(id)
       onEdit: id => win.shell.editPending(id)
@@ -824,7 +846,7 @@ FloatingWindow {
     FindField {
       id: juneField
       objectName: "juneSearch"
-      visible: win.searchBar && (win.layout.columns || win.tab === "chat")
+      visible: win.searchBar && (win.layout.columns || win.pageUp("chat"))
       anchors.left: composer.left
       anchors.right: composer.right
       anchors.bottom: composer.bottom
@@ -845,18 +867,18 @@ FloatingWindow {
       sounds: win.shell.livingShown ? win.shell.livingSounds : null
       onSoundsPicked: level => win.shell.setLivingSounds(level)
       id: composer
-      visible: (win.layout.columns || win.tab === "chat") && !win.searchBar
+      visible: (win.layout.columns || win.pageUp("chat")) && !win.searchBar
       normalMode: win.normalMode
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: win.layout.columns ? parent.bottom : tabBar.top
-      anchors.leftMargin: 16
-      anchors.rightMargin: 16
+      anchors.leftMargin: 16 + win.pageX("chat")
+      anchors.rightMargin: 16 - win.pageX("chat")
       anchors.bottomMargin: win.layout.columns ? 16 : 8
       ear: win.shell.ear
       seek: masthead.daysShown && !win.onAir ? win.seek : null
       // Sent from what was said, she is live again to hear it.
-      send: (text, followUp, voice) => { const there = win.shell.livingShown && living.reading && !win.onAir; if (!win.shell.submit(text, followUp, voice)) return false; if (there) living.landOnNewest(); return true; }
+      send: (text, followUp, voice) => { const there = win.shell.livingShown && living.reading && !win.onAir; if (!win.shell.submit(text, followUp, voice)) return false; if (win.motion && win.shell.livingShown && text.trim() !== "" && !text.startsWith("/")) sentBalloon.go(text.trim()); if (there) living.landOnNewest(); return true; }
       history: win.shell.youSaid
       stop: () => win.shell.stopJune()
       turn: win.shell.offers?.for ?? ""
@@ -1089,12 +1111,14 @@ FloatingWindow {
   TaskWorkspace {
     id: windowTasks
     active: win.visible
-    visible: shown
+    visible: shown || (!win.layout.columns && win.openOut < 1)
     covered: preview.open
     onLooked: item => win.showMedia(item)
     onSharpened: (key, url, name) => preview.sharpen(key, url, name)
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
     anchors.fill: parent
+    anchors.leftMargin: peek || win.layout.columns ? 0 : Math.round(win.width * win.openOut)
+    anchors.rightMargin: -anchors.leftMargin
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
     z: 30
     shell: win.shell

@@ -55,6 +55,8 @@ Item {
   }
   readonly property var found: Terms.matchingBuffers(shell?.editorBuffers, finder.text)
   readonly property var buffers: allBuffers || seeking ? found : found.slice(0, 8)
+  // How each clanker stood, as their rows are made anew.
+  readonly property var crew: ({})
   property real now: Date.now()
   Timer { interval: 20000; repeat: true; triggeredOnStart: true; running: side.onShow && side.up; onTriggered: side.now = Date.now() }
 
@@ -142,6 +144,8 @@ Item {
                   x: 8; y: 11
                   size: 26; claws: false
                   chosen: session.chosen
+                  memory: side.crew
+                  slot: session.agent ? session.agent.host + "|" + session.agent.terminal : ""
                   harness: session.agent?.harness ?? "other"
                   mood: session.agent?.mood ?? "rest"
                   mark: session.agent?.mark ?? ""

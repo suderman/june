@@ -2886,7 +2886,7 @@ test("Qt's desk drills into a project, creates a new task via +, assigns a clank
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
 	const qmlFiles = [
-		"ProjectsBoard.qml", "TaskCreate.qml", "WhenPicker.qml", "SnoozeList.qml", "FindField.qml", "BarSwipe.qml",
+		"ProjectsBoard.qml", "Settle.qml", "Dozing.qml", "TaskCreate.qml", "WhenPicker.qml", "SnoozeList.qml", "FindField.qml", "BarSwipe.qml",
 		"SectionBar.qml", "SectionRule.qml", "Pad.qml", "PadRow.qml", "Words.qml", "StateKey.qml", "Badge.qml",
 		"Sheet.qml", "Grabber.qml", "Inked.qml", "Band.qml", "Perforation.qml", "RuledField.qml", "FieldRow.qml", "PressTab.qml",
 		"Stamp.qml", "Clanker.qml", "Glide.qml", "ScrubBar.qml", "Screentone.qml", "TaskHit.qml",

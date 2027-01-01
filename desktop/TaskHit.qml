@@ -10,5 +10,6 @@ MouseArea {
   hoverEnabled: true
   cursorShape: Qt.PointingHandCursor
   pressAndHoldInterval: 500
+  onPressed: mouse => { if (hit.workspace && hit.task !== "") hit.workspace.from = { item: hit.parent, task: hit.task }; mouse.accepted = true; }
   onPressAndHold: mouse => { mouse.accepted = !!hit.workspace?.addMinimized(hit.task, hit.source); }
 }

@@ -45,6 +45,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -77,10 +78,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -261,11 +264,7 @@ fun Tabs(
                         onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                     }
                 }
-                if (tab == Tab.Agents && needs > 0) Text(
-                    "$needs", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page,
-                    modifier = Modifier.padding(start = 26.dp, bottom = 22.dp)
-                        .background(palette.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 5.dp),
-                )
+                if (tab == Tab.Agents) Badge("$needs", palette.accent, androidx.compose.foundation.shape.CircleShape, androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page), Modifier.padding(start = 26.dp, bottom = 22.dp))
             }
         }
     }
@@ -320,11 +319,7 @@ fun TabsRail(
                             onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                         }
                     }
-                    if (tab == Tab.Agents && needs > 0) Text(
-                        "$needs", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page,
-                        modifier = Modifier.padding(start = 24.dp, bottom = 20.dp)
-                            .background(palette.accent, androidx.compose.foundation.shape.CircleShape).padding(horizontal = 4.dp),
-                    )
+                    if (tab == Tab.Agents) Badge("$needs", palette.accent, androidx.compose.foundation.shape.CircleShape, androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page), Modifier.padding(start = 24.dp, bottom = 20.dp), Modifier.padding(horizontal = 4.dp))
                 }
             }
         }
@@ -771,7 +766,11 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             done = { undo, title ->
                 change(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
                 link.doneFlash = JSONObject().put("key", k).put("title", title).put("at", System.currentTimeMillis()).apply { if (undo != null) put("undo", undo) }
-                if (!onFlip(1)) sheetPull?.dismiss?.invoke()
+                // The stamp is seen to land before the sheet goes; the task is done either way.
+                scope.launch {
+                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) kotlinx.coroutines.delay(STAMP_MS)
+                    if (!onFlip(1)) sheetPull?.dismiss?.invoke()
+                }
             },
             threads = Threads(
                 supported = { link.threadSupported },
@@ -998,7 +997,9 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
         if (found.isNotEmpty()) { keyboard?.hide(); focus.clearFocus() }
     }
     val landscape = LocalLandscape.current
-    Box(modifier.clipToBounds()) {
+    val patrol = remember { Patrol() }
+    val floorAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    Box(modifier.clipToBounds().onPlaced { floorAt[0] = it }) {
         Column(Modifier.fillMaxSize().padding(horizontal = BoardMargin)) {
             // The masthead: the floor's name and summary, and its lenses. Compact single-row in landscape.
             if (landscape) {
@@ -1025,12 +1026,12 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 }
             }
             AgentsWaiting(link, v)
-            if (!landscape && v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active) }
+            if (!landscape && v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active, patrol = patrol) }
             LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
             LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
                 if (landscape && v != null && colours != null && !searching) item(key = "rail") {
-                    FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active)
+                    FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active, patrol = patrol)
                 }
                 if (v != null && colours != null && searching) {
                     if (found.isEmpty()) item { Text("Nothing on the floor answers to that.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
@@ -1053,47 +1054,47 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                 }
                 if (v != null && colours != null && !searching && shown == "activity") {
-                    if (needs.isNotEmpty()) item { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
-                    else item { Text("Nothing needs you.", Modifier.padding(top = 2.dp), style = p.type.lettering.copy(color = p.muted)) }
-                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { NeedCard(n, colours, { show(n.optString("task"), ""); taskbar.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null, if (link.snoozeSupported) { until -> snoozeTask(n.optString("task"), until) } else null) { url -> open.openUri(url) } }
+                    if (needs.isNotEmpty()) item(key = "rule|needs") { SectionRule("NEEDS YOU · ${needs.size}", alert = true, expanded = sectionOpen("needs"), onClick = { toggleSection("needs") }) }
+                    else item(key = "quiet") { Dozing("Nothing needs you.", colours, Modifier.padding(top = 2.dp)) }
+                    if (sectionOpen("needs")) for (n in needs) item(key = "need|" + n.optString("key")) { Box(settles()) { NeedCard(n, colours, { show(n.optString("task"), ""); taskbar.current?.from = "needs" }, if (link.answerSupported) link::answerDialog else null, if (link.snoozeSupported) { until -> snoozeTask(n.optString("task"), until) } else null, patrol) { url -> open.openUri(url) } } }
                     // What the user put off: each comes back to needs you at its time, or sooner with a new report or question.
                     val snoozed = v.optJSONArray("snoozed").objects()
-                    if (snoozed.isNotEmpty()) item { SectionRule("SNOOZED · ${snoozed.size}", expanded = sectionOpen("snoozed"), onClick = { toggleSection("snoozed") }) }
+                    if (snoozed.isNotEmpty()) item(key = "rule|snoozed") { Box(settles().zIndex(-1f)) { SectionRule("SNOOZED · ${snoozed.size}", expanded = sectionOpen("snoozed"), onClick = { toggleSection("snoozed") }) } }
                     if (sectionOpen("snoozed") && snoozed.isNotEmpty()) item(key = "snoozed") {
-                        Pad {
-                            snoozed.forEachIndexed { i, r ->
-                                PadRow(r.optString("title"), r.optString("meta"), stamp = r.optString("state"), first = i == 0, art = { Clanker(r.optString("harness"), colours, 24, claws = false, mood = "rest") },
+                        Box(settles()) { Pad {
+                            snoozed.forEachIndexed { i, r -> key(r.optString("task"), r.optString("title")) {
+                                PadRow(modifier = Modifier.glides(), title = r.optString("title"), meta = r.optString("meta"), stamp = r.optString("state"), first = i == 0, art = { Clanker(r.optString("harness"), colours, 24, claws = false, mood = "rest") },
                                     action = if (link.snoozeSupported) "Wake" else "", onAction = { snoozeTask(r.optString("task"), "none") }, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) }
-                            }
-                        }
+                            } }
+                        } }
                     }
                     val working = v.optJSONArray("working").objects()
-                    if (working.isNotEmpty()) item { SectionRule("AT WORK · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) }
-                    if (sectionOpen("working")) for (w in working) item(key = "work|" + w.optString("key")) { WorkTile(w, colours, { visit(w) }) { show(w.optString("task"), "") } }
+                    if (working.isNotEmpty()) item(key = "rule|working") { Box(settles().zIndex(-1f)) { SectionRule("AT WORK · ${working.size}", expanded = sectionOpen("working"), onClick = { toggleSection("working") }) } }
+                    if (sectionOpen("working")) for (w in working) item(key = "work|" + w.optString("key")) { Box(settles()) { WorkTile(w, colours, { visit(w) }) { show(w.optString("task"), "") } } }
                     val idle = v.optJSONArray("idle").objects()
-                    if (idle.isNotEmpty()) item { SectionRule("RESTING · ${idle.size}", expanded = sectionOpen("idle"), onClick = { toggleSection("idle") }) }
+                    if (idle.isNotEmpty()) item(key = "rule|idle") { Box(settles().zIndex(-1f)) { SectionRule("RESTING · ${idle.size}", expanded = sectionOpen("idle"), onClick = { toggleSection("idle") }) } }
                     if (sectionOpen("idle") && idle.isNotEmpty()) item(key = "idle") {
-                        Pad {
-                            idle.forEachIndexed { i, w ->
-                                PadRow(w.optString("title"), w.optString("where") + " · " + w.optString("waits").ifEmpty { w.optString("status") }, first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") },
+                        Box(settles()) { Pad {
+                            idle.forEachIndexed { i, w -> key(w.optString("host"), w.optString("terminal"), w.optString("title")) {
+                                PadRow(modifier = Modifier.glides(), title = w.optString("title"), meta = w.optString("where") + " · " + w.optString("waits").ifEmpty { w.optString("status") }, first = i == 0, art = { Clanker(w.optString("harness"), colours, 24, claws = false, mood = "rest") },
                                     action = if (link.settleSupported && w.optBoolean("settles")) "Settle" else "", onAction = { link.settleSession(w.optString("host"), w.optString("terminal")) },
                                     addToBar = addToBar(w), onClick = clickOf(w) { show(w.optString("task"), w.optString("link")) })
-                            }
-                        }
+                            } }
+                        } }
                     }
                     val recent = v.optJSONArray("recent").objects()
-                    if (recent.isNotEmpty()) item { SectionRule("LAST 24 HOURS · ${recent.size}", expanded = sectionOpen("recent"), onClick = { toggleSection("recent") }) }
+                    if (recent.isNotEmpty()) item(key = "rule|recent") { Box(settles().zIndex(-1f)) { SectionRule("LAST 24 HOURS · ${recent.size}", expanded = sectionOpen("recent"), onClick = { toggleSection("recent") }) } }
                     if (sectionOpen("recent") && recent.isNotEmpty()) item(key = "recent") {
-                        Pad {
-                            recent.take(6).forEachIndexed { i, r ->
-                                PadRow(r.optString("title"), r.optString("when").let { if (it.isEmpty()) "" else "$it ago" }, stamp = r.optString("state"), quote = r.optString("line"), first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) }
-                            }
-                        }
+                        Box(settles()) { Pad {
+                            recent.take(6).forEachIndexed { i, r -> key(r.optString("task"), r.optString("title")) {
+                                PadRow(modifier = Modifier.glides(), title = r.optString("title"), meta = r.optString("when").let { if (it.isEmpty()) "" else "$it ago" }, stamp = r.optString("state"), quote = r.optString("line"), first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) }
+                            } }
+                        } }
                     }
                     val reviewing = v.optJSONArray("reviewing").objects()
-                    if (reviewing.isNotEmpty()) item { SectionRule("IN AGENT REVIEW · ${reviewing.size}", expanded = sectionOpen("reviewing"), onClick = { toggleSection("reviewing") }) }
+                    if (reviewing.isNotEmpty()) item(key = "rule|reviewing") { Box(settles().zIndex(-1f)) { SectionRule("IN AGENT REVIEW · ${reviewing.size}", expanded = sectionOpen("reviewing"), onClick = { toggleSection("reviewing") }) } }
                     if (sectionOpen("reviewing") && reviewing.isNotEmpty()) item(key = "reviewing") {
-                        Pad { reviewing.forEachIndexed { i, r -> PadRow(r.optString("title"), r.optString("who"), stamp = "LOOK", first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) } } }
+                        Box(settles()) { Pad { reviewing.forEachIndexed { i, r -> key(r.optString("task"), r.optString("title")) { PadRow(r.optString("title"), r.optString("who"), stamp = "LOOK", first = i == 0, addToBar = addToBar(r)) { show(r.optString("task"), r.optString("link")) } } } } }
                     }
                     val down = v.optJSONArray("down").strings()
                     if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
@@ -1137,6 +1138,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
             }
             }
         }
+        if (colours != null && lens == "activity" && !searching) Messengers(patrol, needs, colours) { floorAt[0]?.takeIf { it.isAttached } }
         if (colours != null) {
             // The clanker sheet: its card, its form, or where it starts.
             val shownClanker = keptWhileClosing(if (clankerCreating) "+" else clankerSlug)
@@ -1564,7 +1566,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                             }
                         }
                         if (v.optJSONArray("sections").objects().isEmpty()) {
-                            item(key = "projectEmpty") { Text("No open tasks in this project.", style = p.type.lettering.copy(color = p.muted)) }
+                            item(key = "projectEmpty") { Box(settles()) { Dozing("No open tasks in this project.", colours) } }
                         }
                     }
                     for (sec in v.optJSONArray("sections").objects()) {
@@ -1572,30 +1574,30 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                         val more = sec.optString("more")
                         val pick = sec.optString("pick")
                         item(key = "s|$id") {
-                            SectionRule(sec.optString("label"), alert = sec.optBoolean("alert")) {
+                            Box(settles().zIndex(-1f)) { SectionRule(sec.optString("label"), alert = sec.optBoolean("alert")) {
                                 if (more.isNotEmpty()) Text(
                                     more, Modifier.then(if (pick.isNotEmpty()) Modifier.heightIn(min = 40.dp).clickable { pickRail(pick) }.padding(start = 8.dp, top = 10.dp, bottom = 10.dp) else Modifier.padding(start = 8.dp)),
                                     style = p.type.meta.copy(color = if (pick.isNotEmpty()) p.pageInk else p.muted),
                                 )
-                            }
+                            } }
                         }
                         val rows = sec.optJSONArray("rows").objects()
                         if (rows.isNotEmpty()) item(key = "r|$id") {
-                            Pad {
-                                rows.forEachIndexed { i, e ->
+                            Box(settles()) { Pad {
+                                rows.forEachIndexed { i, e -> key(e.optString("task"), e.optString("title"), e.optString("lead")) {
                                     val harness = e.optString("harness")
                                     val restore = e.optJSONObject("restore")
                                     PadRow(
                                         // Times go to the right end, so every row's key lines up at the left (Jon, 2026-12-10).
-                                        e.optString("title"), e.optString("meta"), trail = e.optString("lead"),
+                                        title = e.optString("title"), meta = e.optString("meta"), modifier = Modifier.glides(), trail = e.optString("lead"),
                                         stamp = e.optString("state"), stateKey = e.optBoolean("showKey"), working = e.optBoolean("working"), overdue = e.optBoolean("overdue"), first = i == 0,
                                         art = if (harness.isNotEmpty()) ({ Clanker(harness, colours, size = 24, claws = false) }) else null,
                                         addToBar = e.optString("task").takeIf { it.isNotEmpty() && link.task(it) != null }?.let { key -> { taskbar.addMinimized(key, "deskTask") } },
                                         action = if (restore != null) "restore" else "",
                                         onAction = restore?.let { r -> { link.restoreTask(r.optString("file"), r.optString("heading")) } },
                                     ) { show(e) }
-                                }
-                            }
+                                } }
+                            } }
                         }
                     }
                     // While finding: create by hand with the words as title, or capture for June.
@@ -1884,12 +1886,12 @@ private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
                             Box {
                                 StateKey(c.optString("state"), 26.dp, pressed = on)
                                 val n = c.optString("big")
-                                if (n != "" && n != "0") Box(
-                                    Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-7).dp).heightIn(min = 16.dp).widthIn(min = 16.dp)
-                                        .background(p.page, RoundedCornerShape(if (p.console) 0.dp else 8.dp)).padding(1.5.dp)
-                                        .background(p.pageInk, RoundedCornerShape(if (p.console) 0.dp else 8.dp)).padding(horizontal = 4.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text(n, style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = p.page), maxLines = 1) }
+                                val round = RoundedCornerShape(if (p.console) 0.dp else 8.dp)
+                                Badge(
+                                    n, p.page, round, p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = p.page, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                                    Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-7).dp),
+                                    Modifier.padding(1.5.dp).background(p.pageInk, round).widthIn(min = 13.dp).padding(horizontal = 4.dp),
+                                )
                             }
                             Text(c.optString("word"), style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = p.muted), maxLines = 1)
                         }

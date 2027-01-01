@@ -11,7 +11,7 @@ test("Floor keeps each clanker through refreshes, interrupted flights and new pi
 	const dir = await mkdtemp(join(tmpdir(), "june-patrol-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["FloorRail.qml", "Clanker.qml", "Words.qml", "board.mjs", "clankers.mjs", "shared/harnesses.mjs", "shared/task-states.mjs"])
+	for (const file of ["FloorRail.qml", "Clanker.qml", "Badge.qml", "Dozing.qml", "Words.qml", "board.mjs", "clankers.mjs", "shared/harnesses.mjs", "shared/task-states.mjs"])
 		await copyFile(new URL("../desktop/" + file, import.meta.url), join(dir, "ui", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);

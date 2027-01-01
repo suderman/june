@@ -172,6 +172,8 @@ private fun ListItem(item: JSONObject, mark: String, ink: Color, muted: Color, l
 @Composable
 private fun CheckBox(checked: Boolean, partial: Boolean, ink: Color, modifier: Modifier) {
     val p = LocalPalette.current
+    // A tick made while it is on show is drawn in one stroke.
+    val pen by androidx.compose.animation.core.animateFloatAsState(if (checked) 1f else 0f, if (checked) androidx.compose.animation.core.tween(380) else androidx.compose.animation.core.snap(), label = "Tick")
     Box(modifier.size(18.dp).drawBehind {
         val w = 2.dp.toPx()
         val r = CornerRadius(if (p.console) 0f else 3.dp.toPx())
@@ -179,8 +181,10 @@ private fun CheckBox(checked: Boolean, partial: Boolean, ink: Color, modifier: M
         drawRoundRect(ink, cornerRadius = r, style = Stroke(w))
         if (checked) {
             val c = if (p.neon) p.page else p.surface
-            drawLine(c, Offset(size.width * 0.22f, size.height * 0.52f), Offset(size.width * 0.42f, size.height * 0.72f), w * 1.2f)
-            drawLine(c, Offset(size.width * 0.42f, size.height * 0.72f), Offset(size.width * 0.78f, size.height * 0.3f), w * 1.2f)
+            val down = (pen / 0.36f).coerceIn(0f, 1f)
+            val rise = ((pen - 0.36f) / 0.64f).coerceIn(0f, 1f)
+            if (down > 0f) drawLine(c, Offset(size.width * 0.22f, size.height * 0.52f), Offset(size.width * (0.22f + 0.2f * down), size.height * (0.52f + 0.2f * down)), w * 1.2f)
+            if (rise > 0f) drawLine(c, Offset(size.width * 0.42f, size.height * 0.72f), Offset(size.width * (0.42f + 0.36f * rise), size.height * (0.72f - 0.42f * rise)), w * 1.2f)
         } else if (partial) drawLine(ink, Offset(size.width * 0.26f, size.height / 2), Offset(size.width * 0.74f, size.height / 2), w * 1.2f)
     })
 }

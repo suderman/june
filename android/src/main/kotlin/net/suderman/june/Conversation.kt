@@ -1079,9 +1079,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             }
             keeping = true
             val deliver = Outbox.chat(context, showing, voice = false) { used = true }
+            val words = Outbox.draft
             deliver(Outbox.draft) { error ->
                 keeping = false
                 if (error == null) {
+                    if (StyleChoice.living && !StyleChoice.console && !reading) SentWords.go(words)
                     // Speaking to her is regular chat again: the radio waits (Workshop.kt).
                     Workshop.give()
                     link.speech.reclaim()
@@ -1133,7 +1135,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         val chatAttachments: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth()) {
-                Pending(Delivery.entries, Delivery.paused, palette)
+                // While the words are on their way up as a balloon, they are not below it as well.
+                if (!SentWords.up || Delivery.entries.any { it.state == QueuedEntry.FAILED }) Pending(Delivery.entries, Delivery.paused, palette)
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         if (offered != null) Row(
@@ -1374,6 +1377,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 drawRect(palette.page, androidx.compose.ui.geometry.Offset(-margin, 0f), androidx.compose.ui.geometry.Size(size.width + 2 * margin, size.height))
                             },
                     ) {
+                        if (chatWeight > 0.5f) SentBalloon()
                         // The outbox and Send's notices show here too, with or without anything attached to the draft.
                         if (chatWeight > 0.001f && (offered != null || chips.currentState || chips.targetState || waiting.isNotEmpty() || Outbox.notice.isNotEmpty() || Delivery.entries.isNotEmpty() || sendNotice.isNotEmpty() || spokenNotice.isNotEmpty())) {
                             Box(
@@ -1468,6 +1472,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         } else Box(Modifier.weight(1f).fillMaxWidth()) { stripPage(Modifier.fillMaxSize()); juneSheet() }
         if (link.notice.isNotEmpty()) Text(link.notice, color = Color(0xFFFFD36B), fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
         if (!boards) {
+            SentBalloon()
             chatAttachments()
             juneBar(juneBarSwipe(Modifier.fillMaxWidth().padding(vertical = 10.dp).clipToBounds()), true)
         }

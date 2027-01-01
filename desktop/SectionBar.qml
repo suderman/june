@@ -24,6 +24,8 @@ Rectangle {
   border.color: Theme.rule
   border.width: 1
 
+  // What each badge said, as the cells are made anew with the sections.
+  readonly property var badges: ({})
   // The fill under the showing section, sliding when it changes.
   Rectangle {
     visible: bar.at >= 0
@@ -67,7 +69,8 @@ Rectangle {
           // What needs the user, after the name, as the tab bar counts it.
           Badge {
             id: badge
-            visible: (cellItem.modelData.badge ?? 0) > 0
+            memory: bar.badges
+            slot: cellItem.modelData.id
             anchors.verticalCenter: parent.verticalCenter
             size: 16
             edged: false

@@ -553,6 +553,8 @@ Item {
   property bool changing: false
   // The keyboard reaches its rows only while it is open (a click on the stamp or a field, or s, A, w, W).
   readonly property bool changeShown: changing || handoff !== null || picking !== ""
+  // Which boxes were ticked when last drawn, as their rows are made anew.
+  readonly property var ticked: ({})
   function tick(item) {
     // A document is only read: its boxes are ticked on its own task's sheet, or in the Editor.
     if (!item || item.check === null || reading || locked || (heading?.revision ?? "") === "") return;
@@ -581,6 +583,18 @@ Item {
   })
 
   readonly property string orgState: detail?.state ?? ""
+  // A task finished while it is on show is stamped DONE, and its clanker cheers; one that was done already is not.
+  property string stampKey: ""
+  property string stampState: ""
+  readonly property bool stamping: doneStamp.up
+  signal finished()
+  readonly property string stampNow: (detail?.key ?? "") + "\n" + orgState
+  onStampNowChanged: {
+    const key = detail?.key ?? "", ends = key !== "" && key === stampKey && orgState === "DONE" && stampState !== "DONE" && stampState !== "";
+    stampKey = key; stampState = orgState;
+    if (ends && visible && !outlineHalf && Qt.styleHints.accessibility.motionPreference !== 1) { doneStamp.thump(); finished(); }
+    else if (orgState !== "DONE") doneStamp.off();
+  }
   readonly property bool atWork: threadList.some(t => t.working)
   // A file another program rebuilds (org.protected): only TODO or DONE, which the mirror may sync back.
   readonly property bool locked: detail?.protected ?? false
@@ -1033,10 +1047,16 @@ Item {
   property var doneFlash: null
   function showDone(was) { doneFlash = was; doneFlashTimer.restart(); }
   function doneAndNext() {
-    if (!closable || busy || orgState === "DONE") return;
+    if (!closable || busy || orgState === "DONE" || stampsOff.running) return;
     const change = { action: "state", state: "DONE" };
     const was = { key: detail.key, title: detail.title ?? "", undo: Board.undoOf(change, detail) };
     page.send(change);
+    // The stamp is seen to land before the sheet goes.
+    if (stamping) { stampsOff.was = was; stampsOff.restart(); return; }
+    goOn(was);
+  }
+  Timer { id: stampsOff; property var was: null; interval: 620; onTriggered: page.goOn(was) }
+  function goOn(was) {
     if (hasNext) {
       doneFlash = was;
       doneFlashTimer.restart();
@@ -1056,6 +1076,40 @@ Item {
     if (was.undo) page.editTask(was.key, was.undo);
   }
   Timer { id: doneFlashTimer; interval: 6000; onTriggered: page.doneFlash = null }
+  Item {
+    id: doneStamp
+    z: 6
+    property bool up: false
+    property real size: 1
+    visible: up
+    x: header.width - width - 48
+    y: 62
+    width: ink.width; height: ink.height
+    scale: size
+    rotation: -9
+    function thump() { up = true; lands.restart(); }
+    function off() { lands.stop(); up = false; }
+    Rectangle { anchors.fill: ink; anchors.margins: -4; radius: 6; color: Qt.alpha(Theme.surface, 0.94); visible: !Theme.consoleStyle }
+    Stamp { id: ink; big: true; text: "done"; tone: Theme.tone("DONE"); tilt: 0; transformOrigin: Item.Center }
+    SequentialAnimation {
+      id: lands
+      NumberAnimation { target: doneStamp; property: "size"; from: 4.2; to: 1.55; duration: 150; easing.type: Easing.InCubic }
+      // The sheet takes the blow.
+      ParallelAnimation {
+        SequentialAnimation {
+          NumberAnimation { target: doneStamp; property: "size"; to: 1.75; duration: 60; easing.type: Easing.OutQuad }
+          NumberAnimation { target: doneStamp; property: "size"; to: 1.7; duration: 120; easing.type: Easing.OutQuad }
+        }
+        SequentialAnimation {
+          NumberAnimation { target: flipShift; property: "y"; to: 5; duration: 40; easing.type: Easing.OutQuad }
+          NumberAnimation { target: flipShift; property: "y"; to: 0; duration: 220; easing.type: Easing.OutBack }
+        }
+      }
+      PauseAnimation { duration: 1500 }
+      NumberAnimation { target: doneStamp; property: "size"; to: 0; duration: 160; easing.type: Easing.InBack }
+      ScriptAction { script: doneStamp.up = false }
+    }
+  }
   // Done & next's toast on the next task's sheet: what was closed, with undo.
   Toast {
     objectName: "taskDetailDoneToast"
@@ -1732,7 +1786,7 @@ Item {
                   topPadding: 3
                   Item {
                     width: 26; height: 26
-                    Clanker { visible: page.agent !== ""; anchors.centerIn: parent; size: 26; claws: false; harness: page.assigneeHarness; mood: page.orgState === "WORK" ? "work" : "rest" }
+                    Clanker { id: assigned; visible: page.agent !== ""; anchors.centerIn: parent; size: 26; claws: false; harness: page.assigneeHarness; mood: page.orgState === "WORK" ? "work" : "rest"; Connections { target: page; function onFinished() { assigned.cheer(); } } }
                     Rectangle { visible: page.agent === ""; anchors.fill: parent; anchors.margins: 2; radius: width / 2; color: "transparent"; border.color: Theme.surfaceMuted; border.width: 1.5; opacity: 0.7 }
                   }
                   Column {
@@ -2343,8 +2397,17 @@ Item {
                   x: item.modelData.depth * 18
                   role: "body"
                   font.weight: Font.Bold
-                  text: item.boxed ? (item.modelData.check === true ? "☑" : item.modelData.check === "partial" ? "◩" : "☐") : (row.block.ordered ? item.modelData.mark : "•")
+                  text: item.boxed ? (item.modelData.check === "partial" ? "◩" : "☐") : (row.block.ordered ? item.modelData.mark : "•")
                   color: Theme.pageInk
+                }
+                // The tick, written in the box with a stroke of the pen when it is new.
+                Tick {
+                  visible: item.boxed && item.modelData.check === true
+                  anchors.centerIn: mark
+                  width: 18; height: 18
+                  written: visible
+                  memory: page.ticked
+                  slot: (page.detail?.key ?? "") + "|" + item.modelData.line + "|" + item.modelData.text
                 }
                 Words {
                   id: itemText

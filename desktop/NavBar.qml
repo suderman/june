@@ -189,12 +189,11 @@ Item {
                 color: Theme.muted
               }
               Badge {
-                visible: pill.modelData === "agents" && bar.needs > 0
                 anchors.verticalCenter: parent.verticalCenter
                 size: 16
                 edged: false
                 fill: Theme.accent
-                text: String(bar.needs)
+                text: pill.modelData === "agents" ? String(bar.needs) : ""
               }
             }
             MouseArea {
@@ -217,6 +216,23 @@ Item {
 
   // The narrow bar: the five pages in even slots, and back and forward tucked either side of June, smaller and closer
   // than a slot, so they read as June's pair as in the wide bar rather than as two more tabs (Jon, 2026-12-11).
+  // One ring for the page on show, which slides to the next.
+  Rectangle {
+    id: ring
+    readonly property int at: bar.items.findIndex(i => bar.isSelected(i.kind))
+    readonly property real slot: bar.width / bar.items.length
+    visible: !bar.wide && at >= 0
+    width: 44; height: 36; radius: 10
+    y: (bar.height - height) / 2
+    x: (Math.max(0, at) + 0.5) * slot - width / 2
+    color: Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+    border.width: 2
+    border.color: Theme.accent
+    // Not while the window is being sized, nor on the way in.
+    onAtChanged: slides.restart()
+    Timer { id: slides; interval: 260 }
+    Behavior on x { enabled: slides.running && Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+  }
   Row {
     visible: !bar.wide
     anchors.fill: parent
@@ -249,10 +265,7 @@ Item {
       width: slot.modelData.nav ? 28 : 44
       height: slot.modelData.nav ? 30 : 36
       radius: slot.modelData.nav ? 8 : 10
-      color: slot.selected ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
-                           : Qt.alpha(Theme.pageInk, hover.containsMouse && slot.usable ? 0.08 : 0)
-      border.width: slot.selected ? 2 : 0
-      border.color: Theme.accent
+      color: Qt.alpha(Theme.pageInk, hover.containsMouse && slot.usable && !slot.selected ? 0.08 : 0)
     }
 
     TabIcon {
@@ -266,25 +279,15 @@ Item {
       paper: Theme.paper
     }
 
-    Rectangle {
-      visible: slot.modelData.kind === "agents" && bar.needs > 0
-      anchors.horizontalCenter: parent.horizontalCenter
-      anchors.verticalCenter: parent.verticalCenter
+    Badge {
+      anchors.centerIn: parent
       anchors.horizontalCenterOffset: 12
       anchors.verticalCenterOffset: -10
-      width: Math.max(16, countText.implicitWidth + 8)
-      height: 16
-      radius: 8
-      color: Theme.accent
-      Text {
-        id: countText
-        anchors.centerIn: parent
-        text: String(bar.needs)
-        font.family: Theme.caption
-        font.weight: Font.Bold
-        font.pixelSize: 10
-        color: Theme.paper
-      }
+      size: 16
+      edged: false
+      family: Theme.caption
+      fill: Theme.accent
+      text: slot.modelData.kind === "agents" ? String(bar.needs) : ""
     }
 
     MouseArea {

@@ -9,6 +9,7 @@ Item {
   property var view: ({ now: 0, promised: 0, you: 0, watching: [], following: 0, more: 0, nextCheck: "", lastSaid: "" })
   // The living comic's June shows no time of her own, so it is told here when someone last spoke.
   property bool says: false
+  readonly property var badges: ({})
   signal opened()
   implicitHeight: Theme.railHeight
 
@@ -88,7 +89,8 @@ Item {
               working: watched.modelData.mood === "work"
             }
             Badge {
-              visible: (watched.modelData.mark ?? "") !== ""
+              memory: rail.badges
+              slot: String(watched.modelData.key ?? "")
               x: 13; y: -1
               size: 15
               fill: Theme.accent

@@ -24,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -98,6 +97,7 @@ internal object SmallClankers {
     private var avatar: Avatar? = null
     private var starts by mutableStateOf<Map<String, String>>(emptyMap())
     private var turns by mutableStateOf<Map<String, List<Int>>>(emptyMap())
+    private var moves by mutableStateOf<Map<String, Int>>(emptyMap())
     /** Counts the sets used, so what is on the screen asks again when the daemon is reached. */
     var set by mutableIntStateOf(0); private set
     /** What has loaded; null for one that could not be. */
@@ -110,6 +110,8 @@ internal object SmallClankers {
         starts = small?.keys()?.asSequence()?.associateWith { small.getString(it) } ?: emptyMap()
         val drawn = manifest?.optJSONObject("clankers")?.optJSONObject("turns")
         turns = drawn?.keys()?.asSequence()?.associateWith { name -> drawn.optJSONArray(name).let { n -> List(n?.length() ?: 0) { n!!.optInt(it) } } } ?: emptyMap()
+        val more = manifest?.optJSONObject("clankers")?.optJSONObject("moves")
+        moves = more?.keys()?.asSequence()?.associateWith { more.optInt(it) } ?: emptyMap()
         set++
     }
 
@@ -122,16 +124,18 @@ internal object SmallClankers {
         return starts[name] + held(mood, arms) + (if (facing > 0) "right" else if (facing == 0 && turns[name]?.size == 2) "front" else "left") + ".webp"
     }
 
-    /** Turning from one way to another, as clankerTurn there: its drawings side by side, how many, how long, and where in them it starts and ends. */
-    class Reel(val file: String, val drawings: Int, val ms: Int, val from: Float, val to: Float)
-    fun turn(harness: String, mood: String, arms: Boolean, from: Int, to: Int): Reel? {
+    /** How one gets from how it stands (or from AT, a move and how far in) to TO, or null where the set does not draw it. */
+    fun route(harness: String, arms: Boolean, at: Pair<Reel, Float>?, stood: String, to: String): List<Reel>? {
         val name = nameOf(harness) ?: return null
-        val drawn = turns[name]?.takeIf { it.size == 2 } ?: return null
-        if (from == to || mood == "alert") return null
-        val side = from != 0 && to != 0
-        if (if (side) mood == "rest" else from + to > 0) return null
-        fun at(way: Int) = if (side) (way + 1) / 2f else way + 1f
-        return Reel(starts[name] + held(mood, arms) + (if (side) "turn" else "look") + ".webp", drawn[if (side) 0 else 1], if (side) 560 else 420, at(from), at(to))
+        return clankerRoute(starts.getValue(name), turns[name]?.takeIf { it.size == 2 } ?: return null, moves[name] ?: 0, arms, at, stood, to)
+    }
+
+    /** All its moves onto the phone, so none has to wait for the network when its time comes. */
+    suspend fun fetch(harness: String) {
+        val from = avatar ?: return
+        val name = nameOf(harness) ?: return
+        val drawn = turns[name]?.takeIf { it.size == 2 } ?: return
+        for (file in clankerMoves(starts.getValue(name), drawn, moves[name] ?: 0, false).map { it.file }.distinct()) if (file !in pictures && from.kept(file) == null) from.whole(file)
     }
 
     suspend fun load(file: String) {
@@ -142,66 +146,104 @@ internal object SmallClankers {
     }
 }
 
+/** How a small clanker stands, as MOOD:WAY (desktop/clankers.mjs clankerPose): wanting the user it faces them, and asleep it never faces right. */
+internal fun clankerPose(mood: String, way: Int) = when (mood) { "alert" -> "alert:0"; "rest" -> "rest:" + (if (way == 0) 0 else -1); else -> "work:$way" }
+
+/** One of its moves: drawings side by side in FILE, from one pose to another, played between two places in it (0 to 1). */
+internal data class Reel(val file: String, val drawings: Int, val ms: Int, val start: String, val end: String, val from: Float, val to: Float) {
+    val time get() = ms * abs(to - from)
+}
+private class Drawn(val file: String, val from: String, val to: String, val ms: Int, val count: Int)
+private val DRAWN = listOf(
+    Drawn("work%-turn", "work:-1", "work:1", 560, 0), Drawn("work%-look", "work:-1", "work:0", 420, 1), Drawn("rest%-look", "rest:-1", "rest:0", 420, 1),
+    Drawn("look-right", "work:1", "work:0", 420, 2), Drawn("nod%", "work:-1", "rest:-1", 820, 2), Drawn("nod-front%", "work:0", "rest:0", 820, 2), Drawn("raise%", "work:0", "alert:0", 380, 2),
+)
+
+/** All that is drawn for one that begins at START, each move and its way back. */
+internal fun clankerMoves(start: String, turns: List<Int>, more: Int, arms: Boolean): List<Reel> {
+    val counts = listOf(turns[0], turns[1], more)
+    return DRAWN.filter { counts[it.count] > 0 && !(arms && it.file == "look-right") }.flatMap {
+        val file = "$start-" + it.file.replace("%", if (arms) "-arms" else "") + ".webp"
+        listOf(Reel(file, counts[it.count], it.ms, it.from, it.to, 0f, 1f), Reel(file, counts[it.count], it.ms, it.to, it.from, 1f, 0f))
+    }
+}
+
+/**
+ * How a small clanker gets from how it stands to TO by what its set draws, as desktop/clankers.mjs clankerRoute: never by squeezing a flat
+ * picture (Jon, 2027-01-01: "I don't want them to ever flip like paper"). Part way through a move (AT), it finishes it or takes it back,
+ * whichever is sooner. Empty when it is there, null where there is no way.
+ */
+internal fun clankerRoute(start: String, turns: List<Int>, more: Int, arms: Boolean, at: Pair<Reel, Float>?, stood: String, to: String): List<Reel>? {
+    val ways = clankerMoves(start, turns, more, arms)
+    fun time(route: List<Reel>) = route.sumOf { it.time.toDouble() }
+    fun find(from: String, seen: Set<String>): List<Reel>? = if (from == to) emptyList() else
+        ways.filter { it.start == from && it.end !in seen }.mapNotNull { w -> find(w.end, seen + from)?.let { listOf(w) + it } }.minByOrNull(::time)
+    if (at == null) return find(stood, emptySet())
+    val (m, place) = at
+    return listOf(m.copy(from = place), m.copy(start = m.end, end = m.start, from = place, to = if (m.from > m.to) 1f else 0f))
+        .mapNotNull { first -> find(first.end, emptySet())?.let { listOf(first) + it } }.minByOrNull(::time)
+}
+
 /**
  * A small clanker: the set's painted one, or where there is none, drawn here: round body, one large eye in its harness's colour,
  * claws, antenna, hover glow. It faces the way it goes (FACING, 1 right and -1 left), and the user when it wants them or is the one on
- * show (CHOSEN, null where none is), turning round in the set's drawings of that, or between left and right by narrowing. In neon it
- * is drawn in light lines on a dark body; the console has no art, only a glyph.
+ * show (CHOSEN, null where none is). It turns, nods off, wakes and puts its hand up in the set's drawings of that. CHEERING it holds its
+ * hand up and hops. In neon it is drawn in light lines on a dark body; the console has no art, only a glyph.
  */
 @Composable
-internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "", facing: Int = -1, walks: Boolean = false, chosen: Boolean? = null, before: Boolean? = chosen) {
+internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: String = "", markColour: Color = Color(0xFFB3311F), claws: Boolean = true, mood: String = "", facing: Int = -1, walks: Boolean = false, chosen: Boolean? = null, before: Boolean? = chosen, cheering: Boolean = false, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     if (p.console) {
         // The glyph follows its mood, as desktop/Clanker.qml's: (!) wanting the user, (-) at rest.
-        Text(if (mood == "alert" || mark.isNotEmpty()) "(!)" else if (mood == "rest") "(-)" else "(o)", style = p.type.number.copy(color = if (mood == "alert" || mark.isNotEmpty()) markColour else p.muted), modifier = Modifier.widthIn(min = size.dp), maxLines = 1, softWrap = false)
+        Text(if (mood == "alert" || mark.isNotEmpty()) "(!)" else if (mood == "rest") "(-)" else "(o)", style = p.type.number.copy(color = if (mood == "alert" || mark.isNotEmpty()) markColour else p.muted), modifier = modifier.widthIn(min = size.dp), maxLines = 1, softWrap = false)
         return
     }
     val (eye, band) = colours.clanker(harness)
     val ink = if (p.neon) colours.frame(harness, p) else Style.ink
     val body = if (p.neon) Color(0xFF2A2347) else Color(0xFFF3E3D3)
     val named = colours.named(harness)
-    val pose = if (mark.isNotEmpty()) "alert" else mood
-    val way = if (chosen == true || pose == "alert") 0 else facing
-    // The drawings of the turn it may make next are there before it makes it.
-    if (walks || chosen != null) SmallClankers.turn(named, pose, claws, -1, if (walks) 1 else 0)?.let { LaunchedEffect(it.file, SmallClankers.set) { SmallClankers.load(it.file) } }
+    val feels = if (mark.isNotEmpty() || cheering) "alert" else mood
+    val way = if (chosen == true || feels == "alert") 0 else facing
+    val pose = clankerPose(feels, way)
+    // The drawings of the move it may make next are there before it makes it.
+    if (walks || chosen != null) SmallClankers.route(named, claws, null, clankerPose(feels, -1), clankerPose(feels, if (walks) 1 else 0))?.forEach { LaunchedEffect(it.file, SmallClankers.set) { SmallClankers.load(it.file) } }
     // New on the page but there on the last one (BEFORE, whether it was on show there), it turns from how it stood.
-    val was = remember { intArrayOf(if (before == chosen || pose == "alert") way else if (before == true) 0 else facing) }
-    var reel by remember { mutableStateOf(SmallClankers.turn(named, pose, claws, was[0], way)?.takeIf { SmallClankers.pictures[it.file] != null }) }
-    val turn = remember { Animatable(reel?.from ?: way.toFloat()) }
-    var narrowing by remember { mutableStateOf(false) }
-    LaunchedEffect(way) {
-        val from = was[0]
-        if (from == way) return@LaunchedEffect
-        was[0] = way
-        val next = SmallClankers.turn(named, pose, claws, from, way)?.takeIf { SmallClankers.pictures[it.file] != null }
-        // Called back halfway, it goes back from where it is.
-        val back = next != null && reel?.file == next.file
-        try {
-            if (next != null) {
-                if (!back) turn.snapTo(next.from)
-                reel = next
-                turn.animateTo(next.to, tween(next.ms, easing = LinearEasing))
-            } else if (from * way != 0) {
-                reel = null; turn.snapTo(from.toFloat()); narrowing = true
-                turn.animateTo(way.toFloat(), tween(260))
-            }
-            reel = null
-        } finally { narrowing = false }
+    var stood by remember { mutableStateOf(clankerPose(feels, if (before == chosen || feels == "alert") way else if (before == true) 0 else facing)) }
+    var reel by remember { mutableStateOf<Reel?>(null) }
+    val turn = remember { Animatable(0f) }
+    val moving = moves()
+    fun still(of: String) = SmallClankers.file(named, of.substringBefore(":"), claws, of.substringAfter(":").toInt())
+    LaunchedEffect(pose, moving) {
+        if (stood == pose && reel == null) return@LaunchedEffect
+        val route = if (!moving) null else SmallClankers.route(named, claws, reel?.let { it to turn.value }, stood, pose)
+        // It stays as it is until what it does next has loaded.
+        if (!route.isNullOrEmpty()) kotlinx.coroutines.withTimeoutOrNull(1500) {
+            for (file in route.map { it.file }.distinct() + listOfNotNull(still(pose))) if (SmallClankers.pictures[file] == null) SmallClankers.load(file)
+        }
+        if (route != null && route.all { SmallClankers.pictures[it.file] != null }) for (r in route) {
+            turn.snapTo(r.from)
+            reel = r
+            turn.animateTo(r.to, tween(r.time.roundToInt(), easing = LinearEasing))
+            stood = r.end
+        }
+        stood = pose
+        reel = null
     }
-    val film = reel?.let { SmallClankers.pictures[it.file] }
-    val shown by remember(way) { derivedStateOf { if (narrowing) (if (turn.value > 0f) 1 else -1) else way } }
-    val file = SmallClankers.file(named, pose, claws, shown)
+    val hop = remember { Animatable(0f) }
+    LaunchedEffect(cheering) { if (cheering && moving) { kotlinx.coroutines.delay(300); repeat(2) { hop.animateTo(1f, tween(130)); hop.animateTo(0f, tween(150, easing = androidx.compose.animation.core.FastOutLinearInEasing)) } } }
+    val file = still(stood)
     if (file != null) LaunchedEffect(file, SmallClankers.set) { SmallClankers.load(file) }
-    // Until this way's has loaded it keeps the one it has.
-    val painted = file?.let { SmallClankers.pictures[it] ?: listOf(-1, 0, 1).firstNotNullOfOrNull { other -> SmallClankers.pictures[SmallClankers.file(named, pose, claws, other)] } }
-    Box(Modifier.size(size.dp)) {
+    // Until this pose's has loaded it keeps one it has.
+    val painted = file?.let { SmallClankers.pictures[it] ?: listOf(-1, 0, 1).firstNotNullOfOrNull { other -> SmallClankers.pictures[SmallClankers.file(named, feels, claws, other)] } }
+    val film = reel?.let { SmallClankers.pictures[it.file] }
+    Box(modifier.size(size.dp).graphicsLayer { translationY = -hop.value * 7.dp.toPx() }) {
         if (film != null) Canvas(Modifier.size(size.dp)) {
             val drawings = reel?.drawings ?: 1
             val wide = film.width / drawings
             val at = (turn.value * (drawings - 1)).roundToInt()
             drawImage(film, IntOffset(at * wide, 0), IntSize(wide, film.height), dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()), filterQuality = FilterQuality.High)
         }
-        else if (painted != null) Image(painted, null, Modifier.size(size.dp).graphicsLayer { scaleX = if (narrowing) abs(turn.value).coerceAtLeast(0.2f) else 1f }, filterQuality = FilterQuality.High)
+        else if (painted != null) Image(painted, null, Modifier.size(size.dp), filterQuality = FilterQuality.High)
         // Nothing for the moment one is loading; drawn when there is none.
         else if (file == null || file in SmallClankers.pictures) Canvas(Modifier.size(size.dp)) {
             scale(this.size.width / 64f, this.size.height / 64f, pivot = Offset.Zero) {
@@ -221,10 +263,7 @@ internal fun Clanker(harness: String, colours: Colours, size: Int = 40, mark: St
                 else { drawCircle(if (p.neon) Color(0xFF0E0B18) else ink, 10f, Offset(34f, 28f)); drawCircle(eye, 7f, Offset(34f, 28f)); drawCircle(Style.balloon, 2.2f, Offset(31f, 25f)) }
             }
         }
-        if (mark.isNotEmpty()) Text(
-            mark, style = p.type.label.copy(color = Style.balloon, letterSpacing = p.type.number.letterSpacing),
-            modifier = Modifier.align(Alignment.TopEnd).background(markColour, androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 5.dp),
-        )
+        Badge(mark, markColour, androidx.compose.foundation.shape.RoundedCornerShape(50), p.type.label.copy(color = Style.balloon, letterSpacing = p.type.number.letterSpacing), Modifier.align(Alignment.TopEnd))
     }
 }
 

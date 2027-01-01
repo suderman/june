@@ -454,6 +454,7 @@ Item {
 
       // ---- THE FLOOR: its patrol rail of clankers, over both lenses (Jon, 2026-12-10), as the desk keeps its keys ----
       FloorRail {
+        id: patrol
         visible: board.loaded
         width: parent.width
         moving: Qt.styleHints.accessibility.motionPreference !== 1 && visible && board.motionActive
@@ -462,6 +463,57 @@ Item {
       }
   }
 
+  // Its cards go to their new places rather than being there (Settle.qml), within one lens.
+  readonly property Settle settle: Settle { column: activityColumn; reach: flick.height; active: board.activityActive && flick.visible; page: board.activityActive && board.query === "" ? "activity" : "" }
+  onViewChanged: settle.changed()
+  onOpenSectionsChanged: settle.changed()
+  // Who starts to want the user comes down from the patrol row to its card, and puts its badge up there; then it climbs back to its
+  // place in the row. A card out of sight gets nobody, and the row shows it as it does.
+  Connections {
+    target: settle
+    function onLanded(item) { if (item.figure) board.comeDown(item); }
+  }
+  // Who is on the way, and each one's card, which is made anew with every board.
+  property var coming: ({})
+  property var needCards: ({})
+  function came(figure) { const c = Object.assign({}, coming); delete c[figure]; coming = c; patrol.home(figure); }
+  function comeDown(card) {
+    const spot = card.clankerSpot, to = spot.mapToItem(board, 0, 0), view = flick.mapToItem(board, 0, 0);
+    if (to.y < view.y || to.y + spot.height > view.y + flick.height) return;
+    if (coming[card.figure]) return;
+    const at = patrol.lend(card.figure);
+    if (!at) return;
+    const from = patrol.mapToItem(board, at.x, at.y);
+    coming = Object.assign({}, coming, { [card.figure]: true });
+    messenger.createObject(board, { figure: card.figure, harness: card.need.harness, from: from, facing: at.facing });
+  }
+  Component {
+    id: messenger
+    Clanker {
+      id: flyer
+      required property string figure
+      required property point from
+      property real t: 0
+      z: 4
+      mood: t > 0.01 ? "alert" : "work"
+      size: 40 - 6 * t
+      // To where its card is now, which may still be settling.
+      property point last: from
+      readonly property point to: { t; const spot = board.needCards[figure]?.clankerSpot; return spot ? spot.mapToItem(board, 0, 0) : last; }
+      onToChanged: last = to
+      x: from.x + (to.x - from.x) * t
+      y: from.y + (to.y - from.y) * t - 26 * Math.sin(Math.PI * t) * (1 - t)
+      rotation: 9 * Math.sin(Math.PI * t) * (to.x < from.x ? -1 : 1)
+      function land() { board.came(figure); destroy(); }
+      Component.onCompleted: falls.start()
+      SequentialAnimation {
+        id: falls
+        PauseAnimation { duration: 60 }
+        NumberAnimation { target: flyer; property: "t"; from: 0.02; to: 1; duration: 860; easing.type: Easing.InOutCubic }
+        ScriptAction { script: flyer.land() }
+      }
+    }
+  }
   Flickable {
     id: flick
     visible: top.visible
@@ -544,12 +596,14 @@ Item {
 
       // ---- ACTIVITY ----
       Column {
+        id: activityColumn
         visible: board.query === "" && board.mode === "activity"
         width: parent.width
         spacing: 10
 
         SectionRule {
           id: needsRule
+          settleKey: "sec:needs"
           text: "NEEDS YOU · " + board.view.needs.length
           alert: true
           collapsible: true
@@ -563,6 +617,7 @@ Item {
           model: board.activityActive && board.sectionOpen("needs") ? board.view.needs : []
           delegate: NeedCard {
             id: needCard
+            settleKey: "need:" + modelData.key
             required property var modelData
             required property int index
             need: modelData
@@ -571,18 +626,12 @@ Item {
             width: column.width
           }
         }
-        Words {
-          visible: board.loaded && board.view.needs.length === 0
-          width: parent.width
-          topPadding: 4
-          role: "lettering"
-          text: "Nothing needs you."
-          color: Theme.muted
-        }
+        Dozing { visible: board.loaded && board.view.needs.length === 0; topPadding: 10; text: "Nothing needs you." }
 
         // What the user put off: each comes back to needs you at its time, or sooner with a new report or question.
         SectionRule {
           id: snoozedRule
+          settleKey: "sec:snoozed"
           visible: (board.view.snoozed ?? []).length > 0
           collapsible: true
           expanded: board.sectionOpen("snoozed")
@@ -592,11 +641,13 @@ Item {
           onClicked: board.toggleSection("snoozed")
         }
         Pad {
+          settleKey: "pad:snoozed"
           visible: board.sectionOpen("snoozed") && (board.view.snoozed ?? []).length > 0
           Repeater {
             model: board.activityActive && board.sectionOpen("snoozed") ? (board.view.snoozed ?? []) : []
             delegate: PadRow {
               id: snoozedRow
+              settleKey: String(modelData.key ?? modelData.task)
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
@@ -613,6 +664,7 @@ Item {
 
         SectionRule {
           id: workingRule
+          settleKey: "sec:working"
           text: "AT WORK · " + board.view.working.length
           collapsible: true
           expanded: board.sectionOpen("working")
@@ -625,6 +677,7 @@ Item {
           model: board.activityActive && board.sectionOpen("working") ? board.view.working : []
           delegate: WorkTile {
             id: workTile
+            settleKey: "work:" + modelData.key
             required property var modelData
             required property int index
             work: modelData
@@ -636,6 +689,7 @@ Item {
 
         SectionRule {
           id: idleRule
+          settleKey: "sec:idle"
           visible: board.view.idle.length > 0
           collapsible: true
           expanded: board.sectionOpen("idle")
@@ -645,11 +699,13 @@ Item {
           onClicked: board.toggleSection("idle")
         }
         Pad {
+          settleKey: "pad:idle"
           visible: board.sectionOpen("idle") && board.view.idle.length > 0
           Repeater {
             model: board.activityActive && board.sectionOpen("idle") ? board.view.idle : []
             delegate: PadRow {
               id: idleRow
+              settleKey: String(modelData.key ?? modelData.task)
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
@@ -667,6 +723,7 @@ Item {
 
         SectionRule {
           id: recentRule
+          settleKey: "sec:recent"
           text: "LAST 24 HOURS · " + board.view.recent.length
           collapsible: true
           expanded: board.sectionOpen("recent")
@@ -676,11 +733,13 @@ Item {
           onClicked: board.toggleSection("recent")
         }
         Pad {
+          settleKey: "pad:recent"
           visible: board.sectionOpen("recent") && board.view.recent.length > 0
           Repeater {
             model: board.activityActive && board.sectionOpen("recent") ? board.view.recent.slice(0, 6) : []
             delegate: PadRow {
               id: recRow
+              settleKey: String(modelData.key ?? modelData.task)
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
@@ -696,6 +755,7 @@ Item {
 
         SectionRule {
           id: reviewingRule
+          settleKey: "sec:reviewing"
           text: "IN AGENT REVIEW · " + board.view.reviewing.length
           collapsible: true
           expanded: board.sectionOpen("reviewing")
@@ -705,11 +765,13 @@ Item {
           onClicked: board.toggleSection("reviewing")
         }
         Pad {
+          settleKey: "pad:reviewing"
           visible: board.sectionOpen("reviewing") && board.view.reviewing.length > 0
           Repeater {
             model: board.activityActive && board.sectionOpen("reviewing") ? board.view.reviewing : []
             delegate: PadRow {
               id: revRow
+              settleKey: String(modelData.key ?? modelData.task)
               workspace: board.workspace; task: modelData.task ?? ""
               required property var modelData
               required property int index
@@ -769,7 +831,16 @@ Item {
   // A card for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens.
   component NeedCard: Item {
     id: card
+    property string settleKey: ""
+    property var settling: null
+    readonly property bool settleLands: true
     property var need
+    // Its clanker in the patrol row (board.mjs rail), which may be on its way here.
+    readonly property string figure: need ? (need.task ? "task|" + need.task : "session|" + String(need.key).replace(/^blocked\|/, "")) : ""
+    readonly property Item clankerSpot: face
+    readonly property bool awaits: board.coming[figure] === true
+    Component.onCompleted: board.needCards[figure] = card
+    Component.onDestruction: if (board.needCards[figure] === card) delete board.needCards[figure]
     property bool selected: false
     // Choosing when a snooze ends: the choices stand in for the card's buttons until one is picked or cancelled.
     property bool choosing: false
@@ -793,10 +864,12 @@ Item {
         width: parent.width - 20
         spacing: 9
         Clanker {
+          id: face
           size: 34
           harness: card.need.harness
           mood: "alert"
-          mark: card.need.kind === "blocked" ? "!" : card.need.kind === "asks" ? "?" : ""
+          opacity: card.awaits ? 0 : 1
+          mark: card.awaits ? "" : card.need.kind === "blocked" ? "!" : card.need.kind === "asks" ? "?" : ""
           markColor: card.need.kind === "blocked" ? Theme.tone("TODO") : Theme.accent
         }
         Words { width: parent.width - 43; anchors.verticalCenter: parent.verticalCenter; role: "row"; wrapMode: Text.Wrap; text: card.need.title }
@@ -866,6 +939,10 @@ Item {
   // screen, and a strip with its task's key that opens the task. The tile itself opens the session's terminal.
   component WorkTile: Item {
     id: tile
+    property string settleKey: ""
+    property var settling: null
+    readonly property bool settleLands: true
+    readonly property string settleState: work.state ?? ""
     property var work
     property bool selected: false
     height: tileBody.implicitHeight

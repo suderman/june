@@ -62,6 +62,8 @@ export function readClankers(manifest, base) {
 		for (const name of Object.keys(c.small)) if (typeof c.small[name] === "string") out.small[name] = base + c.small[name];
 		out.turns = {};
 		for (const name of Object.keys(out.small)) out.turns[name] = c.turns?.[name] ?? null;
+		out.moves = {};
+		for (const name of Object.keys(out.small)) out.moves[name] = c.moves?.[name] ?? null;
 	}
 	// The same ones in pieces, to move (clanker-acts.mjs).
 	if (c.puppet && typeof c.puppet.boxes === "object" && c.puppet.boxes !== null && c.states?.idle?.glass) out.puppet = { base: base + "clankers/", boxes: c.puppet.boxes, facing, glass: c.states.idle.glass, disc: c.states.idle.disc ?? null, body: c.states.idle.body };
@@ -79,6 +81,7 @@ export function mergeClankers(sets) {
 	for (const set of present.slice().reverse()) if (set.small) {
 		out.small = Object.assign({}, out.small ?? {}, set.small);
 		out.turns = Object.assign({}, out.turns ?? {}, set.turns ?? {});
+		out.moves = Object.assign({}, out.moves ?? {}, set.moves ?? {});
 	}
 	for (const set of present.slice().reverse()) if (set.puppet) out.puppet = set.puppet;
 	return out;
@@ -97,22 +100,54 @@ export function smallClanker(clankers, harness, mood, arms, facing) {
 	return `${clankers.small[name]}-${mood === "alert" || mood === "rest" ? mood : "work"}${arms ? "-arms" : ""}-${way}.webp`;
 }
 
-/** How long a small clanker takes to turn from one side to the other, and from its side to the viewer, in ms, where they are drawn. */
+/** How long a small clanker takes to turn from one side to the other, in ms. */
 export const TURN_MS = 560;
-export const LOOK_MS = 420;
+/** How a small clanker stands, as MOOD:WAY. Wanting the user it faces them, and asleep it never faces right: what is drawn. */
+export function clankerPose(mood, way) {
+	if (mood === "alert") return "alert:0";
+	return mood === "rest" ? "rest:" + (way === 0 ? 0 : -1) : "work:" + way;
+}
+/** What its set draws it doing, each a strip of drawings side by side from one pose to another, and the same backward: [file, from, to, ms, which count]. */
+const MOVES = [
+	["work-turn", "work:-1", "work:1", TURN_MS, 0], ["work-look", "work:-1", "work:0", 420, 1], ["rest-look", "rest:-1", "rest:0", 420, 1],
+	["look-right", "work:1", "work:0", 420, 2], ["nod", "work:-1", "rest:-1", 820, 2], ["nod-front", "work:0", "rest:0", 820, 2], ["raise", "work:0", "alert:0", 380, 2],
+];
 
 /**
- * A small clanker turning from facing FROM to facing TO (each -1, 0 or 1 as above): a strip of drawings side by side, how many, how long
- * they take, and where in the strip it starts and ends (0 to 1). One at work turns from side to side, one at work or at rest from the left
- * to the viewer, and both back again. Null for any other, or where its set has none.
+ * How a small clanker gets from how it stands to TO, by what is drawn and never by squeezing a flat picture (Jon, 2027-01-01: "I don't want
+ * them to ever flip like paper"): moves in order, each { url, drawings, ms, start, end, from, to }, `from` and `to` places in its strip (0 to 1).
+ * It stands at a pose, or part way through a move (AT = { move, turn }), which it finishes or takes back, whichever is sooner. Empty when
+ * it is there, null where its set does not draw a way.
  */
-export function clankerTurn(clankers, harness, mood, arms, from, to) {
-	const name = smallName(clankers, harness), turns = name ? clankers.turns?.[name] : null;
-	if (!turns || from === to || mood === "alert") return null;
-	const side = from !== 0 && to !== 0;
-	if (side ? mood === "rest" : from + to > 0) return null;
-	const at = (way) => (side ? (way + 1) / 2 : way + 1);
-	return { url: `${clankers.small[name]}-${mood === "rest" ? "rest" : "work"}${arms ? "-arms" : ""}-${side ? "turn" : "look"}.webp`, drawings: turns[side ? 0 : 1], ms: side ? TURN_MS : LOOK_MS, from: at(from), to: at(to) };
+export function clankerRoute(clankers, harness, arms, at, to) {
+	const name = smallName(clankers, harness), turns = name ? clankers.turns?.[name] : null, more = name ? clankers.moves?.[name] : null;
+	if (!turns) return typeof at === "string" && at === to ? [] : null;
+	const counts = [turns[0], turns[1], more], ways = [];
+	for (const [file, a, b, ms, count] of MOVES) {
+		// With its arms on, one would have to change sides on the way: it goes round by the left.
+		if (!counts[count] || arms && file === "look-right") continue;
+		const url = clankers.small[name] + "-" + (arms ? file.replace(/^(work|rest)-|$/, (m) => (m ? m + "arms-" : /^(work|rest)-/.test(file) ? "" : "-arms")) : file) + ".webp";
+		const way = (start, end, from) => ({ url, drawings: counts[count], ms, start, end, from, to: 1 - from });
+		ways.push(way(a, b, 0), way(b, a, 1));
+	}
+	const time = (route) => route.reduce((n, m) => n + m.ms * Math.abs(m.to - m.from), 0);
+	const find = (from, seen) => {
+		if (from === to) return [];
+		let best = null;
+		for (const w of ways) if (w.start === from && seen.indexOf(w.end) < 0) {
+			const rest = find(w.end, seen.concat(from));
+			if (rest && (!best || w.ms + time(rest) < time(best))) best = [w].concat(rest);
+		}
+		return best;
+	};
+	if (typeof at === "string") return find(at, []);
+	const m = at.move, on = Object.assign({}, m, { from: at.turn }), back = Object.assign({}, m, { start: m.end, end: m.start, from: at.turn, to: m.from > m.to ? 1 : 0 });
+	let best = null;
+	for (const first of [on, back]) {
+		const rest = find(first.end, []), route = rest && [first].concat(rest);
+		if (route && (!best || time(route) < time(best))) best = route;
+	}
+	return best;
 }
 
 /** Whose small one a harness gets: its own, else the generic set's, else none. */

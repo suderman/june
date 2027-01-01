@@ -36,20 +36,42 @@ Item {
   }
   onLitChanged: if (!moving) glow = lit ? 1 : 0
 
+  // The state its symbol shows. A change of state presses the key: down under the old symbol, up again under the new one.
+  property string shown: orgState
+  property bool turning: false
+  property string before: orgState
+  function turn(from) {
+    if (from === orgState || !visible || Window.visibility === Window.Hidden || Qt.styleHints.accessibility.motionPreference === 1) return;
+    shown = from; turning = false; press1.restart();
+  }
+  onOrgStateChanged: { const from = before; before = orgState; if (press1.running) press1.stop(); turning = false; shown = orgState; if (ready && !press.pressed) turn(from); }
+  property bool ready: false
+  Component.onCompleted: ready = true
+  SequentialAnimation {
+    id: press1
+    PauseAnimation { duration: 60 }
+    ScriptAction { script: key.turning = true }
+    PauseAnimation { duration: 130 }
+    ScriptAction { script: { key.shown = Qt.binding(() => key.orgState); } }
+    PauseAnimation { duration: 90 }
+    ScriptAction { script: key.turning = false }
+    NumberAnimation { target: face; property: "scale"; from: 1.14; to: 1; duration: 200; easing.type: Easing.OutBack }
+  }
+
   readonly property string word: orgState !== "" ? orgState : "NOTE"
-  readonly property color tone: Theme.keyTone(orgState)
+  readonly property color tone: Theme.keyTone(shown)
   readonly property bool small: size < 28
   readonly property real lift: Theme.consoleStyle ? 0 : small ? 1 : 2
-  readonly property bool sunk: pressed || (clickable && press.pressed)
+  readonly property bool sunk: pressed || turning || (clickable && press.pressed)
   readonly property bool paperStyle: !Theme.consoleStyle && !Theme.dark
   // A label wider than the key centres the key over it.
   readonly property real inset: Math.max(0, (width - size) / 2)
   readonly property bool hovered: clickable && press.containsMouse
   // Where play's triangle sits: alone, after AUTO's bar, or before LOOK's.
-  readonly property bool plays: orgState === "WORK" || orgState === "AUTO" || orgState === "LOOK"
-  readonly property real playLeft: orgState === "WORK" ? 7 : orgState === "AUTO" ? 9 : 3.5
-  readonly property real playRight: orgState === "WORK" ? 20 : orgState === "AUTO" ? 20.5 : 15
-  readonly property real playTop: orgState === "WORK" ? 4.5 : 5
+  readonly property bool plays: shown === "WORK" || shown === "AUTO" || shown === "LOOK"
+  readonly property real playLeft: shown === "WORK" ? 7 : shown === "AUTO" ? 9 : 3.5
+  readonly property real playRight: shown === "WORK" ? 20 : shown === "AUTO" ? 20.5 : 15
+  readonly property real playTop: shown === "WORK" ? 4.5 : 5
 
   implicitWidth: labelled ? Math.max(size, caption.implicitWidth) : size
   implicitHeight: size + (labelled ? caption.implicitHeight + Math.round(size * 0.12) : 0)
@@ -107,7 +129,7 @@ Item {
         preferredRendererType: Shape.CurveRenderer
         // No state: an asterisk of three strokes.
         ShapePath {
-          strokeColor: key.orgState === "" ? key.tone : "transparent"
+          strokeColor: key.shown === "" ? key.tone : "transparent"
           strokeWidth: 2.6; capStyle: ShapePath.RoundCap; fillColor: "transparent"
           PathMove { x: 12; y: 4 } PathLine { x: 12; y: 20 }
           PathMove { x: 5.1; y: 8 } PathLine { x: 18.9; y: 16 }
@@ -115,7 +137,7 @@ Item {
         }
         // TODO: a hollow record square.
         ShapePath {
-          strokeColor: key.orgState === "TODO" ? key.tone : "transparent"
+          strokeColor: key.shown === "TODO" ? key.tone : "transparent"
           strokeWidth: 2.4; fillColor: "transparent"; joinStyle: ShapePath.MiterJoin
           PathRectangle { x: 5.5; y: 5.5; width: 13; height: 13; radius: 1 }
         }
@@ -131,21 +153,21 @@ Item {
         // The bars: one before play (AUTO) or after it (LOOK), two for pause (HOLD).
         ShapePath {
           strokeColor: "transparent"
-          fillColor: key.orgState === "AUTO" || key.orgState === "LOOK" || key.orgState === "HOLD" ? key.tone : "transparent"
+          fillColor: key.shown === "AUTO" || key.shown === "LOOK" || key.shown === "HOLD" ? key.tone : "transparent"
           PathRectangle {
-            x: key.orgState === "AUTO" ? 3.5 : key.orgState === "LOOK" ? 16.5 : 6
-            y: 5; width: key.orgState === "HOLD" ? 4 : 3; height: 14; radius: 0.8
+            x: key.shown === "AUTO" ? 3.5 : key.shown === "LOOK" ? 16.5 : 6
+            y: 5; width: key.shown === "HOLD" ? 4 : 3; height: 14; radius: 0.8
           }
         }
         ShapePath {
           strokeColor: "transparent"
-          fillColor: key.orgState === "HOLD" ? key.tone : "transparent"
+          fillColor: key.shown === "HOLD" ? key.tone : "transparent"
           PathRectangle { x: 14; y: 5; width: 4; height: 14; radius: 0.8 }
         }
         // DONE: a stop square.
         ShapePath {
           strokeColor: "transparent"
-          fillColor: key.orgState === "DONE" ? key.tone : "transparent"
+          fillColor: key.shown === "DONE" ? key.tone : "transparent"
           PathRectangle { x: 5; y: 5; width: 14; height: 14; radius: 1.2 }
         }
       }

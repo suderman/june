@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
@@ -83,15 +86,34 @@ internal val FloorLenses = listOf("capacity", "crew", "activity")
  * on the right with their eyes shut. Each opens what it is for (PICK). With animations off, the walkers stand still.
  */
 @Composable
-internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject) -> Unit, active: Boolean = true) {
+internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject) -> Unit, active: Boolean = true, patrol: Patrol? = null) {
     val p = LocalPalette.current
     val move = rail?.optJSONArray("move").objects()
     val walk = rail?.optJSONArray("walk").objects()
     val rest = rail?.optJSONArray("rest").objects()
     val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() } && active
+    val kinds = (move + walk + rest).map { it.optString("harness") }.distinct()
+    if (moving) LaunchedEffect(kinds, SmallClankers.set) { for (k in kinds) SmallClankers.fetch(colours.named(k)) }
     val head = 46.dp
+    // Who was here before: one new to the row comes up from under the rule, and one no longer of it goes down there.
+    val last = remember { HashMap<String, Pair<JSONObject, Float>>() }
+    val gone = remember { androidx.compose.runtime.mutableStateListOf<Triple<String, JSONObject, Float>>() }
+    val here = (move + rest + walk).map { it.optString("figure", it.optString("key")) }
+    val fresh = remember(here) {
+        val before = last.keys.toSet()
+        for (k in before - here.toSet()) { val (h, x) = last.remove(k)!!; if (moving && here.isNotEmpty()) gone.add(Triple(k, h, x)) }
+        gone.removeAll { it.first in here }
+        if (before.isEmpty() || !moving) emptySet() else here.toSet() - before
+    }
+    // Who is under the rule or on the way up from there: until then the row is cut off at it.
+    val low = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
     Column {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(RailHeight - 2.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(RailHeight - 2.dp).then(if (low.isNotEmpty() || gone.isNotEmpty() || patrol?.away?.isNotEmpty() == true) Modifier.clipToBounds() else Modifier)) {
+            for (g in gone) key("gone|" + g.first) {
+                val down = remember { Animatable(0f) }
+                LaunchedEffect(Unit) { down.animateTo(1f, tween(240, easing = androidx.compose.animation.core.FastOutLinearInEasing)); gone.remove(g) }
+                Box(Modifier.align(Alignment.BottomStart).offset { IntOffset(g.third.dp.roundToPx(), (down.value * RailHeight.toPx()).roundToInt()) }) { RailHead(g.second, colours, head, {}, false) }
+            }
             // Where each fits, as board.mjs railFit: crowded, the sides fan together, names put away, so each walker
             // keeps a lane; walkers still without one stand side by side in the middle.
             val fit = railFit(maxWidth.value, head.value, 4f, 8f, move.size, walk.size, rest.size)
@@ -113,6 +135,17 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
                     val x = remember { Animatable(if (working && moving) end else centre) }
                     var arriving by remember { mutableStateOf(false) }
                     var facing by remember { mutableIntStateOf(if (working) -1 else 0) }
+                    val figure = h.optString("figure", h.optString("key"))
+                    val group = if (waiting) 0 else if (working) 1 else 2
+                    var was by remember { mutableIntStateOf(group) }
+                    val flying = patrol != null && figure in patrol.away
+                    val under = remember { Animatable(if (figure in fresh) 1f else 0f) }
+                    LaunchedEffect(flying) {
+                        if (flying || under.value > 0f) low[figure] = true
+                        if (flying) under.snapTo(1f)
+                        else { if (under.value > 0f) under.animateTo(0f, tween(420, easing = OutBack)); low.remove(figure) }
+                    }
+                    androidx.compose.runtime.DisposableEffect(figure) { onDispose { low.remove(figure) } }
                     // A refresh changes the pick payload, never the clock. Retarget from the last rendered frame.
                     LaunchedEffect(moving, working, base, travel, i.takeIf { working }) {
                         if (!moving) {
@@ -124,10 +157,13 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
                         var way = if (x.value < centre) 1 else -1
                         if (x.value != centre) {
                             arriving = true
-                            if (working || facing != 0) facing = way
+                            if (working || facing != 0 || was != group) facing = way
+                            // One asleep wakes first.
+                            if (was == 2 && group != 2) kotlinx.coroutines.delay(620)
                             x.animateTo(centre, tween(720))
                         }
                         arriving = false
+                        was = group
                         facing = if (working) way else 0
                         // Continue through the centre. The first leg is half a lane.
                         val leg = 5200 + i * 900
@@ -144,8 +180,10 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
                     }
                     val depth = if (working || facing != 0) 1f else if (waiting) -index.toFloat() else 0f
                     Box(Modifier.zIndex(depth).align(Alignment.BottomStart).offset {
-                        IntOffset(x.value.coerceIn(0f, end.coerceAtLeast(0f)).dp.toPx().roundToInt(), 0)
-                    }) { RailHead(h, colours, head, onPick, !arriving && (if (working) fit.walkNamed else fit.named), facing) }
+                        val across = x.value.coerceIn(0f, end.coerceAtLeast(0f))
+                        last[figure] = h to across
+                        IntOffset(across.dp.toPx().roundToInt(), (under.value * RailHeight.toPx()).roundToInt())
+                    }) { RailHead(h, colours, head, onPick, !arriving && (if (working) fit.walkNamed else fit.named), facing, patrol?.let { at -> Modifier.onPlaced { c -> if (!flying) at.heads[figure] = c }.alpha(if (flying) 0f else 1f) } ?: Modifier) }
                 }
             }
         }
@@ -181,7 +219,7 @@ internal fun railFit(width: Float, head: Float, gap: Float, margin: Float, move:
 }
 
 @Composable
-private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true, facing: Int = 0) {
+private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true, facing: Int = 0, figure: Modifier = Modifier) {
     val p = LocalPalette.current
     val mood = if (facing != 0) "work" else h.optString("mood")
     val mark = if (facing != 0) "" else h.optString("mark")
@@ -189,7 +227,7 @@ private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONOb
         Modifier.width(width).semantics { role = Role.Button }.clickable { onPick(h) }.padding(bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood, facing = if (facing == 0) -1 else facing, walks = facing != 0)
+        Clanker(h.optString("harness"), colours, 34, mark, if (mark == "!") p.tone("TODO") else p.accent, claws = false, mood = mood, facing = if (facing == 0) -1 else facing, walks = facing != 0, modifier = figure)
         Text(
             if (named) h.optString("name") else "", style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, color = if (mood == "rest") p.muted else p.pageInk, fontWeight = if (mood == "alert") FontWeight.Bold else FontWeight.Medium),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -482,10 +520,7 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
                     },
                 )
                 val n = badges[i] ?: 0
-                if (n > 0) Text(
-                    "$n", Modifier.background(p.accent, if (p.console) RectangleShape else CircleShape).padding(horizontal = 5.dp),
-                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.page),
-                )
+                Badge("$n", p.accent, if (p.console) RectangleShape else CircleShape, p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = p.page))
             }
         }
     }

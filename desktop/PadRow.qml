@@ -31,6 +31,13 @@ Item {
   property alias workspace: hover.workspace
   property alias task: hover.task
   property alias source: hover.source
+  // Its place in a board that moves (Settle.qml).
+  property string settleKey: ""
+  property var settling: null
+  property bool settleLands: true
+  readonly property string settleState: stateKey ? stamp : ""
+  function turnKey(from) { key.turn(from); }
+  onSelectedChanged: if (selected && workspace && task !== "") workspace.from = { item: padRow, task: task }
   signal clicked()
   signal actionClicked()
   width: parent ? parent.width : 0

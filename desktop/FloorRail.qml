@@ -38,6 +38,18 @@ Item {
   // A single set of figures survives changes of group and fresh snapshots. Keep the pick payload current
   // even when neither the lane nor the motion changes.
   property var figures: []
+  property bool filled: false
+  /** The figure of IDENTITY on its way down to a card, where it was: { x, y, facing }, null where there is none to go. `home` has it back. */
+  function lend(identity) {
+    const h = moving ? figures.find(f => f.identity === identity) : null;
+    if (!h || h.lent) return null;
+    h.lent = true;
+    return { x: h.x, y: h.y, facing: h.facing };
+  }
+  function home(identity) { figures.find(f => f.identity === identity)?.back(); }
+  // While one comes up from under the rule or goes down there.
+  property int clipped: 0
+  clip: clipped > 0
   function layout() {
     const next = [];
     function place(spec, i, base, travel, named) {
@@ -45,6 +57,7 @@ Item {
       const old = figures.find(h => h.identity === id);
       const h = old ?? figure.createObject(rail, { identity: id, spec: spec });
       h.place(spec, i, base + 2, travel, named, !old);
+      if (!old && filled && moving && spec.mood !== "work") h.climb();
       next.push(h);
     }
     (heads.move ?? []).forEach((h, i) => place(h, i, fit.step * i, 0, fit.named));
@@ -52,8 +65,9 @@ Item {
     rest.forEach((h, i) => place(h, i, width - 4 - size - fit.restStep * (rest.length - 1 - i), 0, fit.named));
     walk.forEach((h, i) => place(h, i, fit.walkStart + fit.walkStep * i,
       fit.pace ? Math.max(0, fit.lane - size - 8) : 0, fit.walkNamed));
-    for (const h of figures) if (!next.includes(h)) h.destroy();
+    for (const h of figures) if (!next.includes(h)) h.leave();
     figures = next;
+    filled = moving && next.length > 0;
   }
   onFitChanged: Qt.callLater(layout)
   onHeadsChanged: Qt.callLater(layout)
@@ -74,17 +88,30 @@ Item {
       property real start: 0
       property real progress: 1
       readonly property bool flying: progress < 1
+      // Asleep, it wakes before it goes anywhere.
+      property int wakes: 0
+      // Away to the card of what it asks (AgentsBoard.qml), and back up from under the rule.
+      property bool lent: false
+      property real under: 0
+      visible: !lent
+      NumberAnimation { id: climbs; target: head; property: "under"; from: rail.size + 24; to: 0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.2; onRunningChanged: rail.clipped += running ? 1 : -1 }
+      NumberAnimation { id: sinks; target: head; property: "under"; to: rail.size + 24; duration: 240; easing.type: Easing.InCubic; onFinished: { rail.clipped -= 1; head.destroy(); } }
+      function climb() { climbs.restart(); }
+      // No longer of the row: under the rule it goes, unless it is away already.
+      function leave() { if (!rail.moving || lent) { destroy(); return; } enabled = false; climbs.stop(); rail.clipped += 1; sinks.start(); }
+      function back() { if (!lent) return; lent = false; if (rail.moving) climb(); }
       readonly property real legMs: 9000 + index * 2300
       readonly property real phase: walkMs % (2 * legMs)
       readonly property real targetX: base + travel * (rail.moving ? (0.5 - 0.5 * Math.cos(Math.PI * phase / legMs)) : 0.5)
       readonly property int facing: flying && switching ? (targetX > start ? 1 : -1)
         : rail.moving && travel > 0 && (phase + Clankers.TURN_MS / 2) % (2 * legMs) < legMs ? 1 : -1
       x: Math.max(2, Math.min(rail.width - rail.size - 2, start + (targetX - start) * progress))
-      y: rail.ground - rail.size - 4
+      y: rail.ground - rail.size - 4 + under
       z: flying ? 2 : spec.mood === "alert" ? -index : spec.mood === "work" ? 1 : 0
       function place(data, i, left, span, showName, fresh) {
         const before = fresh && data.mood === "work" ? rail.width - rail.size - 2 : x;
         const switchGroup = fresh || spec.mood !== data.mood;
+        wakes = !fresh && spec.mood === "rest" && data.mood !== "rest" ? 620 : 0;
         const changed = switchGroup || base !== left || travel !== span || index !== i;
         spec = data;
         named = showName;
@@ -101,7 +128,12 @@ Item {
           flight.start();
         else progress = 1;
       }
-      NumberAnimation { id: flight; target: head; property: "progress"; from: 0; to: 1; duration: 720; easing.type: Easing.InOutCubic }
+      SequentialAnimation {
+        id: flight
+        PropertyAction { target: head; property: "progress"; value: 0 }
+        PauseAnimation { duration: head.wakes }
+        NumberAnimation { target: head; property: "progress"; from: 0; to: 1; duration: 720; easing.type: Easing.InOutCubic }
+      }
       Connections {
         target: rail
         function onClockMsChanged() {
@@ -119,6 +151,9 @@ Item {
         }
         return -3 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * (rail.clockMs % 2800) / 2800));
       }
+      // It sinks as it nods off, and comes up as it wakes.
+      property real sunk: art.mood === "rest" ? 5 : 0
+      Behavior on sunk { enabled: rail.moving; NumberAnimation { duration: 700; easing.type: Easing.InOutSine } }
       // Fanned or standing close, the names would sit on each other: put away.
       property bool named: true
       // Under the pointer it holds still, so a walker can be clicked.
@@ -128,7 +163,7 @@ Item {
       Clanker {
         id: art
         anchors.horizontalCenter: parent.horizontalCenter
-        y: head.bob + (mood === "rest" ? 5 : 0)
+        y: head.bob + head.sunk
         size: rail.size
         harness: head.spec.harness ?? "other"
         mood: head.flying && head.switching ? "work" : head.spec.mood
@@ -157,11 +192,5 @@ Item {
       HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
   }
-  Words {
-    visible: (rail.heads.move ?? []).length + rail.walk.length + (rail.heads.rest ?? []).length === 0
-    anchors.centerIn: parent
-    role: "lettering"
-    text: "The floor is quiet."
-    color: Theme.muted
-  }
+  Dozing { visible: (rail.heads.move ?? []).length + rail.walk.length + (rail.heads.rest ?? []).length === 0; anchors.centerIn: parent; text: "The floor is quiet." }
 }

@@ -70,7 +70,7 @@ internal fun TerminalList(link: Link, decisions: Decisions, colours: Colours, he
                     ListRow(
                         a.optString("name"), listOf("taskTitle", "title", "folder").firstNotNullOfOrNull { a.optString(it).ifEmpty { null } } ?: "no task",
                         if (mark == "?") "asks" else if (mark.isNotEmpty()) "stuck" else ago(a.optLong("changedAt"), now), mark.isNotEmpty(), chosen,
-                        art = { Clanker(a.optString("harness"), colours, 26, mark, if (mark == "?") p.accent else p.tone("TODO"), claws = false, mood = a.optString("mood"), chosen = chosen) },
+                        art = { Clanker(a.optString("harness"), colours, 26, mark, if (mark == "?") p.accent else p.tone("TODO"), claws = false, mood = a.optString("mood"), chosen = chosen) }, modifier = settles(),
                     ) { pick(a) }
                 }
                 if (few.size < agents.size) more("resting", agents.size - few.size) { allResting = true }
@@ -137,7 +137,7 @@ private fun LazyListScope.more(key: String, others: Int, show: () -> Unit) = ite
 }
 
 @Composable
-private fun ListRow(name: String, detail: String, note: String, loud: Boolean, chosen: Boolean, cutMiddle: Boolean = false, art: @Composable () -> Unit, open: () -> Unit) {
+private fun ListRow(name: String, detail: String, note: String, loud: Boolean, chosen: Boolean, cutMiddle: Boolean = false, modifier: Modifier = Modifier, art: @Composable () -> Unit, open: () -> Unit) {
     val p = LocalPalette.current
     val shape = p.corner(10.dp)
     Row(

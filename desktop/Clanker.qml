@@ -20,34 +20,104 @@ Item {
   // The way it faces when nobody is wanted: 1 right, -1 left. The one on show (`chosen`), and one that wants the user, face them.
   property int facing: -1
   property bool chosen: false
-  readonly property int way: chosen || mark !== "" || mood === "alert" ? 0 : facing
-  // It turns round on the spot: in its set's drawings (clankers.mjs clankerTurn, their easing drawn in), or, between left and
-  // right without them, by narrowing. `turn` goes through the strip, or from way to way.
-  property int was: way
-  property var strip: null
-  property real turn: way
+  readonly property int way: cheering || chosen || mark !== "" || mood === "alert" ? 0 : facing
+  // It gets from how it stands to how it should (`pose`) by what its set draws: it turns, looks up, nods off, wakes and puts
+  // a hand up, one after another, and called back it goes on from the drawing it is at (clankers.mjs clankerRoute). Never by
+  // squeezing a flat picture (Jon, 2027-01-01). Without the drawings it is simply there.
+  function posed() { return Clankers.clankerPose(cheering || mark !== "" ? "alert" : mood, way); }
+  property string pose: ""
+  property string stood: ""
+  property var route: []
+  property int leg: 0
+  property real turn: 0
   property bool made: false
-  readonly property bool narrowing: spin.running && strip === null
-  readonly property bool rounding: spin.running && round.status === Loader.Ready && round.item.ready
-  Component.onCompleted: { was = way; made = true; }
-  onWayChanged: {
-    if (!made || way === was) return;
-    const before = strip, at = turn, running = spin.running;
+  property bool rounding: false
+  // One that is made anew with its row knows by SLOT, in the owner's MEMORY, how it stood before, and goes on from there.
+  property var memory: null
+  property string slot: ""
+  Component.onCompleted: {
+    const was = memory ? memory[slot] : undefined;
+    pose = posed();
+    look = way;
+    made = true;
+    if (was !== undefined && was !== pose && !Theme.consoleStyle) { stood = was; goes(); } else stood = pose;
+    if (memory) memory[slot] = pose;
+  }
+  // A job done: it puts its hand up and hops, twice.
+  property real hop: 0
+  property bool cheering: false
+  function cheer() { if (Qt.styleHints.accessibility.motionPreference !== 1) hops.restart(); }
+  SequentialAnimation {
+    id: hops
+    PropertyAction { target: clanker; property: "cheering"; value: true }
+    PauseAnimation { duration: 420 }
+    SequentialAnimation {
+      loops: 2
+      NumberAnimation { target: clanker; property: "hop"; to: -clanker.size * 0.34; duration: 150; easing.type: Easing.OutQuad }
+      NumberAnimation { target: clanker; property: "hop"; to: 0; duration: 170; easing.type: Easing.InQuad }
+    }
+    PauseAnimation { duration: 500 }
+    PropertyAction { target: clanker; property: "cheering"; value: false }
+  }
+  transform: Translate { y: clanker.hop }
+  onHarnessChanged: { land(); canvas.requestPaint(); }
+  onClawsChanged: { land(); canvas.requestPaint(); }
+  // Its mood and its way change one after the other: once both have, it goes.
+  onMoodChanged: if (made) soon.restart()
+  onMarkChanged: if (made) soon.restart()
+  onWayChanged: if (made) soon.restart()
+  onCheeringChanged: if (made) soon.restart()
+  // (Timers, since they go with it: a later call to one whose row has gone is an error.)
+  Timer { id: soon; interval: 0; onTriggered: clanker.aim() }
+  Timer { id: step; interval: 0; onTriggered: if (!spin.running) { if (clanker.rounding) clanker.next(); else clanker.begin(); } }
+  function aim() {
+    const to = posed();
+    if (to === pose) return;
+    pose = to;
+    if (memory) memory[slot] = pose;
+    goes();
+  }
+  function goes() {
+    if (way !== 0) look = way;
+    const at = route.length ? { move: route[leg], turn: turn } : stood;
+    const next = Theme.consoleStyle || Qt.styleHints.accessibility.motionPreference === 1 ? null : Clankers.clankerRoute(Theme.clankers, harness, claws, at, pose);
     spin.stop();
-    strip = Theme.consoleStyle ? null : Clankers.clankerTurn(Theme.clankers, harness, mood, claws, was, way);
-    if (Qt.styleHints.accessibility.motionPreference === 1 || strip === null && was * way === 0) { was = way; strip = null; return; }
-    // Called back halfway, it goes back from where it is.
-    spin.from = running && before && strip && before.url === strip.url ? at : strip ? strip.from : was;
-    spin.to = strip ? strip.to : way;
-    spin.duration = strip ? strip.ms : 260;
-    spin.easing.type = strip ? Easing.Linear : Easing.InOutSine;
-    was = way;
+    if (!next || next.length === 0) { land(); return; }
     // There before the strip shows: a frame of the place it was last left at is a frame of nothing.
-    turn = spin.from;
+    leg = 0;
+    turn = next[0].from;
+    films.loaded = 0;
+    route = next;
+    begin();
+  }
+  // A drawing that could not be read.
+  property bool fails: false
+  function begin() {
+    if (fails) { fails = false; land(); return; }
+    if (spin.running || !route.length || films.count !== route.length || films.loaded < route.length) return;
+    rounding = true;
+    play();
+  }
+  function land() { spin.stop(); stood = pose; rounding = false; leg = 0; route = []; }
+  function play() {
+    const m = route[leg];
+    // The still it ends as loads behind the last drawing.
+    stood = route[route.length - 1].end;
+    turn = m.from;
+    spin.from = m.from; spin.to = m.to;
+    spin.duration = Math.max(1, m.ms * Math.abs(m.to - m.from));
     spin.start();
   }
-  NumberAnimation { id: spin; target: clanker; property: "turn" }
-  readonly property string painted: Theme.consoleStyle ? "" : Clankers.smallClanker(Theme.clankers, harness, mark !== "" ? "alert" : mood, claws, narrowing ? (turn > 0 ? 1 : -1) : way)
+  function next() {
+    if (leg + 1 < route.length) { leg += 1; play(); }
+    else if (art.status !== Image.Loading) { rounding = false; leg = 0; route = []; }
+  }
+  NumberAnimation { id: spin; target: clanker; property: "turn"; onFinished: step.restart() }
+  readonly property string painted: {
+    if (Theme.consoleStyle) return "";
+    const at = stood.split(":");
+    return Clankers.smallClanker(Theme.clankers, harness, at[0], claws, Number(at[1]));
+  }
 
   width: size
   height: size
@@ -71,27 +141,46 @@ Item {
     // Read at twice the pixels it is shown at, which halve cleanly; shrunk from its full size it came out soft.
     sourceSize.width: Math.round(clanker.size * 2 * Screen.devicePixelRatio)
     smooth: true
-    transform: Scale { origin.x: art.width / 2; xScale: clanker.narrowing ? Math.max(0.2, Math.abs(clanker.turn)) : 1 }
+    onStatusChanged: if (status !== Image.Loading && clanker.rounding && !spin.running) step.restart()
   }
-  Loader {
-    id: round
+  Item {
     anchors.fill: parent
-    active: clanker.strip !== null
+    clip: true
     opacity: clanker.rounding ? 1 : 0
-    sourceComponent: Item {
-      readonly property bool ready: film.status === Image.Ready
-      clip: true
-      Image {
+    Repeater {
+      id: films
+      property int loaded: 0
+      model: clanker.route
+      delegate: Image {
         id: film
-        readonly property int drawings: clanker.strip?.drawings ?? 1
-        x: -Math.round(clanker.turn * (drawings - 1)) * clanker.width
-        width: clanker.width * drawings; height: clanker.height
-        source: clanker.strip?.url ?? ""
-        sourceSize.width: Math.round(clanker.size * 2 * Screen.devicePixelRatio) * drawings
+        required property var modelData
+        required property int index
+        visible: index === clanker.leg
+        x: -Math.round(clanker.turn * (modelData.drawings - 1)) * clanker.width
+        width: clanker.width * modelData.drawings; height: clanker.height
+        source: modelData.url
+        sourceSize.width: Math.round(clanker.size * 2 * Screen.devicePixelRatio) * modelData.drawings
         smooth: true
+        property bool counted: false
+        function count() {
+          if (status === Image.Error) { clanker.fails = true; step.restart(); return; }
+          if (counted || status !== Image.Ready) return;
+          counted = true;
+          films.loaded += 1;
+          step.restart();
+        }
+        onStatusChanged: count()
+        Component.onCompleted: count()
       }
     }
   }
+  // Where nothing is painted: the drawn one's eye slides across and its lid comes down.
+  property real look: -1
+  property real lid: stood.startsWith("rest") ? 1 : 0
+  Behavior on look { enabled: clanker.made; NumberAnimation { duration: 260; easing.type: Easing.InOutSine } }
+  Behavior on lid { enabled: clanker.made; NumberAnimation { duration: 420; easing.type: Easing.InOutSine } }
+  onLookChanged: canvas.requestPaint()
+  onLidChanged: canvas.requestPaint()
   Canvas {
     id: canvas
     visible: !Theme.consoleStyle && !art.visible
@@ -130,8 +219,8 @@ Item {
       ctx.beginPath(); ctx.arc(32, 31, 20, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = clanker.colours.band;
       ctx.beginPath(); ctx.ellipse(17, 40.5, 30, 9); ctx.fill(); ctx.stroke();
-      const eyeX = 32 + 2.5 * (clanker.facing < 0 ? -1 : 1);
-      const glintX = eyeX - 2.5 * (clanker.facing < 0 ? -1 : 1);
+      const eyeX = 32 + 2.5 * clanker.look;
+      const glintX = eyeX - 2.5 * clanker.look;
       ctx.fillStyle = neon ? "#0e0b18" : ink;
       ctx.beginPath(); ctx.arc(eyeX, 28, 10, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = clanker.colours.eye;
@@ -139,37 +228,31 @@ Item {
       ctx.fillStyle = "#fffcf5";
       ctx.beginPath(); ctx.arc(glintX, 25, 2.2, 0, Math.PI * 2); ctx.fill();
       // At rest its lid comes down over the eye.
-      if (clanker.mood === "rest") {
+      if (clanker.lid > 0.02) {
+        const edge = 17.5 + 12.5 * clanker.lid, half = Math.sqrt(Math.max(0, 110 - (edge - 28) * (edge - 28)));
         ctx.fillStyle = neon ? "#2a2347" : "#f3e3d3";
-        ctx.beginPath(); ctx.arc(eyeX, 28, 10.5, Math.PI, 0); ctx.lineTo(eyeX + 10.5, 30); ctx.lineTo(eyeX - 10.5, 30); ctx.closePath(); ctx.fill();
-        ctx.beginPath(); ctx.moveTo(eyeX - 10, 30); ctx.lineTo(eyeX + 10, 30); ctx.stroke();
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, 64, edge); ctx.clip();
+        ctx.beginPath(); ctx.arc(eyeX, 28, 10.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        ctx.beginPath(); ctx.moveTo(eyeX - half, edge); ctx.lineTo(eyeX + half, edge); ctx.stroke();
       }
     }
   }
-  onHarnessChanged: canvas.requestPaint()
-  onClawsChanged: canvas.requestPaint()
-  onFacingChanged: canvas.requestPaint()
-  onMoodChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   Connections { target: Theme; function onDarkChanged() { canvas.requestPaint(); } function onConsoleStyleChanged() { canvas.requestPaint(); } }
 
   // The console's glyph carries the mark itself.
-  Rectangle {
-    visible: clanker.mark !== "" && !Theme.consoleStyle
-    anchors.right: parent.right
-    anchors.top: parent.top
-    anchors.rightMargin: -6
-    anchors.topMargin: -6
-    height: 18
-    width: Math.max(18, markText.implicitWidth + 8)
-    radius: 9
-    color: clanker.markColor
-    Text {
-      id: markText
-      anchors.centerIn: parent
-      text: clanker.mark
-      color: "#fffcf5"
-      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 11
-    }
+  Badge {
+    visible: there && !Theme.consoleStyle
+    anchors { right: parent.right; top: parent.top; rightMargin: -6; topMargin: -6 }
+    size: 18
+    edged: false
+    family: Theme.caption
+    fill: clanker.markColor
+    ink: "#fffcf5"
+    text: clanker.mark
+    memory: clanker.memory
+    slot: clanker.slot + "!"
   }
 }

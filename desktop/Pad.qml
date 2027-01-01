@@ -3,6 +3,10 @@ import QtQuick
 
 Item {
   id: pad
+  // Its place in a board that moves (Settle.qml).
+  property string settleKey: ""
+  property var settling: null
+  readonly property bool settleHolds: true
   default property alias rows: list.data
   width: parent ? parent.width : 0
   implicitHeight: list.implicitHeight

@@ -9,6 +9,11 @@ Rectangle {
   signal acted()
 
   visible: text !== ""
+  // It is slipped in from below, with a small overshoot; gone, it is gone.
+  property real drop: 0
+  transform: Translate { y: toast.drop }
+  onVisibleChanged: if (visible && Qt.styleHints.accessibility.motionPreference !== 1) slip.restart()
+  NumberAnimation { id: slip; target: toast; property: "drop"; from: 16; to: 0; duration: 220; easing.type: Easing.OutBack }
   width: Math.min(toastText.implicitWidth + 28 + (action.visible ? action.implicitWidth + 16 : 0), (parent ? parent.width : 400) - 48)
   height: toastText.height + 14
   color: Theme.captionFill

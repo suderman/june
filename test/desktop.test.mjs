@@ -20,7 +20,7 @@ import { fold } from "../src/transcript.ts";
 import { LATE_MS } from "../src/written.ts";
 import { excerpt as codeExcerpt, html as codeHtml } from "../desktop/Code.mjs";
 import { panels as phonePanels, layout as phoneLayout, consoleStrip as phoneConsole, momentPanel } from "../android/js/june.mjs";
-import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerState, clankerTurn, mergeClankers, readClankers, smallClanker } from "../desktop/clankers.mjs";
+import { CLANKER_STATES, clankerArt, clankerColours, clankerLook, clankerPose, clankerRoute, clankerState, mergeClankers, readClankers, smallClanker } from "../desktop/clankers.mjs";
 import { LAUNCHABLE_HARNESSES } from "../shared/harnesses.mjs";
 
 test("Android keeps late timestamps beside the original words in receipt order", () => {
@@ -2351,19 +2351,40 @@ test("the boards' small clanker is the painted one for its harness, mood, arms a
 	assert.equal(smallClanker(null, "pi", "work", false, 1), "");
 });
 
-test("a small clanker turns round, and to the viewer, in its set's own drawings, or in none", () => {
-	const set = (small, turns, base) => readClankers({ clankers: { small, turns, harnesses: {} } }, base);
-	const all = mergeClankers([set({ pi: "pi/simple", generic: "generic/simple" }, { pi: [17, 11], generic: [13, 9] }, "mine/"), set({ pi: "pi/small", claude: "claude/small" }, { pi: [5, 5] }, "older/")]);
-	assert.deepEqual(clankerTurn(all, "pi", "work", false, -1, 1), { url: "mine/pi/simple-work-turn.webp", drawings: 17, ms: 560, from: 0, to: 1 });
-	assert.deepEqual(clankerTurn(all, "pi", "", true, 1, -1), { url: "mine/pi/simple-work-arms-turn.webp", drawings: 17, ms: 560, from: 1, to: 0 }, "back is the same strip backward");
-	assert.deepEqual(clankerTurn(all, "pi", "rest", false, -1, 0), { url: "mine/pi/simple-rest-look.webp", drawings: 11, ms: 420, from: 0, to: 1 });
-	assert.deepEqual(clankerTurn(all, "other", "work", false, 0, -1), { url: "mine/generic/simple-work-look.webp", drawings: 9, ms: 420, from: 1, to: 0 }, "without its own, the gray one's");
-	for (const none of [["pi", "alert", false, -1, 0], ["pi", "rest", false, -1, 1], ["pi", "work", false, 1, 0], ["pi", "work", false, -1, -1], ["claude", "work", false, -1, 1]]) assert.equal(clankerTurn(all, ...none), null, none.join(" "));
+test("a small clanker goes from any pose to any other through its set's own drawings, never as paper", () => {
+	const set = (small, turns, moves, base) => readClankers({ clankers: { small, turns, moves, harnesses: {} } }, base);
+	const all = mergeClankers([set({ pi: "pi/simple", generic: "generic/simple" }, { pi: [17, 11], generic: [17, 11] }, { pi: 13, generic: 13 }, "mine/"), set({ pi: "pi/small", claude: "claude/small" }, { pi: [5, 5] }, undefined, "older/")]);
+	const names = (arms, at, to, kind = "pi") => clankerRoute(all, kind, arms, at, to)?.map((m) => `${m.url.split("/").at(-1).slice(7, -5)}${m.from < m.to ? "+" : "-"}`);
+	assert.equal(clankerPose("alert", 1), "alert:0", "one that wants the user faces them");
+	assert.equal(clankerPose("rest", 1), "rest:-1", "one asleep has one side");
+	assert.deepEqual(names(false, "work:-1", "work:1"), ["work-turn+"]);
+	assert.deepEqual(names(true, "work:1", "work:-1"), ["work-arms-turn-"], "back is the same strip backward");
+	// Every pose can be reached from every other, each move beginning where the one before it ended.
+	const poses = ["work:-1", "work:0", "work:1", "rest:-1", "rest:0", "alert:0"];
+	for (const kind of ["pi", "other"]) for (const arms of [false, true]) for (const at of poses) for (const to of poses) {
+		const route = clankerRoute(all, kind, arms, at, to);
+		if (at === to) { assert.deepEqual(route, []); continue; }
+		assert.ok(route?.length, `${at} to ${to}`);
+		let here = at;
+		for (const m of route) { assert.equal(m.start, here, `${at} to ${to}`); here = m.end; }
+		assert.equal(here, to);
+	}
+	// Turned back halfway, it goes back the way it came from the drawing it is at.
+	const half = clankerRoute(all, "pi", false, "work:-1", "work:1")[0];
+	const back = clankerRoute(all, "pi", false, { move: half, turn: 0.4 }, "work:-1");
+	assert.equal(back.length, 1);
+	assert.equal(back[0].url, half.url);
+	assert.deepEqual([back[0].from, back[0].to], [0.4, 0]);
+	// Without the drawings for it, no way: the client changes the picture, and squeezes nothing.
+	assert.equal(clankerRoute(all, "claude", false, "work:-1", "work:1"), null);
+	assert.equal(clankerRoute(null, "pi", false, "work:-1", "work:1"), null);
+	const old = mergeClankers([set({ pi: "pi/simple" }, { pi: [17, 11] }, undefined, "mine/")]);
+	assert.equal(clankerRoute(old, "pi", false, "work:-1", "work:1").length, 1, "a set from before the moves still turns");
+	assert.equal(clankerRoute(old, "pi", false, "work:-1", "alert:0"), null);
 	assert.equal(smallClanker(all, "pi", "alert", false, 0), "mine/pi/simple-alert-front.webp");
 	assert.equal(smallClanker(all, "claude", "work", false, 0), "older/claude/small-work-left.webp", "drawn, but not from the front");
-	const over = mergeClankers([set({ pi: "pi/simple" }, undefined, "mine/"), set({ pi: "pi/small" }, { pi: [5, 5] }, "older/")]);
-	assert.equal(clankerTurn(over, "pi", "work", false, -1, 1), null, "another set's turn does not go with this one's drawing");
-	assert.equal(clankerTurn(null, "pi", "work", false, -1, 1), null);
+	const over = mergeClankers([set({ pi: "pi/simple" }, undefined, undefined, "mine/"), set({ pi: "pi/small" }, { pi: [5, 5] }, { pi: 13 }, "older/")]);
+	assert.equal(clankerRoute(over, "pi", false, "work:-1", "work:1"), null, "another set's turn does not go with this one's drawing");
 });
 
 test("a worker's clanker hovers clear of June and the words, facing her, its balloon's tail at its eye, at desktop and phone widths", () => {

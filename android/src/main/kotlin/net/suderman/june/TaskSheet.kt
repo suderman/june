@@ -73,6 +73,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -439,9 +441,9 @@ private fun StateStamp(state: String, small: Boolean, enabled: Boolean, open: Bo
 
 /** The assignee drawn: its clanker in its harness's colours (eye shut unless it is working), or a dashed ring for nobody. */
 @Composable
-private fun AssigneeArt(named: Boolean, harness: String, colours: Colours, size: Int, working: Boolean) {
+private fun AssigneeArt(named: Boolean, harness: String, colours: Colours, size: Int, working: Boolean, cheering: Boolean = false) {
     val p = LocalPalette.current
-    if (named) Clanker(harness, colours, size, claws = false, mood = if (working) "work" else "rest")
+    if (named) Clanker(harness, colours, size, claws = false, mood = if (working) "work" else "rest", cheering = cheering)
     else Canvas(Modifier.size(size.dp)) {
         drawCircle(p.surfaceMuted, radius = this.size.minDimension / 2 - 3.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
     }
@@ -449,7 +451,7 @@ private fun AssigneeArt(named: Boolean, harness: String, colours: Colours, size:
 
 /** Assigned as its clanker (Jon, 2026-12-14): the art beside its name and host, a 48 dp target that opens the panel. */
 @Composable
-private fun AssignedField(name: String, host: String, named: Boolean, harness: String, colours: Colours, enabled: Boolean, working: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun AssignedField(name: String, host: String, named: Boolean, harness: String, colours: Colours, enabled: Boolean, working: Boolean, modifier: Modifier, cheering: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier.heightIn(min = 48.dp).semantics { role = Role.Button; contentDescription = "Assigned: ${if (named) "$name on ${host.ifEmpty { "any host" }}" else "nobody"}. Show details and choose" }
@@ -460,7 +462,7 @@ private fun AssignedField(name: String, host: String, named: Boolean, harness: S
             autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = p.type.label.fontSize),
         )
         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            AssigneeArt(named, harness, colours, 26, working)
+            AssigneeArt(named, harness, colours, 26, working, cheering)
             Column(Modifier.padding(start = 6.dp)) {
                 Text(if (named) name else "nobody", style = p.type.meta.copy(color = if (named) p.surfaceInk else p.surfaceMuted, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (named) Text(host.ifEmpty { "any host" }, style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -900,6 +902,17 @@ internal fun TaskSheet(
     var title by remember(slot) { mutableStateOf("") }
     val edit: (JSONObject, JSONObject?) -> Unit = { change, undo -> actions.edit(key, change, undo) }
     val stateUndo = JSONObject().put("action", "state").put("state", state).put("undo", true)
+    // Done while it is on show: DONE is thumped on it, and its clanker cheers once.
+    var thumps by remember(slot) { mutableIntStateOf(0) }
+    var cheering by remember(slot) { mutableStateOf(false) }
+    val doneBefore = remember(slot) { arrayOf(state) }
+    LaunchedEffect(slot, state) {
+        val was = doneBefore[0]
+        doneBefore[0] = state
+        if (state != "DONE" || was == "DONE" || was.isEmpty()) return@LaunchedEffect
+        thumps++
+    }
+    LaunchedEffect(slot, thumps) { if (thumps > 0) { cheering = true; kotlinx.coroutines.delay(1600); cheering = false } }
     // Done & next (Jon, 2026-12-14) on any state but DONE: done & close on the board's last. DONE from the keys stays.
     val doneNext: (() -> Unit)? = if (actions.done == null || readOnly || state == "DONE" || "DONE" !in next) null else ({
         editor = ""
@@ -1114,6 +1127,7 @@ internal fun TaskSheet(
                     }
                 },
                 main = {
+                    Box(Modifier.fillMaxWidth().height(0.dp).zIndex(3f).wrapContentSize(Alignment.TopEnd, unbounded = true)) { DoneStamp(thumps, Modifier.padding(top = 72.dp, end = 40.dp)) }
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Top) {
                         StateStamp(state, small = false, enabled = !readOnly && !busy, open = editor == "state", working = atWork) { editor = if (editor == "state") "" else "state" }
                         // The keys to move to, in place of the title while they are open (Jon, 2026-12-14): the moves
@@ -1211,7 +1225,7 @@ internal fun TaskSheet(
                             )
                         } else Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val snoozable = actions.snooze != null && datable && (state == "LOOK" || (state == "HOLD" && d.optString("ask").isNotEmpty()))
-                            AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "WORK", Modifier.weight(1.2f)) { editor = "assign" }
+                            AssignedField(agentName, host, agent.isNotEmpty(), assigneeHarness, colours, assignable || (!readOnly && agentName.isNotEmpty()), state == "WORK", Modifier.weight(1.2f), cheering) { editor = "assign" }
                             // While it needs the user, Scheduled is where it is snoozed (Jon, 2026-12-19: not a row of its own).
                             TicketField(
                                 "Scheduled", if (snoozable && snoozed) "snoozed · " + d.optString("scheduledLabel").ifEmpty { "later" } else d.optString("scheduledLabel"),

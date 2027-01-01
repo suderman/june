@@ -17,6 +17,11 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -63,9 +68,21 @@ internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modi
     val moving = remember { android.animation.ValueAnimator.areAnimatorsEnabled() } && LocalMotionActive.current
     val glow = if (!lit) null else if (!moving) remember { mutableFloatStateOf(1f) } else rememberInfiniteTransition(label = "working")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
+    // A change of state presses the key: down under the old symbol, up again under the new one.
+    var shown by remember { mutableStateOf(state) }
+    var turning by remember { mutableStateOf(false) }
+    val pops = remember { Animatable(1f) }
+    LaunchedEffect(state) {
+        if (shown == state) { turning = false; return@LaunchedEffect }
+        if (!moving) { shown = state; return@LaunchedEffect }
+        kotlinx.coroutines.delay(60); turning = true
+        kotlinx.coroutines.delay(130); shown = state
+        kotlinx.coroutines.delay(90); turning = false
+        pops.snapTo(1.14f); pops.animateTo(1f, tween(200, easing = OutBack))
+    }
     val click = if (onClick != null) Modifier.semantics { role = Role.Button; if (pressed) selected = true }.clickable(onClick = onClick) else Modifier
     Column(modifier.then(click).semantics(mergeDescendants = true) { contentDescription = if (lit) "$word, an agent is working" else word }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(size + if (p.console) 0.dp else if (size < 28.dp) 1.dp else 2.dp)) { drawKey(state, size.toPx(), pressed, p, glow?.value ?: 0f) }
+        Canvas(Modifier.size(size + if (p.console) 0.dp else if (size < 28.dp) 1.dp else 2.dp)) { scale(pops.value, pops.value) { drawKey(shown, size.toPx(), pressed || turning, p, if (shown == state) glow?.value ?: 0f else 0f) } }
         if (label != null) Text(word, Modifier.padding(top = 3.dp), style = p.type.label.copy(color = if (pressed) p.surfaceInk else p.surfaceMuted))
     }
 }

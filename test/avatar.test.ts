@@ -216,6 +216,9 @@ test("the small clankers' files stay inside the set", () => {
 	assert.doesNotThrow(() => parseManifest(with_({ pi: "clankers/pi/small" })));
 	const turning = (turns: unknown) => ({ ...with_({ pi: "clankers/pi/small" }), clankers: { ...with_({ pi: "clankers/pi/small" }).clankers, turns } });
 	assert.doesNotThrow(() => parseManifest(turning({ pi: [17, 11] })));
+	const moving = (moves: unknown) => ({ ...with_({ pi: "clankers/pi/small" }), clankers: { ...with_({ pi: "clankers/pi/small" }).clankers, moves } });
+	assert.doesNotThrow(() => parseManifest(moving({ pi: 13 })));
+	for (const bad of [{ pi: 0 }, { pi: [13] }, 13]) assert.throws(() => parseManifest(moving(bad)), /clankers moves/);
 	for (const bad of [{ pi: 17 }, { pi: [17] }, { pi: [17, 0] }, 17]) assert.throws(() => parseManifest(turning(bad)), /clankers turns/);
 	for (const bad of [{ pi: "../small" }, { pi: "/small" }, { pi: 3 }, "clankers"]) assert.throws(() => parseManifest(with_(bad)), /clankers small/);
 });

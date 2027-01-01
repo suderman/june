@@ -26,6 +26,49 @@ Item {
   // Something to look at, from a task, a terminal or the recent files.
   signal looked(var item)
   signal unhandled(var event)
+  // The row or card a task is opened from, which grows into the page (the boards set it as it is pressed or chosen).
+  property var from: null
+  readonly property bool growing: grows.running
+  function grow(key) {
+    const row = from?.item ?? null, task = Board.findTask(tasks, from?.task ?? "");
+    from = null;
+    if (!motion || up || !row || !row.visible || row.width <= 0 || task?.key !== key) return;
+    const at = row.mapToItem(workspaceRoot.parent, 0, 0);
+    sheet.from = Qt.rect(at.x, at.y, row.width, row.height);
+    sheet.title = task.title ?? "";
+    grows.restart();
+  }
+  // Held out of sight, with the keys, until the row has become it.
+  opacity: growing ? 0 : 1
+  NumberAnimation { id: grows; target: sheet; property: "t"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+  Rectangle {
+    id: sheet
+    parent: workspaceRoot.parent
+    property rect from
+    property string title: ""
+    property real t: 0
+    z: workspaceRoot.z + 1
+    visible: workspaceRoot.growing
+    x: from.x * (1 - t) + workspaceRoot.x * t
+    y: from.y * (1 - t) + workspaceRoot.y * t
+    width: from.width + (workspaceRoot.width - from.width) * t
+    height: from.height + (workspaceRoot.height - from.height) * t
+    clip: true
+    radius: Theme.consoleStyle ? 0 : 6 * (1 - t)
+    color: Qt.tint(Theme.surface, Qt.alpha(Theme.paper, t))
+    border.width: 2
+    border.color: Theme.edge
+    Words {
+      role: sheet.t > 0.5 ? "title" : "row"
+      // To where the task's own title will stand.
+      x: 44 + (Math.max(0, main.x) + 14) * sheet.t
+      y: 10 + 36 * sheet.t
+      width: Math.max(80, sheet.width - x - 20)
+      wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+      text: sheet.title
+      color: Theme.pageInk
+    }
+  }
   // To the page beside this one in the navbar's order.
   signal aside(int delta)
   property var cards: []
@@ -176,6 +219,7 @@ Item {
     if (preview) { peek = c; return c; }
     c.kept = true;
     c.source = source;
+    grow(real);
     raise(c);
     pushTaskbar({ action: "add", item: syncEntryFor(c) });
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
@@ -331,10 +375,14 @@ Item {
   Column {
     objectName: "openAway"
     readonly property bool out: workspaceRoot.onShow?.away ?? false
-    visible: !workspaceRoot.onShow || out
+    // Beside the list where that stands over it, as it does in a narrow window with nothing on show.
+    readonly property real past: workspaceRoot.narrow && !out ? side.width * workspaceRoot.slide : 0
+    visible: (!workspaceRoot.onShow || out) && main.width - past > 180
     anchors.centerIn: main
-    width: Math.min(420, main.width - 40)
+    anchors.horizontalCenterOffset: past / 2
+    width: Math.min(420, main.width - past - 40)
     spacing: 16
+    Dozing { visible: !parent.out && workspaceRoot.rows.length === 0; anchors.horizontalCenter: parent.horizontalCenter; size: 72; spacing: 0 }
     Words {
       width: parent.width
       horizontalAlignment: Text.AlignHCenter

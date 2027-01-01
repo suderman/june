@@ -3,7 +3,9 @@ package net.suderman.june
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +78,7 @@ internal fun SnoozeChoices(pick: (String) -> Unit, cancel: (() -> Unit)?) {
 
 /** A card for what needs the user: its kind on the band, the clanker and title, its last word, and where it opens. */
 @Composable
-internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, snooze: ((String) -> Unit)? = null, open: (String) -> Unit) {
+internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer: ((JSONObject, String) -> Unit)? = null, snooze: ((String) -> Unit)? = null, patrol: Patrol? = null, open: (String) -> Unit) {
     val p = LocalPalette.current
     val taskbar = LocalTaskbar.current
     val urgent = n.optInt("level") == 1
@@ -84,7 +86,9 @@ internal fun NeedCard(n: JSONObject, colours: Colours, page: () -> Unit, answer:
     Column(Modifier.fillMaxWidth().inked(edge = if (urgent) p.tone("TODO") else if (kind == "asks") p.accent else null, lift = 3.dp, width = if (urgent) 2.5.dp else 2.dp).combinedClickable(onClick = page, onLongClickLabel = "Keep in open", onLongClick = { taskbar.addMinimized(n.optString("task"), "floorTask") })) {
         Band(n.optString("label"), "") { Text(n.optString("where"), Modifier.padding(end = 6.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1) }
         Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Clanker(n.optString("harness"), colours, 38, if (kind == "blocked") "!" else if (kind == "asks") "?" else "", if (kind == "blocked") p.tone("TODO") else p.accent, mood = "alert")
+            Clanker(n.optString("harness"), colours, 38, if (kind == "blocked") "!" else if (kind == "asks") "?" else "", if (kind == "blocked") p.tone("TODO") else p.accent, mood = "alert",
+                // Its clanker may still be on its way down from the rail.
+                modifier = patrol?.let { at -> val f = Patrol.figure(n); Modifier.onPlaced { c -> at.cards[f] = c }.alpha(if (f in at.away) 0f else 1f) } ?: Modifier)
             Text(n.optString("title"), Modifier.weight(1f), style = p.type.row.copy(color = p.surfaceInk))
         }
         val line = n.optString("line")
@@ -166,10 +170,13 @@ internal fun PadRow(
     trail: String = "",
     /** A button at the row's right end, such as an archived task's restore; empty draws none. */
     action: String = "", onAction: (() -> Unit)? = null, addToBar: (() -> Unit)? = null,
+    /** On the whole row, such as its glide among others (glides). */
+    modifier: Modifier = Modifier,
     onClick: (() -> Unit)?,
 ) {
     val p = LocalPalette.current
     val t = p.type
+    Column(modifier) {
     if (!first) Box(Modifier.padding(horizontal = 12.dp).fillMaxWidth().height(1.dp).background(p.rule))
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).then(if (onClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = addToBar, onLongClickLabel = if (addToBar != null) "Keep in open" else null) else Modifier).padding(horizontal = 12.dp, vertical = 9.dp),
@@ -199,6 +206,7 @@ internal fun PadRow(
             style = t.meta.copy(color = p.pageInk), maxLines = 1,
         )
         if (stamp.isNotEmpty() && !stateKey) Stamp(stamp, p.tone(stamp))
+    }
     }
 }
 

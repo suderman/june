@@ -11,6 +11,9 @@ Item {
   property bool expanded: true
   property bool selected: false
   readonly property bool interactive: clickable || collapsible
+  // Its place in a board that moves (Settle.qml).
+  property string settleKey: ""
+  property var settling: null
   signal clicked()
   default property alias trailing: trail.data
   width: parent ? parent.width : 0

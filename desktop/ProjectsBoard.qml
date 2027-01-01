@@ -264,6 +264,7 @@ Item {
     else if ((entry.link ?? "") !== "") board.open(entry.link);
   }
 
+  readonly property var railBadges: ({})
   // In the narrow layout a tab bar names the board, so it shows no masthead, as on the phone.
   property bool compact: false
 
@@ -358,9 +359,10 @@ Item {
               pressed: cell.modelData.on
               // The state's count as a badge on the key's corner, as an app icon carries one (Jon, 2026-12-10).
               Badge {
-                visible: cell.modelData.kind === "key" && String(cell.modelData.big ?? "0") !== "0"
+                memory: board.railBadges
+                slot: String(cell.modelData.id)
                 anchors { right: parent.right; rightMargin: -width / 2 + 2; top: parent.top; topMargin: -7 }
-                text: String(cell.modelData.big ?? "")
+                text: cell.modelData.kind === "key" ? String(cell.modelData.big ?? "") : ""
               }
             }
             Words {
@@ -412,6 +414,9 @@ Item {
     }
   }
 
+  // Its rows go to their new places rather than being there (Settle.qml), within one list.
+  readonly property Settle settle: Settle { column: column; reach: flick.height; active: board.active; page: [board.mode, board.pickState, board.pickArea, board.pickProject, board.view.searching].join("|") }
+  onViewChanged: settle.changed()
   Flickable {
     id: flick
     anchors { left: parent.left; right: parent.right; top: rail.bottom; topMargin: 10; bottom: field.top; bottomMargin: 8 }
@@ -458,19 +463,16 @@ Item {
           Words { width: parent.width; role: "meta"; elide: Text.ElideRight; text: board.view.project?.file ?? ""; color: Theme.muted }
         }
       }
-      Words {
-        visible: board.view.project !== null && !board.view.searching && board.view.sections.length === 0
-        width: parent.width
-        role: "lettering"
-        text: "No open tasks in this project."
-        color: Theme.muted
-      }
+      Dozing { visible: board.view.project !== null && !board.view.searching && board.view.sections.length === 0; topPadding: 10; text: "No open tasks in this project." }
 
       Repeater {
         model: board.view.sections
         delegate: Column {
           id: section
           required property var modelData
+          readonly property string settleKey: modelData.id
+          property var settling: null
+          readonly property bool settleHolds: true
           width: column.width
           spacing: 6
           SectionRule {
@@ -494,6 +496,7 @@ Item {
               model: section.modelData.rows
               delegate: PadRow {
                 id: deskRow
+                settleKey: String(modelData.key ?? (modelData.task || modelData.title))
                 required property var modelData
                 required property int index
                 first: index === 0
