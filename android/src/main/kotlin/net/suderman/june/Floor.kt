@@ -1,12 +1,8 @@
 package net.suderman.june
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,8 +29,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -95,23 +95,57 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
             // Where each fits, as board.mjs railFit: crowded, the sides fan together, names put away, so each walker
             // keeps a lane; walkers still without one stand side by side in the middle.
             val fit = railFit(maxWidth.value, head.value, 4f, 8f, move.size, walk.size, rest.size)
-            // The first in front: each one's mark shows whole and the next one's raised hand goes behind it.
-            move.forEachIndexed { i, h -> Box(Modifier.zIndex(-i.toFloat()).align(Alignment.BottomStart).offset(x = (fit.step * i).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
-            rest.forEachIndexed { i, h -> Box(Modifier.align(Alignment.BottomEnd).offset(x = -(fit.restStep * (rest.size - 1 - i)).dp)) { RailHead(h, colours, head, onPick, fit.named) } }
-            if (walk.isNotEmpty()) {
-                val pace = if (moving && fit.pace) rememberInfiniteTransition(label = "pace") else null
-                walk.forEachIndexed { i, h ->
-                    val tState = pace?.animateFloat(0f, 2f, infiniteRepeatable(tween(2 * (5200 + i * 900), easing = LinearEasing), RepeatMode.Restart), label = "walker$i")
-                    // There in the first half and back in the second, facing the way it goes; it starts to turn a little before the end.
-                    val early = 280f / (5200 + i * 900)
-                    val right by remember(tState) { derivedStateOf { tState != null && (tState.value + early) % 2f < 1f } }
-                    val travel = (fit.lane - head.value).coerceAtLeast(0f)
-                    val base = if (fit.pace) fit.laneStart + fit.lane * i else fit.walkStart + fit.walkStep * i
-                    // Read animated progress inside the offset lambda so pacing updates layout without recomposing.
-                    Box(Modifier.align(Alignment.BottomStart).offset {
-                        val xDp = if (fit.pace) base + travel * (tState?.value?.let { FastOutSlowInEasing.transform(if (it < 1f) it else 2f - it) } ?: 0.5f) else base
-                        IntOffset(xDp.dp.toPx().roundToInt(), 0)
-                    }) { RailHead(h, colours, head, onPick, fit.walkNamed, if (right) 1 else -1) }
+            val end = maxWidth.value - head.value
+            // One keyed loop so a change of group keeps the figure, its turn and its exact position.
+            (move + rest + walk).forEachIndexed { index, h ->
+                key(h.optString("figure", h.optString("key"))) {
+                    val waiting = index < move.size
+                    val i = index - move.size - rest.size
+                    val working = i >= 0
+                    val base = when {
+                        waiting -> fit.step * index
+                        !working -> end + fit.restStep * (i + 1)
+                        fit.pace -> fit.laneStart + fit.lane * i
+                        else -> fit.walkStart + fit.walkStep * i
+                    }
+                    val travel = if (working && fit.pace) fit.lane - head.value else 0f
+                    val centre = base + travel / 2
+                    val x = remember { Animatable(if (working && moving) end else centre) }
+                    var arriving by remember { mutableStateOf(false) }
+                    var facing by remember { mutableIntStateOf(if (working) -1 else 0) }
+                    // A refresh changes the pick payload, never the clock. Retarget from the last rendered frame.
+                    LaunchedEffect(moving, working, base, travel, i.takeIf { working }) {
+                        if (!moving) {
+                            arriving = false
+                            x.snapTo(centre)
+                            facing = if (working) -1 else 0
+                            return@LaunchedEffect
+                        }
+                        var way = if (x.value < centre) 1 else -1
+                        if (x.value != centre) {
+                            arriving = true
+                            if (working || facing != 0) facing = way
+                            x.animateTo(centre, tween(720))
+                        }
+                        arriving = false
+                        facing = if (working) way else 0
+                        // Continue through the centre. The first leg is half a lane.
+                        val leg = 5200 + i * 900
+                        var duration = leg / 2
+                        while (travel > 0f && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                            facing = way
+                            val target = if (way > 0) base + travel else base
+                            x.animateTo(target, tween(duration, easing = FastOutSlowInEasing)) {
+                                if (kotlin.math.abs(target - value) < travel * 0.002f) facing = -way
+                            }
+                            duration = leg
+                            way = -way
+                        }
+                    }
+                    val depth = if (working || facing != 0) 1f else if (waiting) -index.toFloat() else 0f
+                    Box(Modifier.zIndex(depth).align(Alignment.BottomStart).offset {
+                        IntOffset(x.value.coerceIn(0f, end.coerceAtLeast(0f)).dp.toPx().roundToInt(), 0)
+                    }) { RailHead(h, colours, head, onPick, !arriving && (if (working) fit.walkNamed else fit.named), facing) }
                 }
             }
         }
@@ -123,7 +157,7 @@ internal fun FloorRail(rail: JSONObject?, colours: Colours, onPick: (JSONObject)
 internal data class RailFit(val step: Float, val restStep: Float, val named: Boolean, val laneStart: Float, val laneEnd: Float, val lane: Float, val pace: Boolean, val walkStep: Float, val walkStart: Float, val walkNamed: Boolean)
 
 internal fun railFit(width: Float, head: Float, gap: Float, margin: Float, move: Int, walk: Int, rest: Int): RailFit {
-    val full = head + gap
+    val full = head + gap / 2
     val roomy = maxOf(full, head * 1.6f)
     fun side(n: Int, step: Float) = if (n > 0) head + (n - 1) * step else 0f
     val walkers = walk * roomy
@@ -149,8 +183,8 @@ internal fun railFit(width: Float, head: Float, gap: Float, margin: Float, move:
 @Composable
 private fun RailHead(h: JSONObject, colours: Colours, width: Dp, onPick: (JSONObject) -> Unit, named: Boolean = true, facing: Int = 0) {
     val p = LocalPalette.current
-    val mood = h.optString("mood")
-    val mark = h.optString("mark")
+    val mood = if (facing != 0) "work" else h.optString("mood")
+    val mark = if (facing != 0) "" else h.optString("mark")
     Column(
         Modifier.width(width).semantics { role = Role.Button }.clickable { onPick(h) }.padding(bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

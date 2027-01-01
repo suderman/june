@@ -372,7 +372,7 @@ On the phone, Send and the widget's + keep the message in an outbox on the phone
 On the desktop, Send keeps the message in =$XDG_STATE_HOME/june-desktop/outbox/= first, so a message written off the tailnet waits above the compose bar ("waiting for June · written 19:04") and goes in order on the next connection, with retry, edit and delete for one June refused. The strip and boards stay readable offline from =$XDG_STATE_HOME/june-desktop/cache/=, at most a week old, marked "offline · as of" when they were read; only the daemon's refusal of this device's token deletes it. See "Desktop: the outbox and offline reading" in [[file:interfaces.org][interfaces]].
 
 ** Capacity
-On desktop and Android, *Floor → Capacity* lists services alongside accounts and hosts. Read the status and age together. A ping checks reachability, a sync job reports its last exit, and an accepted notification still has to reach the phone. Stale and offline readings show as unknown. On-demand workers can be idle.
+On desktop and Android, *Floor → Capacity* lists accounts, runners, hosts and services in that order. Read the status and age together. A ping checks reachability, a sync job reports its last exit, and an accepted notification still has to reach the phone. Stale and offline readings show as unknown. On-demand workers can be idle.
 
 On the Android agenda widget, tap the accounts icon beside + to see each account’s weekly and five-hour quotas. Each column shows the percentage left above the time until reset. A dash means the reading is missing. Elapsed means the last known reset time has passed. Tap refresh for a new reading or tap accounts again to return to the same agenda filter.
 

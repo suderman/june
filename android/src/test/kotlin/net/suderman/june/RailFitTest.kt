@@ -10,9 +10,9 @@ import org.junit.Test
 
 /** The phone's crew rail by board.mjs railFit's rules, as test/board-view.test.mjs states them. */
 class RailFitTest {
-    @Test fun roomForAllStepsAHeadAndAGap() {
+    @Test fun roomForAllStepsAHeadAndHalfAGap() {
         val f = railFit(700f, 46f, 4f, 8f, 2, 2, 2)
-        assertEquals(50f, f.step)
+        assertEquals(48f, f.step)
         assertTrue(f.named && f.pace && f.walkNamed)
     }
 

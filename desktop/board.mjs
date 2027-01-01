@@ -1755,6 +1755,14 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 		walk: working.slice(0, 4).map((w) => head(w, "work")),
 		rest: idle.slice(0, 3).map((w) => head(w, "rest")),
 	};
+	// A task can leave its terminal for a question or review. Keep its figure across that change,
+	// and keep any coexisting session (e.g. its idle terminal) separately clickable.
+	const figures = new Set();
+	for (const h of rail.move.concat(rail.walk, rail.rest)) {
+		const id = h.task ? "task|" + h.task : "session|" + h.key.replace(/^blocked\|/, "");
+		h.figure = figures.has(id) ? "extra|" + h.key : id;
+		figures.add(id);
+	}
 	// Each host work goes to, as the hosts tab lists it: reachable or not, its sessions, and the clankers that work there.
 	const hostRows = agents.hosts.map((h) => {
 		const sessions = [...working, ...idle].filter((w) => w.host === h.host);
@@ -1801,15 +1809,15 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 
 /**
  * The crew rail's room (FloorRail.qml, the phone's Floor.kt FloorRail): MOVE heads waiting at the left, WALK pacing the
- * middle, REST at the right, each HEAD wide with GAP between and MARGIN either side of the walkers. With room for all,
- * each side steps a head and a gap. Crowded (Jon, 2026-12-11: three either side and two patrolling sat on each other),
+ * middle, REST at the right, each HEAD wide with half a GAP between and MARGIN either side of the walkers. With room for all,
+ * each side steps a head and half a gap. Crowded (Jon, 2026-12-11: three either side and two patrolling sat on each other),
  * the sides fan together first, down to under half a head a step, the resting ones closest, since the waiting ones hold a
  * hand up beside them (Jon, 2026-12-29), their names put away, so each walker keeps a lane
  * with room for its name (1.6 heads); a walker's name shows only with that room; walkers whose lanes are still
- * narrower than a head and a gap stand side by side, centred, rather than pace into each other. Returns { step, restStep, named, laneStart, laneEnd, lane, pace, walkStep, walkStart, walkNamed }.
+ * narrower than that step stand side by side, centred, rather than pace into each other. Returns { step, restStep, named, laneStart, laneEnd, lane, pace, walkStep, walkStart, walkNamed }.
  */
 export function railFit({ width, head, gap, margin = 8, move = 0, walk = 0, rest = 0 }) {
-	const full = head + gap;
+	const full = head + gap / 2;
 	const roomy = Math.max(full, head * 1.6);
 	const side = (n, step) => (n > 0 ? head + (n - 1) * step : 0);
 	const walkers = walk * roomy;

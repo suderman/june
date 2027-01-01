@@ -121,65 +121,6 @@ Column {
     color: Theme.muted
   }
 
-  readonly property var services: lens === "capacity" ? (view.services ?? []) : []
-  SectionRule { visible: crew.services.length > 0; text: "SERVICES" }
-  Card {
-    visible: crew.services.length > 0
-    width: crew.width
-    Repeater {
-      model: crew.services
-      delegate: Column {
-        id: service
-        required property int index
-        required property var modelData
-        width: parent.width
-        Rectangle { visible: service.index > 0; width: parent.width; height: 1; color: Theme.rule }
-        Item { visible: service.index > 0; width: 1; height: 6 }
-        Row {
-          width: parent.width
-          spacing: 8
-          Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 8; height: 8; radius: 4
-            color: ({ healthy: Theme.keyTone("WORK"), down: Theme.keyTone("TODO"), degraded: Theme.keyTone("HOLD") })[service.modelData.status] ?? Theme.surfaceMuted
-          }
-          Words { objectName: "serviceName"; width: parent.width - 32 - stateLabel.width - ageLabel.width; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: service.modelData.name }
-          Words { id: stateLabel; anchors.verticalCenter: parent.verticalCenter; role: "number"; font.bold: true; text: service.modelData.status }
-          Words { id: ageLabel; anchors.verticalCenter: parent.verticalCenter; role: "number"; color: Theme.surfaceMuted; text: service.modelData.age }
-        }
-        Words { objectName: "serviceDetail"; x: 16; width: parent.width - 16; role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted; text: service.modelData.detail }
-      }
-    }
-  }
-
-  readonly property var fleet: lens === "capacity" ? view.fleet : null
-  SectionRule { visible: !!crew.fleet; text: crew.fleet?.title ?? "" }
-  Card {
-    visible: !!crew.fleet
-    width: crew.width
-    Row {
-      width: parent.width
-      Words { width: parent.width * 0.23; role: "meta"; color: Theme.surfaceMuted; text: "Host" }
-      Words { width: parent.width * 0.77 - uptimeHeader.width; role: "meta"; color: Theme.surfaceMuted; text: "Tailnet" }
-      Words { id: uptimeHeader; role: "meta"; color: Theme.surfaceMuted; text: "Uptime" }
-    }
-    Repeater {
-      model: crew.fleet?.rows ?? []
-      delegate: Row {
-        id: machine
-        required property var modelData
-        width: parent.width
-        Words { objectName: "fleetHost"; width: parent.width * 0.23 - 4; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: machine.modelData.host }
-        Item { width: 4; height: 1 }
-        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: machine.modelData.online ? Theme.keyTone("WORK") : Theme.surfaceMuted }
-        Item { width: 6; height: 1 }
-        Words { objectName: "presence"; width: parent.width * 0.77 - 20 - duration.width; role: "number"; wrapMode: Text.Wrap; text: machine.modelData.presence }
-        Item { width: 6; height: 1 }
-        Words { id: duration; role: "number"; text: machine.modelData.uptime }
-      }
-    }
-  }
-
   SectionRule { visible: crew.lens === "capacity" && (crew.view.hosts ?? []).length > 0; text: crew.view.title }
   Repeater {
     model: crew.lens === "capacity" ? (crew.view.hosts ?? []) : []
@@ -229,6 +170,65 @@ Column {
             Words { id: chip; anchors.centerIn: parent; role: "number"; text: parent.modelData.name; color: Theme.harnessTone(parent.modelData.harness) }
           }
         }
+      }
+    }
+  }
+
+  readonly property var fleet: lens === "capacity" ? view.fleet : null
+  SectionRule { visible: !!crew.fleet; text: crew.fleet?.title ?? "" }
+  Card {
+    visible: !!crew.fleet
+    width: crew.width
+    Row {
+      width: parent.width
+      Words { width: parent.width * 0.23; role: "meta"; color: Theme.surfaceMuted; text: "Host" }
+      Words { width: parent.width * 0.77 - uptimeHeader.width; role: "meta"; color: Theme.surfaceMuted; text: "Tailnet" }
+      Words { id: uptimeHeader; role: "meta"; color: Theme.surfaceMuted; text: "Uptime" }
+    }
+    Repeater {
+      model: crew.fleet?.rows ?? []
+      delegate: Row {
+        id: machine
+        required property var modelData
+        width: parent.width
+        Words { objectName: "fleetHost"; width: parent.width * 0.23 - 4; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: machine.modelData.host }
+        Item { width: 4; height: 1 }
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: machine.modelData.online ? Theme.keyTone("WORK") : Theme.surfaceMuted }
+        Item { width: 6; height: 1 }
+        Words { objectName: "presence"; width: parent.width * 0.77 - 20 - duration.width; role: "number"; wrapMode: Text.Wrap; text: machine.modelData.presence }
+        Item { width: 6; height: 1 }
+        Words { id: duration; role: "number"; text: machine.modelData.uptime }
+      }
+    }
+  }
+
+  readonly property var services: lens === "capacity" ? (view.services ?? []) : []
+  SectionRule { visible: crew.services.length > 0; text: "SERVICES" }
+  Card {
+    visible: crew.services.length > 0
+    width: crew.width
+    Repeater {
+      model: crew.services
+      delegate: Column {
+        id: service
+        required property int index
+        required property var modelData
+        width: parent.width
+        Rectangle { visible: service.index > 0; width: parent.width; height: 1; color: Theme.rule }
+        Item { visible: service.index > 0; width: 1; height: 6 }
+        Row {
+          width: parent.width
+          spacing: 8
+          Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 8; height: 8; radius: 4
+            color: ({ healthy: Theme.keyTone("WORK"), down: Theme.keyTone("TODO"), degraded: Theme.keyTone("HOLD") })[service.modelData.status] ?? Theme.surfaceMuted
+          }
+          Words { objectName: "serviceName"; width: parent.width - 32 - stateLabel.width - ageLabel.width; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: service.modelData.name }
+          Words { id: stateLabel; anchors.verticalCenter: parent.verticalCenter; role: "number"; font.bold: true; text: service.modelData.status }
+          Words { id: ageLabel; anchors.verticalCenter: parent.verticalCenter; role: "number"; color: Theme.surfaceMuted; text: service.modelData.age }
+        }
+        Words { objectName: "serviceDetail"; x: 16; width: parent.width - 16; role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted; text: service.modelData.detail }
       }
     }
   }

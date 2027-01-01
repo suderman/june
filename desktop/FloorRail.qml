@@ -9,7 +9,7 @@ import "clankers.mjs" as Clankers
 
 Item {
   id: rail
-  // agentsView's rail: { move, walk, rest }, each a list of { key, name, harness, mood, mark, task, link }.
+  // agentsView's rail: { move, walk, rest }, each a list of { figure, key, name, harness, mood, mark, task, link }.
   property var heads: ({ move: [], walk: [], rest: [] })
   property bool moving: Qt.styleHints.accessibility.motionPreference !== 1 && visible
   signal picked(var head)
@@ -31,101 +31,130 @@ Item {
   // Where each fits (board.mjs railFit): the sides' step, the middle the walkers pace, right of the waiting ones and
   // left of the resting ones, and whether they pace or stand.
   readonly property var fit: Board.railFit({ width: width - 4, head: size, gap: gap, margin: 16, move: (heads.move ?? []).length, walk: walk.length, rest: (heads.rest ?? []).length })
-  readonly property real laneStart: fit.laneStart + 2
 
   // The rule under it, as the desk's keys and June's rail have theirs.
   Rectangle { x: 0; y: rail.height - height; width: rail.width; height: Theme.consoleStyle ? 1 : 2; color: Theme.consoleStyle ? Theme.edge : Theme.rule }
 
-  component Head: Item {
-    id: head
-    property var spec
-    property int facing: -1
-    // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
-    readonly property real bob: {
-      if (!rail.moving || !spec || spec.mood === "rest") return 0;
-      if (spec.mood === "alert") {
-        const p = rail.clockMs % 2000;
-        if (p < 140) return -5 * (0.5 - 0.5 * Math.cos(Math.PI * p / 140));
-        if (p < 300) return -5 * (0.5 + 0.5 * Math.cos(Math.PI * (p - 140) / 160));
-        return 0;
-      }
-      return -3 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * (rail.clockMs % 2800) / 2800));
+  // A single set of figures survives changes of group and fresh snapshots. Keep the pick payload current
+  // even when neither the lane nor the motion changes.
+  property var figures: []
+  function layout() {
+    const next = [];
+    function place(spec, i, base, travel, named) {
+      const id = spec.figure ?? spec.key;
+      const old = figures.find(h => h.identity === id);
+      const h = old ?? figure.createObject(rail, { identity: id, spec: spec });
+      h.place(spec, i, base + 2, travel, named, !old);
+      next.push(h);
     }
-    // Fanned or standing close, the names would sit on each other: put away.
-    property bool named: true
-    // Under the pointer it holds still, so a walker can be clicked.
-    readonly property bool hovered: hoverHead.hovered
-    width: named ? Math.max(rail.size, label.implicitWidth) : rail.size; height: rail.size + 16
-    HoverHandler { id: hoverHead }
-    Clanker {
-      id: art
-      anchors.horizontalCenter: parent.horizontalCenter
-      y: head.bob + (head.spec.mood === "rest" ? 5 : 0)
-      size: rail.size
-      harness: head.spec.harness ?? "other"
-      mood: head.spec.mood ?? "work"
-      mark: head.spec.mark ?? ""
-      markColor: head.spec.mark === "?" ? Theme.accent : Theme.tone("TODO")
-      facing: head.facing
-      claws: false
-    }
-    Words {
-      id: label
-      visible: head.named
-      anchors.horizontalCenter: parent.horizontalCenter
-      y: rail.size + 2
-      role: "label"
-      text: head.spec.name ?? ""
-      color: head.spec.mood === "alert" ? Theme.pageInk : Theme.muted
-    }
-    TapHandler { onTapped: rail.picked(head.spec) }
-    property var hintPress: () => rail.picked(head.spec)
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    (heads.move ?? []).forEach((h, i) => place(h, i, fit.step * i, 0, fit.named));
+    const rest = heads.rest ?? [];
+    rest.forEach((h, i) => place(h, i, width - 4 - size - fit.restStep * (rest.length - 1 - i), 0, fit.named));
+    walk.forEach((h, i) => place(h, i, fit.walkStart + fit.walkStep * i,
+      fit.pace ? Math.max(0, fit.lane - size - 8) : 0, fit.walkNamed));
+    for (const h of figures) if (!next.includes(h)) h.destroy();
+    figures = next;
   }
+  onFitChanged: Qt.callLater(layout)
+  onHeadsChanged: Qt.callLater(layout)
+  onMovingChanged: Qt.callLater(layout)
+  Component.onCompleted: layout()
 
-  Row {
-    id: moveRow
-    x: 2; y: rail.ground - rail.size - 4
-    spacing: rail.fit.named ? rail.gap : rail.fit.step - rail.size
-    // Fanned, the first stands in front: each one's mark shows whole and the next one's raised hand goes behind it.
-    Repeater { model: rail.heads.move ?? []; delegate: Head { required property var modelData; required property int index; z: -index; spec: modelData; named: rail.fit.named } }
-  }
-  Row {
-    id: restRow
-    anchors.right: parent.right; anchors.rightMargin: 2
-    y: rail.ground - rail.size - 4
-    spacing: rail.fit.named ? rail.gap : rail.fit.restStep - rail.size
-    Repeater { model: rail.heads.rest ?? []; delegate: Head { required property var modelData; spec: modelData; named: rail.fit.named } }
-  }
-  // Each walker has its own lane, so two never cross: the middle split evenly, the walker pacing its share; with lanes
-  // narrower than a head, they stand side by side in the middle.
-  Repeater {
-    model: rail.walk
-    delegate: Head {
-      id: walker
-      required property var modelData
-      required property int index
-      spec: modelData
-      readonly property real from: rail.laneStart + index * rail.fit.lane
-      readonly property real to: from + Math.max(0, rail.fit.lane - rail.size - 8)
-      readonly property real legMs: 9000 + walker.index * 2300
+  Component {
+    id: figure
+    Item {
+      id: head
+      required property string identity
+      required property var spec
+      property int index: 0
+      property real base: 0
+      property real travel: 0
       property real walkMs: 0
-      readonly property bool pacing: rail.moving && rail.fit.pace && walker.to > walker.from
+      property bool switching: false
+      property real start: 0
+      property real progress: 1
+      readonly property bool flying: progress < 1
+      readonly property real legMs: 9000 + index * 2300
       readonly property real phase: walkMs % (2 * legMs)
-      readonly property real t: !pacing ? 0.5
-        : phase < legMs ? (0.5 - 0.5 * Math.cos(Math.PI * phase / legMs))
-        : (0.5 + 0.5 * Math.cos(Math.PI * (phase - legMs) / legMs))
-      named: rail.fit.walkNamed
-      x: rail.fit.pace ? from + (to - from) * t : 2 + rail.fit.walkStart + index * rail.fit.walkStep
+      readonly property real targetX: base + travel * (rail.moving ? (0.5 - 0.5 * Math.cos(Math.PI * phase / legMs)) : 0.5)
+      readonly property int facing: flying && switching ? (targetX > start ? 1 : -1)
+        : rail.moving && travel > 0 && (phase + Clankers.TURN_MS / 2) % (2 * legMs) < legMs ? 1 : -1
+      x: Math.max(2, Math.min(rail.width - rail.size - 2, start + (targetX - start) * progress))
       y: rail.ground - rail.size - 4
-      // It starts to turn a little before the end of its lane, while it slows down.
-      facing: pacing && (phase + Clankers.TURN_MS / 2) % (2 * legMs) < legMs ? 1 : -1
+      z: flying ? 2 : spec.mood === "alert" ? -index : spec.mood === "work" ? 1 : 0
+      function place(data, i, left, span, showName, fresh) {
+        const before = fresh && data.mood === "work" ? rail.width - rail.size - 2 : x;
+        const switchGroup = fresh || spec.mood !== data.mood;
+        const changed = switchGroup || base !== left || travel !== span || index !== i;
+        spec = data;
+        named = showName;
+        if (!changed && rail.moving) return;
+        flight.stop();
+        index = i;
+        base = left;
+        travel = span;
+        switching = switchGroup || (flying && switching);
+        // Join halfway along the lane, already facing the next end.
+        walkMs = legMs * (before < left + span / 2 ? 0.5 : 1.5);
+        start = before;
+        if (rail.moving && (!fresh || data.mood === "work") && Math.abs(targetX - before) > 1)
+          flight.start();
+        else progress = 1;
+      }
+      NumberAnimation { id: flight; target: head; property: "progress"; from: 0; to: 1; duration: 720; easing.type: Easing.InOutCubic }
       Connections {
         target: rail
         function onClockMsChanged() {
-          if (walker.pacing && !walker.hovered) walker.walkMs += 40;
+          if (head.travel > 0 && !head.flying && !head.hovered) head.walkMs += 40;
         }
       }
+      // Working: a slow float. Wanting the user: a small jolt now and then. Resting: still.
+      readonly property real bob: {
+        if (!rail.moving || !spec || art.mood === "rest") return 0;
+        if (art.mood === "alert") {
+          const p = rail.clockMs % 2000;
+          if (p < 140) return -5 * (0.5 - 0.5 * Math.cos(Math.PI * p / 140));
+          if (p < 300) return -5 * (0.5 + 0.5 * Math.cos(Math.PI * (p - 140) / 160));
+          return 0;
+        }
+        return -3 * (0.5 - 0.5 * Math.cos(Math.PI * 2 * (rail.clockMs % 2800) / 2800));
+      }
+      // Fanned or standing close, the names would sit on each other: put away.
+      property bool named: true
+      // Under the pointer it holds still, so a walker can be clicked.
+      readonly property bool hovered: hoverHead.hovered
+      width: rail.size; height: rail.size + 16
+      HoverHandler { id: hoverHead }
+      Clanker {
+        id: art
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: head.bob + (mood === "rest" ? 5 : 0)
+        size: rail.size
+        harness: head.spec.harness ?? "other"
+        mood: head.flying && head.switching ? "work" : head.spec.mood
+        mark: head.flying && head.switching ? "" : (head.spec.mark ?? "")
+        markColor: head.spec.mark === "?" ? Theme.accent : Theme.tone("TODO")
+        facing: head.facing
+        claws: false
+      }
+      Words {
+        id: label
+        visible: head.named && !head.flying
+        width: rail.size
+        horizontalAlignment: Text.AlignHCenter
+        font.letterSpacing: 0
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 8
+        elide: Text.ElideRight
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: rail.size + 2
+        role: "label"
+        text: head.spec.name ?? ""
+        color: head.spec.mood === "alert" ? Theme.pageInk : Theme.muted
+      }
+      TapHandler { onTapped: rail.picked(head.spec) }
+      property var hintPress: () => rail.picked(head.spec)
+      HoverHandler { cursorShape: Qt.PointingHandCursor }
     }
   }
   Words {

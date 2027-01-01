@@ -258,6 +258,17 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	const question = { ...agents, workers: [{ ...agents.workers[0], agent: "claude", dialog: { app: "claude-code", kind: "question", msg: "answer: Tea or coffee?" } }, ...agents.workers.slice(1)] };
 	assert.equal(agentsView(question, now, "2026-11-21", "Alex").needs[0].answer, undefined, "a question still opens its terminal");
 	assert.deepEqual([v.rail.move.map((h) => h.mood), v.rail.walk.map((h) => [h.harness, h.mood, h.link]), v.rail.rest.map((h) => [h.harness, h.mood, h.terminal])], [["alert", "alert", "alert"], [["claude", "work", ""]], [["pi", "rest", "t2"]]], "the rail: who wants the user, who works, and who rests");
+	const pair = ["a", "b"].map(terminal => ({ host: "kit", terminal, agent: "pi", taskKey: "id:" + terminal, status: "working" }));
+	const patrol = (workers, needs = []) => agentsView({ ...agents, workers, needs }, now, "2026-11-21", "Alex").rail;
+	const [a, b] = patrol(pair).walk;
+	assert.equal(a.name, b.name);
+	assert.notEqual(a.figure, b.figure);
+	assert.deepEqual(patrol(pair.slice().reverse()).walk.map(h => h.figure), [b.figure, a.figure]);
+	const off = patrol(pair.map(w => ({ ...w, status: "idle" })), [{ kind: "asks", task: "id:a" }]);
+	assert.equal(off.move[0].figure, a.figure);
+	assert.notEqual(off.rest[0].figure, a.figure);
+	assert.equal(off.rest[1].figure, b.figure);
+	assert.equal(patrol([], [{ kind: "blocked", worker: pair[0] }]).move[0].figure, patrol([{ ...pair[0], taskKey: "" }]).walk[0].figure);
 	assert.ok(v.rail.walk.every((h) => h.host !== "" && h.terminal !== ""), "a working head without a link still has its address");
 	assert.ok(v.rail.move.every((h) => {
 		if (h.key.startsWith("blocked|")) return h.terminal !== "";
@@ -939,7 +950,7 @@ test("with no account to spend, a harness's row says how long until the soonest 
 
 test("the crew rail fans its sides together when crowded so walkers keep a lane, and walkers without one stand", () => {
 	const roomy = railFit({ width: 700, head: 46, gap: 4, move: 2, walk: 2, rest: 2 });
-	assert.deepEqual([roomy.step, roomy.named, roomy.pace, roomy.walkNamed], [50, true, true, true], "room for all: a head and a gap each, walkers pacing");
+	assert.deepEqual([roomy.step, roomy.named, roomy.pace, roomy.walkNamed], [48, true, true, true], "half gaps give walkers more room");
 	const crowded = railFit({ width: 360, head: 46, gap: 4, move: 3, walk: 2, rest: 3 });
 	assert.ok(crowded.step < 50 && crowded.step >= 46 * 0.45, "three either side fan together");
 	assert.ok(crowded.restStep < crowded.step, "the resting ones closest: the waiting ones hold a hand up");

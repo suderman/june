@@ -1131,19 +1131,19 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                             })
                         }
                     }
+                    val hosts = crew?.optJSONArray("hosts").objects()
+                    item { SectionRule(crew?.optString("title")?.ifEmpty { null } ?: "HOSTS · ${hosts.size}") }
+                    if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }
+                    for (h in hosts) item(key = "host|" + h.optString("host")) { HostCard(h, colours) { closeClanker(); hostKey = h.optString("host") } }
+                    crew?.optJSONObject("fleet")?.let { fleet ->
+                        item { SectionRule(fleet.optString("title")) }
+                        item(key = "fleet") { FleetCard(fleet.optJSONArray("rows").objects()) }
+                    }
                     val services = crew?.optJSONArray("services").objects()
                     if (services.isNotEmpty()) {
                         item { SectionRule("SERVICES") }
                         item(key = "services") { ServicesCard(services) }
                     }
-                    crew?.optJSONObject("fleet")?.let { fleet ->
-                        item { SectionRule(fleet.optString("title")) }
-                        item(key = "fleet") { FleetCard(fleet.optJSONArray("rows").objects()) }
-                    }
-                    val hosts = crew?.optJSONArray("hosts").objects()
-                    item { SectionRule(crew?.optString("title")?.ifEmpty { null } ?: "HOSTS · ${hosts.size}") }
-                    if (hosts.isEmpty()) item { Text("No hosts reported yet.", style = p.type.lettering.copy(color = p.muted)) }
-                    for (h in hosts) item(key = "host|" + h.optString("host")) { HostCard(h, colours) { closeClanker(); hostKey = h.optString("host") } }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
