@@ -560,6 +560,14 @@ ShellRoot {
     editorBuffers = [];
     editInTerminal("", inWindow, target);
   }
+  // Buffer NAME of June's Emacs on show, or with none whatever it last had. Its frame may have closed, so from elsewhere the
+  // daemon brings that up first.
+  property string bufferWanted: ""
+  function showBuffer(name) {
+    if (windowEditorOpen) { if (name !== "") askBuffers(name, false); return; }
+    bufferWanted = name;
+    openEditor(true);
+  }
   // The editor surface on show in place of the agents' terminal.
   function showEditor(inWindow) {
     if (inWindow !== true) toWindow();
@@ -572,8 +580,8 @@ ShellRoot {
     if (editorAsk) showEditor(inWindow);
     editInTerminal("", inWindow, editorHost);
   }
-  // The editor's buffers (src/editor.ts buffers): checked while the Editor tab is on show, and after a switch or a save
-  // from its buffer list. A failed check leaves the list as it was; a failed switch or save says why.
+  // The editor's buffers (src/editor.ts buffers): checked while the terminal page is on show, more often with Emacs itself, and after
+  // a switch or a save. A failed check leaves the list as it was; a failed switch or save says why.
   property var editorBuffers: []
   property var buffersAsks: ({})
   function askBuffers(name, save, command) {
@@ -594,8 +602,8 @@ ShellRoot {
     send({ op: "taskbar", requestId: rid(), edit: edit });
   }
   Timer {
-    interval: 3000; repeat: true; triggeredOnStart: true
-    running: root.linked && root.windowEditorOpen && root.windowShown
+    interval: root.windowEditorOpen ? 3000 : 15000; repeat: true; triggeredOnStart: true
+    running: root.linked && (root.windowEditorOpen || root.windowTerminalOpen) && root.windowShown
     onTriggered: root.askBuffers("", false)
   }
   // The step out from the terminal: the session in the Herdr app.
@@ -1871,7 +1879,8 @@ ShellRoot {
       const same = editorAsk && editorAsk.host === reply.host && editorAsk.terminal === reply.terminal;
       if (!same || editLink !== "") editorAsk = { host: reply.host, terminal: reply.terminal, link: "", edit: editLink !== "" ? editLink : "", seq: (editorAsk?.seq ?? 0) + 1 };
       showEditor(editInWindow);
-      askBuffers("", false);
+      askBuffers(bufferWanted, false);
+      bufferWanted = "";
       return;
     }
     if ((reply.type === "buffers" || reply.type === "error") && reply.requestId !== undefined && buffersAsks[reply.requestId] !== undefined) {
@@ -1882,6 +1891,8 @@ ShellRoot {
       const expectedHost = editorAsk?.host || editorHost;
       if (reply.type === "buffers") {
         if (!askInfo.host || !expectedHost || askInfo.host === expectedHost) editorBuffers = reply.buffers ?? [];
+        // Asked of none in particular, it is June's own host that answered.
+        if (!expectedHost && reply.host) editorHost = reply.host;
       } else if (askInfo.acted) say(reply.message || "Emacs did not answer");
       return;
     }
@@ -1891,6 +1902,7 @@ ShellRoot {
     }
     if (reply.type === "error" && reply.requestId !== undefined && reply.requestId === editPendingId) {
       editPendingId = "";
+      bufferWanted = "";
       say(reply.message);
       return;
     }

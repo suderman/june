@@ -208,6 +208,8 @@ Item {
   property string home: "task"
   property var lastViews: ({})
   readonly property var views: ["dialog", "task"]
+  // No half is left that way: on the open page, h goes on to the page beside it.
+  function atEdge(d) { return d < 0 && (beside ? sheet.half : view) === "dialog"; }
   function stepView(d) {
     if (beside) { sheet.half = d < 0 ? "dialog" : "task"; return; }
     const i = views.indexOf(view);
@@ -1309,7 +1311,7 @@ Item {
         page.handCursor = KeyNav.stepCursor(page.assignCandidates.length, page.handCursor, d);
         return true;
       }
-      page.stepView(d);
+      if (page.sheet?.aside && page.atEdge(d)) page.sheet.aside(d); else page.stepView(d);
       return true;
     }
     // A task's runs, older and newer, and . the newest, as < > and . step June's days.

@@ -243,6 +243,11 @@ Item {
     readonly property point at: { let x = 0, y = 0; for (let i = room; i; i = i.parent) { x += i.x; y += i.y; } return Qt.point(x, y); }
     readonly property real ratio: pane.Window.window?.devicePixelRatio ?? 1
   }
+  // The page's list is sliding in or out: the screen keeps its columns until it is there, or the program would be told a new
+  // size, and redraw, with every step.
+  property bool sliding: false
+  property real screenRoom: 0
+  Binding { target: pane; property: "screenRoom"; value: room.width; when: !pane.sliding; restoreMode: Binding.RestoreNone }
   // The grid is a picture drawn at the display's own resolution, so it stays sharp only where its edges meet physical
   // pixels; anywhere else the whole of it is resampled (Jon, 2026-12-14: blurry once June drew at 1.15). Qt rounds its
   // size too, so that is whole in both measures (terminal.mjs wholeLength), a few pixels into the margins at most.
@@ -251,7 +256,7 @@ Item {
     objectName: "terminalScreen"
     x: Math.round(room.at.x * room.ratio) / room.ratio - room.at.x + room.x
     y: Math.round(room.at.y * room.ratio) / room.ratio - room.at.y + room.y
-    width: Terms.wholeLength(room.width + 6, room.ratio)
+    width: Terms.wholeLength(pane.screenRoom + 6, room.ratio)
     height: Terms.wholeLength(room.height + 4, room.ratio)
     fontFamily: "CommitMono"
     fontSize: pane.fontSize

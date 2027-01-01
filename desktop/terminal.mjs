@@ -76,14 +76,39 @@ export function floorAgents(agents, floor) {
  * over a long list, not a search of each session's scrollback).
  */
 export function pickAgents(agents, query) {
+	return matching(agents, query).sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0));
+}
+
+/** Those of AGENTS that hold every word of QUERY, in the order they came. */
+export function matching(agents, query) {
 	const words = String(query || "").toLowerCase().split(/\s+/).filter((w) => w !== "");
 	const list = typeof agents?.length === "number" ? Array.from(agents) : [];
-	return list
-		.filter((a) => {
-			const hay = [a.name, a.detail, a.folder, a.title, a.taskTitle, a.project].filter((x) => typeof x === "string").join(" ").toLowerCase();
-			return words.every((w) => hay.indexOf(w) >= 0);
-		})
-		.sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0));
+	return list.filter((a) => {
+		const hay = [a.name, a.detail, a.folder, a.title, a.taskTitle, a.project].filter((x) => typeof x === "string").join(" ").toLowerCase();
+		return words.every((w) => hay.indexOf(w) >= 0);
+	});
+}
+
+/** The Emacs BUFFERS whose name or file holds every word of QUERY. */
+export function matchingBuffers(buffers, query) {
+	const words = String(query || "").toLowerCase().split(/\s+/).filter((w) => w !== "");
+	return (buffers ? Array.from(buffers) : []).filter((b) => words.every((w) => (b.name + " " + (b.file ?? "")).toLowerCase().includes(w)));
+}
+
+const GROUPS = [["alert", "Needs you", "needs you"], ["work", "At work", "at work"], ["rest", "Resting", "resting"]];
+
+/** AGENTS (floorAgents) as the terminal page's list has them: those that need the user, those at work, the rest; none empty. */
+export function terminalGroups(agents) {
+	const list = agents ? Array.from(agents) : [];
+	return GROUPS.map(([mood, title, words]) => ({ mood, title, words, agents: list.filter((a) => (a.mark ? "alert" : a.mood) === mood) })).filter((g) => g.agents.length > 0);
+}
+/** AGENTS in that order. */
+export const inGroups = (agents) => [].concat(...terminalGroups(agents).map((g) => g.agents));
+
+/** What the list's head says of GROUPS: "1 needs you, 3 at work", or how many rest when that is all. */
+export function terminalTally(groups) {
+	const live = groups.filter((g) => g.mood !== "rest");
+	return (live.length ? live : groups).map((g) => `${g.agents.length} ${g.mood === "alert" && g.agents.length > 1 ? "need you" : g.words}`).join(", ");
 }
 
 /** Whether AGENT is the one TARGET names: by session link when it has one, else by host and terminal. */

@@ -1965,6 +1965,28 @@ ${cases} }
 }
 
 test("The open page lists the tasks kept open, shows one, and brings its window forward", { skip: !qml, timeout: 90000 }, (t) => openPage(t, `
+  // The terminal page's list: sessions by what they need and Emacs's buffers, each opened from either surface.
+  function test_terminalList() {
+    const stub=Qt.createQmlObject('import QtQuick; Item { width: 1200; height: 940; property bool windowEditorOpen: false; property var did: []; function note(x) { did = did.concat([x]) } property var editorAsk: null; property string editorHost: "bot"; property var editorHosts: ["bot","kit"]; property var editorBuffers: []; function editorReady() { return true } function openTerminal(w) { note("terminal"); windowEditorOpen = false } function showBuffer(n) { note("buffer " + n); windowEditorOpen = true } function switchEditorHost(h, w) { note("host " + h) } property alias page: page; property alias emacs: emacs; component Face: Item { property var agents: []; property var target: null; property bool open: true; property Item sideRoom: this; property int focused: 0; anchors.fill: parent; function choose(a) { target = a.target } function focusScreen() { focused++ } } Face { id: page } Face { id: emacs } }',root)
+    const agent=(name,mood,mark,at) => ({name,mood,mark,harness:"pi",taskTitle:"Task of "+name,detail:"",title:"",folder:"",changedAt:at,target:{host:"kit",terminal:name,link:""}})
+    const many=[...Array(9).keys()].map(i => agent("Rest"+i,"rest","",9000-i)); stub.page.agents=[agent("Fuss","alert","?",1),agent("Pax","work","",2)].concat(many)
+    stub.editorBuffers=[...Array(10).keys()].map(i => ({name:"b"+i,file:i?"~/b"+i:"",modified:i===1,current:i===0}))
+    const made=Qt.createComponent("ui/TerminalList.qml"); compare(made.status,Component.Ready,made.errorString()); const l=made.createObject(stub,{shell:stub,terminals:stub.page,emacs:stub.emacs}); wait(50)
+    const shown=(name,from=l.panel) => [].concat(...Array.from(from.children).filter(c => c.visible).map(c => (c.objectName===name ? [c] : []).concat(shown(name,c)))), names=n => shown(n).map(r => r.name)
+    compare(l.parent,stub.page); compare(findChild(l,"terminalTally").text,"1 needs you, 1 at work"); compare(names("terminalRow"),["Fuss","Pax","Rest0","Rest1","Rest2","Rest3","Rest4","Rest5"]); compare(shown("terminalRow")[0].note,"asks")
+    compare(names("terminalBufferRow").length,8);
+    mouseClick(shown("terminalRow")[1]); compare(stub.page.target.terminal,"Pax"); verify(shown("terminalRow")[1].chosen); compare(stub.did,[])
+    mouseClick(shown("terminalBufferRow")[1]); compare(stub.did,["buffer b1"]); compare(l.parent,stub.emacs,"laid in the surface on show"); verify(!shown("terminalRow").some(r => r.chosen)); verify(shown("terminalBufferRow")[0].chosen)
+    mouseClick(shown("terminalRow")[0]); compare(stub.did.slice(1),["terminal"]); compare(stub.page.target.terminal,"Fuss"); compare(l.parent,stub.page)
+    mouseClick(shown("terminalMoreSessions")[0]); compare(names("terminalRow").length,11); shown("terminalMoreBuffers")[0].picked(); compare(names("terminalBufferRow").length,10)
+    // What is looked for is in either part, and Return opens the first.
+    l.startFind(); keyClick(Qt.Key_B); keyClick(Qt.Key_7); compare(names("terminalRow"),[]); compare(names("terminalBufferRow"),["b7"]); keyClick(Qt.Key_Return); compare(stub.did[stub.did.length-1],"buffer b7"); compare(findChild(l,"terminalFind").text,"")
+    l.pickHost("kit"); compare(stub.did[stub.did.length-1],"host kit"); l.pickHost("bot"); compare(stub.did[stub.did.length-1],"buffer "); stub.editorBuffers=[]; wait(20); compare(shown("terminalEmacsRow").length,1,"a way into Emacs before it says what it holds")
+    // Slid away, and over the terminal in a narrow window, where Esc puts it back.
+    l.flip(); tryCompare(l.panel,"visible",false); compare(l.taken,0); l.flip(); tryCompare(l,"taken",320); stub.width=600; tryCompare(l.panel,"visible",false); const before=stub.emacs.focused
+    l.flip(); tryCompare(l.panel,"x",0); compare(l.taken,0); verify(l.finding); keyClick(Qt.Key_Escape); tryCompare(l.panel,"visible",false); verify(stub.emacs.focused>before)
+    l.destroy(); stub.destroy()
+  }
   // Opened, a task joins the list at the top and is shown; opened again it is shown where it is. × takes it off and edits nothing.
   function test_openAndClose() {
     mousePress(row,40,20); wait(600); mouseRelease(row,40,20)
@@ -2016,14 +2038,14 @@ test("The open page lists the tasks kept open, shows one, and brings its window 
   function test_listFolds() {
     const a=w.open("a","floor"), b=w.open("b","floor"), list=findChild(w,"openList"), fold=findChild(w,"openListButton"); wait(50)
     verify(list.visible); compare(b.width,root.width-320)
-    mouseClick(fold); verify(!list.visible); compare(b.width,root.width); verify(JSON.parse(w.savedTasks).hidden)
+    mouseClick(fold); tryVerify(() => !list.visible); compare(b.width,root.width); verify(JSON.parse(w.savedTasks).hidden)
     const again=restart.createObject(root); again.restoreTaskbar(w.savedTasks); verify(again.listHidden); compare(again.current.key,"b"); again.destroy(); wait(20)
-    mouseClick(fold); verify(list.visible)
-    root.width=600; wait(50); verify(!list.visible); compare(b.width,600)
-    mouseClick(fold); verify(list.visible && !fold.visible); compare(b.width,600,"over it, which keeps its width")
-    mouseClick(w,580,300); verify(!list.visible); mouseClick(fold)
-    mouseClick(rowOf("Design a task list"),80,20); wait(50); verify(!list.visible && a.visible,"a choice puts it away")
-    w.dismiss(a); w.dismiss(b); verify(list.visible,"with nothing open, there is only the list")
+    mouseClick(fold); tryCompare(b,"width",root.width-320); verify(list.visible)
+    root.width=600; tryVerify(() => !list.visible); compare(b.width,600)
+    mouseClick(fold); tryVerify(() => list.visible && !fold.visible); compare(b.width,600,"over it, which keeps its width")
+    mouseClick(w,580,300); tryVerify(() => !list.visible); mouseClick(fold); tryCompare(list,"x",0)
+    mouseClick(rowOf("Design a task list"),80,20); tryVerify(() => !list.visible && a.visible,500,"a choice puts it away")
+    w.dismiss(a); w.dismiss(b); tryCompare(list,"x",0,500,"with nothing open, there is only the list")
   }
   // Rows move only when dragged, and a drag is not a click.
   function test_dragging() {
@@ -2095,6 +2117,22 @@ test("The open page lists the tasks kept open, shows one, and brings its window 
 `));
 
 test("A task on the open page keeps its place, its words and its halves, and files and other devices join the list", { skip: !qml, timeout: 90000 }, (t) => openPage(t, `
+  // The list as it goes in and out: it slides, what is beside it follows its edge, and the task keeps the keys.
+  function test_listSlides() {
+    w.addMinimized("a","desk"); w.open("a","desk"); wait(50); const list=findChild(w,"openList"), main=findChild(w,"openMain"), fold=findChild(w,"openListButton")
+    compare(list.x,0); compare(main.x,320); let between=0
+    mouseClick(fold); for (let i=0;i<40 && list.visible;i++) { if (main.x>0 && main.x<320) { ++between; compare(list.x+list.width,main.x) } wait(8) }
+    verify(between>0 || !w.motion,"it is seen on its way"); verify(!list.visible); compare(main.x,0); verify(w.current.keysHere)
+    mouseClick(fold); tryCompare(main,"x",320); compare(list.x,0)
+    root.width=700; tryCompare(list,"visible",false); compare(main.x,0); mouseClick(fold); tryCompare(list,"x",0); compare(main.x,0,"over the task in a narrow window"); mouseClick(w,690,400); tryCompare(list,"visible",false)
+  }
+  // h goes from the outline to the session and on to the page beside; l stops at the outline, as open is the last page.
+  function test_onwardToTheDesk() {
+    const aside=[], note=d => aside.push(d); w.aside.connect(note); root.agentsBoard={workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"a",changedAt:Date.now(),herdrLink:"herdr:kit/claude:t1"}]}
+    for (const width of [1450,600]) { root.width=width; w.open("a","floor"); w.current.turn("task"); wait(50); aside.length=0; w.focusKeys()
+      keyClick(Qt.Key_L); compare([w.current.view,aside.length],["task",0]); keyClick(Qt.Key_H); compare([w.current.view,aside.length],["dialog",0]); keyClick(Qt.Key_H); compare([w.current.view,aside.join()],["dialog","-1"]) }
+    root.agentsBoard=null; w.aside.disconnect(note)
+  }
   // Where it is wide, the session and the outline stand side by side, and each half has the keys it is asked for.
   function test_sideBySide() {
     root.agentsBoard=({workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"a",changedAt:Date.now(),herdrLink:"herdr:kit/claude:t1"}]})

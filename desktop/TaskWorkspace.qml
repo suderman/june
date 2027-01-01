@@ -28,6 +28,8 @@ Item {
   // Media to look at, from a task or a terminal, which adds nothing to the list; floatMedia keeps it here.
   signal looked(var item)
   signal unhandled(var event)
+  // To the page beside this one in the navbar's order.
+  signal aside(int delta)
   property var cards: []
   property var current: null
   // A task held up to look at (Shift+Space on a board's row), which joins the list only once it is pressed.
@@ -413,6 +415,9 @@ Item {
   property bool listHidden: false
   property bool drawer: false
   readonly property bool listUp: narrow ? drawer || !current : !listHidden
+  // How far out it is: it slides, and what stands beside it follows its edge.
+  property real slide: listUp ? 1 : 0
+  Behavior on slide { enabled: workspaceRoot.up && workspaceRoot.motion; NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
   function flipList() { if (narrow) drawer = !drawer; else listHidden = !listHidden; }
   Rectangle { anchors.fill: parent; color: Theme.paper }
   MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
@@ -420,7 +425,7 @@ Item {
     id: main
     objectName: "openMain"
     anchors.fill: parent
-    anchors.leftMargin: !workspaceRoot.narrow && workspaceRoot.listUp ? side.width : 0
+    anchors.leftMargin: workspaceRoot.narrow ? 0 : Math.round(side.width * workspaceRoot.slide)
   }
   // Nothing to show here: no task is open, or this one is in a window of its own.
   Column {
@@ -458,21 +463,22 @@ Item {
     objectName: "openListButton"
     anchors.left: main.left; anchors.leftMargin: 8
     y: 1
-    visible: !(workspaceRoot.narrow && workspaceRoot.listUp)
+    visible: !(workspaceRoot.narrow && workspaceRoot.slide === 1)
     symbol: "≡"
     label: workspaceRoot.listUp ? "Hide the list" : "Show the list"
     onClicked: workspaceRoot.flipList()
   }
   Rectangle {
-    visible: workspaceRoot.narrow && workspaceRoot.drawer
+    visible: workspaceRoot.narrow && workspaceRoot.current !== null && workspaceRoot.slide > 0
     anchors.fill: parent
-    color: Qt.rgba(0, 0, 0, 0.35)
-    MouseArea { anchors.fill: parent; onClicked: workspaceRoot.drawer = false }
+    color: Qt.rgba(0, 0, 0, 0.35 * workspaceRoot.slide)
+    MouseArea { anchors.fill: parent; enabled: workspaceRoot.drawer; onClicked: workspaceRoot.drawer = false }
   }
   Rectangle {
     id: side
     objectName: "openList"
-    visible: workspaceRoot.listUp
+    visible: workspaceRoot.slide > 0
+    x: Math.round(-width * (1 - workspaceRoot.slide))
     width: workspaceRoot.narrow ? Math.min(320, workspaceRoot.width - (workspaceRoot.current ? 48 : 0)) : 320
     height: parent.height
     color: Theme.paper
@@ -594,6 +600,7 @@ Item {
       function openProject(file) { workspaceRoot.openProject(file); }
       function find() { workspaceRoot.startFind(); }
       function leave() { workspaceRoot.leave(); }
+      function aside(delta) { workspaceRoot.aside(delta); }
       function dismissed() { workspaceRoot.dismiss(card); }
       // Out to a window of its own. Its row stays, and brings that window forward.
       function popOut(item) {

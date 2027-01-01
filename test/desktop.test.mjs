@@ -2183,6 +2183,23 @@ test("the terminal's heads follow the latest-first picker and keep the floor's m
 	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), order);
 });
 
+test("the terminal page's list goes by what each session needs, and its head counts them", async () => {
+	const { terminalGroups, inGroups, terminalTally, matching, matchingBuffers } = await import("../desktop/terminal.mjs");
+	const agents = [
+		{ name: "Pi", mood: "rest", mark: "" }, { name: "Pax", mood: "work", mark: "" }, { name: "Fuss", mood: "alert", mark: "?" },
+		{ name: "Neon", mood: "work", mark: "" }, { name: "Biggs", mood: "rest", mark: "!" },
+	];
+	assert.deepEqual(terminalGroups(agents).map((g) => [g.title, g.agents.map((a) => a.name)]), [["Needs you", ["Fuss", "Biggs"]], ["At work", ["Pax", "Neon"]], ["Resting", ["Pi"]]], "one marked ! needs the user wherever the floor has it");
+	assert.deepEqual(inGroups(agents).map((a) => a.name), ["Fuss", "Biggs", "Pax", "Neon", "Pi"], "the order [ and ] and the digits take");
+	assert.equal(terminalTally(terminalGroups(agents)), "2 need you, 2 at work");
+	assert.equal(terminalTally(terminalGroups([agents[2]])), "1 needs you");
+	assert.equal(terminalTally(terminalGroups([agents[0]])), "1 resting");
+	assert.deepEqual([terminalGroups([]), terminalGroups(null), terminalTally([])], [[], [], ""]);
+	assert.deepEqual(matching(agents, "p").map((a) => a.name), ["Pi", "Pax"], "a search keeps the order");
+	const buffers = [{ name: "house.org", file: "~/org/house.org" }, { name: "*Help*", file: "" }];
+	assert.deepEqual([matchingBuffers(buffers, "ORG house").length, matchingBuffers(buffers, "help").length, matchingBuffers(buffers, "").length, matchingBuffers(undefined, "x").length], [1, 1, 2, 0]);
+});
+
 test("the terminal's session picker filters by words and puts the latest first", async () => {
 	const { pickAgents } = await import("../desktop/terminal.mjs");
 	const agents = [
