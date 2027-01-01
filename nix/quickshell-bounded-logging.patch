@@ -1,0 +1,541 @@
+diff -ruN a/src/core/logging.cpp b/src/core/logging.cpp
+--- a/src/core/logging.cpp	2027-01-01 07:06:24.429829658 -0600
++++ b/src/core/logging.cpp	2027-01-01 07:07:23.755260855 -0600
+@@ -233,7 +233,9 @@
+ 		self->stdoutStream << Qt::endl;
+ 	}
+ 
+-	emit self->logMessage(message, display);
++	if (self->threadLogging) {
++		self->threadLogging->enqueue(std::move(message), display);
++	}
+ }
+ 
+ void LogManager::filterCategory(QLoggingCategory* category) {
+@@ -374,6 +376,22 @@
+ 	return this->allFilters.value(category);
+ }
+ 
++namespace {
++constexpr qsizetype MAX_PENDING_LOGS = 1024;
++constexpr qsizetype MAX_PENDING_BYTES = 4 * 1024 * 1024;
++constexpr qint64 MAX_LOG_FILE_BYTES = 8 * 1024 * 1024;
++constexpr qint64 MAX_DETAILED_LOG_FILE_BYTES = 8 * 1024 * 1024;
++constexpr qint64 LOG_CAP_MARGIN = 256;
++
++QByteArray formatFileLine(const LogMessage& msg) {
++	QString line;
++	QTextStream stream(&line);
++	LogMessage::formatMessage(stream, msg, false, true);
++	stream << '\n';
++	return line.toUtf8();
++}
++} // namespace
++
+ void ThreadLogging::init() {
+ 	auto logMfd = memfd_create("quickshell:logs", 0);
+ 
+@@ -389,56 +407,146 @@
+ 		                       << qt_error_string(-1);
+ 	}
+ 
+-	if (logMfd != -1) {
+-		this->file = new QFile();
++	bool openLogFailed = false;
++	bool openDetailedFailed = false;
++	bool headerFailed = false;
+ 
+-		if (this->file->open(logMfd, QFile::ReadWrite, QFile::AutoCloseHandle)) {
+-			this->fileStream.setDevice(this->file);
+-		} else {
+-			qCCritical(logLogging) << "Failed to open early logging memfd.";
+-		}
+-	}
++	{
++		auto locker = QMutexLocker(&this->queueMutex);
+ 
+-	if (dlogMfd != -1) {
+-		crash::CrashInfo::INSTANCE.logFd = dlogMfd;
++		if (logMfd != -1) {
++			this->file = new QFile();
+ 
+-		this->detailedFile = new QFile();
+-		// buffered by WriteBuffer
+-		if (this->detailedFile
+-		        ->open(dlogMfd, QFile::ReadWrite | QFile::Unbuffered, QFile::AutoCloseHandle))
+-		{
+-			this->detailedWriter.setDevice(this->detailedFile);
++			if (!this->file->open(logMfd, QFile::ReadWrite | QFile::Unbuffered, QFile::AutoCloseHandle)) {
++				delete this->file;
++				this->file = nullptr;
++				openLogFailed = true;
++			}
++		}
+ 
+-			if (!this->detailedWriter.writeHeader()) {
+-				qCCritical(logLogging) << "Could not write header for detailed logs.";
+-				this->detailedWriter.setDevice(nullptr);
++		if (dlogMfd != -1) {
++			crash::CrashInfo::INSTANCE.logFd = dlogMfd;
++
++			this->detailedFile = new QFile();
++			// buffered by WriteBuffer
++			if (this->detailedFile
++			        ->open(dlogMfd, QFile::ReadWrite | QFile::Unbuffered, QFile::AutoCloseHandle))
++			{
++				this->detailedWriter.setDevice(this->detailedFile);
++
++				if (!this->detailedWriter.writeHeader()) {
++					crash::CrashInfo::INSTANCE.logFd = -1;
++					this->detailedWriter.setDevice(nullptr);
++					delete this->detailedFile;
++					this->detailedFile = nullptr;
++					headerFailed = true;
++				} else {
++					this->detailedBytes = this->detailedFile->pos();
++				}
++			} else {
++				crash::CrashInfo::INSTANCE.logFd = -1;
+ 				delete this->detailedFile;
+ 				this->detailedFile = nullptr;
++				openDetailedFailed = true;
+ 			}
+-		} else {
+-			qCCritical(logLogging) << "Failed to open early detailed logging memfd.";
+ 		}
+ 	}
+ 
+-	// This connection is direct so it works while the event loop is destroyed between
+-	// QCoreApplication delete and Q(Gui)Application launch.
+-	QObject::connect(
+-	    LogManager::instance(),
+-	    &LogManager::logMessage,
+-	    this,
+-	    &ThreadLogging::onMessage,
+-	    Qt::DirectConnection
+-	);
++	if (openLogFailed) qCCritical(logLogging) << "Failed to open early logging memfd.";
++	if (openDetailedFailed) qCCritical(logLogging) << "Failed to open early detailed logging memfd.";
++	if (headerFailed) qCCritical(logLogging) << "Could not write header for detailed logs.";
+ 
+ 	qCDebug(logLogging) << "Created memfd" << logMfd << "for early logs.";
+ 	qCDebug(logLogging) << "Created memfd" << dlogMfd << "for early detailed logs.";
+ }
+ 
++void ThreadLogging::closeFile() {
++	if (this->file) {
++		this->file->close();
++		delete this->file;
++		this->file = nullptr;
++	}
++}
++
++void ThreadLogging::closeDetailedFile() {
++	crash::CrashInfo::INSTANCE.logFd = -1;
++	this->detailedWriter.setDevice(nullptr);
++	if (this->detailedFile) {
++		this->detailedFile->close();
++		delete this->detailedFile;
++		this->detailedFile = nullptr;
++	}
++}
++
++void ThreadLogging::emitAlerts(const WriteAlerts& alerts) {
++	if (alerts.fileWarning) qCWarning(logLogging) << alerts.fileWarning;
++	if (alerts.fileError) qCCritical(logLogging) << alerts.fileError;
++	if (alerts.detailedWarning) qCWarning(logLogging) << alerts.detailedWarning;
++	if (alerts.detailedError) qCCritical(logLogging) << alerts.detailedError;
++}
++
++void ThreadLogging::enqueue(LogMessage msg, bool showInSparse) {
++	if (this->loggingDisabled.load(std::memory_order_acquire)) return;
++
++	WriteAlerts alerts;
++	bool needDrain = false;
++
++	{
++		auto locker = QMutexLocker(&this->queueMutex);
++		if (this->loggingDisabled.load(std::memory_order_relaxed)) return;
++
++		if (!this->queuedMode) {
++			this->writeMessage(msg, showInSparse, &alerts);
++			if (!this->file && !this->detailedFile) {
++				this->loggingDisabled.store(true, std::memory_order_release);
++			}
++		} else {
++			const auto approxBytes =
++			    msg.body.size() + msg.category.size() + static_cast<qsizetype>(sizeof(PendingMessage));
++
++			if (static_cast<qsizetype>(this->pending.size()) >= MAX_PENDING_LOGS
++			    || this->pendingBytes + approxBytes > MAX_PENDING_BYTES)
++			{
++				this->droppedCount++;
++				return;
++			}
++
++			this->pending.push_back(PendingMessage {
++			    .msg = std::move(msg),
++			    .showInSparse = showInSparse,
++			    .approxBytes = approxBytes,
++			});
++			this->pendingBytes += approxBytes;
++
++			if (!this->drainScheduled) {
++				this->drainScheduled = true;
++				needDrain = true;
++			}
++		}
++	}
++
++	if (needDrain) {
++		QMetaObject::invokeMethod(this, &ThreadLogging::drainQueue, Qt::QueuedConnection);
++	}
++
++	this->emitAlerts(alerts);
++}
++
+ void ThreadLogging::initFs() {
+ 	qCDebug(logLogging) << "Starting filesystem logging...";
+ 	auto* runDir = QsPaths::instance()->instanceRunDir();
+ 
+ 	if (!runDir) {
++		{
++			auto locker = QMutexLocker(&this->queueMutex);
++			this->closeFile();
++			this->closeDetailedFile();
++			this->queuedMode = true;
++			this->loggingDisabled.store(true, std::memory_order_release);
++			this->pending.clear();
++			this->pendingBytes = 0;
++			this->droppedCount = 0;
++		}
+ 		qCCritical(
+ 		    logLogging
+ 		) << "Could not start filesystem logging as the runtime directory could not be created.";
+@@ -450,7 +558,7 @@
+ 	auto* file = new QFile(path);
+ 	auto* detailedFile = new QFile(detailedPath);
+ 
+-	if (!file->open(QFile::ReadWrite | QFile::Truncate)) {
++	if (!file->open(QFile::ReadWrite | QFile::Truncate | QFile::Unbuffered)) {
+ 		qCCritical(
+ 		    logLogging
+ 		) << "Could not start filesystem logger as the log file could not be created:"
+@@ -488,79 +596,196 @@
+ 
+ 	qCDebug(logLogging) << "Copying memfd logs to log file...";
+ 
+-	if (file) {
++	int copyFileErr = 0;
++	int copyDetailedErr = 0;
++	bool headerFailed = false;
++
++	{
++		auto locker = QMutexLocker(&this->queueMutex);
++
+ 		auto* oldFile = this->file;
+-		if (oldFile) {
+-			oldFile->seek(0);
++		this->file = nullptr;
++		this->fileBytes = 0;
+ 
+-			if (!copyFileData(oldFile->handle(), file->handle(), oldFile->size())) {
+-				qCritical(logLogging) << "Failed to copy log from memfd with error code " << errno
+-				                      << qt_error_string(errno);
++		if (file) {
++			bool ok = true;
++			qint64 copiedSize = 0;
++			if (oldFile) {
++				copiedSize = oldFile->size();
++				oldFile->seek(0);
++				if (copiedSize > 0 && !copyFileData(oldFile->handle(), file->handle(), copiedSize)) {
++					copyFileErr = errno;
++					ok = false;
++				} else {
++					file->seek(copiedSize);
++				}
+ 			}
+-		}
+-
+-		this->file = file;
+-		this->fileStream.setDevice(file);
+-		delete oldFile;
+-	}
+ 
+-	if (detailedFile) {
+-		auto* oldFile = this->detailedFile;
+-		if (oldFile) {
+-			oldFile->seek(0);
+-			if (!copyFileData(oldFile->handle(), detailedFile->handle(), oldFile->size())) {
+-				qCritical(logLogging) << "Failed to copy detailed log from memfd with error code " << errno
+-				                      << qt_error_string(errno);
++			if (ok) {
++				this->file = file;
++				this->fileBytes = copiedSize;
++			} else {
++				file->close();
++				delete file;
+ 			}
+ 		}
++		delete oldFile;
+ 
+-		crash::CrashInfo::INSTANCE.logFd = detailedFile->handle();
++		auto* oldDetailed = this->detailedFile;
++		crash::CrashInfo::INSTANCE.logFd = -1;
++		this->detailedWriter.setDevice(nullptr);
++		this->detailedFile = nullptr;
++		this->detailedBytes = 0;
+ 
+-		this->detailedFile = detailedFile;
+-		this->detailedWriter.setDevice(detailedFile);
++		if (detailedFile) {
++			bool ok = true;
++			qint64 copiedSize = 0;
++			if (oldDetailed) {
++				copiedSize = oldDetailed->size();
++				oldDetailed->seek(0);
++				if (copiedSize > 0
++				    && !copyFileData(oldDetailed->handle(), detailedFile->handle(), copiedSize))
++				{
++					copyDetailedErr = errno;
++					ok = false;
++				} else {
++					detailedFile->seek(copiedSize);
++				}
++			}
+ 
+-		if (!oldFile) {
+-			if (!this->detailedWriter.writeHeader()) {
+-				qCCritical(logLogging) << "Could not write header for detailed logs.";
+-				this->detailedWriter.setDevice(nullptr);
+-				delete this->detailedFile;
+-				this->detailedFile = nullptr;
++			if (ok) {
++				crash::CrashInfo::INSTANCE.logFd = detailedFile->handle();
++				this->detailedFile = detailedFile;
++				this->detailedWriter.setDevice(detailedFile);
++
++				if (!oldDetailed) {
++					if (!this->detailedWriter.writeHeader()) {
++						headerFailed = true;
++						ok = false;
++					} else {
++						copiedSize = detailedFile->pos();
++					}
++				}
++			}
++
++			if (ok) {
++				this->detailedBytes = copiedSize;
++			} else {
++				this->closeDetailedFile();
+ 			}
+ 		}
++		delete oldDetailed;
+ 
+-		delete oldFile;
++		this->queuedMode = true;
++		this->loggingDisabled.store(!this->file && !this->detailedFile, std::memory_order_release);
+ 	}
+ 
+-	qCDebug(logLogging) << "Switched logging to disk logs.";
+-
+-	auto* logManager = LogManager::instance();
+-	QObject::disconnect(logManager, &LogManager::logMessage, this, &ThreadLogging::onMessage);
+-
+-	QObject::connect(
+-	    logManager,
+-	    &LogManager::logMessage,
+-	    this,
+-	    &ThreadLogging::onMessage,
+-	    Qt::QueuedConnection
+-	);
++	if (copyFileErr != 0) {
++		qCritical(logLogging) << "Failed to copy log from memfd with error code " << copyFileErr
++		                      << qt_error_string(copyFileErr);
++	}
++	if (copyDetailedErr != 0) {
++		qCritical(logLogging) << "Failed to copy detailed log from memfd with error code "
++		                      << copyDetailedErr << qt_error_string(copyDetailedErr);
++	}
++	if (headerFailed) {
++		qCCritical(logLogging) << "Could not write header for detailed logs.";
++	}
+ 
+-	qCDebug(logLogging) << "Switched threaded logger to queued event loop connection.";
++	qCDebug(logLogging) << "Switched logging to disk logs.";
++	qCDebug(logLogging) << "Switched threaded logger to bounded queued event loop connection.";
+ }
+ 
+-void ThreadLogging::onMessage(const LogMessage& msg, bool showInSparse) {
+-	if (showInSparse) {
+-		if (this->fileStream.device() == nullptr) return;
+-		LogMessage::formatMessage(this->fileStream, msg, false, true);
+-		this->fileStream << Qt::endl;
+-	}
++void ThreadLogging::drainQueue() {
++	std::deque<PendingMessage> batch;
++	quint64 dropped = 0;
+ 
+-	if (!this->detailedWriter.write(msg) || (this->detailedFile && !this->detailedFile->flush())) {
+-		this->detailedWriter.setDevice(nullptr);
++	{
++		auto locker = QMutexLocker(&this->queueMutex);
++		batch.swap(this->pending);
++		dropped = this->droppedCount;
++		this->droppedCount = 0;
++		this->pendingBytes = 0;
++		this->drainScheduled = false;
++	}
++
++	WriteAlerts alerts;
++
++	if (dropped > 0 && !this->loggingDisabled.load(std::memory_order_relaxed)) {
++		auto notice = LogMessage(
++		    QtWarningMsg,
++		    QLatin1StringView("quickshell.logging"),
++		    QStringLiteral("Dropped %1 log messages because file logging fell behind.")
++		        .arg(dropped)
++		        .toUtf8()
++		);
++		this->writeMessage(notice, true, &alerts);
++	}
++
++	for (const auto& entry: batch) {
++		if (!this->file && !this->detailedFile) break;
++		this->writeMessage(entry.msg, entry.showInSparse, &alerts);
++	}
++
++	if (!this->file && !this->detailedFile) {
++		this->loggingDisabled.store(true, std::memory_order_release);
++		auto locker = QMutexLocker(&this->queueMutex);
++		this->pending.clear();
++		this->pendingBytes = 0;
++		this->droppedCount = 0;
++	}
++
++	this->emitAlerts(alerts);
++}
++
++void ThreadLogging::writeMessage(const LogMessage& msg, bool showInSparse, WriteAlerts* alerts) {
++	if (showInSparse && this->file) {
++		const auto bytes = formatFileLine(msg);
++		if (this->fileBytes + bytes.size() > MAX_LOG_FILE_BYTES - LOG_CAP_MARGIN) {
++			auto capMsg = LogMessage(
++			    QtWarningMsg,
++			    QLatin1StringView("quickshell.logging"),
++			    QByteArrayLiteral("Log file reached size limit (8 MiB). Ending file logs.")
++			);
++			const auto capBytes = formatFileLine(capMsg);
++			if (this->fileBytes + capBytes.size() <= MAX_LOG_FILE_BYTES) {
++				this->file->write(capBytes);
++				this->file->flush();
++			}
++			this->closeFile();
++			alerts->fileWarning = "Log file reached size limit. Ending file logs.";
++		} else {
++			const auto written = this->file->write(bytes);
++			if (written != bytes.size() || !this->file->flush()
++			    || this->file->error() != QFileDevice::NoError)
++			{
++				this->closeFile();
++				alerts->fileError = "File logger failed to write. Ending file logs.";
++			} else {
++				this->fileBytes += written;
++			}
++		}
++	}
+ 
+-		if (this->detailedFile) {
+-			this->detailedFile->close();
+-			this->detailedFile = nullptr;
+-			qCCritical(logLogging) << "Detailed logger failed to write. Ending detailed logs.";
++	if (this->detailedFile) {
++		if (this->detailedBytes + msg.body.size() >= MAX_DETAILED_LOG_FILE_BYTES - LOG_CAP_MARGIN) {
++			auto capMsg = LogMessage(
++			    QtWarningMsg,
++			    QLatin1StringView("quickshell.logging"),
++			    QByteArrayLiteral("Detailed log file reached size limit (8 MiB). Ending detailed logs.")
++			);
++			if (this->detailedWriter.write(capMsg)) {
++				this->detailedFile->flush();
++			}
++			this->closeDetailedFile();
++			alerts->detailedWarning = "Detailed log file reached size limit. Ending detailed logs.";
++		} else if (!this->detailedWriter.write(msg) || !this->detailedFile->flush()
++		           || this->detailedFile->error() != QFileDevice::NoError)
++		{
++			this->closeDetailedFile();
++			alerts->detailedError = "Detailed logger failed to write. Ending detailed logs.";
++		} else {
++			this->detailedBytes = this->detailedFile->pos();
+ 		}
+ 	}
+ }
+diff -ruN a/src/core/logging_p.hpp b/src/core/logging_p.hpp
+--- a/src/core/logging_p.hpp	2027-01-01 07:06:24.428829651 -0600
++++ b/src/core/logging_p.hpp	2027-01-01 07:07:14.329191841 -0600
+@@ -1,4 +1,6 @@
+ #pragma once
++#include <atomic>
++#include <deque>
+ #include <utility>
+ 
+ #include <qbytearrayview.h>
+@@ -6,6 +8,7 @@
+ #include <qfile.h>
+ #include <qfilesystemwatcher.h>
+ #include <qlogging.h>
++#include <qmutex.h>
+ #include <qobject.h>
+ #include <qthread.h>
+ #include <qtmetamacros.h>
+@@ -115,18 +118,46 @@
+ 
+ 	void init();
+ 	void setupFileLogging();
++	void enqueue(LogMessage msg, bool showInSparse);
+ 
+ public slots:
+ 	void initFs();
+ 
+ private slots:
+-	void onMessage(const LogMessage& msg, bool showInSparse);
++	void drainQueue();
+ 
+ private:
++	struct PendingMessage {
++		LogMessage msg;
++		bool showInSparse = false;
++		qsizetype approxBytes = 0;
++	};
++
++	struct WriteAlerts {
++		const char* fileWarning = nullptr;
++		const char* fileError = nullptr;
++		const char* detailedWarning = nullptr;
++		const char* detailedError = nullptr;
++	};
++
++	void writeMessage(const LogMessage& msg, bool showInSparse, WriteAlerts* alerts);
++	void closeFile();
++	void closeDetailedFile();
++	void emitAlerts(const WriteAlerts& alerts);
++
+ 	QFile* file = nullptr;
+-	QTextStream fileStream;
++	qint64 fileBytes = 0;
+ 	QFile* detailedFile = nullptr;
++	qint64 detailedBytes = 0;
+ 	EncodedLogWriter detailedWriter;
++
++	QMutex queueMutex;
++	std::deque<PendingMessage> pending;
++	qsizetype pendingBytes = 0;
++	quint64 droppedCount = 0;
++	bool queuedMode = false;
++	bool drainScheduled = false;
++	std::atomic<bool> loggingDisabled {false};
+ };
+ 
+ class LogFollower;

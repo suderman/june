@@ -1,0 +1,10 @@
+Qt_6 {
+  global:
+    _ZN15QSocketNotifier10setEnabledEb;
+    g_source_new;
+    g_source_set_name;
+    g_source_add_poll;
+    g_source_remove_poll;
+  local:
+    *;
+};

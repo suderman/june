@@ -16,6 +16,8 @@
   writeText,
   quickshell,
   qt6,
+  glib,
+  pkg-config,
   systemd,
   nodejs_22,
   pulseaudio,
@@ -24,12 +26,57 @@
   google-fonts,
   source ? null,
 }: let
+  # Guards june-desktop against Qt 6.12's QSocketNotifier POLLNVAL spin without rebuilding Qt system-wide.
+  qtNotifierGuard = stdenv.mkDerivation {
+    pname = "june-qt-notifier-guard";
+    version = "0.1.0";
+    dontUnpack = true;
+    nativeBuildInputs = [pkg-config];
+    buildInputs = [qt6.qtbase glib];
+    dontWrapQtApps = true;
+    buildPhase = ''
+      runHook preBuild
+      $CXX -shared -fPIC -O2 -std=c++20 -Wall -Wextra \
+        $(pkg-config --cflags Qt6Core glib-2.0) \
+        ${./qt-notifier-guard.cpp} \
+        -Wl,--version-script=${./qt-notifier-guard.map} \
+        -Wl,-soname,libjune-qt-notifier-guard.so \
+        $(pkg-config --libs Qt6Core glib-2.0) -ldl \
+        -o libjune-qt-notifier-guard.so
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 libjune-qt-notifier-guard.so $out/lib/libjune-qt-notifier-guard.so
+      runHook postInstall
+    '';
+  };
   # Quickshell hands Qt an empty argument list, for which QtWebEngine (WebView.qml) ends the whole process.
+  # Also bound ThreadLogging's pending queue and log file growth, and link qtNotifierGuard before QtCore/GLib.
   shell = quickshell.overrideAttrs (old: {
+    patches = (old.patches or []) ++ [./quickshell-bounded-logging.patch];
+    buildInputs = (old.buildInputs or []) ++ [qtNotifierGuard];
     postPatch =
       (old.postPatch or "")
       + ''
         substituteInPlace src/launch/launch.cpp --replace-fail "auto qArgC = 0;" "auto qArgC = 1;"
+        substituteInPlace src/CMakeLists.txt --replace-fail \
+          "qt_add_executable(quickshell main.cpp)" \
+          "qt_add_executable(quickshell main.cpp)
+target_link_libraries(quickshell PRIVATE -Wl,--no-as-needed ${qtNotifierGuard}/lib/libjune-qt-notifier-guard.so -Wl,--as-needed)"
+      '';
+    postFixup =
+      (old.postFixup or "")
+      + ''
+        needed=$(readelf -d "$out/bin/.quickshell-wrapped" | awk '/\(NEEDED\)/ { print $5 }')
+        guard_line=$(echo "$needed" | grep -n "libjune-qt-notifier-guard.so" | cut -d: -f1)
+        qt_line=$(echo "$needed" | grep -n "libQt6Core.so.6" | cut -d: -f1)
+        glib_line=$(echo "$needed" | grep -n "libglib-2.0.so.0" | cut -d: -f1)
+        if [[ -z $guard_line || -z $qt_line || -z $glib_line || $guard_line -ge $qt_line || $guard_line -ge $glib_line ]]; then
+          echo "libjune-qt-notifier-guard.so must precede libQt6Core.so.6 and libglib-2.0.so.0 in DT_NEEDED" >&2
+          echo "$needed" >&2
+          exit 1
+        fi
       '';
   });
   # The embedded terminal's QML module (terminal.nix): libghostty-vt, built for x86_64 with Zig's own binary.
@@ -131,5 +178,6 @@ in
           ;;
       esac
     '';
+    passthru = {inherit shell qtNotifierGuard;};
     meta.description = "June's desktop client";
   }
