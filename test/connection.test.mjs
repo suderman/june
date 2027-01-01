@@ -1378,6 +1378,8 @@ Item {
       compare(root.column, "chat", "hover tracking starts disabled");
       verify(under.containsMouse);
       tracker.followMouse = true;
+      mouseMove(under, 20, 10);
+      compare(root.column, "chat", "where the pointer rests as a page goes from over it is no movement");
       mouseMove(under, 30, 10);
       compare(root.column, "projects");
       verify(under.containsMouse);
@@ -1867,8 +1869,9 @@ Item {
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 
-test("Task sheets keep drafts, header state and geometry across gathering and layout changes", { skip: !qml, timeout: 150000 }, async (t) => {
-	const dir = await mkdtemp(join(tmpdir(), "june-task-sheets-"));
+// The open page (TaskWorkspace.qml) in a stand-in for the shell, working CASES by real clicks and keys.
+async function openPage(t, cases) {
+	const dir = await mkdtemp(join(tmpdir(), "june-open-page-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
 	const desktop = new URL("../desktop/", import.meta.url);
@@ -1877,7 +1880,7 @@ test("Task sheets keep drafts, header state and geometry across gathering and la
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
 	await writeFile(join(dir, "ui", "qmldir"), "singleton Theme 1.0 Theme.qml\n");
-	await writeFile(join(dir, "tst_workspace.qml"), `
+	await writeFile(join(dir, "tst_open.qml"), `
 import QtQuick
 import QtTest
 import "ui"
@@ -1885,35 +1888,46 @@ import "ui/hints.mjs" as Hints
 Item {
  id: root
  width: 1450; height: 940
- property var watchHeld: ({})
+ readonly property string loose: "id:4f2a9c00-1111-4222-8333-444455556666"
  property var watchedIds: []
- property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task taskbar",project:"June",file:"projects/june/june.org",path:[]}, b:{key:"b",state:"WORK",title:"Check the release",project:"A project with a name far too long for half of a sheet header",file:"projects/long.org",path:[]}, "id:4f2a9c00-1111-4222-8333-444455556666":{key:"id:4f2a9c00-1111-4222-8333-444455556666",id:"4f2a9c00-1111-4222-8333-444455556666",state:"TODO",title:"Buy stamps",project:"Todo",file:"todo.org",path:[]}}})
+ property var watchHeld: ({})
+ property bool embeddedTerminal: true
+ property var agendaBoard: ({tasks: {a:{key:"a",state:"TODO",title:"Design a task list",project:"June",file:"projects/june/june.org",path:[]}, b:{key:"b",state:"WORK",title:"Check the release",project:"A project with a name far too long for half of a header",file:"projects/long.org",path:[]}, c:{key:"c",state:"TODO",title:"Third task",file:"example.org",path:[]}, q:{key:"q",state:"LOOK",asked:"[2027-01-01 Fri 10:00]",title:"Which seeds?",project:"Garden",file:"areas/garden.org",path:[]}, "id:4f2a9c00-1111-4222-8333-444455556666":{key:"id:4f2a9c00-1111-4222-8333-444455556666",id:"4f2a9c00-1111-4222-8333-444455556666",state:"TODO",title:"Buy stamps",project:"Todo",file:"todo.org",path:[]}}})
  property var agentsBoard: null
  property var replyAttach: null
  property var agentsView: null
  property var pendingEdits: ({})
  property var taskNotice: ({})
+ // The windows out: FRAMES by key, as shell.qml keeps them.
+ property var frames: ({})
  property var framed: []
- property var projects: []
+ property var fronted: []
+ property var docked: []
  property var moved: null
- function openFrame(key, view, going) { framed = framed.concat([key]); moved = going }
+ function out(key, frame) { const next = Object.assign({}, frames); next[key] = Object.assign({identity: key}, frame); frames = next }
+ function openFrame(key, view, going) { framed = framed.concat([key]); moved = going; out(key, {}) }
  property var mediaFramed: []
  property var mediaMoved: null
- function openMediaFrame(key, item, place) { mediaFramed = mediaFramed.concat([key+" "+item.name]); mediaMoved = [item, place] }
+ function openMediaFrame(key, item, place) { mediaFramed = mediaFramed.concat([key+" "+item.name]); mediaMoved = [item, place]; out(key, {media: true}) }
+ function focusFrame(frame) { fronted = fronted.concat([frame.identity]) }
+ function dockFrame(frame) { docked = docked.concat([frame.identity]) }
+ property bool windowTasksOpen: false
+ function openTasks() { windowTasksOpen = true }
+ function closeTasks() { windowTasksOpen = false }
+ property var projects: []
  property var edits: []
  function editTask(key, change) { edits = edits.concat([change]); return true }
  property var opened: []
  function openLink(url) { opened = opened.concat([url]) }
- property bool embeddedTerminal: true
  property var activities: ({})
  property var threads: ({})
  property bool threadSupported: true
  function fetchThread(t) {}
- property var headings: ({a:{text:"* TODO Design a task taskbar\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
- property var navItems: [{task:"a"},{task:"b"}]
- property var agents: navItems
- function keyEv(e) { return {key:e.key===Qt.Key_Escape?"Escape":"",text:e.text} }
+ property var headings: ({a:{text:"* TODO Design a task list\\n" + "Read this line of the task.\\n\\n".repeat(100)}})
+ property var agents: []
+ function keyEv(e) { return {key:({[Qt.Key_Escape]:"Escape",[Qt.Key_Return]:"Return"})[e.key] ?? "",text:e.text,ctrl:Boolean(e.modifiers & Qt.ControlModifier)} }
  function fetchHeading(k) {}
+ function markSeen(k) {}
  property string stored: ""
  property string media: "https://example.test/media/k/"
  property string evidence: "https://example.test/evidence/k/"
@@ -1924,170 +1938,139 @@ Item {
  function taskbarFile(inWindow) { return root }
  function text() { return stored }
  function setText(value) { stored=value }
- Component {
-  id: restart
-  TaskWorkspace { anchors.fill: parent; wide: true; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420 }
- }
- MouseArea { anchors.fill: parent; onClicked: w.open("a","floor",false,"chat") }
- MouseArea { id: behind; property int clicks: -1; anchors.fill: parent; visible: clicks >= 0; onClicked: clicks++ }
- Item {
-  id: normal
-  anchors.fill: parent
-  FocusTap {
-    anchors.fill: parent
-    followMouse: w.followMouse
-    onTouched: (moving, at) => { if (moving && w.followColumn(at)) normal.forceActiveFocus() }
-  }
- }
- PadRow { id: row; y: 140; title: "Hold"; workspace: w; task: "b"; source: "desk"; onClicked: w.open(task,source) }
- TaskWorkspace {
-  id: w; anchors.fill: parent; wide: width > 950; shell: root; floorBoard: root; centerWidth: 540; sideWidth: 420
-  columnsVisible: false; columnFocused: normal.activeFocus; history: moves
-  onProjectOpened: file => root.projects = root.projects.concat([file])
- }
+ Component { id: restart; TaskWorkspace { visible: shown; anchors.fill: parent; shell: root; floorBoard: root; canCreate: true; onProjectOpened: file => root.projects = root.projects.concat([file]) } }
+ property var w: null
+ PadRow { id: row; y: 140; title: "Hold"; workspace: root.w; task: "b"; source: "desk"; onClicked: root.w.open(task,source) }
  TestCase {
-  name: "Workspace"; when: windowShown
-  NavBar {
-    id: nav; width: 400; height: 48
-    taskFocused: w.hasKeys
-    groups: [{x:0,width:400,kinds:["chat"]}]
+  name: "Open"; when: windowShown
+  property alias w: root.w
+  function init() { root.width=1450; root.stored=""; root.windowTasksOpen=false; root.frames=({}); root.syncedTaskbar=null; for (const x of ["framed","fronted","docked","mediaFramed","projects","edits","opened","sentTaskbar"]) root[x]=[]; root.w=restart.createObject(root) }
+  function cleanup() { root.syncedTaskbar=null; root.agentsBoard=null; root.w.destroy(); wait(20) }
+  function rows() { const list=findChild(w,"openRows"), out=[]; for (let i=0;i<list.count;i++) { const r=list.itemAtIndex(i); if (r?.visible) out.push(r) } return out }
+  function titles() { return rows().map(r => r.title) }
+  function rowOf(title) { return rows().find(r => r.title===title) }
+  function mark(title) { return findChild(rowOf(title),"openRowMark").text }
+${cases} }
+}
+`);
+	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+	let output = "";
+	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+	const closed = once(child, "close");
+	t.after(() => child.kill());
+	const [code] = await closed;
+	assert.equal(code, 0, output);
+	assert.match(output, new RegExp(`Totals: ${cases.match(/function test_/g).length + 2} passed, 0 failed`));
+	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
+}
+
+test("The open page lists the tasks kept open, shows one, and brings its window forward", { skip: !qml, timeout: 90000 }, (t) => openPage(t, `
+  // Opened, a task joins the list at the top and is shown; opened again it is shown where it is. × takes it off and edits nothing.
+  function test_openAndClose() {
+    mousePress(row,40,20); wait(600); mouseRelease(row,40,20)
+    compare(w.listed.length,1); verify(!w.up && !w.shown,"held on a board, it joins the list and nothing moves"); compare(w.listed[0].source,"desk")
+    verify(w.addMinimized("b","floor")); compare(w.listed.length,1); compare(w.listed[0].source,"desk")
+    const a=w.open("a","floor"); wait(50)
+    verify(w.up && a.visible); compare(titles(),["Design a task list","Check the release"]); compare(w.count,2)
+    const b=w.open("b","desk"); wait(50); compare(w.current,b); verify(b.visible && !a.visible,"one at a time"); compare(titles()[0],"Design a task list","and it stays in its place")
+    compare(root.sentTaskbar.map(e => e.action+" "+e.item.key),["add b","add a","add b"])
+    wait(200); mouseClick(findChild(b,"taskClose")); wait(50)
+    compare(w.listed,[a]); compare(w.current,a,"the other is shown"); verify(a.visible)
+    mouseClick(findChild(rowOf("Design a task list"),"openRowClose")); wait(50)
+    compare(w.listed.length,0); verify(w.up); verify(findChild(w,"openAway").visible,"it says there are none")
+    compare(root.edits.length,0); compare(JSON.parse(w.savedTasks).tasks.length,0)
   }
-  History { id: moves; place: ({page:"columns",floorSheet:w.current?.key ?? ""}) }
+  // The header is a task's everywhere: its project, its number, the arrow, then ×, clear of the list's button.
   function test_header() {
-    const loose="id:4f2a9c00-1111-4222-8333-444455556666";
-    for (const wide of [true, false]) {
-      root.width = wide ? 1450 : 400;
+    for (const width of [1450,400]) {
+      root.width=width
       for (const key of ["a","b",loose]) {
-        root.projects=[]; root.framed=[];
-        const c=w.open(key,"desk"); wait(200);
-        const handle=findChild(c,"taskHandle"), grip=findChild(c,"taskGrip"), link=findChild(c,"taskProject"), number=findChild(c,"taskNumber"), out=findChild(c,"taskPopOut");
-        const at=item => item.mapToItem(handle,0,0).x;
-        compare(grip.x+grip.width/2,handle.width/2);
-        const shut=findChild(c,"taskClose");
-        verify(at(number)>8 && at(number)+number.width<=grip.x,"the number keeps off the grip");
-        verify(grip.visible && grip.label==="Minimize" && shut.visible && at(shut)>=grip.x+grip.width,"the bar minimizes, × closes");
-        verify(at(shut)+shut.width<=handle.width-8,"close is clear of the corner the sheet is resized by");
-        if (key === loose) {
-          verify(!link.visible,"a loose task names no project to open");
-          mouseClick(handle,16,15); wait(50);
-          compare(root.projects.length,0);
-          verify(out.visible && at(out)>=grip.x+grip.width && at(shut)>=at(out)+out.width,"the arrow, then ×, last");
-          for (const tool of [out,shut]) compare([tool.width,tool.height],[36,34]);
-          mouseClick(out,out.width-2,6); // below the sheet's top edge, which resizes it
-          compare(root.framed,[loose]);
-          verify(!w.cards.includes(c),"it moves: its sheet and tab are closed");
-          wait(200); continue;
-        } else {
-          verify(link.visible && at(link)+link.width<=at(number)+1,"the project keeps off the number");
-          mouseDrag(link,12,15,0,40,Qt.LeftButton); wait(50);
-          compare(root.projects.length,0,"a drag is not a click");
-          w.split=0; wait(200);
-          mouseClick(link,3,3); wait(250);
-          compare(root.projects,[w.tasks[key].file]);
-          verify(c.minimized && !c.visible,"the sheet over the desk makes way");
-        }
-        w.dismiss(c); wait(200);
+        root.projects=[]; root.framed=[]
+        const c=w.open(key,"desk"); wait(200)
+        const link=findChild(c,"taskProject"), number=findChild(c,"taskNumber"), out=findChild(c,"taskPopOut"), shut=findChild(c,"taskClose"), fold=findChild(w,"openListButton"), at=i => i.mapToItem(w,0,0).x
+        verify(fold.visible && at(fold)+fold.width<=at(key===loose?number:link)+10,"the list's button keeps off the words"); verify(shut.visible && at(shut)+shut.width<=w.width)
+        if (key===loose) { verify(!link.visible); verify(out.visible && at(shut)>=at(out)+out.width && at(number)+number.width<=at(out)); for (const tool of [out,shut,fold]) compare([tool.width,tool.height],[36,34]) }
+        else { verify(link.visible && at(link)+link.width<=at(number)+1); mouseClick(link,3,15); wait(50); compare(root.projects,[w.tasks[key].file]) }
+        w.dismiss(c); wait(20)
       }
     }
-    // Beside the desk, a sheet stays where it is.
-    root.width=1450; root.projects=[];
-    const floor=w.open("a","floor"); wait(200);
-    mouseClick(findChild(floor,"taskProject"),12,15); wait(200);
-    compare(root.projects,["projects/june/june.org"]);
-    verify(floor.visible && !floor.minimized);
-    w.dismiss(floor); wait(200);
-    root.width=1450; root.stored=""; root.sentTaskbar=[];
   }
-  // ↗ takes a sheet and its tab away, and it comes back where it was, at its view, with the words written meanwhile.
-  function test_outAndBack() {
-    root.stored=""; root.width=1450
-    const loose="id:4f2a9c00-1111-4222-8333-444455556666", boards=root.agendaBoard
-    root.agendaBoard=({tasks:{b:{key:"b",state:"WORK",title:"Check the release",file:"b.org",path:[]},[loose]:{key:loose,id:loose.slice(3),state:"TODO",title:"Buy stamps",file:"todo.org",path:[]}}})
-    const mw=restart.createObject(root)
-    const other=mw.open("b","desk"), c=mw.open(loose,"floor"); wait(200)
-    mouseDrag(findChild(c,"taskHandle"),110,15,200,0,Qt.LeftButton); wait(250)
-    const was=[c.x,c.y,c.width,c.height]; c.page.view="dialog"; root.sentTaskbar=[]
-    c.popOut(); wait(250)
-    compare(mw.cards,[other]); compare(root.moved.place.source,"floor")
-    compare(root.sentTaskbar.map(e => e.action),["dismiss"])
-    mw.comeBack(loose,null,"dialog","",root.moved.place); wait(200)
-    const d=mw.current; compare(d.key,loose); verify(d!==c && d.visible)
-    compare([d.x,d.y,d.width,d.height],was); compare(d.page.view,"dialog"); compare(mw.listed.length,2)
-    const words=({ loaded: true, kept: "", get: k => words.kept, set: (k,t) => { words.kept=t } })
-    d.page.keeper=words; findChild(d,"taskDetailReply").text="mine"; compare(words.kept,"mine")
-    words.kept="from the window"; d.page.rereadDraft(); compare(findChild(d,"taskDetailReply").text,"from the window")
-    // One open here already stays where it is.
-    d.posX=300; const at=d.x; mw.comeBack(loose,null,"task","",root.moved.place); wait(50)
-    compare(mw.current,d); compare(d.x,at); compare(d.page.view,"task"); compare(mw.listed.length,2)
-    mw.destroy(); wait(200); root.agendaBoard=boards
+  // ↗ keeps the row, marked, and says where the task is; its row and the button bring the window forward, and it comes back at its view.
+  function test_ownWindow() {
+    const other=w.open("b","desk"), c=w.open(loose,"floor"); wait(150); c.turn("dialog"); root.sentTaskbar=[]
+    mouseClick(findChild(c,"taskPopOut")); wait(50)
+    compare(root.framed,[loose]); compare(root.moved.place.source,"floor"); compare(root.sentTaskbar.length,0)
+    compare(w.listed.length,2); verify(c.away && !c.visible && !c.warm,"its page is the window's"); compare(mark("Buy stamps"),"↗"); verify(!findChild(rowOf("Buy stamps"),"openRowClose").visible)
+    const note=findChild(w,"openAway"); verify(note.visible); compare(w.current,c)
+    mouseClick(findChild(w,"openShowWindow")); compare(root.fronted,[loose])
+    mouseClick(rowOf("Check the release"),80,20); wait(50); verify(other.visible && !note.visible); compare(root.fronted,[loose])
+    mouseClick(rowOf("Buy stamps"),80,20); wait(50); compare(root.fronted,[loose,loose],"its row does as the button"); keyClick(Qt.Key_Return); compare(root.fronted.length,3,"and Return")
+    compare(w.neighbor(other,1),null,"done & next passes it by")
+    mouseClick(findChild(w,"openBringBack")); compare(root.docked,[loose])
+    w.comeBack(loose,null,"task","",root.moved.place); root.frames=({}); wait(150)
+    verify(c.visible && !note.visible); compare(c.view,"task"); compare(mark("Buy stamps"),""); compare(w.listed.length,2)
+    // Its window closed instead leaves the task on the list, to be read here.
+    c.popOut(); wait(20); verify(!c.visible); root.frames=({}); wait(100); verify(c.visible && c.keysHere)
   }
-  // Minimize keeps the tab, its place and its draft; close takes that tab away alone. Neither edits a task.
-  function test_minimizeAndClose() {
-    root.stored=""; root.edits=[]
-    const mw=restart.createObject(root)
-    for (const wide of [true,false]) {
-      mw.wide=wide
-      const other=mw.open("b","desk"), c=mw.open("a","floor"); wait(200)
-      const reply=findChild(c,"taskDetailReply"); reply.text="half a thought"; c.page.view="task"
-      mouseClick(findChild(c,"taskGrip")); verify(c.minimized,"at once"); wait(200)
-      verify(c.minimized && !c.visible); compare(mw.listed.length,2)
-      mw.raise(c); wait(200)
-      verify(c.visible); compare(c.page.view,"task"); compare(findChild(c,"taskDetailReply").text,"half a thought")
-      mouseClick(findChild(c,"taskClose")); wait(200)
-      compare(mw.listed.length,1); compare(mw.listed[0],other)
-      mw.dismiss(other); wait(200)
-    }
-    compare(root.edits.length,0)
-    mw.destroy(); wait(50)
+  // A narrow window has the list behind ≡, over the task; a wide one beside it until it is folded, which is kept.
+  function test_listFolds() {
+    const a=w.open("a","floor"), b=w.open("b","floor"), list=findChild(w,"openList"), fold=findChild(w,"openListButton"); wait(50)
+    verify(list.visible); compare(b.width,root.width-320)
+    mouseClick(fold); verify(!list.visible); compare(b.width,root.width); verify(JSON.parse(w.savedTasks).hidden)
+    const again=restart.createObject(root); again.restoreTaskbar(w.savedTasks); verify(again.listHidden); compare(again.current.key,"b"); again.destroy(); wait(20)
+    mouseClick(fold); verify(list.visible)
+    root.width=600; wait(50); verify(!list.visible); compare(b.width,600)
+    mouseClick(fold); verify(list.visible && !fold.visible); compare(b.width,600,"over it, which keeps its width")
+    mouseClick(w,580,300); verify(!list.visible); mouseClick(fold)
+    mouseClick(rowOf("Design a task list"),80,20); wait(50); verify(!list.visible && a.visible,"a choice puts it away")
+    w.dismiss(a); w.dismiss(b); verify(list.visible,"with nothing open, there is only the list")
   }
-  // A narrow sheet pulled short is folded, however often. Asked open there, its ticket brings the sheet up, and stays open.
-  function test_shortSheetsFold() {
-    root.stored=""
-    const mw=restart.createObject(root); mw.wide=false
-    const c=mw.open("a","floor"); wait(200)
-    const pull=dy => { const g=findChild(c,"taskGrip").mapToItem(mw,28,17); mouseDrag(mw,g.x,g.y,0,dy,Qt.LeftButton); wait(250) }
-    for (let i=0;i<3;i++) {
-      pull(400); verify(c.lowered && c.page.folded)
-      pull(-400); verify(!c.lowered && !c.page.folded)
-    }
-    // Folded by its reader before the sheet went short, then opened there: the last word is the reader's.
-    const words=() => { const r=findChild(c,"taskDetailHeader"); mouseClick(r,160,60); wait(300) }
-    c.page.folded=true; pull(400); verify(c.lowered && c.page.folded)
-    words(); verify(!c.lowered,"the sheet comes up with it"); verify(!c.page.folded)
-    pull(400); pull(-400); verify(!c.lowered && !c.page.folded,"open before, open again")
-    c.page.folded=true; pull(400); pull(-400); verify(c.page.folded,"folded before, folded again")
-    // Scrolled back to its top, a short sheet stays as it is, and another task opens on it folded too.
-    pull(400); c.page.unfoldUp(); c.page.followFold(); verify(c.lowered && c.page.folded)
-    const other=mw.open("b","desk"); wait(200); verify(other.compact && other.page.folded)
-    mw.destroy(); wait(50)
+  // Rows move only when dragged, and a drag is not a click.
+  function test_dragging() {
+    const keys=["c","b","a"]; for (const k of keys) w.open(k,"desk"); wait(50)
+    const list=findChild(w,"openRows"), from=rowOf("Design a task list"), to=rowOf("Third task"), y=i => i.mapToItem(list,0,0).y
+    compare(titles(),["Design a task list","Check the release","Third task"]); w.raise(w.find("b")); wait(50); root.sentTaskbar=[]
+    mousePress(from,80,20); for (let d=10; d<=y(to)+40; d+=10) mouseMove(list,92,20+d,5); verify(from.held); mouseRelease(list,92,y(to)+60); wait(150)
+    compare(titles(),["Check the release","Third task","Design a task list"]); compare(w.current.key,"b"); verify(!from.held)
+    compare(root.sentTaskbar.map(e => e.action)[0],"reorder"); compare(root.sentTaskbar.slice(-1)[0].keys,["a","c","b"],"the oldest first, as the daemon keeps them")
+    w.open("c","desk"); wait(50); compare(titles()[1],"Third task","opening one moves nothing")
   }
-  // A second click on the bar or × is not one for what was behind the sheet.
-  function test_noClickGoesThroughASheet() {
-    root.stored=""
-    const mw=restart.createObject(root); behind.clicks=0
-    for (const wide of [true,false]) {
-      mw.wide=wide
-      const c=mw.open("a","floor"); wait(250)
-      for (const name of ["taskGrip","taskClose"]) {
-        mw.raise(c); wait(250)
-        const at=findChild(c,name).mapToItem(mw,18,14)
-        mouseClick(mw,at.x,at.y); verify(c.minimized)
-        for (let i=0;i<2;i++) { wait(200); mouseClick(mw,at.x,at.y) }
-        compare(behind.clicks,0,name)
-        tryCompare(findChild(mw,"sheetShield"),"visible",false); mouseClick(mw,at.x,at.y); compare(behind.clicks,1,"and then the place is what it shows"); behind.clicks=0
-        // Brought straight back, the sheet takes its own clicks.
-        if (name==="taskGrip") { mw.raise(c); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized); mw.raise(c); verify(!findChild(mw,"sheetShield").visible); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized,"at once") }
-      }
-      wait(50)
-    }
-    mw.destroy(); behind.clicks=-1; wait(50)
+  // Done tasks go together, and never one whose window is open.
+  function test_closeDone() {
+    const boards=root.agendaBoard; root.agendaBoard=({tasks:Object.assign({},boards.tasks,{x:{key:"x",state:"DONE",title:"Ended",file:"e.org",path:[]},y:{key:"y",state:"DONE",title:"Ended too",file:"e.org",path:[]}})})
+    for (const k of ["a","x","y"]) w.open(k,"desk"); wait(50)
+    const clear=findChild(w,"openCloseDone"); compare(findChild(w,"openTally").text,"3 tasks, 2 done"); compare(clear.text,"close them")
+    root.frames=({x:{identity:"x"}}); compare(clear.text,"close it"); mouseClick(clear); wait(50)
+    compare(w.listed.map(c => c.key),["a","x"]); compare(w.current.key,"x","the row below is shown"); verify(!clear.visible); root.agendaBoard=boards
+  }
+  // A task that asks says so, and finding narrows the list to what the words match.
+  function test_asksAndFind() {
+    for (const k of ["a","q","b"]) w.open(k,"desk"); wait(50); compare(mark("Which seeds?"),"asks")
+    keyClick(Qt.Key_Slash); const find=findChild(w,"openFind"); verify(find.focused,"/ goes to the list's field"); find.text="garden"; wait(20)
+    compare(titles(),["Which seeds?"]); keyClick(Qt.Key_Return); wait(50); compare(w.current.key,"q"); compare(find.text,""); verify(w.current.keysHere)
+    w.startFind(); find.text="x"; keyClick(Qt.Key_Escape); compare(find.text,""); keyClick(Qt.Key_Escape); verify(w.current.keysHere)
+  }
+  // Esc leaves for where the page was opened from; Ctrl+Tab walks the rows; Ctrl+W takes one off; the keys are the shown task's.
+  function test_keys() {
+    for (const k of ["c","b","a"]) w.open(k,"desk"); wait(50); verify(w.hasKeys)
+    const at=() => w.current.key; compare(at(),"a")
+    keyClick(Qt.Key_Tab,Qt.ControlModifier); compare(at(),"b"); keyClick(Qt.Key_Tab,Qt.ControlModifier); keyClick(Qt.Key_Tab,Qt.ControlModifier); compare(at(),"a","round")
+    keyClick(Qt.Key_W,Qt.ControlModifier); wait(50); compare(at(),"b"); compare(w.listed.length,2); verify(w.current.keysHere)
+    keyClick(Qt.Key_Escape); verify(!w.up && !w.shown && w.listed.length===2); keyClick(Qt.Key_H,Qt.ControlModifier|Qt.ShiftModifier); verify(w.up); compare(at(),"b"); verify(w.current.keysHere)
+    w.leave(); const p=w.open("a","desk",true); verify(w.peek===p && p.visible && !w.up && w.listed.length===2,"only looked at"); compare(root.stored.indexOf('"a"'),-1)
+    w.endPeek(); verify(!w.shown); compare(w.cards.length,2)
+  }
+  // m's letters name the header's marks by what each does.
+  function test_marksHaveTheirNames() {
+    w.open("a","floor"); wait(150); const names=Hints.clickables(w,w).map(x => x.label)
+    for (const name of ["Take it off the list","Hide the list","New task"]) verify(names.includes(name),name+" in "+names)
   }
   // The door's half of a folder tab opens its program and the other half its view, with both drawn in the tab's middle.
   function test_folderTabs() {
     const board=root.agendaBoard; root.stored=""; root.opened=[]
     root.agendaBoard={tasks: {w:{key:"w",id:"w1",state:"TODO",title:"Watch the kettle",project:"June",file:"projects/june/june.org",path:[],emacs:"projects/june/june.org::w"}}}
     root.agentsBoard={workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"w",changedAt:Date.now(),herdrLink:"herdr:kit/claude:t1"}]}
-    const mw=restart.createObject(root); mw.wide=false; mw.anchors.fill=null; mw.height=700
+    const mw=w; mw.anchors.fill=null; mw.height=700
     for (const [width,look] of [[520,false],[340,false],[520,true],[340,true]]) {
       Theme.consoleStyle=look; mw.width=width
       const c=mw.open("w","floor"); c.page.view="dialog"; wait(300)
@@ -2098,16 +2081,101 @@ Item {
         fuzzyCompare(both.x+both.width/2,tab.width/2,1,label); verify(both.x>=2 && both.x+both.width<=tab.width-2,label+" "+name+" "+both.width+" in "+tab.width)
         verify(Math.abs((first ? words.x-door.x-door.width : door.x-words.x-words.width))<=8,label+" "+name+": close together, "+[door.x,door.width,words.x,words.width])
         c.page.view=first ? "task" : "dialog"; wait(200)
-        verify(door.usable,name); root.opened=[]; mouseClick(tab,first ? 4 : tab.width-4,4); compare(root.opened.length,1,label+" "+name+": the door's half to its corner"); mw.raise(c); wait(200)
+        verify(door.usable,name); root.opened=[]; mouseClick(tab,first ? 4 : tab.width-4,4); compare(root.opened.length,1,label+" "+name+": the door's half to its corner"); mw.raise(c); wait(50)
         verify(c.page.view!==view)
         c.page.view=first ? "task" : "dialog"; root.opened=[]
         mouseClick(tab,first ? tab.width-4 : 4,4); compare(c.page.view,view,label+" the name's half"); compare(root.opened.length,0)
       }
       const key=findChild(c,"taskDetailWatch"), said=key.children[0]; verify(said.implicitWidth<=key.width-4,label+" watch fits"); root.watchedIds=["w1"]; wait(20)
       verify(said.implicitWidth<=key.width-4,label+" watching fits "+said.implicitWidth+" in "+key.width); root.watchedIds=[]
-      mw.dismiss(c); wait(250)
+      mw.dismiss(c); wait(50)
     }
-    Theme.consoleStyle=false; mw.destroy(); root.agendaBoard=board; root.agentsBoard=null; wait(50)
+    Theme.consoleStyle=false; mw.anchors.fill=root; root.agendaBoard=board; root.agentsBoard=null; wait(50)
+  }
+`));
+
+test("A task on the open page keeps its place, its words and its halves, and files and other devices join the list", { skip: !qml, timeout: 90000 }, (t) => openPage(t, `
+  // Where it is wide, the session and the outline stand side by side, and each half has the keys it is asked for.
+  function test_sideBySide() {
+    root.agentsBoard=({workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"a",changedAt:Date.now(),herdrLink:"herdr:kit/claude:t1"}]})
+    const c=w.open("a","desk"); wait(300); verify(c.paired); const main=c.page, side=main.beside; verify(side && side.outlineHalf)
+    compare([main.view,side.view],["dialog","task"]); const reply=findChild(main,"taskDetailReply"), bar=findChild(side,"taskDetailDeskBar")
+    verify(reply.visible && bar.visible); verify(reply.mapToItem(c,reply.width,0).x<=c.split && bar.mapToItem(c,0,0).x>=c.split,"each keeps to its half")
+    mouseClick(side,200,200); compare(c.half,"task"); verify(side.keyboardFocused && !main.keyboardFocused); mouseClick(main,200,500); compare(c.half,"dialog"); verify(main.keyboardFocused)
+    compare(c.view,"dialog"); mouseClick(side,200,200); keyClick(Qt.Key_I); wait(50); verify(reply.fieldFocused,"i writes the reply from either half"); reply.text="half a thought"; c.focusKeys()
+    mouseClick(side,200,200); keyClick(Qt.Key_S); wait(50); verify(main.picking!=="" || main.stateKeys || main.statePick,"the task's keys are the other half's"); keyClick(Qt.Key_Escape); verify(w.up)
+    // Too narrow for two, it is one page again with its tabs, at the half that had the keys.
+    c.half="task"; root.width=1217; wait(300); verify(!c.paired); compare(c.page,main); compare(main.view,"task"); verify(!main.beside); compare(reply.text,"half a thought")
+    c.turn("dialog"); wait(50); verify(findChild(main,"taskTab:outline").visible); compare(reply.text,"half a thought"); root.width=1450; wait(300); verify(c.paired); compare(main.view,"dialog"); compare(c.half,"dialog")
+    // One document, read in the outline's half from either.
+    main.read("file:~/org/example.org"); wait(50); compare(c.half,"task"); verify(side.trail!=="" && main.trail===""); root.width=1217; wait(300); compare(main.trail,side?.trail || main.trail); verify(main.trail!=="","and it goes along")
+    // With nothing to put beside its outline, a task has the whole page.
+    root.width=1450; verify(!w.open("b","desk").paired)
+  }
+  // A task keeps its page as it was left: its view, its words, its place and whether its ticket was folded.
+  function test_keepsItsPlace() {
+    root.width=1000; const a=w.open("a","floor"); wait(200); const reply=findChild(a,"taskDetailReply"); reply.text="Keep this draft"; a.turn("task"); wait(300)
+    const sc=findChild(a,"taskDetailScroll"); verify(!a.page.folded && sc.contentHeight>sc.height); a.page.scrollBy(260); wait(300); verify(a.page.folded); const place=sc.contentY
+    w.open("b","floor"); wait(100); w.raise(a); wait(300); compare(sc.contentY,place); verify(a.page.folded); compare(reply.text,"Keep this draft")
+    a.turn("dialog"); wait(300); verify(a.page.folded); for (const y of [reply.height/2,3,reply.height-3]) { a.focusKeys(); mouseClick(reply,120,y); verify(reply.fieldFocused,"at "+y) }
+  }
+  // next and done & next step through the tasks here, files passed over, with the button under the pointer all along.
+  function test_flipping() {
+    root.width=1000; for (const k of ["c","b","a"]) w.open(k,"desk"); w.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"}); w.raise(w.find("a")); wait(200)
+    const a=w.current, next=findChild(a,"deskTool_next"), p=next.mapToItem(root,17,17); verify(next.visible); compare(findChild(a,"taskDetailDeskBar").nextTitle,"Check the release")
+    for (const key of ["b","c","a"]) { mouseClick(root,p.x,p.y); wait(150); compare(w.current.key,key) }
+    compare(w.listed.length,4); mouseClick(findChild(a,"deskTool_previous")); wait(50); compare(w.current.key,"c"); verify(w.current.keysHere)
+    w.raise(a); a.page.doneFlash={key:"a"}; a.flip(1); wait(50); compare(w.current.key,"b"); verify(!w.find("a"),"done, it leaves the list")
+  }
+  // Its first time on show, the page leaves the keys to the task, not its reply.
+  function test_firstShown() {
+    w.addMinimized("a","floor"); root.openTasks(); wait(100); verify(findChild(w.current,"taskDetailReply").visible); verify(w.current.keysHere)
+  }
+  // A task far down the list is brought into sight, the first time the page shows as well as after.
+  function test_rowInSight() {
+    const boards=root.agendaBoard, tasks=Object.assign({},boards.tasks); for (let i=1;i<30;i++) tasks["x"+i]={key:"x"+i,state:"TODO",title:"A task with a title long enough to need its second line, "+i,file:"e.org",path:[]}
+    root.syncedTaskbar={revision:1,items:["a"].concat(Object.keys(tasks).filter(k => /^x/.test(k))).map(key => ({kind:"task",key,source:"desk"}))}; const list=findChild(w,"openRows"), seen=() => { const r=list.itemAtIndex(w.rows.indexOf(w.current)); return Boolean(r) && r.y>=list.contentY-1 && r.y+r.height<=list.contentY+list.height+1 }
+    compare(w.count,30); w.open("a","desk"); tryVerify(seen,400,"at first"); root.agendaBoard=({tasks}); wait(150); verify(seen(),"and when the titles arrive and wrap"); w.raise(w.find("x9")); tryVerify(seen,400); w.raise(w.find("x29")); tryVerify(seen,400)
+    for (let i=0;i<8;i++) { mouseWheel(list,100,100,0,-120); wait(60) } verify(!seen(),"the wheel took it from sight"); root.agendaBoard=boards; wait(150); verify(!seen(),"scrolled by hand, it stays away")
+  }
+  // The list as it was, after a restart or from an older June, and a task's new key followed.
+  function test_restart() {
+    w.open("a","desk"); w.open("b","floor"); root.taskNotice=({from:"b",key:"id:b"}); wait(140); const saved=root.stored
+    compare(root.sentTaskbar.slice(-1)[0],{action:"move",oldKey:"b",newKey:"id:b"}); w.leave()
+    const next=restart.createObject(root); compare(next.listed.map(c => c.key+" "+c.source),["a desk","id:b floor"]); verify(next.cards.every(c => !c.page),"none is loaded before it is shown"); compare(next.current.key,"id:b"); compare(root.stored,saved); next.destroy()
+    for (const old of [[["a","desk"],["b","floor"]],{split:.4,tasks:[["a","desk",{x:3}],["b","floor"],["",1],7]}]) { root.stored=JSON.stringify(old); const from=restart.createObject(root); compare(from.listed.map(c => c.key),["a","b"]); from.destroy() }
+    root.taskNotice=({})
+  }
+  // Files floated from the gallery are kept under the tasks. Looking at one adds nothing; its arrow and × are a task's.
+  function test_files() {
+    const task=w.open("a","desk"), looked=[]; w.looked.connect(item => looked.push(item.name)); root.sentTaskbar=[]
+    const files=["one","two"].map(name => ({name,kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2F"+name}))
+    w.openMedia(files[0]); compare(looked.join(),"one"); compare(w.cards.length,1); compare(root.sentTaskbar.length,0)
+    let m=w.floatMedia(Object.assign({},files[0],{set:files,at:0})); wait(200); verify(m.isMedia && m.visible); compare(w.current,m); compare(w.count,1); compare(w.rows.map(c => c.key),["a","media:bot:/tmp/one"])
+    mouseDrag(m.page,250,200,-135,0,Qt.LeftButton); compare(m.page.title,"two"); w.raise(task); tryVerify(() => !m.page); compare(m.taskTitle,"two"); w.raise(m); wait(200); compare(m.page.title,"two")
+    const doc=w.floatMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"}); doc.page.pages=3; doc.page.pageNo=2; w.raise(m); tryVerify(() => !doc.page); w.raise(doc); tryVerify(() => doc.page!==null); compare(doc.page.pageNo,2)
+    compare(w.floatMedia(files[0]),m); compare(w.cards.length,3); wait(200)
+    const went=[]; m.page.windowed.connect(item => went.push("window "+item.name)); m.page.external.connect(url => went.push("browser"))
+    const arrow=findChild(m.page,"mediaPopOut"); mousePress(arrow); wait(900); mouseRelease(arrow); compare(went.join(),"browser","held, it is the browser's"); mouseClick(arrow); compare(went.join(),"browser,window one")
+    compare(root.mediaFramed.join(),"media:bot:/tmp/one one"); verify(m.away && !m.visible); compare(w.listed.length,3)
+    w.comeBack(m.key,Object.assign({},root.mediaMoved[0],{name:"one"}),"","",null); root.frames=({}); wait(100); compare(w.current,m); verify(m.visible); compare(w.cards.length,3)
+    compare(JSON.parse(w.savedTasks).tasks,[["a","desk"]],"files are the daemon's to keep"); wait(200); mouseClick(findChild(m.page,"mediaClose")); wait(50); compare(w.cards.length,2)
+    keyClick(Qt.Key_Escape); verify(!w.up)
+  }
+  // The list is the daemon's, shared with the phone: what comes takes no focus, and what goes there goes here.
+  function test_sync() {
+    const ev={kind:"evidence",key:"evidence:7:telegram/chat.jsonl",line:7,path:"telegram/chat.jsonl",name:"Alex"}
+    root.syncedTaskbar={revision:1,items:[{kind:"task",key:"a",source:"desk"},{kind:"media",key:"media:bot:/tmp/a.png",mediaKind:"picture",host:"bot",path:"/tmp/a.png",name:"a.png"},ev]}
+    tryVerify(() => w.cards.length===3); verify(!w.up && !w.current); verify(w.cards[1].media.url.includes("/media/k/bot/") && w.cards[2].media.url.includes("/evidence/k/7/")); compare(root.sentTaskbar.length,0)
+    w.open("b","floor"); verify(root.sentTaskbar.some(e => e.action==="add" && e.item.key==="b"))
+    root.syncedTaskbar={revision:2,items:[ev,{kind:"task",key:"b",source:"floor"}]}; wait(50); compare(w.cards.map(c => c.key),[ev.key,"b"]); compare(w.current.key,"b"); compare(w.rows.map(c => c.key),["b",ev.key])
+    root.syncedTaskbar={revision:3,items:[ev,{kind:"task",key:"b",source:"floor"},{kind:"task",key:"c",source:"desk"}]}; wait(50); compare(w.current.key,"b","one added on the phone comes to the top and is not shown"); compare(titles()[0],"Third task")
+  }
+  // Three tasks besides the one shown stay loaded, and an older one comes back as it was; hidden, none is.
+  function test_loading() {
+    root.width=1000; const opened=["a","b","c","q",loose].map(k => { const c=w.open(k,"desk"); if (k==="a") { c.turn("dialog"); c.page.folded=true; } return c })
+    wait(50); compare(w.cards.filter(c => c.page).length,4); compare(opened[0].page,null); w.raise(opened[0]); verify(opened[0].page!==null); compare(opened[0].page.view,"dialog"); verify(opened[0].page.folded)
+    w.active=false; verify(w.cards.every(c => !c.page)); w.active=true; verify(w.current.page!==null)
   }
   // A long session keeps its ends. Its middle unrolls in steps under what is above it, and rolls up under a button that keeps its place.
   function test_middleUnrollsInSteps() {
@@ -2115,7 +2183,7 @@ Item {
     const at=Date.now(), items=[]
     for (let i=0;i<30;i++) items.push({kind:"you",text:"question "+i,at},{kind:"said",text:("answer "+i+" ").repeat(30),final:true,at})
     root.agentsBoard={workers:[{host:"kit",terminal:"t1",agent:"claude",status:"idle",taskKey:"a",changedAt:at,herdrLink:"herdr:kit/claude:t1"}]}
-    const mw=restart.createObject(root); mw.wide=true
+    const mw=w; root.width=1000
     const c=mw.open("a","floor"); wait(250); root.threads={[c.page.thread.key]:{type:"thread",items,earlier:false}}; wait(500)
     const p=c.page, view=findChild(c,"taskDetailScroll"), shown=() => find(c,x => x.objectName==="taskDetailMiddleShow" && x.visible), fold=() => find(c,x => x.objectName==="taskDetailMiddleFold" && x.visible)
     const y=x => x.mapToItem(view,0,0).y, rows=() => p.threadView.rows.length-p.threadFold.left
@@ -2138,77 +2206,19 @@ Item {
     const now=shown(); verify(view.contentY<=0 || Math.abs(y(now)-held)<3,"the button is where it was "+y(now)+" "+held); verify(view.contentY<=0 || off<30,"all the way "+off)
     // From the keyboard, the next rows take the cursor.
     verify(p.navItems.some(x => x.kind==="middle"))
-    mw.destroy(); root.agentsBoard=null; root.threads={}; wait(50)
+    root.agentsBoard=null; root.threads={}; wait(50)
   }
   function find(item,test) { if (test(item)) return item; for (const x of item.children) { const f=find(x,test); if (f) return f } return null }
-  // A pull taken away before it is let go closes nothing, and leaves nothing faint.
-  function test_interruptedPullLeavesNothingBehind() {
-    root.stored=""
-    const mw=restart.createObject(root)
-    for (const wide of [true,false]) {
-      mw.wide=wide; mw.split=0
-      const c=mw.open("a","floor"); wait(250)
-      const g=findChild(c,"taskGrip").mapToItem(mw,28,17), end=mw.height-6
-      mousePress(mw,g.x,g.y,Qt.LeftButton)
-      mouseMove(mw,g.x,g.y+30,10); mouseMove(mw,g.x,end-40,10); mouseMove(mw,g.x,end,10)
-      compare(c.opacity,0.5,"it says letting go would close it")
-      c.minimize(); mouseRelease(mw,g.x,end,Qt.LeftButton); wait(300)
-      verify(mw.cards.includes(c) && c.minimized,"put aside, not closed")
-      mw.raise(c); wait(300)
-      compare(c.opacity,1); verify(!c.closes); compare(mw.split,0)
-      // Qt says a window that loses the pointer has let go too, but its point is not released.
-      const from=c.mapToItem(null,c.width/2,17), to=Qt.point(from.x,mw.mapToItem(null,0,end).y)
-      const pull=() => { c.startMove(from,from); c.moveBy(0,to.y-from.y); compare(c.opacity,0.5) }
-      pull(); c.letGo({state:EventPoint.Updated,velocity:Qt.vector2d(0,0),scenePosition:to}); wait(200)
-      verify(mw.cards.includes(c)); compare(c.opacity,1); compare(mw.split,0)
-      pull(); c.letGo({state:EventPoint.Released,velocity:Qt.vector2d(0,0),scenePosition:to}); wait(200); verify(!mw.cards.includes(c),"let go there, it closes")
-      mw.dismiss(c); wait(200)
-    }
-    mw.destroy(); wait(50)
-  }
-  // m's letters name the header's marks by what each does.
-  function test_headerMarksHaveTheirNames() {
-    root.stored=""
-    const mw=restart.createObject(root), c=mw.open("a","floor"); wait(250)
-    const names=Hints.clickables(c,mw).map(x => x.label)
-    for (const name of ["Minimize","Close"]) compare(names.filter(x => x===name).length,1,name)
-    mw.destroy(); wait(50)
-  }
-  // The strip follows the pointer, finishes the way it went, and letting go is no click.
-  function test_stripFollowsItsGrip() {
-    root.stored=""
-    const mw=restart.createObject(root)
-    const c=mw.open("a","floor"); wait(200)
-    const bar=findChild(mw,"taskbarGrip"), x=bar.x+44, y=bar.y+10, at=[c.x,c.y,c.width]
-    mousePress(mw,x,y,Qt.LeftButton)
-    mouseMove(mw,x,y-14,10); mouseMove(mw,x,y-30,10)
-    compare(mw.taskbarHeight,44)
-    mouseMove(mw,x,y-90,10); compare(mw.taskbarHeight,20)
-    mouseRelease(mw,x,y-90,Qt.LeftButton)
-    wait(300); verify(mw.retracted); compare(mw.taskbarHeight,20)
-    mousePress(mw,x,10,Qt.LeftButton)
-    mouseMove(mw,x,24,10); mouseMove(mw,x,40,10)
-    compare(mw.taskbarHeight,50)
-    mouseRelease(mw,x,40,Qt.LeftButton)
-    tryCompare(mw,"taskbarHeight",74); verify(!mw.retracted)
-    // Up and back again leaves it as it was.
-    mousePress(mw,x,y,Qt.LeftButton); mouseMove(mw,x,y-40,10); mouseMove(mw,x,y-4,10); mouseRelease(mw,x,y-4,Qt.LeftButton)
-    wait(300); verify(!mw.retracted); compare(mw.taskbarHeight,74)
-    mouseClick(bar); verify(mw.retracted); wait(Qt.styleHints.mouseDoubleClickInterval+50); mouseClick(bar); verify(!mw.retracted)
-    compare([c.x,c.y,c.width],at)
-    mw.destroy(); wait(50)
-  }
-  // A click on the card of what a session is doing opens that session's terminal, but for its steps, and every sheet over
-  // the terminal makes way.
+  // A click on the card of what a session is doing opens that session's terminal, but for its steps.
   function test_liveCardOpensItsTerminal() {
     root.stored=""; root.opened=[]
     const at=Date.now(), worker=(terminal,agent) => ({host:"kit",terminal,agent,status:"working",taskKey:"a",changedAt:at,herdrLink:"herdr:kit/"+agent+":"+terminal,tail:["at work"]})
     root.agentsBoard={workers:[worker("t1","claude"),worker("t2","codex")]}
     const seen=t => ({status:"working",at,count:1,steps:[{kind:"note",text:"measuring "+t}]})
     root.activities={"kit/t1":seen("t1"),"kit/t2":seen("t2")}
-    const mw=restart.createObject(root)
-    for (const wide of [true,false]) {
-      mw.wide=wide
+    const mw=w
+    for (const width of [1450,600]) {
+      root.width=width
       const c=mw.open("a","floor"); wait(250)
       for (const i of [1,0]) {
         mw.raise(c); c.page.threadPick=i; wait(350)
@@ -2218,37 +2228,35 @@ Item {
         tryVerify(() => card.height>shut+10); wait(50)
         mouseClick(card,60,card.height-12); compare(root.opened.length,0,"a step is there to be read"); verify(c.visible)
         mouseClick(findChild(c,"taskDetailLiveCount")); wait(50)
-        const beside=wide ? mw.open("b","desk") : null; if (wide) { mw.raise(c); wait(200) }
         mouseClick(card,60,12)
         compare(root.opened,[link])
-        wait(250); verify(!c.visible && !beside?.visible,"the terminal is clear"); verify(mw.listed.includes(c))
-        if (beside) mw.dismiss(beside)
+        verify(mw.listed.includes(c))
       }
       mw.dismiss(c); wait(200)
     }
     // A session with no link of its own opens nothing, rather than the heading's newest.
     root.agentsBoard={workers:[worker("t1","claude"),Object.assign(worker("t2","codex"),{herdrLink:""})]}
-    mw.wide=true
+    root.width=1450
     const c=mw.open("a","floor"); wait(250); c.page.threadPick=c.page.threadList.findIndex(x => x.terminal==="t2"); wait(350)
     root.opened=[]; mouseClick(findChild(c,"taskDetailLive"),60,12); compare(root.opened,[])
     verify(!findChild(c,"taskDetailLiveOpen").visible); verify(c.visible)
     // At the least width, with a long count, nothing in the card runs into its neighbour, and the arrow down keeps off it.
     root.agentsBoard={workers:[worker("t1","claude")]}
     root.activities={"kit/t1":Object.assign(seen("t1"),{count:128})}
-    Theme.consoleStyle=true; mw.wide=false; mw.anchors.fill=null; mw.width=340; mw.height=520; wait(300)
+    Theme.consoleStyle=true; mw.anchors.fill=null; mw.width=340; mw.height=446; wait(300)
     const count=findChild(c,"taskDetailLiveCount"), go=findChild(c,"taskDetailLiveOpen"), end=findChild(c,"taskDetailToEnd"), view=findChild(c,"taskDetailScroll")
     c.page.threadPick=0; wait(300)
     verify(count.visible && go.visible); verify(count.x+count.width<=go.x-8,(count.x+count.width)+" "+go.x)
     c.page.settleScroll(); view.contentY=view.contentHeight-view.height-24; wait(250)
     verify(end.wanted); const a=go.mapToItem(view,0,0), b=end.mapToItem(view,0,0)
     verify(b.y+end.height<=a.y || b.y>=a.y+go.height || b.x>=a.x+go.width,"the arrow is off the words"); Theme.consoleStyle=false
-    mw.destroy(); root.agentsBoard=null; root.activities={}; wait(50)
+    mw.anchors.fill=root; root.agentsBoard=null; root.activities={}; wait(50)
   }
   // Watch says what it is now, and takes nothing where the task takes nothing.
   function test_watchKey() {
     const board=root.agendaBoard; root.stored=""
     root.agendaBoard={tasks: {w:{key:"w",id:"w1",state:"TODO",title:"Watch the kettle",project:"June",file:"projects/june/june.org",path:[]}, l:{key:"l",id:"l1",protected:true,state:"TODO",title:"Kept by another program",project:"June",file:"feeds/x.org",path:[]}}}
-    const mw=restart.createObject(root), c=mw.open("w","floor"); wait(250)
+    const mw=w, c=mw.open("w","floor"); wait(250)
     const key=findChild(c,"taskDetailWatch"); verify(key.visible)
     root.edits=[]; mouseClick(key); compare(root.edits.length,1); compare(root.edits[0].action,"watch")
     const was=key.says; root.watchedIds=["w1"]; verify(key.says!==was)
@@ -2256,657 +2264,9 @@ Item {
     const d=mw.open("l","floor"); wait(250); verify(d.page.locked)
     const shut=findChild(d,"taskDetailWatch"); verify(shut.opacity<0.5)
     root.edits=[]; mouseClick(shut); compare(root.edits.length,0)
-    root.watchedIds=[]; mw.destroy(); root.agendaBoard=board; wait(50)
+    root.watchedIds=[]; root.agendaBoard=board; wait(50)
   }
-  function test_cards() {
-    mousePress(row,40,20)
-    wait(600)
-    compare(w.listed.length,1)
-    mouseRelease(row,40,20)
-    compare(w.current,null)
-    verify(w.listed[0].minimized)
-    compare(w.listed[0].source,"desk")
-    verify(w.addMinimized("b","floor"))
-    compare(w.listed.length,1)
-    compare(w.listed[0].source,"desk")
-    w.dismiss(w.listed[0])
-    wait(200)
-    mouseClick(root,620,250);
-    const opened=w.current;
-    verify(opened !== null)
-    compare(opened.x,455)
-    compare(opened.width,540)
-    compare(opened.height,w.room)
-    const taskbar=findChild(w,"taskbar")
-    compare(taskbar.count,1)
-    compare(opened.y,0)
-    wait(180)
-    compare(opened.reveal,1)
-    mousePress(w,560,w.taskbarHeight+20,Qt.LeftButton)
-    for(let step=1;step<=6;step++) mouseMove(w,560+step*35,w.taskbarHeight+20,8,Qt.LeftButton)
-    mouseRelease(w,770,w.taskbarHeight+20,Qt.LeftButton)
-    wait(400)
-    const landing=opened.x
-    verify(landing>665 && landing<=665+210*1.25,"landing "+landing)
-    mousePress(w,landing+130,w.taskbarHeight+20,Qt.LeftButton)
-    mouseMove(w,landing+30,w.taskbarHeight+20,20,Qt.LeftButton)
-    mouseMove(w,landing-40,w.taskbarHeight+20,20,Qt.LeftButton)
-    wait(120)
-    mouseRelease(w,landing-40,w.taskbarHeight+20,Qt.LeftButton)
-    wait(230)
-    fuzzyCompare(opened.x,landing-170,1)
-    const chip=taskbar.itemAtIndex(0)
-    verify(chip.selected)
-    mouseClick(chip,50,18)
-    wait(190)
-    verify(!opened.visible && !chip.selected)
-    compare(taskbar.count,1)
-    mouseClick(chip,50,18)
-    wait(170)
-    verify(opened.visible && chip.selected)
-    compare(taskbar.count,1)
-    mouseClick(chip,chip.width-16,18)
-    wait(160)
-    compare(taskbar.count,0)
-    const a=w.open("a","floor");
-    wait(170)
-    const handle=findChild(a,"taskHandle");
-    compare(a.x,15)
-    compare(a.width,420)
-    compare(a.height,w.room)
-    const before=a.x;
-    const originalWidth=a.width;
-    mouseDoubleClickSequence(handle,110,15,Qt.LeftButton)
-    wait(175)
-    compare(a.width,854)
-    compare(a.page.width,850)
-    compare(a.x,(w.width-a.width)/2)
-    compare(a.height,w.room)
-    const grip=findChild(a,"taskGrip");
-    mouseDoubleClickSequence(handle,110,15,Qt.LeftButton)
-    wait(175)
-    compare(a.width,originalWidth)
-    compare(a.x,before)
-    mouseDrag(grip,28,15,130,30,Qt.LeftButton);
-    wait(80);
-    verify(a.x>before+50,"move "+a.x)
-    mouseDrag(handle,110,15,-a.x-15,0,Qt.LeftButton);
-    compare(a.dock,-1);
-    compare(a.x,0)
-    // Docked, a sheet also covers the 20 px gutter between the window's edge and its board; an edge drag still
-    // changes its span by the distance dragged.
-    compare(a.width,originalWidth+20)
-    mouseDrag(w,a.width-3,w.taskbarHeight+300,80,0,Qt.LeftButton)
-    compare(a.width,originalWidth+100)
-    compare(a.span,originalWidth+80)
-    compare(a.x,0)
-    a.dock=1
-    mouseDrag(w,a.x+3,w.taskbarHeight+300,80,0,Qt.LeftButton)
-    compare(a.width,originalWidth+20)
-    compare(a.x+a.width,w.width)
-    a.dock=-1
-    a.toggleSize()
-    wait(170)
-    const pressX=a.x+640
-    mousePress(w,pressX,w.taskbarHeight+18,Qt.LeftButton)
-    verify(a.maximized)
-    mouseMove(w,pressX-60,w.taskbarHeight+38)
-    verify(a.floating)
-    fuzzyCompare(a.x+originalWidth*640/854,pressX-60,1)
-    compare(a.width,originalWidth)
-    mouseMove(w,pressX-360,w.taskbarHeight+58)
-    fuzzyCompare(a.x+originalWidth*640/854,pressX-360,1)
-    compare(a.y,40)
-    mouseRelease(w,pressX-360,w.taskbarHeight+58,Qt.LeftButton)
-    verify(a.visible && a.floating)
-    a.dock=-1
-    mouseDrag(handle,110,15,90,15,Qt.LeftButton);
-    compare(a.dock,0)
-    wait(400)
-    for (const left of [false,true]) for (const top of [false,true]) {
-      const x=a.x, y=a.y, width=a.width, height=a.height
-      mouseDrag(w,x+(left?9:width-9),w.taskbarHeight+y+(top?9:height-9),
-                left?24:-24,top?30:-30,Qt.LeftButton)
-      compare(a.width,width-24)
-      compare(a.height,height-30)
-      compare(a.x,left?x+24:x)
-      compare(a.y,top?y+30:y)
-      mouseDrag(w,a.x+(left?9:a.width-9),w.taskbarHeight+a.y+(top?9:a.height-9),
-                left?-24:24,top?-30:30,Qt.LeftButton)
-      compare(a.width,width)
-      compare(a.height,height)
-      compare(a.x,x)
-      compare(a.y,y)
-    }
-    const reply=findChild(a,"taskDetailReply");
-    verify(reply.visible)
-    wait(150)
-    for (const y of [reply.height / 2, 3, reply.height - 3]) {
-      a.focusKeys();
-      mouseClick(reply,120,y);
-      verify(reply.fieldFocused,"Composer click at "+y)
-    }
-    a.focusKeys();
-    reply.text="Keep this draft"
-    mouseDrag(w,a.x+a.width-3,w.taskbarHeight+a.y+90,500,0,Qt.LeftButton)
-    compare(a.width,854)
-    const b=w.open("b","terminal");
-    wait(170)
-    compare(w.cards.length,2);
-    verify(a.visible && b.visible);
-    verify(b.width < w.width)
-    const oldX=a.posX
-    a.posX=0
-    w.columnsVisible=true
-    const stack=[a.z,b.z]
-    moves.take()
-    const stop=moves.history.at
-    mouseMove(w,1400,300)
-    tryVerify(() => normal.activeFocus, 500, "leaving a sheet returns NORMAL to the column")
-    mouseMove(a,50,100)
-    tryVerify(() => a.page.keyboardFocused, 500, "enter the exposed part of the lower sheet")
-    compare(w.current,a)
-    moves.take()
-    compare(moves.history.at,stop,"hover is not a Back or Forward step")
-    compare(moves.history.entries[stop].floorSheet,"a")
-    compare([a.z,b.z],stack)
-    mouseMove(b,50,100)
-    tryVerify(() => b.page.keyboardFocused, 500, "top sheet takes the overlap")
-    compare(w.current,b)
-    compare([a.z,b.z],stack)
-    mouseMove(a,50,110)
-    keyClick(Qt.Key_I)
-    tryVerify(() => reply.fieldFocused,500,"i writes on the hovered sheet")
-    mouseMove(a,60,120)
-    verify(reply.fieldFocused,"same sheet keeps INSERT")
-    const pill=findChild(nav,"navPill-chat")
-    verify(taskbar.itemAtIndex(0).keyed && !pill.on)
-    mouseMove(b,50,130)
-    tryVerify(() => b.page.keyboardFocused,500,"another sheet starts in NORMAL")
-    verify(!taskbar.itemAtIndex(0).keyed && taskbar.itemAtIndex(1).keyed && !pill.on)
-    mouseMove(a,50,140)
-    mouseClick(reply,90,15)
-    verify(reply.fieldFocused)
-    mouseMove(w,1400,320)
-    tryVerify(() => normal.activeFocus,500,"crossing to a column ends INSERT")
-    verify(!taskbar.itemAtIndex(0).keyed && pill.on)
-    compare(reply.text,"Keep this draft")
-    w.columnsVisible=false
-    a.posX=oldX
-    w.raise(b)
-    const right=b.x+b.width
-    mouseDrag(w,b.x+3,w.taskbarHeight+b.y+90,-430,0,Qt.LeftButton)
-    compare(b.width,854)
-    compare(b.x+b.width,right)
-    const first=taskbar.itemAtIndex(0)
-    mousePress(taskbar,50,18,Qt.LeftButton)
-    mouseMove(taskbar,245,18,20,Qt.LeftButton)
-    wait(60)
-    verify(first.held)
-    fuzzyCompare(first.mapToItem(taskbar,50,18).x,245,1)
-    compare(w.cards[0],b)
-    mouseRelease(taskbar,245,18,Qt.LeftButton)
-    wait(150)
-    verify(!first.held)
-    mouseClick(w,w.width-40,25)
-    verify(w.overview)
-    wait(55)
-    verify(taskbar.height>38 && taskbar.height<82)
-    wait(120)
-    mousePress(taskbar,50,18,Qt.LeftButton)
-    mouseMove(taskbar,50,56,20,Qt.LeftButton)
-    wait(60)
-    compare(w.cards[0],a)
-    fuzzyCompare(taskbar.itemAtIndex(1).mapToItem(taskbar,50,18).y,56,1)
-    mouseRelease(taskbar,50,56,Qt.LeftButton)
-    wait(140)
-    compare(w.open("a","desk"),a);
-    compare(w.cards.length,2)
-    a.page.view="task";
-    wait(350);
-    verify(!a.page.folded)
-    const sc=findChild(a,"taskDetailScroll");
-    verify(sc.contentHeight>sc.height)
-    a.page.scrollBy(260);
-    wait(300);
-    verify(a.page.folded)
-    const place=sc.contentY
-    a.page.view="dialog";
-    wait(350);
-    verify(a.page.folded)
-    a.page.view="task";
-    wait(350);
-    compare(sc.contentY,place);
-    verify(a.page.folded)
-    a.page.view="dialog";
-    wait(350);
-    verify(a.page.folded)
-
-    const old=b.x;
-    Theme.dark=true;
-    root.width=320;
-    wait(200)
-    verify(!b.visible && a.visible);
-    compare(taskbar.count,2)
-    const bottom=a.mapToItem(w,0,a.height).y;
-    compare(bottom,w.height)
-    mousePress(w,110,w.taskbarHeight+18,Qt.LeftButton)
-    mouseMove(w,110,w.taskbarHeight+58,Qt.LeftButton)
-    mouseRelease(w,110,w.taskbarHeight+58,Qt.LeftButton)
-    wait(160)
-    compare(a.y,40)
-    compare(a.mapToItem(w,0,a.height).y,bottom)
-    a.toggleSize()
-    wait(160)
-    compare(a.y,0)
-    a.toggleSize()
-    wait(160)
-    compare(a.y,w.room/2)
-    a.toggleSize()
-    wait(160)
-    mouseDrag(handle,110,15,0,110,Qt.LeftButton);
-    wait(200);
-    verify(a.lowered && a.y < w.room / 2);
-    mouseDrag(handle,170,15,-90,0,Qt.LeftButton);
-    compare(w.current,b)
-    compare(b.y,a.y)
-    compare(b.height,a.height)
-    const third=w.open("extra","desk")
-    compare(third.y,b.y)
-    compare(third.height,b.height)
-    w.dismiss(third)
-    w.raise(b)
-    wait(170)
-    keyClick(Qt.Key_Tab,Qt.ControlModifier);
-    wait(50);
-    compare(w.current,a)
-    const number=findChild(a,"taskNumber");
-    // Even without a stable ID for the pop-out, keep the grip centred.
-    compare(grip.x + grip.width / 2, handle.width / 2)
-    verify(number.mapToItem(grip,0,0).x + number.width <= 0)
-    verify(!findChild(a,"taskPopOut").visible)
-    wait(160)
-    mouseClick(grip)
-    compare(taskbar.count,2)
-    wait(70)
-    verify(a.reveal>0 && a.reveal<1 && a.visible)
-    wait(130)
-    verify(!a.visible)
-    compare(taskbar.count,2)
-    w.reorder(b,a);
-    compare(w.cards[0],b)
-    w.raise(a);
-    verify(a.page.folded);
-    compare(a.page.view,"dialog")
-    compare(reply.text,"Keep this draft");
-    keyClick(Qt.Key_Escape);
-    wait(210);
-    verify(!a.visible);
-    w.raise(a)
-    root.width=1450;
-    wait(150);
-    verify(b.visible);
-    compare(b.x,old)
-    w.reorder(a,b)
-    wait(155)
-    const closing=taskbar.itemAtIndex(0), following=taskbar.itemAtIndex(1)
-    keyClick(Qt.Key_W,Qt.ControlModifier);
-    wait(55);
-    verify(closing.scale>0 && closing.scale<1)
-    wait(50)
-    verify(following.x>0 && following.x<246,"closing gap "+following.x)
-    wait(100);
-    compare(w.cards.length,1);
-    w.dismiss(b);
-    wait(140)
-    compare(w.cards.length,0)
-    compare(JSON.parse(root.stored).tasks.length,0)
-    w.open("a","desk",true);
-    verify(w.peek.visible);
-    compare(JSON.parse(root.stored).tasks.length,0)
-    compare(taskbar.count,0)
-    w.endPeek();
-    compare(w.cards.length,0)
-    wait(180)
-    const one=w.open("a","desk"), two=w.open("b","floor")
-    compare(one.x,1015)
-    compare(one.width,420)
-    compare(one.height,w.room)
-    wait(160)
-    mouseDrag(w,one.x+9,w.taskbarHeight+9,-45,80,Qt.LeftButton)
-    compare(one.y,80)
-    compare(one.width,465)
-    w.minimize(one,false)
-    w.reorder(two,one)
-    root.taskNotice={from:"b",key:"id:b"}
-    wait(140)
-    const saved=root.stored
-    const restored=restart.createObject(root)
-    compare(restored.cards.length,2)
-    compare(restored.cards[0].key,"id:b")
-    compare(restored.cards[0].source,"floor")
-    compare(restored.cards[1].key,"a")
-    compare(restored.cards[1].source,"desk")
-    verify(restored.cards.every(c=>c.minimized && !c.visible))
-    compare(restored.current,null)
-    compare(restored.cards[1].x,970)
-    compare(restored.cards[1].y,80)
-    compare(restored.cards[1].width,465)
-    compare(restored.cards[1].height,w.room-80)
-    compare(restored.split,w.split)
-    compare(root.stored,saved)
-    restored.dismiss(restored.cards[0])
-    wait(140)
-    compare(JSON.parse(root.stored).tasks.length,1)
-    restored.destroy()
-    w.dismiss(one)
-    w.dismiss(two)
-    wait(180)
-    root.agendaBoard={tasks:Object.assign({},root.agendaBoard.tasks,{
-      c:{key:"c",state:"TODO",title:"Third task",file:"example.org",path:[]},
-      d:{key:"d",state:"TODO",title:"Fourth task",file:"example.org",path:[]}})}
-    const left=w.open("a","floor"), rightCard=w.open("b","desk")
-    const middle=w.open("c","terminal"), fourth=w.open("d","desk")
-    w.reorder(fourth,middle)
-    wait(180)
-    verify(!rightCard.page.hasNext)
-    w.minimize(middle,false)
-    w.minimize(fourth,false)
-    w.raise(rightCard)
-    wait(160)
-    compare(findChild(rightCard,"taskDetailDeskBar").nextTitle,"Fourth task")
-    const nextButton=findChild(rightCard,"deskTool_next")
-    const point=nextButton.mapToItem(root,17,17)
-    const still=Qt.rect(left.x,left.y,left.width,left.height)
-    const frameRect=Qt.rect(rightCard.x,rightCard.y,rightCard.width,rightCard.height)
-    const stored=w.savedTasks
-    const originalView=middle.page.view
-    for (const item of [fourth,middle,rightCard]) {
-      mouseClick(root,point.x,point.y)
-      wait(50)
-      compare(w.current,item)
-      verify(left.visible && item.visible)
-      compare(Qt.rect(item.x,item.y,item.width,item.height),frameRect)
-      compare(Qt.rect(left.x,left.y,left.width,left.height),still)
-      compare(w.cards.filter(c=>!c.minimized).length,2)
-      compare(w.savedTasks,stored)
-    }
-    compare(middle.page.view,originalView)
-    compare(middle.x,455)
-    mouseClick(findChild(rightCard,"deskTool_previous"),17,17)
-    compare(w.current,middle)
-    keyClick(Qt.Key_Tab,Qt.ControlModifier)
-    compare(w.current,left)
-    verify(middle.visible)
-    w.minimize(middle)
-    wait(200)
-    w.raise(middle)
-    compare(middle.x,455)
-    middle.dock=1
-    middle.page.flip(1)
-    compare(w.current,rightCard)
-    // Docked: the span and the 20 px gutter at the window's edge.
-    compare(rightCard.x+rightCard.width,w.width)
-    compare(rightCard.width,560)
-    rightCard.toggleSize()
-    wait(170)
-    rightCard.page.flip(1)
-    compare(w.current,fourth)
-    verify(fourth.full)
-    compare(fourth.width,854)
-    fourth.toggleSize()
-    wait(170)
-    compare(fourth.x+fourth.width,w.width)
-    compare(fourth.width,560)
-    mouseDrag(w,fourth.x+3,w.taskbarHeight+90,-35,0,Qt.LeftButton)
-    compare(fourth.width,595)
-    compare(fourth.x+fourth.width,w.width)
-    w.raise(middle)
-    root.width=320
-    wait(180)
-    middle.page.flip(-1)
-    compare(w.current,fourth)
-    fourth.page.flip(-1)
-    compare(w.current,rightCard)
-    root.width=1450
-    for(const item of [left,rightCard,middle,fourth]) w.dismiss(item)
-    wait(180)
-    for(let i=0;i<11;i++) w.open("extra-"+i,"floor")
-    wait(180)
-    const dragged=w.cards[0]
-    verify(taskbar.contentX>taskbar.originX)
-    w.raise(dragged)
-    wait(100)
-    fuzzyCompare(taskbar.contentX,taskbar.originX,1)
-    mousePress(taskbar,45,18,Qt.LeftButton)
-    mouseMove(taskbar,taskbar.width-5,18,25,Qt.LeftButton)
-    tryVerify(()=>w.cards[10]===dragged,1800)
-    mouseRelease(taskbar,taskbar.width-5,18,Qt.LeftButton)
-    verify(taskbar.contentX>taskbar.originX)
-    mouseClick(w,w.width-40,25)
-    wait(180)
-    verify(w.overview)
-    mouseClick(w,20,100)
-    verify(!w.overview)
-  }
-  function test_legacyTaskbar() {
-    root.stored=JSON.stringify([["a","desk"],["b","floor"]])
-    const legacy=restart.createObject(root)
-    compare(legacy.cards.length,2)
-    compare(legacy.cards[0].x,1015)
-    compare(legacy.cards[1].x,15)
-    legacy.destroy()
-  }
-  function test_gripsAndGallery() {
-    root.stored=""
-    const mw=restart.createObject(root)
-    const task=mw.open("a","desk")
-    const files=["one","two"].map(name => ({name,kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2F"+name}))
-    const media=mw.floatMedia(Object.assign({},files[0],{set:files,at:0}))
-    wait(180)
-    const bar=findChild(mw,"taskbarGrip"), full=mw.room
-    mouseDrag(bar,44,10,0,-40,Qt.LeftButton)
-    verify(mw.room>full && bar.visible)
-    compare(mw.cards.length,2)
-    mouseDrag(bar,44,10,0,40,Qt.LeftButton)
-    tryCompare(mw,"room",full)
-    mouseDrag(media.page,250,200,-135,0,Qt.LeftButton)
-    compare(media.page.title,"two")
-    mw.minimize(media,false)
-    tryVerify(() => !media.page)
-    compare(media.taskTitle,"two")
-    mw.raise(media)
-    wait(200)
-    compare(media.page.title,"two")
-    mouseDrag(media.page,120,200,135,0,Qt.LeftButton)
-    compare(media.page.title,"one")
-    const grip=findChild(media.page,"mediaGrip")
-    const start=grip.mapToItem(mw,28,15)
-    mousePress(mw,start.x,start.y,Qt.LeftButton)
-    mouseMove(mw,start.x,mw.height-5,30,Qt.LeftButton)
-    mouseMove(mw,start.x,start.y+90,30,Qt.LeftButton)
-    mouseRelease(mw,start.x,start.y+90,Qt.LeftButton)
-    compare(mw.cards.length,2)
-    const again=grip.mapToItem(mw,28,15)
-    mouseDrag(mw,again.x,again.y,0,mw.height-again.y-5,Qt.LeftButton)
-    compare(mw.cards.length,1)
-    compare(mw.cards[0],task)
-    mw.destroy()
-    wait(200)
-  }
-  function test_mediaWindows() {
-    root.stored=""
-    const mw=restart.createObject(root)
-    const task=mw.open("a","desk")
-    // Opening media only asks for it to be looked at, however often: nothing on the taskbar, nothing sent to other devices.
-    const looked=[]
-    mw.looked.connect((item,column) => looked.push([item.name,column]))
-    root.sentTaskbar=[]
-    for (let i=0;i<3;i++) mw.openMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"},"desk")
-    compare(JSON.stringify(looked),JSON.stringify([["shot.png","desk"],["shot.png","desk"],["shot.png","desk"]]))
-    compare(mw.cards.length,1)
-    compare(root.sentTaskbar.length,0)
-    let m1=mw.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"})
-    verify(m1!==null && m1.isMedia)
-    compare(mw.cards.length,2)
-    compare(mw.current,m1)
-    compare(m1.page.title,"shot.png")
-    // The header, as a task's: the bar in the middle, the arrow, then ×, last.
-    const arrow=findChild(m1.page,"mediaPopOut"), grip=findChild(m1.page,"mediaGrip"), shut=findChild(m1.page,"mediaClose")
-    verify(arrow.visible && grip.visible && shut.visible)
-    compare(Math.round(grip.mapToItem(m1.page,grip.width/2,0).x),Math.round(m1.page.width/2))
-    verify(shut.mapToItem(m1.page,0,0).x>=arrow.mapToItem(m1.page,arrow.width,0).x && shut.mapToItem(m1.page,shut.width,0).x>m1.page.width-20)
-    // A click asks for a window of its own, holding it for the browser: one or the other.
-    const went=[]
-    root.mediaFramed=[]
-    m1.page.windowed.connect(item => went.push("window "+item.name)); m1.page.external.connect(url => went.push("browser"))
-    wait(160)
-    mouseClick(arrow)
-    compare(went.join(),"window shot.png")
-    compare(root.mediaFramed.join(),"media:bot:/tmp/shot.png shot.png")
-    compare(mw.cards.length,1)
-    wait(200)
-    m1=mw.comeBack("",root.mediaMoved[0],"","",root.mediaMoved[1]) ?? mw.current
-    m1.page.windowed.connect(item => went.push("window "+item.name)); m1.page.external.connect(url => went.push("browser"))
-    wait(500)
-    const held=findChild(m1.page,"mediaPopOut")
-    mousePress(held); wait(900); mouseRelease(held)
-    compare(went.join(),"window shot.png,browser")
-    compare(mw.cards.length,2)
-    const m2=mw.floatMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"})
-    compare(mw.cards.length,3)
-    compare(mw.current,m2)
-    // Put away its page is unloaded; brought back, it is still turned to the page it was left at.
-    m2.page.pages=3; m2.page.pageNo=2
-    mw.minimize(m2,false)
-    tryVerify(() => !m2.page)
-    mw.raise(m2)
-    tryVerify(() => m2.page!==null)
-    compare(m2.page.pageNo,2)
-    compare(m2.key,"media:bot:/tmp/doc.pdf")
-    // Reopening the same media raises the existing card without duplicating it.
-    compare(mw.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"}),m1)
-    compare(mw.cards.length,3)
-    compare(mw.current,m1)
-    // Escape minimizes a media window; savedTasks persists only task sheets.
-    keyClick(Qt.Key_Escape)
-    verify(m1.minimized)
-    const saved=JSON.parse(mw.savedTasks)
-    compare(saved.tasks.length,1)
-    compare(saved.tasks[0][0],"a")
-    mw.dismiss(m1)
-    mw.dismiss(m2)
-    mw.dismiss(task)
-    wait(180)
-    compare(mw.cards.length,0)
-    mw.destroy()
-  }
-  function test_taskbarSync() {
-    root.stored=""
-    root.syncedTaskbar=null
-    root.sentTaskbar=[]
-    const sw=restart.createObject(root)
-    // Apply remote taskbar with a task, media, and Recall evidence.
-    root.syncedTaskbar={revision:1, items:[
-      {kind:"task", key:"a", source:"desk"},
-      {kind:"media", key:"media:bot:/tmp/a.png", mediaKind:"picture", host:"bot", path:"/tmp/a.png", name:"a.png"},
-      {kind:"evidence", key:"evidence:7:telegram/chat.jsonl", line:7, path:"telegram/chat.jsonl", name:"Janessa"}
-    ]}
-    tryVerify(() => sw.cards.length===3)
-    compare(sw.current, null, "remote items arrive minimized without stealing focus")
-    compare(sw.cards[0].key, "a")
-    compare(sw.cards[1].key, "media:bot:/tmp/a.png")
-    compare(sw.cards[2].key, "evidence:7:telegram/chat.jsonl")
-    verify(sw.cards[1].media.url.indexOf("/media/k/bot/")>=0)
-    verify(sw.cards[2].media.url.indexOf("/evidence/k/7/")>=0)
-    // Local open pushes a canonical add; remote dismiss removes a card.
-    root.sentTaskbar=[]
-    sw.open("b","floor")
-    verify(root.sentTaskbar.some(e => e.action==="add" && e.item && e.item.key==="b"))
-    root.syncedTaskbar={revision:2, items:[
-      {kind:"evidence", key:"evidence:7:telegram/chat.jsonl", line:7, path:"telegram/chat.jsonl", name:"Janessa"},
-      {kind:"task", key:"b", source:"floor"}
-    ]}
-    wait(180)
-    compare(sw.cards.length, 2)
-    compare(sw.cards[0].key, "evidence:7:telegram/chat.jsonl")
-    compare(sw.cards[1].key, "b")
-    compare(sw.current.key, "b", "local open card stays raised")
-    root.syncedTaskbar=null
-    sw.destroy()
-  }
-  function test_lazyLoadingAndEviction() {
-    root.stored=""
-    root.syncedTaskbar=null
-    root.agendaBoard={tasks:{
-      a:{key:"a",state:"TODO",title:"Alpha task",project:"June",file:"example.org",path:[]},
-      b:{key:"b",state:"WORK",title:"Beta task",project:"June",file:"example.org",path:[]},
-      c:{key:"c",state:"LOOK",title:"Gamma task",project:"June",file:"example.org",path:[]},
-      d:{key:"d",state:"HOLD",title:"Delta task",project:"June",file:"example.org",path:[]},
-      e:{key:"e",state:"AUTO",title:"Epsilon task",project:"June",file:"example.org",path:[]}
-    }}
-    const lw=restart.createObject(root)
-    try {
-      // Synced minimized cards do not instantiate TaskDetail or MediaSheet until raised.
-      root.syncedTaskbar={revision:10, items:[
-        {kind:"task", key:"a", source:"desk"},
-        {kind:"task", key:"b", source:"floor"},
-        {kind:"media", key:"media:bot:/tmp/clip.mp4", mediaKind:"video", host:"bot", path:"/tmp/clip.mp4", name:"clip.mp4"},
-        {kind:"media", key:"media:bot:/tmp/pic.png", mediaKind:"picture", host:"bot", path:"/tmp/pic.png", name:"pic.png"}
-      ]}
-      tryVerify(() => lw.cards.length===4)
-      compare(lw.cards[0].page, null, "minimized task stays unloaded")
-      compare(lw.cards[1].page, null, "second minimized task stays unloaded")
-      compare(lw.cards[2].page, null, "minimized video stays unloaded")
-      compare(lw.cards[3].page, null, "minimized picture stays unloaded")
-      compare(lw.cards[0].taskTitle, "Alpha task")
-      compare(lw.cards[0].taskState, "TODO")
-      compare(lw.cards[2].taskTitle, "clip.mp4")
-      compare(lw.cards[2].mediaKind, "video")
-
-      // Raising loads synchronously; minimizing a media card unloads it right away.
-      lw.raise(lw.cards[3])
-      verify(lw.cards[3].page !== null)
-      lw.minimize(lw.cards[3], false)
-      compare(lw.cards[3].page, null, "minimized media card unloads")
-
-      // Open and minimize 5 task cards: warm LRU caps minimized loaded sheets at maxWarmMinimized (3).
-      const opened = ["a", "b", "c", "d", "e"].map(k => lw.open(k, "desk"))
-      opened[0].page.view = "dialog"
-      opened[0].page.folded = true
-      for (const c of opened) lw.minimize(c, false)
-      const loadedCount = lw.cards.filter(c => !c.isMedia && c.page !== null).length
-      compare(loadedCount, 3, "only 3 most recently used minimized task cards stay warm")
-      compare(opened[0].page, null, "oldest minimized task card was evicted")
-
-      // Re-raising an evicted card restores its saved view and folded state.
-      lw.raise(opened[0])
-      verify(opened[0].page !== null)
-      compare(opened[0].page.view, "dialog")
-      verify(opened[0].page.folded)
-
-      // Deactivating the workspace (hidden overlay/window) unloads all warm sheets.
-      lw.active = false
-      verify(lw.cards.every(c => c.page === null), "inactive workspace unloads all bodies")
-      lw.active = true
-    } finally {
-      root.syncedTaskbar=null
-      lw.destroy()
-    }
-  }
- }
-}
-`);
-	const child = spawn(join(dirname(qml), "qmltestrunner"), ["-input", dir], { env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_QUICK_CONTROLS_STYLE: "Basic", QT_STYLE_OVERRIDE: "", QT_QPA_PLATFORMTHEME: "", QT_FORCE_STDERR_LOGGING: "1" }, stdio: ["ignore", "pipe", "pipe"] });
-	let output = "";
-	for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
-	const closed = once(child, "close");
-	t.after(() => child.kill());
-	const [code] = await closed;
-	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 20 passed, 0 failed/);
-	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
-});
+`));
 
 test("Qt offers Quote under a selection in an agent's words and hands over the words selected", { skip: !qml, timeout: 30000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-quote-"));

@@ -137,14 +137,14 @@ FloatingWindow {
     focusColumn = "chat";
     composer.focusInput();
   }
-  /** From a window of its own (shell.qml dockFrame): a task or file as a sheet, and a session's unsent words. */
+  /** From a window of its own (shell.qml dockFrame): a task or file on the open page, and a session's unsent words. */
   function comeBack(key, item, view, trail, place) {
     if (preview.open) preview.close();
     windowTasks.comeBack(key, item, view, trail, place);
     windowTasks.current?.page?.rereadDraft?.();
   }
-  /** Before its session shows on the terminal page, which the sheets over it make way for. */
-  function takeDraft(key, words) { windowTasks.makeWay(); windowTerminal.takeDraft(key, words); }
+  /** Before its session shows on the terminal page. */
+  function takeDraft(key, words) { windowTerminal.takeDraft(key, words); }
   function focusComposer(flash) {
     enterInsert();
     if (flash) composer.flash();
@@ -164,8 +164,8 @@ FloatingWindow {
     Keys.onPressed: event => { if (win.normalMode) win.handleNormalKey(event); }
   }
   function pointColumn(name, moving, at) {
-    if (moving && !windowTasks.followColumn(at)) return;
-    if (moving && (windowTasks.hasKeys || win.focusColumn !== name)) enterNormal();
+    if (moving && !win.followMouse) return;
+    if (moving && win.focusColumn !== name) enterNormal();
     if (win.focusColumn === name) return;
     win.focusColumn = name;
     if (moving) windowHistory.followFocus();
@@ -193,7 +193,7 @@ FloatingWindow {
   function showHints() {
     const to = win.contentItem;
     const board = win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null;
-    const found = windowTasks.hasKeys ? Hints.clickables(windowTasks.current, to) : board ? Hints.clickables(board, to) : (win.talk.visible && !win.shell.pageOpen ? win.talk.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
+    const found = windowTasks.up ? Hints.clickables(windowTasks, to) : board ? Hints.clickables(board, to) : (win.talk.visible && !win.shell.pageOpen ? win.talk.collectVisibleHints(to) : []).concat(Hints.clickables(column, to, strip));
     if (found.length === 0) { win.shell.say("nothing to click in view"); return; }
     const codes = KeyNav.hintLabels(found.length);
     found.forEach((h, i) => { h.code = codes[i]; });
@@ -207,7 +207,7 @@ FloatingWindow {
   }
   function handleNormalKey(event) {
     if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier) && !preview.open) {
-      if (!event.isAutoRepeat) windowTasks.previewRow(win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null);
+      if (!event.isAutoRepeat && !windowTasks.up) windowTasks.previewRow(win.activeColumn === "agents" ? activeAgentsBoard() : win.activeColumn === "projects" ? activeProjectsBoard() : null);
       event.accepted = true;
       return;
     }
@@ -220,7 +220,7 @@ FloatingWindow {
       win.activateHint(r.hint);
       return;
     }
-    if (!win.helpOpen && !win.leader && !preview.open) {
+    if (!win.helpOpen && !win.leader && !preview.open && !windowTasks.up) {
       if (juneSheet.handleKey(ev)) { event.accepted = true; return; }
       if (win.activeColumn === "agents") {
         const ab = activeAgentsBoard();
@@ -251,6 +251,14 @@ FloatingWindow {
     if (res.action === "cancelLeader") { win.leader = false; return; }
     win.leader = false;
     if (preview.run(res)) return;
+    // On the open page, only what is not a board's.
+    if (windowTasks.up) {
+      if (res.action === "escape" || res.action === "quit") { windowTasks.leave(); return; }
+      if (res.action === "search") { windowTasks.startFind(); return; }
+      if (res.action === "moveColumn") { win.moveFrom("open", res.delta); return; }
+      if (res.action === "setColumn") { win.showPage(res.column); return; }
+      if (["enterInsert", "lens", "flag", "jumpHeading", "tradeSize", "toggleBottomTop", "step", "page", "copy", "activate", "fold", "cycleFold", "cycleAll", "calendar", "stepDay", "today"].includes(res.action)) return;
+    }
     // Insert mode goes to the column's own field: the desk's find or capture, else the compose bar.
     if (res.action === "enterInsert") { if (win.activeColumn === "projects" || win.activeColumn === "agents") win.focusFind(win.activeColumn); else win.enterInsert(); return; }
     // June's search handed the keys to its hits (JuneFind toList): j and k walk them, Return opens, Esc puts it away.
@@ -351,7 +359,7 @@ FloatingWindow {
       return;
     }
     if (res.action === "attach") {
-      if (!(windowTasks.hasKeys && windowTasks.current.page.attachFiles())) windowPicker.open();
+      if (!(windowTasks.up && windowTasks.current?.page?.attachFiles?.())) windowPicker.open();
       return;
     }
     if (res.action === "swapRadio") win.focusColumn = "chat";
@@ -360,17 +368,17 @@ FloatingWindow {
 
   Shortcut { sequence: "Ctrl+N"; onActivated: win.talk.page(1) }
   Shortcut { sequence: "Ctrl+P"; onActivated: win.talk.page(-1) }
-  Shortcut { sequence: "Ctrl+W"; enabled: preview.open || !windowTasks.current?.visible; onActivated: if (preview.open) preview.close(); else win.shell.windowShown = false }
+  Shortcut { sequence: "Ctrl+W"; enabled: preview.open || !windowTasks.up || !windowTasks.current; onActivated: if (preview.open) preview.close(); else win.shell.windowShown = false }
   Shortcut { sequence: "Ctrl+R"; onActivated: win.shell.refresh() }
   Shortcut { sequence: "Alt+1"; onActivated: win.pageKey(1) }
   // Floor, June and desk: a tab when narrow, the column's keys when wide (Jon, 2026-12-10: five pages either way).
   Shortcut { sequence: "Alt+2"; onActivated: win.pageKey(2) }
   Shortcut { sequence: "Alt+3"; onActivated: win.pageKey(3) }
   Shortcut { sequence: "Alt+4"; onActivated: win.pageKey(4) }
-  // Alt+N, here or from inside the terminal or editor (their onPage): the terminal, floor, June, desk or editor.
+  // Alt+N, here or from inside the terminal or editor (their onPage): the terminal, floor, June, desk or open tasks.
   function pageKey(n) {
     if (n === 1) win.shell.openTerminal(true);
-    else if (n === 5) win.shell.openEditor(true);
+    else if (n === 5) win.shell.openTasks();
     else win.showPage(["agents", "chat", "projects"][n - 2]);
   }
   // h or l from COLUMN, or from the terminal's NORMAL (its onMove): the page beside it, as the navbar lays them out.
@@ -379,9 +387,9 @@ FloatingWindow {
     const pb = activeProjectsBoard();
     const dest = KeyNav.stepHorizontal({ column, agentSection: ab.mode, projectSection: pb.mode, delta });
     if (dest.column === column && dest.section === "") return;
-    // Past the floor's first lens and the desk's last: the terminal and the editor.
-    if (dest.column === "terminal" || dest.column === "editor") { win.pageKey(dest.column === "terminal" ? 1 : 5); return; }
-    const out = column === "terminal" || column === "editor";
+    // Past the floor and the desk: the terminal and the open tasks.
+    if (dest.column === "terminal" || dest.column === "open") { win.pageKey(dest.column === "terminal" ? 1 : 5); return; }
+    const out = ["terminal", "editor", "open"].includes(column);
     if (out) win.showPage(dest.column);
     else if (win.layout.columns) win.focusColumn = dest.column; else win.shell.windowTab = dest.column;
     if (dest.section !== "") {
@@ -411,6 +419,7 @@ FloatingWindow {
   function openLens(page, lens) {
     // Any choice but search puts the calendar and search away (Jon, 2026-12-11: it stayed open).
     if (lens !== "search") masthead.closeBrowse();
+    if (page === "terminal") { if (lens === "editor") win.shell.openEditor(true); else win.shell.openTerminal(true); return; }
     win.showPage(page);
     if (page === "agents") activeAgentsBoard().setSection(lens);
     else if (page === "projects") activeProjectsBoard().setSection(lens);
@@ -424,15 +433,15 @@ FloatingWindow {
     activeProjectsBoard().showProject(file);
     win.enterNormal();
   }
+  function launchPage(app) { if (app === "terminal") win.shell.openTerminal(true); else if (app === "open") win.shell.openTasks(); else win.shell.openApp(app); }
   function showPage(name) {
     masthead.closeBrowse();
-    win.shell.windowTerminalOpen = false;
-    win.shell.windowEditorOpen = false;
+    win.shell.toBoards();
     if (win.layout.columns) win.focusColumn = name; else win.shell.windowTab = name;
   }
   // Where the window is, for back and forward (History.qml, history.mjs).
   readonly property var place: Hist.describe(Object.assign({
-    page: win.shell.windowTerminalOpen ? "terminal" : win.shell.windowEditorOpen ? "editor" : win.layout.columns ? "columns" : win.tab,
+    page: win.shell.windowTerminalOpen ? "terminal" : win.shell.windowEditorOpen ? "editor" : win.shell.windowTasksOpen ? "open" : win.layout.columns ? "columns" : win.tab,
     focus: win.layout.columns ? win.focusColumn : "",
     day: win.shell.past?.date ?? "",
     juneSheet: win.shell.pageOpen ? (win.shell.pageTab === "settings" ? "settings" : "open") : "",
@@ -443,10 +452,12 @@ FloatingWindow {
     juneFilter: juneFind.searching ? juneFind.filter : "",
     juneHit: juneFind.searching ? juneFind.currentHit : "",
     terminal: win.shell.windowTerminalOpen ? windowTerminal.targetKey : "",
-    terminalTask: win.shell.windowTerminalOpen ? windowTerminal.taskKey : "",
+    openTask: windowTasks.up ? windowTasks.current?.key ?? "" : "",
+    // Side by side, neither half is a place of its own.
+    openView: windowTasks.up && !windowTasks.current?.paired ? windowTasks.current?.view ?? "" : "",
+    openDocs: windowTasks.up ? windowTasks.current?.trail ?? "" : "",
   }, living.place, Hist.boardsPlace(activeAgentsBoard(), activeProjectsBoard())), {
-    floorTask: Board.findTask(activeAgentsBoard().tasks, activeAgentsBoard().detailKey)?.title ?? "",
-    deskTask: Board.findTask(activeProjectsBoard().agenda?.tasks, activeProjectsBoard().detailKey)?.title ?? "",
+    openTask: windowTasks.up ? windowTasks.current?.taskTitle ?? "" : "",
     terminal: win.shell.windowTerminalOpen ? windowTerminal.label : "",
   })
   readonly property alias history: windowHistory
@@ -462,10 +473,10 @@ FloatingWindow {
     if (p.page === "terminal") {
       win.shell.openTerminal(true);
       if (p.terminal) windowTerminal.showTarget(JSON.parse(p.terminal));
-      windowTasks.restore("terminal", p.terminalTask);
     } else if (p.page === "editor") {
       if (win.shell.editorAsk) win.shell.showEditor(true); else win.shell.openEditor(true);
-    } else win.showPage(p.page === "columns" ? (p.focus || "chat") : p.page);
+    } else if (p.page === "open") windowTasks.restore(p.openTask, p.openView, p.openDocs);
+    else win.showPage(p.page === "columns" ? (p.focus || "chat") : p.page);
     if (p.juneSheet) win.shell.pageTab = p.juneSheet === "settings" ? "settings" : "now";
     win.shell.pageOpen = p.juneSheet === "open" || p.juneSheet === "settings";
     if (win.layout.columns && p.focus) win.focusColumn = p.focus;
@@ -478,7 +489,7 @@ FloatingWindow {
     if (win.shell.livingShown) living.revisit(p);
     if (p.juneSearch && win.shell.livingShown) living.readBack();
     if (p.juneSearch) { win.seeking = true; juneField.text = p.juneQuery ?? ""; juneFind.restore(p.juneQuery ?? "", p.juneFilter ?? "", p.juneHit ?? ""); }
-    if (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen) win.keysBack();
+    if (!win.overBoards) win.keysBack();
   }
   // Back and forward, as a browser's; inside the terminal the program keeps Alt+← and Alt+→.
   // Alt+b and Alt+f as well, Emacs's back and forward (Jon, 2026-12-11); the terminal and editor take them from their
@@ -492,7 +503,9 @@ FloatingWindow {
   Shortcut { sequence: "Alt+J"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_J, "j") }
   Shortcut { sequence: "Alt+K"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_K, "k") }
   Shortcut { sequence: "Alt+L"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_L, "l") }
-  function altNormal(key, text) { win.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
+  // A page lies over the boards: the terminal, June's Emacs or the open tasks.
+  readonly property bool overBoards: win.shell.windowTerminalOpen || win.shell.windowEditorOpen || win.shell.windowTasksOpen
+  function altNormal(key, text) { if (windowTasks.up && !preview.open) windowTasks.press({ key: "", text }); else win.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
     if (win.shell.pageOpen) { if (win.shell.identity.name !== "") win.shell.closeIdentity(); else win.shell.pageOpen = false; return true; }
@@ -547,7 +560,7 @@ FloatingWindow {
     // The column pads its contents 16 px, so with the boards beside it, it is the strip plus that padding.
     width: win.layout.columns ? win.layout.strip + 32 : Math.min(parent.width, Theme.stripWidth)
 
-    FocusTap { anchors.fill: parent; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("chat", moving, at) }
+    FocusTap { anchors.fill: parent; enabled: win.columnTaps; followMouse: win.followMouse; onTouched: (moving, at) => win.pointColumn("chat", moving, at) }
     Masthead {
       id: masthead
       band: win.headBand
@@ -555,7 +568,7 @@ FloatingWindow {
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.leftMargin: 16
-      anchors.topMargin: 16 + windowTasks.taskbarHeight
+      anchors.topMargin: 16
       anchors.rightMargin: 16
       linked: win.shell.linked
       refusals: win.shell.refusals
@@ -875,7 +888,8 @@ FloatingWindow {
 
     NavBar {
       id: tabBar
-      taskFocused: windowTasks.hasKeys
+      tasksOn: win.shell.windowTasksOpen
+      openCount: windowTasks.count
       visible: !win.layout.columns
       anchors.left: parent.left
       anchors.right: parent.right
@@ -901,13 +915,12 @@ FloatingWindow {
       onAppear: to => win.shell.scheme = to
       onConsoled: win.shell.flipLook()
       onChooseTab: name => {
-        windowTasks.leavePage();
-        // From the terminal, a tab only leaves it for that page.
-        if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; win.shell.windowTab = name; }
+        // From a page over them, a tab only leaves it for that page.
+        if (win.overBoards) { win.shell.toBoards(); win.shell.windowTab = name; }
         else if (win.tab === name) win.pageAgain(name);
         else win.shell.windowTab = name;
       }
-      onLaunch: app => { windowTasks.leavePage(); if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
+      onLaunch: app => win.launchPage(app)
     }
     // A picker for +, inside this window: a dialog needs a window to open in.
     FileDialog {
@@ -925,9 +938,12 @@ FloatingWindow {
   }
 
   // Wide columns enter NORMAL on a pointer crossing. Leave the navbar to its own controls.
-  readonly property bool columnTaps: win.layout.columns && !preview.open && !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen
-  FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("agents", moving, at) }
-  FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; followMouse: windowTasks.followMouse; onTouched: (moving, at) => win.pointColumn("projects", moving, at) }
+  readonly property bool columnTaps: win.layout.columns && !preview.open && !win.overBoards
+  // The keys follow the pointer from column to column, while a column or a field of one has them.
+  readonly property bool followMouse: win.columnTaps && !win.leader && !win.helpOpen && win.hints.length === 0 && !windowTasks.peek &&
+    (normalCatcher.activeFocus || composer.fieldFocused || juneField.focused || wideAgents.findFocused || wideProjects.findFocused)
+  FocusTap { x: wideAgents.x; y: wideAgents.y; width: wideAgents.width; height: wideNav.y - wideAgents.y; enabled: win.columnTaps; followMouse: win.followMouse; onTouched: (moving, at) => win.pointColumn("agents", moving, at) }
+  FocusTap { x: wideProjects.x; y: wideProjects.y; width: wideProjects.width; height: wideProjects.height; enabled: win.columnTaps; followMouse: win.followMouse; onTouched: (moving, at) => win.pointColumn("projects", moving, at) }
 
   // Wide, the boards take the margins on either side of the strip.
   AgentsBoard {
@@ -940,7 +956,7 @@ FloatingWindow {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.right: column.left
-    anchors.topMargin: 16 + windowTasks.taskbarHeight
+    anchors.topMargin: 16
     anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.rightMargin: win.layout.gap - 16
     width: win.layout.side
@@ -975,7 +991,7 @@ FloatingWindow {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.left: column.right
-    anchors.topMargin: 16 + windowTasks.taskbarHeight
+    anchors.topMargin: 16
     anchors.bottomMargin: 16 + wideNav.height + wideNav.anchors.bottomMargin
     anchors.leftMargin: win.layout.gap - 16
     width: win.layout.side
@@ -1007,12 +1023,13 @@ FloatingWindow {
     onOpen: link => win.shell.openLink(link, true, "desk")
   }
 
-  // Wide, the navbar stays (Jon, 2026-12-10): terminal and floor under the floor, June under the chat, desk and editor
-  // under the desk. A column's pill closes a terminal over it and gives that column the keys, or, already there, takes
+  // Wide, the navbar stays (Jon, 2026-12-10): terminal and floor under the floor, June under the chat, desk and open
+  // under the desk. A column's pill closes a page over it and gives that column the keys, or, already there, takes
   // it home.
   NavBar {
     id: wideNav
-    taskFocused: windowTasks.hasKeys
+    tasksOn: win.shell.windowTasksOpen
+    openCount: windowTasks.count
     visible: win.layout.columns
     anchors.left: parent.left
     anchors.right: parent.right
@@ -1022,7 +1039,7 @@ FloatingWindow {
     groups: [
       { x: wideAgents.x, width: wideAgents.width, kinds: ["terminal", "agents"] },
       { x: column.x, width: column.width, kinds: ["back", "chat", "forward"] },
-      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "editor"] },
+      { x: wideProjects.x, width: wideProjects.width, kinds: ["projects", "open"] },
     ]
     tab: win.focusColumn
     needs: win.shell.agentsView.needs.length
@@ -1042,17 +1059,17 @@ FloatingWindow {
     onAppear: to => win.shell.scheme = to
     onConsoled: win.shell.flipLook()
     onChooseTab: name => {
-      if (win.shell.windowTerminalOpen || win.shell.windowEditorOpen) { win.shell.windowTerminalOpen = false; win.shell.windowEditorOpen = false; }
+      if (win.overBoards) win.shell.toBoards();
       // Every column shows, so a sheet up on this one goes whether or not it has the keys.
       else if (win.focusColumn === name || win.sheetOn(name)) win.pageAgain(name);
       win.focusColumn = name;
     }
-    onLaunch: app => { if (app === "terminal") win.shell.openTerminal(true); else if (app === "editor") win.shell.openEditor(true); else win.shell.openApp(app); }
+    onLaunch: app => win.launchPage(app)
   }
 
   // Subtle top focus rail indicating which wide column owns NORMAL-mode keys.
   Rectangle {
-    visible: normalCatcher.activeFocus && win.layout.columns
+    visible: normalCatcher.activeFocus && win.layout.columns && !win.overBoards
     y: 0; height: 3; z: 25
     x: win.focusColumn === "agents" ? wideAgents.x : win.focusColumn === "projects" ? wideProjects.x : column.x + 16
     width: win.focusColumn === "agents" ? wideAgents.width : win.focusColumn === "projects" ? wideProjects.width : column.width - 32
@@ -1063,28 +1080,24 @@ FloatingWindow {
 
   Connections {
     target: win.shell
-    function onTaskRequested(key, column) { windowTasks.open(key, column === "desk" ? "desk" : "floor", false, column); }
+    function onTaskRequested(key, column) { windowTasks.open(key, column === "desk" ? "desk" : "floor"); }
   }
   TaskWorkspace {
     id: windowTasks
     active: win.visible
-    columnFocused: normalCatcher.activeFocus || composer.fieldFocused || juneField.focused || wideAgents.findFocused || wideProjects.findFocused
-    columnsVisible: win.columnTaps
-    history: windowHistory
+    visible: shown
     covered: preview.open
     hushed: preview.open && (preview.kind === "video" || preview.kind === "audio")
-    onLooked: (item, column) => win.showMedia(item, column)
+    onLooked: item => win.showMedia(item)
     onSharpened: (key, url, name) => preview.sharpen(key, url, name)
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
-    anchors.top: parent.top; anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
+    anchors.fill: parent
     anchors.bottomMargin: win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin
-    width: win.layout.columns ? parent.width : Math.min(parent.width, column.width)
     z: 30
     shell: win.shell
-    wide: win.layout.columns
     floorBoard: win.activeAgentsBoard()
-    centerWidth: win.layout.strip
-    sideWidth: win.layout.side
+    canCreate: win.activeProjectsBoard().canCreate
+    onCreated: { win.showPage("projects"); win.activeProjectsBoard().openCreate(); }
     onEdited: act => windowHistory.did(act)
     onProjectOpened: file => win.openProject(file)
     onCopyText: text => { Quickshell.clipboardText = text; win.shell.say("copied"); }
@@ -1098,7 +1111,6 @@ FloatingWindow {
     workspace: windowTasks
     id: windowTerminal
     anchors.fill: parent
-    anchors.topMargin: windowTasks.taskbarHeight
     anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin)
     docked: true
     url: win.shell.url
@@ -1108,7 +1120,7 @@ FloatingWindow {
     open: win.shell.windowTerminalOpen && win.visible
     live: win.visible
     onVisibleChanged: if (!visible) win.keysBack()
-    onClose: win.shell.windowTerminalOpen = false
+    onClose: win.shell.closeOver()
     onExternal: (host, terminal, link) => win.shell.openHerdr(host, terminal, link)
     ask: win.shell.terminalAsk
     imageDirs: win.shell.screenshotDirs
@@ -1129,7 +1141,6 @@ FloatingWindow {
     id: windowEditor
     editor: true
     anchors.fill: parent
-    anchors.topMargin: windowTasks.taskbarHeight
     anchors.bottomMargin: (win.layout.columns ? wideNav.height + wideNav.anchors.bottomMargin : tabBar.height + tabBar.anchors.bottomMargin)
     docked: true
     url: win.shell.url
@@ -1138,8 +1149,8 @@ FloatingWindow {
     open: win.shell.windowEditorOpen && win.visible
     live: win.visible
     onVisibleChanged: if (!visible) win.keysBack()
-    onClose: win.shell.windowEditorOpen = false
-    onLeave: win.shell.windowEditorOpen = false
+    onClose: win.shell.closeOver()
+    onLeave: win.shell.closeOver()
     ask: win.shell.editorAsk
     imageDirs: win.shell.screenshotDirs
     fontSize: win.shell.terminalFontSize
@@ -1160,9 +1171,8 @@ FloatingWindow {
   }
 
   // Something to look at over this window, from COLUMN: a task's or a terminal's media, or as the shell opens it (Recall
-  // evidence from a link clicked here). Floated from there, it takes its place on the taskbar.
-  property string mediaFrom: "chat"
-  function showMedia(item, column = "chat") { mediaFrom = column; preview.show(item); }
+  // evidence from a link clicked here). Kept from there, it goes on the open page.
+  function showMedia(item) { preview.show(item); }
   function pickFiles() { windowPicker.open(); }
   /** A picture, file or piece of code June or the user sent, larger. */
   function lookAt(item) { showMedia(item); }
@@ -1191,14 +1201,14 @@ FloatingWindow {
     linked: win.shell.linked
     // Words selected in it have the keys themselves; what they do not use still works it.
     Keys.onPressed: event => win.handleNormalKey(event)
-    onFloated: item => windowTasks.floatMedia(item, win.mediaFrom)
+    onFloated: item => windowTasks.floatMedia(item)
     onOpenChanged: {
       if (open) { win.keysToPreview(); return; }
       const from = win.keysFrom;
       win.keysFrom = null;
       // Words clicked on for their link are no place for the keys.
       if (from && from.visible && from.readOnly !== true) from.forceActiveFocus();
-      else if (windowTasks.current?.visible) windowTasks.current.focusKeys();
+      else if (windowTasks.up) windowTasks.focusKeys();
       else win.keysBack();
     }
     onExternal: url => { preview.close(); Qt.openUrlExternally(url); }
@@ -1214,7 +1224,7 @@ FloatingWindow {
     hintTyped: win.hintTyped
     surface: "window"
     column: win.shell.windowTerminalOpen ? "terminal" : win.activeColumn
-    sheet: preview.open ? "preview" : windowTasks.hasKeys ? (windowTasks.current?.page?.helpSheet ?? "") : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
+    sheet: preview.open ? "preview" : windowTasks.up ? windowTasks.helpSheet : win.shell.windowTerminalOpen ? windowTerminal.helpSheet : win.activeColumn === "agents" ? win.activeAgentsBoard().helpSheet : win.activeColumn === "projects" ? win.activeProjectsBoard().helpSheet : ""
     onCloseHelp: win.helpOpen = false
   }
 }

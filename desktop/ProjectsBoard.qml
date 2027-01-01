@@ -74,10 +74,6 @@ Item {
   signal findToRows()
   property string user: ""
   property var workspace: null
-  readonly property var activeTask: workspace?.forSource("desk") ?? null
-  readonly property string detailKey: activeTask?.key ?? ""
-  readonly property string detailView: activeTask?.page.view ?? ""
-  readonly property string detailDocs: activeTask?.page.trail ?? ""
   signal open(string link)
   // The user's edits on their way (shell.qml pendingEdits), shown as made.
   property var pending: ({})
@@ -230,7 +226,7 @@ Item {
     else if (at >= 0) pickRail(cells[at].id);
     return true;
   }
-  readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
+  readonly property string helpSheet: activeSheet
 
   // Put away the open sheet or project drill-down, if there is one; whether there was.
   function dismissSheet() {

@@ -5,7 +5,7 @@
 // Closing, or the panel hiding, only detaches; the agent keeps running. The terminal itself (TerminalPane.qml) needs the
 // JuneTerminal module from the june-desktop package; without it `unavailable` fires and the shell opens Herdr instead.
 // Under the line, a row of clanker heads, one per session, latest first, switches between them; under that, the
-// shown session's task strip (its key and title) raises the task sheet over the terminal, and putting the sheet away
+// shown session's task strip (its key and title) opens the task on the open page, and Esc there
 // comes back to it. Sideways on the ticket steps through the sessions' tasks in the same order, the terminal following.
 import QtQuick
 import QtQuick.Controls
@@ -120,20 +120,20 @@ Item {
     case "leave": close(); break;
     }
   }
-  // m: a letter on everything clickable, on the task sheet while it is up, else on the terminal's own line. They take the
+  // m: a letter on everything clickable, on the terminal's own line. They take the
   // keys until one is typed, then give them back first, so what it does may move them.
   property var hints: []
   property string hintTyped: ""
-  readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : ""
+  readonly property string helpSheet: ""
   function showHints() {
-    const found = Hints.clickables(workspace?.hasKeys ? workspace.current : card, overlay);
+    const found = Hints.clickables(card, overlay);
     if (found.length === 0) return;
     const codes = KeyNav.hintLabels(found.length);
     found.forEach((h, i) => { h.code = codes[i]; });
     hints = found; hintTyped = "";
     hintKeys.forceActiveFocus();
   }
-  function keysBack() { if (workspace?.hasKeys) workspace.current.focusKeys(); else focusScreen(); }
+  function keysBack() { focusScreen(); }
   Item {
     id: hintKeys
     onActiveFocusChanged: if (!activeFocus) overlay.hints = []
@@ -211,7 +211,6 @@ Item {
     else if (open) Qt.callLater(focusScreen);
   }
   property var workspace: null
-  readonly property string taskKey: workspace?.forSource("terminal")?.key ?? ""
   function openTask(key) { workspace?.open(key, "terminal"); }
   readonly property var current: agents.find(a => Terms.isTarget(a, target)) ?? null
   readonly property var pane: paneLoader.item
@@ -378,6 +377,14 @@ Item {
             font.family: "CommitMono"; font.pixelSize: 11; font.bold: parent.mode !== "normal"
           }
         }
+        // June's Emacs is the terminal page's other half until the two share a list.
+        LineButton {
+          objectName: "terminalToEditor"
+          svg: overlay.editor ? "M2 4h20v16H2zM4 6v12h16V6zM6 9l1.4-1.4 4.4 4.4-4.4 4.4L6 15l3-3zM12 14h6v2h-6z" : "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"
+          label: overlay.editor ? "Terminals" : "Emacs, in June"
+          visible: !overlay.pinned && !!overlay.shell
+          onClicked: if (overlay.editor) overlay.shell.openTerminal(true); else overlay.shell.openEditor(true)
+        }
         LineButton {
           objectName: "terminalSave"
           svg: "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"
@@ -542,7 +549,7 @@ Item {
       }
     }
 
-    // The session's task: its key, title and project; it raises the task sheet over the terminal.
+    // The session's task: its key, title and project; it opens the task.
     Item {
       id: taskStrip
       objectName: "terminalTaskStrip"
@@ -635,7 +642,7 @@ Item {
             item.foundPicture.connect((key, url, name) => { mediaPreview.sharpen(key, url, name); overlay.workspace?.sharpen?.(key, url, name); });
           }
           item.previewMedia.connect(shown => {
-            if (overlay.workspace && typeof overlay.workspace.openMedia === "function") overlay.workspace.openMedia(shown, "chat");
+            if (overlay.workspace && typeof overlay.workspace.openMedia === "function") overlay.workspace.openMedia(shown);
             else mediaPreview.show(shown);
           });
           item.previewKey = ev => {

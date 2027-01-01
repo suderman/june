@@ -142,10 +142,6 @@ Item {
   // Every task the board names, by key, and how the user signs Dialog, for a task's page; the page open, or "".
   property var tasks: ({})
   property var workspace: null
-  readonly property var activeTask: workspace?.forSource("floor") ?? null
-  readonly property string detailKey: activeTask?.key ?? ""
-  readonly property string detailView: activeTask?.page.view ?? ""
-  readonly property string detailDocs: activeTask?.page.trail ?? ""
   signal open(string link)
   // Return to the default subsection (activity) and close any open sheet.
   function resetHome() {
@@ -264,7 +260,7 @@ Item {
     if (accountPick !== null) return accountHost !== "" ? accountStartPicker.handleKey(ev) : accountHostPicker.handleKey(ev);
     return false;
   }
-  readonly property string helpSheet: workspace?.hasKeys ? workspace.current.page.helpSheet : activeSheet
+  readonly property string helpSheet: activeSheet
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;
     if (mode === "crew") {

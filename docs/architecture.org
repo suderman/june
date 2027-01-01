@@ -49,7 +49,7 @@ One word per thing, the same on screen, in docs, in commands and in new code. He
 
 ** What June adds
 - *June*: the assistant. *Daemon*: =june serve=, the one process that is June, on the daemon host (bot).
-- *Page*: terminal, floor, june, desk or editor. *Floor*: who is working. *Desk*: what is written down. *Lens*: one view inside a page or a sheet, such as crew or agenda. *Sheet*: what slides up to show one task, card, host or file. A task's sheet has the lenses *sessions* and *outline*, and its top is the *ticket*. *Taskbar*: the row of minimised sheets. *Pad*: a ruled list, made of rows. *Patrol*: the working clankers that walk the screen's bottom edge.
+- *Page*: terminal, floor, june, desk or open, the tasks kept open (the phone has editor there). *Floor*: who is working. *Desk*: what is written down. *Lens*: one view inside a page or a sheet, such as crew or agenda. *Sheet*: what slides up to show one card or host, and on the phone a task or file. A task has the lenses *sessions* and *outline*, and its top is the *ticket*. *Taskbar*: the phone's row of minimised sheets; the daemon's list of open tasks keeps the name. *Pad*: a ruled list, made of rows. *Patrol*: the working clankers that walk the screen's bottom edge.
 - *Clanker*: an agent with a name, a *card* and a memory under =clankers/<slug>/=. Every clanker is an agent. *Crew*: all of them. The protocol and =dispatch.roster= in =config.json= say roster.
 - *Account*: one numbered login of a harness. *Quota*: how much of its allowance is left.
 - *Queue*: set a task to AUTO. *Dispatcher*: the program that starts queued tasks, one *pass* a minute. *Run*: one launch of an agent at a task by the dispatcher, with a run id. *Brief*: the instructions an agent gets when its run starts.

@@ -248,7 +248,7 @@ QtObject {
   function cancelCopy() { copyReader = null; copyTimeout.stop(); }
 
   // Private OSC 6973 from June's terminal Emacs (org/links/june-links.el), which herdr-core passes on live and Ghostty
-  // ignores: `leave` goes back to the task sheet; `preview;<path>` opens a media window in the upper taskbar.
+  // ignores: `leave` goes back to the task sheet; `preview;<path>` opens the file in the preview.
   signal leave()
   signal preview(string path, string host)
   signal evidence(int line, string path)

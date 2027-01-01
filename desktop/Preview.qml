@@ -57,8 +57,7 @@ Item {
   // Asks the window to open the url with the desktop's app.
   signal external(string url)
   signal copyText(string text)
-  // The second step, where there is a taskbar to keep things on (FLOATS): what is on show goes on as a sheet of its own,
-  // from the same page or moment. Only looking leaves nothing behind (Jon, 2026-12-30).
+  // The second step, where there is an open page to keep things on (FLOATS): what is on show goes on there, from the same page or moment. Only looking leaves nothing behind (Jon, 2026-12-30).
   property bool floats: false
   signal floated(var item)
   readonly property bool floatable: floats && open && !note && (!unsent || !!what.terminalKey) && kind !== "artifact" && (what.url ?? "") !== ""
@@ -429,7 +428,7 @@ Item {
     Button { objectName: "next"; label: "Next page"; symbol: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy full text"; symbol: copied.running ? "✓" : "⧉"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
     Button { objectName: "source"; label: preview.asPage ? "Show its source" : preview.pageless ? "Try the page again" : "Show the page"; symbol: preview.asPage ? "‹›" : "▤"; visible: preview.sourced && !preview.sourceOnly; onClicked: preview.flipSource() }
-    Button { objectName: "float"; label: "Float on taskbar"; symbol: "▣"; visible: preview.floatable; onClicked: preview.floatIt() }
+    Button { objectName: "float"; label: "Keep it open"; symbol: "▣"; visible: preview.floatable; onClicked: preview.floatIt() }
     Button { objectName: "external"; label: "Open in browser"; symbol: "globe"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "Close preview"; symbol: "×"; onClicked: preview.close() }
   }

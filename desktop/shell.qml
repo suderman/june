@@ -52,8 +52,10 @@ ShellRoot {
   /** The task or terminal window with the keyboard, for its Read aloud. */
   property var focusedFrame: null
   Component { id: frameComponent; FrameWindow { } }
+  // A new object each time, so what shows whether a task is in a window follows.
+  function keepFrame(key, frame) { const next = Object.assign({}, frames); if (frame) next[key] = frame; else delete next[key]; frames = next; }
   function forgetFrame(frame) {
-    if (frames[frame.identity] === frame) delete frames[frame.identity];
+    if (frames[frame.identity] === frame) keepFrame(frame.identity, null);
     if (focusedFrame === frame) focusedFrame = null;
     frame.destroy();
   }
@@ -69,16 +71,16 @@ ShellRoot {
       return;
     }
     const frame = frameComponent.createObject(root, { shell: root, identity, serial: ++frameSerial, firstView: view, firstTrail: moved?.trail ?? "", place: moved?.place ?? null });
-    if (frame) frames[identity] = frame;
+    if (frame) keepFrame(identity, frame);
     refreshHyprWindow();
   }
-  // Media from its sheet (MediaSheet.qml), by the taskbar's own key for it. One already open is brought forward; what plays
+  // Media from its sheet (MediaSheet.qml), by the open page's key for it. One already open is brought forward; what plays
   // goes on there from where the sheet had it.
   function openMediaFrame(key, item, place = null) {
     const existing = frames[key];
     if (existing) { if (item.start) existing.media = item; existing.place = place; focusFrame(existing); return; }
     const frame = frameComponent.createObject(root, { shell: root, identity: key, media: item, serial: ++frameSerial, place });
-    if (frame) frames[key] = frame;
+    if (frame) keepFrame(key, frame);
     refreshHyprWindow();
   }
   // The way back (Jon, 2027-01-01): June comes forward with what FRAME showed, a file's ITEM as it was left, and it closes.
@@ -118,6 +120,35 @@ ShellRoot {
   // tab. EDITORASK is its terminal ({host, terminal, edit, seq}) once the daemon names it.
   property bool windowEditorOpen: false
   property var editorAsk: null
+  // The open page (TaskWorkspace.qml): the tasks kept open. TASKSFROM is the page it came over, which leaving it shows again.
+  property bool windowTasksOpen: false
+  property string tasksFrom: ""
+  function openTasks() {
+    if (windowTasksOpen) return;
+    tasksFrom = windowTerminalOpen ? "terminal" : windowEditorOpen ? "editor" : "";
+    toBoards();
+    windowTasksOpen = true;
+  }
+  function closeTasks() {
+    windowTasksOpen = false;
+    if (tasksFrom === "terminal") windowTerminalOpen = true;
+    else if (tasksFrom === "editor") windowEditorOpen = true;
+  }
+  // The floor, June and the desk, with none of the pages over them.
+  function toBoards() { windowTerminalOpen = false; windowEditorOpen = false; windowTasksOpen = false; tasksUnder = false; }
+  // A terminal or Emacs opened from the open page closes onto it.
+  property bool tasksUnder: false
+  function openOver(editor) {
+    const under = windowTasksOpen || tasksUnder;
+    toBoards();
+    tasksUnder = under;
+    if (editor) windowEditorOpen = true; else windowTerminalOpen = true;
+  }
+  function closeOver() {
+    const under = tasksUnder;
+    toBoards();
+    if (under) { tasksFrom = ""; windowTasksOpen = true; }
+  }
   property bool embeddedTerminal: true
 
   function keyEv(event) {
@@ -479,8 +510,7 @@ ShellRoot {
   function openTerminal(inWindow) {
     if (!embeddedTerminal) { openApp("terminal"); return; }
     if (inWindow !== true) toWindow();
-    windowEditorOpen = false;
-    windowTerminalOpen = true;
+    openOver(false);
   }
   // The session a link, an agent's row or a start names, asked of the terminal ({host, terminal, link, seq}).
   property var terminalAsk: null
@@ -533,8 +563,7 @@ ShellRoot {
   // The editor surface on show in place of the agents' terminal.
   function showEditor(inWindow) {
     if (inWindow !== true) toWindow();
-    windowTerminalOpen = false;
-    windowEditorOpen = true;
+    openOver(true);
   }
   // The Editor icon and Alt+5: the editor surface at once when its terminal is known, and the daemon asked to bring
   // the terminal up (again, when its frame was closed).
@@ -558,7 +587,7 @@ ShellRoot {
     asks[id] = { acted: Boolean(name) || save === true || Boolean(command), host: host };
     buffersAsks = asks;
   }
-  // Cross-client synced upper-taskbar state (src/taskbar.ts): ordered tasks, media, and Recall evidence.
+  // Cross-client synced list of open tasks (src/taskbar.ts): ordered tasks, media, and Recall evidence.
   property var syncedTaskbar: null
   function sendTaskbar(edit) {
     if (!linked || features === null || features.indexOf("taskbar") < 0 || !edit) return;
@@ -698,8 +727,7 @@ ShellRoot {
   function terminalUnavailable() {
     console.warn("embedded terminal unavailable: this june-desktop has no JuneTerminal module; Terminal opens Herdr");
     embeddedTerminal = false;
-    windowTerminalOpen = false;
-    windowEditorOpen = false;
+    toBoards();
     openApp("terminal");
   }
   function showSession(host, terminal) {
@@ -974,8 +1002,7 @@ ShellRoot {
       return;
     }
     agentsRequest = { task: task ?? "", seq: (agentsRequest?.seq ?? 0) + 1 };
-    windowTerminalOpen = false;
-    windowEditorOpen = false;
+    toBoards();
     windowTab = "agents";
     pageOpen = false;
     wantBoards();
@@ -1138,7 +1165,7 @@ ShellRoot {
   /** June's window with her living comic up, for the radio. */
   function showRadio() { toWindow(); toStage(); }
   /** Whatever page her window is on, today's living comic. */
-  function toStage() { windowTerminalOpen = false; windowEditorOpen = false; pageOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
+  function toStage() { toBoards(); pageOpen = false; windowTab = "chat"; if (past !== null) backToToday(); }
   /** The two channels swapped, as a long press on the living comic's corner does; from another page her window goes to the radio, and under her chat the radio goes on. The keys stay where they are. */
   function swapRadio() { if (airing && stageInWindow) workshop.chat(); else { toStage(); workshop.watch(); } }
   // The radio's picture in a small window of its own (RadioWindow.qml), with Just June, in hers: the radio goes on there as
@@ -1228,14 +1255,15 @@ ShellRoot {
     function light(hour: string): void { const h = Number(hour); root.lightHour = hour === "now" || isNaN(h) ? -1 : h; }
     // The strip in an ordinary window, for the launcher.
     function window(): void { root.windowShown = true; }
-    // The window on one of its five pages: terminal, floor, june, desk or editor (or the older chat, strip, agents and
+    // The window on one of its five pages: terminal, floor, june, desk or open, or June's Emacs by editor (or the older chat, strip, agents and
     // projects).
     function tab(name: string): void {
       const p = Desktop.normalizePage(name);
       root.windowShown = true;
       if (p === "terminal") root.openTerminal(true);
       else if (p === "editor") root.openEditor(true);
-      else if (p) { root.windowTerminalOpen = false; root.windowEditorOpen = false; root.windowTab = p; }
+      else if (p === "open") root.openTasks();
+      else if (p) { root.toBoards(); root.windowTab = p; }
     }
     // June's history: a day by its date (YYYY-MM-DD), a moment by its entry id, or back to today.
     function day(date: string): void { root.openDay(date); }

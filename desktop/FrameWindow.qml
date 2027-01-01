@@ -1,4 +1,4 @@
-// One native view, outside both synchronized taskbars. The shell owns the boards and edit queue.
+// One native view, outside June's main window. The shell owns the boards and edit queue.
 import QtQuick
 import Quickshell
 import "board.mjs" as Board

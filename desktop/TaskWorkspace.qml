@@ -1,5 +1,8 @@
-// One live TaskDetail per open task. Taskbar order is independent of stacking order.
-// Narrow layout changes visibility only, leaving the wide positions and sizes intact.
+// The open page (Jon, 2027-01-01, in place of the taskbar and its floating sheets): the tasks kept open listed down the
+// side, the newest first, and the chosen one beside them. A row moves only when it is dragged; × takes it off the list and
+// changes nothing about the task. A task moved to a window of its own keeps its row, which brings that window forward.
+// The list is the daemon's (src/taskbar.ts), shared with the phone and the terminal client. Files floated from the
+// gallery are kept below the tasks.
 import QtQuick
 import "board.mjs" as Board
 import "evidence.mjs" as Evidence
@@ -7,82 +10,73 @@ import "evidence.mjs" as Evidence
 Item {
   id: workspaceRoot
   required property var shell
-  required property bool wide
   required property var floorBoard
-  required property real centerWidth
-  required property real sideWidth
-  property real split: 0
   property bool active: true
-  property int maxWarmMinimized: 3
+  // Tasks not on show whose pages stay loaded, so going back to one is instant.
+  property int maxWarm: 3
   property bool commandPending: false
-  property bool columnFocused: false
-  property var history: null
-  property bool columnsVisible: wide
-  readonly property bool followMouse: wide && columnsVisible && !commandPending && !overview && !peek &&
-    (columnFocused || (hasKeys && ((current?.page?.keyboardFocused ?? false) || (current?.page?.replyFocused ?? false)) && !(current?.page?.changeShown ?? false) &&
-      !(current?.page?.statePick ?? false) && !(current?.page?.assignPick ?? false) && (current?.page?.helpSheet ?? "") !== "media")) === true
-  // The visible stack wins over a column beneath it, including where two sheets overlap.
-  function cardAt(scenePos) {
-    const p = surface.mapFromItem(null, scenePos);
-    return surface.contains(p) ? surface.childAt(p.x, p.y) : null;
-  }
-  function followColumn(scenePos) {
-    return followMouse && !cardAt(scenePos);
-  }
+  // The preview is over everything here, and whether it is playing something.
+  property bool covered: false
+  property bool hushed: false
   signal edited(var action)
   signal copyText(string text)
   signal releaseKeys()
   signal projectOpened(string file)
-  // Media to look at, from one of its sheets or a terminal, which puts nothing on the taskbar; floatMedia keeps it there.
-  signal looked(var item, string column)
-  // The preview is over everything here, and whether it is playing something.
-  property bool covered: false
-  property bool hushed: false
+  // + in the list's head: a new task, which the desk makes.
+  signal created()
+  property bool canCreate: false
+  // Media to look at, from a task or a terminal, which adds nothing to the list; floatMedia keeps it here.
+  signal looked(var item)
   signal unhandled(var event)
   property var cards: []
   property var current: null
+  // A task held up to look at (Shift+Space on a board's row), which joins the list only once it is pressed.
   property var peek: null
+  readonly property var onShow: peek ?? current
+  readonly property bool up: shell.windowTasksOpen ?? false
+  readonly property bool shown: up || peek !== null
   property int serial: 0
-  property bool hidden: false
-  property bool overview: false
   readonly property var tasks: shell?.allTasks ?? Object.assign({}, shell.agendaBoard?.tasks ?? {}, shell.agentsBoard?.tasks ?? {})
+  readonly property var notice: shell.taskNotice ?? ({})
+  readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
+  // In the daemon's order, the oldest first.
+  readonly property var listed: cards.filter(c => c.kept)
+  // As the list shows them: the newest first, the files after the tasks.
+  readonly property var rows: listed.filter(c => !c.isMedia).reverse().concat(listed.filter(c => c.isMedia).reverse())
+  readonly property int count: listed.filter(c => !c.isMedia).length
+  readonly property var finished: listed.filter(c => !c.isMedia && !c.away && c.taskState === "DONE")
+  onRowsChanged: arrange()
+  ListModel { id: chips }
+  // Moved rather than remade, so a row being dragged keeps its grab.
+  function arrange() {
+    for (let i = 0; i < rows.length; i++) {
+      let at = i;
+      while (at < chips.count && chips.get(at).ticket !== rows[i]) at++;
+      if (at === chips.count) chips.insert(i, { ticket: rows[i], kind: rows[i].isMedia ? "file" : "task" });
+      else if (at !== i) chips.move(at, i, 1);
+    }
+    if (chips.count > rows.length) chips.remove(rows.length, chips.count - rows.length);
+  }
+
   onActiveChanged: if (!active) unloadWarm(true)
   function evictCard(c) {
     if (!c || !c.warm) return;
-    if (!c.isMedia && c.page) {
-      c.savedView = c.page.view ?? "";
-      c.savedTrail = c.page.trail ?? "";
-      c.savedFolded = c.compact ? c.previousFold : Boolean(c.page.folded);
-    }
+    if (!c.isMedia && c.page) { c.savedView = c.view; c.savedTrail = c.trail; c.savedFolded = Boolean(c.page.folded); }
     c.warm = false;
   }
   function unloadWarm(all) {
-    const candidates = cards.filter(c => c.warm && (all || (c.minimized && !c.visible)));
-    if (all) {
-      for (const c of candidates) evictCard(c);
-      return;
-    }
-    const taskWarm = [];
-    for (const c of candidates) {
-      if (c.isMedia) evictCard(c);
-      else taskWarm.push(c);
-    }
-    if (taskWarm.length <= maxWarmMinimized) return;
-    taskWarm.sort((a, b) => b.lastShownSeq - a.lastShownSeq);
-    for (let i = maxWarmMinimized; i < taskWarm.length; i++) evictCard(taskWarm[i]);
+    const idle = cards.filter(c => c.warm && (all || !c.visible));
+    if (all) { idle.forEach(evictCard); return; }
+    idle.filter(c => c.isMedia || c.away).forEach(evictCard);
+    idle.filter(c => c.warm).sort((a, b) => b.lastShownSeq - a.lastShownSeq).slice(maxWarm).forEach(evictCard);
   }
-  readonly property var notice: shell.taskNotice ?? ({})
-  readonly property var listed: peek ? cards.filter(c => c !== peek) : cards
+
   property var taskbarFile: null
   property bool syncing: false
   property int appliedSyncRev: -1
-  property var localLayouts: ({})
-  // Keep the layout responsive until the user moves or resizes a sheet.
+  // Kept on this desktop: whether the list is folded away, the task on show, and the list itself for a June out of reach.
   // Media windows hold session-scoped URLs and are synced via the daemon rather than local file storage.
-  readonly property string savedTasks: JSON.stringify({
-    split, tasks: listed.filter(c => !c.isMedia).map(c => [c.key, c.source, c.column, c.custom ? [c.posX, c.posY, c.span, c.tall] : null, c.dock, c.maximized])
-  })
-  // A drag can change multiple coordinates on every frame.
+  readonly property string savedTasks: JSON.stringify({ hidden: listHidden, at: current?.key ?? "", tasks: listed.filter(c => !c.isMedia).map(c => [c.key, c.source]) })
   onSavedTasksChanged: if (taskbarFile) saveSoon.restart()
   Timer {
     id: saveSoon
@@ -201,128 +195,36 @@ Item {
     syncing = true;
     try {
       const wanted = new Set(tb.items.map(x => x.key));
-      for (const c of listed.slice()) {
-        if (!wanted.has(c.key) && !c.media?.terminalKey) dismiss(c);
-      }
+      for (const c of listed) if (!wanted.has(c.key) && !c.media?.terminalKey) dismiss(c);
       for (const entry of tb.items) {
-        let existing = cards.find(c => c.key === entry.key);
-        if (!existing) {
-          if (entry.kind === "task") {
-            const saved = localLayouts[entry.key];
-            existing = createCard(entry.key, entry.source || "desk", false, true, saved?.column ?? entry.source ?? "desk");
-            if (existing && saved) {
-              if (saved.bounds) { [existing.posX, existing.posY, existing.span, existing.tall] = saved.bounds; existing.custom = true; }
-              existing.dock = saved.dock;
-              existing.maximized = saved.maximized;
-            }
-          } else {
-            const item = materializeSyncedMedia(entry);
-            if (item) createCard(entry.key, "media", false, true, "chat", item);
-          }
-        }
+        const c = cards.find(x => x.key === entry.key);
+        if (c) { c.kept = true; continue; }
+        const item = entry.kind === "task" ? null : materializeSyncedMedia(entry);
+        if (entry.kind === "task" || item) createCard(entry.key, item ? "media" : entry.source || "desk", item);
       }
-      // Align chip and card order to daemon order.
-      const order = tb.items.map(x => x.key);
-      for (let targetIdx = 0; targetIdx < order.length; targetIdx++) {
-        const k = order[targetIdx];
-        const curIdx = listed.findIndex(c => c.key === k);
-        if (curIdx >= 0 && curIdx !== targetIdx && targetIdx < listed.length) {
-          chips.move(curIdx, targetIdx, 1);
-          const item = listed[curIdx];
-          const ordered = cards.slice();
-          ordered.splice(ordered.indexOf(item), 1);
-          const beforeTarget = listed[targetIdx];
-          ordered.splice(cards.indexOf(beforeTarget), 0, item);
-          cards = ordered;
-        }
-      }
+      const order = tb.items.map(x => cards.find(c => c.key === x.key)).filter(Boolean);
+      cards = order.concat(cards.filter(c => !order.includes(c)));
     } finally {
       syncing = false;
     }
   }
-  // Rebuild minimized, even before either board has arrived. Opening a task would
+  // Rebuilt without showing any, even before either board has arrived. Opening a task would
   // steal focus and mark requests seen. Keyboard previews never enter this list.
   function restoreTaskbar(text) {
     let data;
     try { data = JSON.parse(text); } catch (e) { return; }
-    const rows = Array.isArray(data) ? data : data?.tasks;
-    if (Number.isFinite(data?.split)) split = Math.max(0, Math.min(1, data.split));
-    if (!Array.isArray(rows)) return;
-    const seen = new Set();
-    for (const row of rows) {
+    const saved = Array.isArray(data) ? data : data?.tasks;
+    listHidden = data?.hidden === true;
+    if (!Array.isArray(saved)) return;
+    for (const row of saved) {
       if (!Array.isArray(row)) continue;
-      const [key, source, column, bounds, dock, maximized] = row;
-      if (typeof key !== "string" || !key.trim() || seen.has(key) || !["floor", "desk", "terminal"].includes(source)) continue;
-      seen.add(key);
-      const validBounds = Array.isArray(bounds) && bounds.length === 4 && bounds.every(n => Number.isFinite(n)) && bounds[2] >= Board.MIN_SIDE && bounds[3] > 0 ? bounds : null;
-      const cleanDock = dock === 1 || dock === -1 ? dock : 0;
-      const cleanMax = maximized === true;
-      localLayouts[key] = { column, bounds: validBounds, dock: cleanDock, maximized: cleanMax };
-      const c = createCard(key, source, false, true, column);
-      if (!c) continue;
-      if (validBounds) {
-        [c.posX, c.posY, c.span, c.tall] = validBounds;
-        c.custom = true;
-      }
-      c.dock = cleanDock;
-      c.maximized = cleanMax;
+      const [key, source] = row;
+      if (typeof key !== "string" || !key.trim() || cards.some(c => c.key === key) || !["floor", "desk", "terminal"].includes(source)) continue;
+      createCard(key, source);
     }
+    current = cards.find(c => c.key === data?.at) ?? null;
   }
-  readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
-  property bool retracted: false
-  // The strip's height while its grip is dragged or settling, else -1.
-  property real pulled: -1
-  readonly property int taskbarHeight: listed.length ? (pulled >= 0 ? pulled : retracted ? 20 : 74) : 0
-  NumberAnimation { id: settleStrip; target: workspaceRoot; property: "pulled"; duration: 110; easing.type: Easing.OutCubic; onFinished: workspaceRoot.pulled = -1 }
-  TaskTool {
-    objectName: "taskbarGrip"
-    visible: workspaceRoot.listed.length > 0 && !workspaceRoot.overview
-    anchors.horizontalCenter: parent.horizontalCenter
-    y: workspaceRoot.taskbarHeight - height
-    width: 88; height: 20
-    z: workspaceRoot.serial + 1
-    symbol: ""
-    label: workspaceRoot.retracted ? "Show taskbar" : "Hide taskbar"
-    onClicked: workspaceRoot.retracted = !workspaceRoot.retracted
-    // The strip follows the pointer, and let go past a small distance it finishes the way it went.
-    DragHandler {
-      target: null
-      xAxis.enabled: false
-      property real rest
-      onActiveChanged: if (active) { settleStrip.stop(); rest = workspaceRoot.retracted ? 20 : 74; follow(centroid.scenePosition.y - centroid.scenePressPosition.y); }
-      // Qt clears it on release, before the grab goes.
-      onActiveTranslationChanged: if (active && activeTranslation.y !== 0) follow(activeTranslation.y)
-      function follow(dy) { workspaceRoot.pulled = Math.max(20, Math.min(74, rest + dy)); }
-      onGrabChanged: (transition, point) => {
-        if (transition !== PointerDevice.UngrabExclusive && transition !== PointerDevice.CancelGrabExclusive || workspaceRoot.pulled < 0) return;
-        const went = workspaceRoot.pulled - rest;
-        if (transition === PointerDevice.UngrabExclusive && Math.abs(went) >= 12) workspaceRoot.retracted = went < 0;
-        if (!workspaceRoot.motion) { workspaceRoot.pulled = -1; return; }
-        settleStrip.to = workspaceRoot.retracted ? 20 : 74;
-        settleStrip.restart();
-      }
-    }
-    Rectangle {
-      anchors.centerIn: parent
-      width: 36; height: 4; radius: 2
-      color: parent.containsMouse ? Theme.accent : Theme.surfaceMuted
-    }
-  }
-  Item {
-    id: surface
-    y: workspaceRoot.taskbarHeight
-    width: parent.width; height: workspaceRoot.room
-  }
-  // Observe the click without taking it from the board or terminal underneath.
-  property var press: null
-  PointHandler {
-    onActiveChanged: {
-      if (active) workspaceRoot.press = point.position;
-      else Qt.callLater(() => workspaceRoot.press = null);
-    }
-  }
-  readonly property real room: Math.max(0, height - taskbarHeight)
-  readonly property bool hasKeys: current?.activeFocus ?? false
+
   onNoticeChanged: {
     const c = cards.find(item => item.key === notice.from);
     if (c && notice.key) {
@@ -331,193 +233,311 @@ Item {
       pushTaskbar({ action: "move", oldKey, newKey: notice.key });
     }
   }
-  function leavePage() {
-    if (!wide && current && !current.lowered) minimize(current);
-  }
-  function forSource(source) { return current?.visible && current.source === source ? current : null; }
-  function createCard(key, source, preview, minimized, column, media = null) {
-    const home = ["desk", "floor", "chat"].includes(column) ? column : source === "terminal" || source === "media" ? "chat" : source;
-    const c = factory.createObject(surface, { key, source, minimized, column: home, media });
-    if (!c) return null;
-    if (preview) peek = c;
-    cards = cards.concat([c]);
-    if (!preview) chips.append({ ticket: c });
+  function createCard(key, source, media = null, kept = true) {
+    const c = factory.createObject(main, { key, source, media, kept });
+    if (c) cards = cards.concat([c]);
     return c;
   }
+  function find(key) { return cards.find(c => !c.isMedia && (c.key === key || c.page?.detail?.key === key || c.taskEntry?.key === key)); }
+  // Held on a board's row: onto the list without going there.
   function addMinimized(key, source) {
     const real = Board.findTask(tasks, key)?.key;
     if (!real) return false;
-    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real || item.taskEntry?.key === real));
-    if (existing && existing === peek) {
-      peek = null;
-      existing.minimized = true;
-      chips.insert(cards.indexOf(existing), { ticket: existing });
-      pushTaskbar({ action: "add", item: syncEntryFor(existing) });
-    } else if (!existing) {
-      const created = createCard(real, source, false, true, source);
-      if (!created) return false;
-      pushTaskbar({ action: "add", item: syncEntryFor(created) });
-    }
-    Qt.callLater(() => {
-      const index = listed.findIndex(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real));
-      if (index >= 0) list.positionViewAtIndex(index, ListView.Contain);
-    });
+    let c = find(real);
+    if (c?.kept) return true;
+    if (c) { c.kept = true; if (peek === c) peek = null; } else c = createCard(real, source);
+    if (!c) return false;
+    pushTaskbar({ action: "add", item: syncEntryFor(c) });
     return true;
   }
-  function open(key, source, preview = false, column = source) {
+  function open(key, source, preview = false) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
-    const existing = cards.find(item => !item.isMedia && (item.key === real || item.page?.detail?.key === real || item.taskEntry?.key === real));
-    if (preview && existing) return null;
-    const fresh = !existing;
-    const c = existing ?? createCard(real, source, preview, false, column);
+    const c = find(real) ?? createCard(real, source, null, !preview);
     if (!c) return null;
-    if (preview) { c.z = ++serial; return c; }
+    if (preview) { peek = c; return c; }
+    c.kept = true;
     c.source = source;
-    raise(c, fresh);
+    raise(c);
     pushTaskbar({ action: "add", item: syncEntryFor(c) });
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
-  /** A task or a file (ITEM) back from a window of its own, at the PLACE its sheet had (card.place) unless one is open here. */
+  /** A task or a file (ITEM) back from a window of its own. */
   function comeBack(key, item, view, trail, place) {
-    const before = cards;
-    if (item) floatMedia(item, place?.column); else restore(place?.source ?? "desk", key, view, trail);
-    const c = current;
-    if (!c || before.includes(c) || !place) return;
-    if (place.bounds) { c.custom = true; [c.posX, c.posY, c.span, c.tall] = place.bounds; }
-    c.dock = place.dock;
-    c.maximized = place.maximized;
+    if (!item) { restore(key, view, trail, place?.source); return; }
+    const c = cards.find(x => x.isMedia && x.key === key);
+    if (c) { c.media = item; raise(c); } else floatMedia(item);
   }
-  function openMedia(item, column = "chat") { if (item) looked(item, column); }
+  /** Task KEY on show at VIEW, reading DOCS, as back and forward and a window's ↙ ask. */
+  function restore(key, view, docs, source) {
+    const c = key ? open(key, source ?? find(key)?.source ?? "desk") : null;
+    if (!c) { shell.openTasks(); return; }
+    if (view) c.turn(view);
+    if (docs !== undefined) c.read(docs || "");
+  }
+  function openMedia(item) { if (item) looked(item); }
   // A terminal's small copy KEY has its whole picture at URL: wherever it is open shows that.
   signal sharpened(string key, string url, string name)
   function sharpen(key, url, name) {
     sharpened(key, url, name);
     for (const c of cards) if (c.media?.terminalKey === key || c.media?.set?.some(e => e.terminalKey === key)) c.media = Board.sharpened(c.media, key, url, name);
   }
-  function floatMedia(item, column = "chat") {
+  function floatMedia(item) {
     if (!item) return null;
     const key = canonicalMediaKey(item);
-    const existing = cards.find(c => c.isMedia && c.key === key);
-    if (existing) {
-      existing.media = item;
-      raise(existing, false);
-      pushTaskbar({ action: "add", item: syncEntryFor(existing) });
-      return existing;
-    }
-    const c = createCard(key, "media", false, false, column, item);
+    let c = cards.find(x => x.isMedia && x.key === key);
+    if (c) c.media = item; else c = createCard(key, "media", item);
     if (!c) return null;
-    raise(c, true);
+    raise(c);
     pushTaskbar({ action: "add", item: syncEntryFor(c) });
     return c;
   }
-  function raise(c, fresh = false, inPlace = false, step = 0) {
-    const previous = current;
-    const switching = inPlace || (!wide && current && current !== c && current.visible);
-    const entering = fresh || c.minimized || !c.visible;
-    if (peek === c) { peek = null; chips.insert(cards.indexOf(c), { ticket: c }); }
-    overview = false;
-    hidden = false;
+  // C on show, with the keys. STEP is the way it lies in the list, for the slide.
+  function raise(c, step = 0) {
+    const was = current;
+    if (peek) { const p = peek; peek = null; if (p !== c && !p.kept) drop(p); }
+    c.kept = true;
     current = c;
-    c.minimized = false;
-    c.z = ++serial;
-    if (entering) { shield.away(); c.enter(press, switching); }
-    if (motion && switching && previous !== c && c.page?.flipIn)
-      c.page.flipIn(step || (listed.indexOf(c) > listed.indexOf(previous) ? 1 : -1));
-    Qt.callLater(revealCurrent);
-    if (!c.activeFocus) c.focusKeys();
+    drawer = false;
+    shell.openTasks();
+    if (motion && up && was && was !== c && cards.includes(was)) c.slideIn(step || (rows.indexOf(c) > rows.indexOf(was) ? 1 : -1));
+    reveal();
+    focusKeys();
+  }
+  // Its row pressed: the task, or the window it is in.
+  function pick(c) {
+    raise(c);
+    if (c.away) showWindow(c);
+  }
+  function showWindow(c) { shell.focusFrame(shell.frames[c.key]); }
+  function bringBack(c) {
+    const frame = shell.frames[c.key];
+    if (frame.media) frame.page.toWindow(); else shell.dockFrame(frame);
   }
   function revealCurrent() {
-    if (!overview && current && !list.dragging) {
-      const index = listed.indexOf(current);
-      if (index >= 0) list.positionViewAtIndex(index, ListView.Contain);
-    }
+    const at = rows.indexOf(current);
+    if (at < 0 || list.dragging) return;
+    list.positionViewAtIndex(at, ListView.Contain);
   }
-  function endPeek() { if (peek) dismiss(peek); }
-  // A project named on a sheet opens on the desk. Sheets that would cover it there go to the taskbar.
-  function openProject(file) {
-    const desk = wide ? (width + centerWidth) / 2 + Board.GAP : 0;
-    makeWay(desk);
-    projectOpened(file);
+  // And kept in sight as titles arrive and wrap above it, until the list is scrolled by hand.
+  property bool following: false
+  function reveal() { following = true; Qt.callLater(revealCurrent); }
+  function endPeek() {
+    const c = peek;
+    peek = null;
+    if (c && !c.kept) drop(c);
   }
-  // Every sheet that reaches past FROM goes to its tab.
-  function makeWay(from = 0) { for (const c of cards.filter(c => c.visible && !c.minimized && c.x + c.width > from)) minimize(c); }
-  function minimize(c, animate = true) {
-    if (!c || c.minimized) return;
-    c.stopMotion();
-    c.closes = false;
-    if (animate && motion && c.visible) {
-      const index = listed.indexOf(c);
-      list.positionViewAtIndex(index, ListView.Contain);
-      const chip = list.itemAtIndex(index);
-      if (chip) c.shrink(chip.mapToItem(surface, chip.width / 2, chip.height / 2));
-    }
-    c.minimized = true;
-    if (current === c) {
-      current = wide ? cards.filter(t => t.visible && !t.minimized && t !== c).sort((a,b) => b.z - a.z)[0] ?? null : null;
-      if (current) current.focusKeys(); else releaseKeys();
-    }
+  function previewRow(board) {
+    if (peek || up || !board) return;
+    const it = board.currentItem();
+    open(it?.task || it?.entry?.task, board === floorBoard ? "floor" : "desk", true);
   }
+  function drop(c) { cards = cards.filter(t => t !== c); c.destroy(); }
+  // Off the list. The task, its session and a window of its own are left alone.
   function dismiss(c) {
     if (!c || !cards.includes(c)) return;
-    const wasPeek = peek === c;
-    const key = c.key;
-    const index = listed.indexOf(c);
-    if (index >= 0 && motion && c.visible && !c.minimized) c.closeSheet();
-    if (index >= 0) chips.remove(index);
-    minimize(c, false);
-    cards = cards.filter(t => t !== c);
-    if (wasPeek) peek = null;
-    if (!cards.length) overview = hidden = retracted = false;
-    if (!wasPeek && !c.media?.terminalKey) pushTaskbar({ action: "dismiss", key });
-    c.destroy(motion ? 160 : 0);
+    const at = rows.indexOf(c), was = current === c;
+    if (was) current = rows[at + 1] ?? rows[at - 1] ?? null;
+    if (peek === c) peek = null;
+    drop(c);
+    if (!c.media?.terminalKey) pushTaskbar({ action: "dismiss", key: c.key });
+    if (was && up) focusKeys();
   }
-  // Arrow navigation belongs to the sheet under the pointer. Ctrl+Tab still
-  // visits every window, including those already on the desktop.
+  function dismissFinished() { for (const c of finished) dismiss(c); }
+  // The task before or after FROM that can be shown here.
   function neighbor(from, delta) {
-    const at = listed.indexOf(from);
+    const at = rows.indexOf(from);
     if (at < 0) return null;
-    for (let i = 1; i < listed.length; ++i) {
-      const c = listed[(at + delta * i + listed.length) % listed.length];
-      if (!wide || (c.minimized && (c.isMedia || c.page?.detail || c.taskEntry))) return c;
+    for (let i = 1; i < rows.length; ++i) {
+      const c = rows[(at + delta * i + rows.length) % rows.length];
+      if (!c.isMedia && !c.away && c.taskEntry) return c;
     }
     return null;
   }
   function cycle(delta) {
-    if (!listed.length) return;
-    const at = listed.indexOf(current);
-    const next = listed[(at + delta + listed.length) % listed.length];
-    if (next !== current) raise(next, false, false, delta);
-    return next;
+    if (!rows.length) return;
+    const at = rows.indexOf(current);
+    const next = rows[at < 0 ? 0 : (at + delta + rows.length) % rows.length];
+    if (next !== current) raise(next, delta);
   }
+  // C to where TARGET, a row of the same kind, is now.
   function reorder(c, target) {
-    if (!target || target === c || !listed.includes(c)) return;
-    chips.move(listed.indexOf(c), listed.indexOf(target), 1);
-    const ordered = cards.slice();
-    ordered.splice(ordered.indexOf(c), 1);
-    ordered.splice(cards.indexOf(target), 0, c);
-    cards = ordered;
+    following = false;
+    if (!target || target === c || !listed.includes(c) || c.isMedia !== target.isMedia) return;
+    const kind = rows.filter(x => x.isMedia === c.isMedia), to = kind.indexOf(target);
+    kind.splice(kind.indexOf(c), 1);
+    kind.splice(to, 0, c);
+    cards = cards.map(x => x.kept && x.isMedia === c.isMedia ? kind.pop() : x);
     pushTaskbar({ action: "reorder", keys: listed.filter(x => !x.media?.terminalKey).map(x => x.key) });
   }
-  function restore(source, key, view, docs) {
-    if (!key) { minimize(forSource(source)); return; }
-    const c = open(key, source);
-    if (c && view) { c.savedView = view; if (c.page) c.page.view = view; }
-    if (c && docs !== undefined) { c.savedTrail = docs || ""; if (c.page) c.page.trail = docs || ""; }
+  function openProject(file) { projectOpened(file); }
+
+  // The keys: the task on show has them, or the page itself where there is none to have them.
+  readonly property bool hasKeys: shown && ((current?.activeFocus ?? false) || idle.activeFocus || finder.focused)
+  readonly property string helpSheet: onShow && !onShow.away ? (onShow.keyed?.helpSheet ?? "task") : "task"
+  function focusKeys() {
+    if (!up) return;
+    if (current && !current.away) current.focusKeys(); else idle.forceActiveFocus();
   }
-  function previewRow(board) {
-    if (peek || hasKeys || !board) return;
-    const it = board?.currentItem();
-    open(it?.task || it?.entry?.task, board === floorBoard ? "floor" : "desk", true);
+  onUpChanged: {
+    if (!up) { drawer = false; finder.text = ""; releaseKeys(); return; }
+    if (!current && rows.length) current = rows[0];
+    reveal();
+    focusKeys();
   }
-  Shortcut { sequence: "Ctrl+Tab"; enabled: !workspaceRoot.covered && workspaceRoot.cards.length > 0; onActivated: workspaceRoot.cycle(1) }
-  Shortcut { sequence: "Ctrl+W"; enabled: !workspaceRoot.covered && !!workspaceRoot.current?.visible; onActivated: workspaceRoot.dismiss(workspaceRoot.current) }
-  Shortcut {
-    sequence: "Ctrl+Shift+H"; enabled: !workspaceRoot.covered && workspaceRoot.cards.length > 0
-    onActivated: {
-      workspaceRoot.hidden = !workspaceRoot.hidden;
-      if (workspaceRoot.hidden) workspaceRoot.releaseKeys(); else workspaceRoot.current?.focusKeys();
+  readonly property bool currentAway: current?.away ?? false
+  onCurrentAwayChanged: if (up) Qt.callLater(focusKeys)
+  // A key as NORMAL has it, from a field here too.
+  function press(ev) { if (current && !current.away) current.keyed?.handleKey(ev); else idle.take(ev); }
+  function startFind() { if (narrow) drawer = true; else listHidden = false; finder.focusField(); }
+  function leave() { shell.closeTasks(); }
+  Shortcut { sequence: "Ctrl+Tab"; enabled: !workspaceRoot.covered && workspaceRoot.rows.length > 0; onActivated: if (workspaceRoot.up) workspaceRoot.cycle(1); else workspaceRoot.shell.openTasks() }
+  Shortcut { sequence: "Ctrl+W"; enabled: !workspaceRoot.covered && workspaceRoot.up && workspaceRoot.current !== null; onActivated: workspaceRoot.dismiss(workspaceRoot.current) }
+  Shortcut { sequence: "Ctrl+Shift+H"; enabled: !workspaceRoot.covered; onActivated: if (workspaceRoot.up) workspaceRoot.leave(); else workspaceRoot.shell.openTasks() }
+  Item {
+    id: idle
+    function take(ev) {
+      if (ev.ctrl || ev.alt) return false;
+      if (ev.text === "j" || ev.text === "n" || ev.key === "Down") workspaceRoot.cycle(1);
+      else if (ev.text === "k" || ev.text === "p" || ev.key === "Up") workspaceRoot.cycle(-1);
+      else if (ev.key === "Return" && workspaceRoot.currentAway) workspaceRoot.showWindow(workspaceRoot.current);
+      else return false;
+      return true;
+    }
+    Keys.onPressed: event => { if (!workspaceRoot.commandPending && take(workspaceRoot.shell.keyEv(event))) event.accepted = true; else workspaceRoot.unhandled(event); }
+  }
+
+  // The list stands beside the task where there is room, until it is folded away, and slides over it where there is not.
+  readonly property bool narrow: width < 860
+  property bool listHidden: false
+  property bool drawer: false
+  readonly property bool listUp: narrow ? drawer || !current : !listHidden
+  function flipList() { if (narrow) drawer = !drawer; else listHidden = !listHidden; }
+  Rectangle { anchors.fill: parent; color: Theme.paper }
+  MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
+  Item {
+    id: main
+    objectName: "openMain"
+    anchors.fill: parent
+    anchors.leftMargin: !workspaceRoot.narrow && workspaceRoot.listUp ? side.width : 0
+  }
+  // Nothing to show here: no task is open, or this one is in a window of its own.
+  Column {
+    objectName: "openAway"
+    readonly property bool out: workspaceRoot.onShow?.away ?? false
+    visible: !workspaceRoot.onShow || out
+    anchors.centerIn: main
+    width: Math.min(420, main.width - 40)
+    spacing: 16
+    Words {
+      width: parent.width
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
+      role: "title"
+      color: Theme.pageInk
+      text: parent.out ? "“" + workspaceRoot.onShow.taskTitle + "” is in its own window" : workspaceRoot.rows.length ? "Choose a task from the list" : "No open tasks"
+    }
+    Words {
+      visible: !parent.out && workspaceRoot.rows.length === 0
+      width: parent.width
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
+      color: Theme.muted
+      text: "A task opened from the floor, June or the desk stays here until you close it."
+    }
+    Row {
+      visible: parent.out
+      anchors.horizontalCenter: parent.horizontalCenter
+      spacing: 10
+      PressTab { objectName: "openShowWindow"; text: "Show the window"; kind: "primary"; onClicked: workspaceRoot.showWindow(workspaceRoot.onShow) }
+      PressTab { objectName: "openBringBack"; text: "Bring it back"; kind: "secondary"; onClicked: workspaceRoot.bringBack(workspaceRoot.onShow) }
+    }
+  }
+  TaskTool {
+    objectName: "openListButton"
+    anchors.left: main.left; anchors.leftMargin: 8
+    y: 1
+    visible: !(workspaceRoot.narrow && workspaceRoot.listUp)
+    symbol: "≡"
+    label: workspaceRoot.listUp ? "Hide the list" : "Show the list"
+    onClicked: workspaceRoot.flipList()
+  }
+  Rectangle {
+    visible: workspaceRoot.narrow && workspaceRoot.drawer
+    anchors.fill: parent
+    color: Qt.rgba(0, 0, 0, 0.35)
+    MouseArea { anchors.fill: parent; onClicked: workspaceRoot.drawer = false }
+  }
+  Rectangle {
+    id: side
+    objectName: "openList"
+    visible: workspaceRoot.listUp
+    width: workspaceRoot.narrow ? Math.min(320, workspaceRoot.width - (workspaceRoot.current ? 48 : 0)) : 320
+    height: parent.height
+    color: Theme.paper
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
+    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.rule }
+    Words { id: heading; x: 20; y: 12; role: "masthead"; text: "open"; color: Theme.pageInk }
+    TaskTool { visible: workspaceRoot.canCreate; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: heading.verticalCenter; symbol: "+"; label: "New task"; onClicked: workspaceRoot.created() }
+    Words {
+      id: tally
+      objectName: "openTally"
+      x: 20
+      anchors.top: heading.bottom
+      role: "meta"
+      color: Theme.muted
+      text: workspaceRoot.count + (workspaceRoot.count === 1 ? " task" : " tasks") + (workspaceRoot.finished.length ? ", " + workspaceRoot.finished.length + " done" : "")
+    }
+    Words {
+      objectName: "openCloseDone"
+      visible: workspaceRoot.finished.length > 0
+      anchors.left: tally.right; anchors.leftMargin: 14
+      anchors.top: tally.top
+      role: "meta"
+      font.weight: Font.Bold
+      color: Theme.accent
+      font.underline: clearing.containsMouse
+      text: workspaceRoot.finished.length === 1 ? "close it" : "close them"
+      MouseArea {
+        id: clearing
+        anchors.fill: parent; anchors.margins: -6
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        Accessible.role: Accessible.Button
+        Accessible.name: "Take the done tasks off the list"
+        Accessible.onPressAction: clicked(null)
+        onClicked: workspaceRoot.dismissFinished()
+      }
+    }
+    ListView {
+      id: list
+      objectName: "openRows"
+      anchors { top: tally.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: finder.top; bottomMargin: 8; leftMargin: 12; rightMargin: 12 }
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      model: chips
+      onContentHeightChanged: if (workspaceRoot.following) Qt.callLater(workspaceRoot.revealCurrent)
+      onMovementStarted: workspaceRoot.following = false
+      displaced: Transition { enabled: workspaceRoot.motion; NumberAnimation { properties: "y"; duration: 110; easing.type: Easing.OutCubic } }
+      section.property: "kind"
+      section.delegate: Item {
+        required property string section
+        width: list.width
+        height: section === "file" && workspaceRoot.count < workspaceRoot.rows.length ? 34 : 0
+        Words { visible: parent.height > 0; x: 8; anchors.verticalCenter: parent.verticalCenter; role: "section"; color: Theme.muted; text: Theme.consoleStyle ? "files" : "FILES" }
+      }
+      delegate: OpenRow { work: workspaceRoot; query: finder.text }
+    }
+    FindField {
+      id: finder
+      objectName: "openFind"
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 9 }
+      placeholder: "find a task…"
+      readonly property var hits: text.trim() === "" ? [] : workspaceRoot.rows.filter(c => c.matches(text))
+      onAccepted: if (hits.length) { const c = hits[0]; text = ""; workspaceRoot.pick(c); }
+      onDown: accepted(false)
+      onEscaped: { if (text !== "") text = ""; else workspaceRoot.focusKeys(); }
     }
   }
 
@@ -527,9 +547,12 @@ Item {
       id: card
       required property string key
       required property string source
-      required property string column
       property var media: null
+      // On the list, rather than only held up to look at.
+      property bool kept: true
       readonly property bool isMedia: media !== null
+      // In a window of its own.
+      readonly property bool away: (workspaceRoot.shell.frames ?? {})[key] !== undefined
       property bool warm: false
       property int lastShownSeq: 0
       property string savedView: ""
@@ -538,320 +561,61 @@ Item {
       readonly property var taskEntry: isMedia ? null : Board.findTask(workspaceRoot.tasks, key)
       readonly property var selection: media?.set?.[media.at] ?? media
       readonly property string taskTitle: isMedia ? (page?.title ?? selection?.name ?? "") : (page?.detail?.title ?? taskEntry?.title ?? key)
-      readonly property string taskState: isMedia ? "" : (page ? (page.orgState ?? "") : (Board.applyEntry(taskEntry, workspaceRoot.shell?.pendingEdits?.[key], "")?.state ?? taskEntry?.state ?? ""))
-      readonly property string taskDayLabel: {
-        if (isMedia) return "";
-        if (page?.org) {
-          const o = page.org;
-          return o?.when?.label || o?.planningLabels?.scheduled || o?.planningLabels?.deadline || "";
-        }
-        const t = taskEntry;
-        if (!t) return "";
-        return Board.stampShort(t.scheduled || t.deadline || t.timestamp || "");
-      }
+      readonly property string taskState: isMedia ? "" : (Board.applyEntry(taskEntry, workspaceRoot.shell?.pendingEdits?.[key], "")?.state ?? taskEntry?.state ?? "")
+      readonly property string taskDayLabel: isMedia || !taskEntry ? "" : Board.stampShort(taskEntry.scheduled || taskEntry.deadline || taskEntry.timestamp || "")
       readonly property string mediaKind: isMedia ? (page?.kind ?? selection?.kind ?? "picture") : ""
       readonly property string mediaThumb: isMedia ? (page ? (page.thumbUrl ?? "") : (mediaKind === "picture" ? (selection?.url ?? "") : "")) : ""
-      function openMedia(item) { return workspaceRoot.openMedia(item, column); }
-      property bool custom: false
-      readonly property real centerX: Math.round((workspaceRoot.width - workspaceRoot.centerWidth) / 2)
-      property real posX: isMedia ? Math.max(0, Math.round((workspaceRoot.width - span) / 2))
-                        : column === "floor" ? centerX - Board.GAP - span
-                        : column === "desk" ? centerX + workspaceRoot.centerWidth + Board.GAP : centerX
-      property real posY: isMedia ? Math.min(20, Math.max(0, workspaceRoot.room - tall)) : 0
-      property real span: isMedia ? Math.min(maxSpan, media?.kind === "evidence" ? 560 : Math.max(workspaceRoot.centerWidth, 680))
-                        : column === "chat" ? workspaceRoot.centerWidth : workspaceRoot.sideWidth
-      property real tall: isMedia ? Math.min(workspaceRoot.room - 24, Math.max(460, Math.round(workspaceRoot.room * 0.85))) : workspaceRoot.room
-      // Keep temporary placements out of the task's saved layout.
-      property var borrowed: null
-      readonly property var frame: borrowed ?? card
-      readonly property var previousTask: minimized ? null : workspaceRoot.neighbor(card, -1)
-      readonly property var nextTask: minimized ? null : workspaceRoot.neighbor(card, 1)
-      function useFrame(from) {
-        const f = from.frame;
-        borrowed = { posX: f.posX, posY: f.posY, span: f.span, tall: f.tall,
-                     dock: f.dock, maximized: f.maximized, view: page?.view ?? savedView, trail: page?.trail ?? savedTrail };
-        // Keep the arrows under the pointer even when the task came from Floor.
-        if (!isMedia) {
-          savedTrail = "";
-          savedView = "task";
-          if (page) {
-            page.trail = "";
-            page.view = "task";
-          }
-        }
-      }
-      function releaseFrame() {
-        if (!borrowed) return;
-        if (!isMedia) {
-          if (page && page.view === "task" && !page.trail) {
-            page.view = borrowed.view;
-            page.trail = borrowed.trail;
-          } else if (!page && savedView === "task" && !savedTrail) {
-            savedView = borrowed.view;
-            savedTrail = borrowed.trail;
-          }
-        }
-        borrowed = null;
-      }
-      Component.onCompleted: if (visible && workspaceRoot.active) { warm = true; lastShownSeq = ++workspaceRoot.serial; }
-      onVisibleChanged: {
-        if (visible && workspaceRoot.active) {
-          warm = true;
-          lastShownSeq = ++workspaceRoot.serial;
-        } else if (!visible && minimized) {
-          releaseFrame();
-          workspaceRoot.unloadWarm(false);
-        }
-      }
-      function detachColumn() {
-        if (borrowed) {
-          posX = borrowed.posX;
-          posY = borrowed.posY;
-          span = borrowed.span;
-          tall = borrowed.tall;
-          dock = borrowed.dock;
-          maximized = borrowed.maximized;
-          borrowed = null;
-          custom = true;
-        }
-        if (custom) return;
-        // Freeze the column bindings at the current window size.
-        posX = posX;
-        span = span;
-        tall = tall;
-        custom = true;
-      }
+      function matches(words) { const all = (taskTitle + " " + (taskEntry?.project ?? "")).toLowerCase(); return words.toLowerCase().split(/\s+/).every(w => all.includes(w)); }
+
+      anchors.fill: parent
+      visible: workspaceRoot.onShow === card && !away
       property alias page: bodyLoader.item
-      property bool minimized: false
-      readonly property real inset: workspaceRoot.split
-      readonly property bool lowered: inset > 0
-      readonly property real limit: Math.max(0, workspaceRoot.room - 240)
-      property bool previousFold: false
-      readonly property bool compact: inset >= 0.3 && !workspaceRoot.wide
-      onCompactChanged: {
-        if (!page || isMedia) return;
-        if (compact) previousFold = page.folded;
-        page.folded = compact || previousFold;
-      }
-      property bool maximized: false
-      property int dock: 0
-      readonly property real maxSpan: isMedia ? Math.min(workspaceRoot.width, 1280) : Math.min(workspaceRoot.width, 850 + 4) // Reader plus both borders.
-      readonly property real narrowY: Math.min(limit, inset * workspaceRoot.room)
-      readonly property bool floating: workspaceRoot.wide && !frame.maximized && !frame.dock
-      readonly property bool full: !workspaceRoot.wide || frame.maximized
-      enabled: !minimized
-      visible: closing.running || retreat.running || workspaceRoot.peek === card || (!workspaceRoot.hidden && !minimized && (workspaceRoot.wide || (workspaceRoot.peek ?? workspaceRoot.current) === card))
-      // Docked at a window edge, a sheet also covers the gutter between that edge and its board, which otherwise showed
-      // a strip of the board's rows beside it (Jon, 2026-12-15).
-      width: full ? maxSpan : Math.min(frame.span + (workspaceRoot.wide && frame.dock ? Board.GAP : 0), maxSpan)
-      height: workspaceRoot.wide ? (floating ? Math.min(frame.tall, workspaceRoot.room) : workspaceRoot.room) : workspaceRoot.room - narrowY
-      x: full ? (workspaceRoot.width - width) / 2 : frame.dock < 0 ? 0 : frame.dock > 0 ? workspaceRoot.width - width : Math.max(0, Math.min(frame.posX, workspaceRoot.width - width))
-      y: workspaceRoot.wide ? (floating ? Math.max(0, Math.min(frame.posY, workspaceRoot.room - Math.min(frame.tall, workspaceRoot.room))) : 0) : narrowY
-      clip: true
-      property real reveal: 1
-      property real presence: 1
-      // Faint while letting go would close it.
-      property bool closes: false
-      opacity: reveal * presence * (closes ? 0.5 : 1)
-      scale: 0.93 + 0.07 * presence
-      NumberAnimation { id: closing; target: card; property: "presence"; to: 0; duration: 105; easing.type: Easing.OutQuad }
-      function closeSheet() { closing.start(); }
-      property rect previous
-      property real progress: 1
-      NumberAnimation { id: zoom; target: card; property: "progress"; from: 0; to: 1; duration: 145; easing.type: Easing.OutCubic }
-      transform: [Scale {
-        id: opening
-        xScale: card.minimized ? card.reveal : 0.74 + 0.26 * card.reveal
-        yScale: xScale
-      }, Scale {
-        xScale: 1 + (card.previous.width / Math.max(1, card.width) - 1) * (1 - card.progress)
-        yScale: 1 + (card.previous.height / Math.max(1, card.height) - 1) * (1 - card.progress)
-      }, Translate {
-        x: (card.previous.x - card.x) * (1 - card.progress)
-        y: (card.previous.y - card.y) * (1 - card.progress)
-      }]
-      NumberAnimation { id: appear; target: card; property: "reveal"; from: 0; to: 1; duration: 130; easing.type: Easing.OutCubic }
-      NumberAnimation { id: retreat; target: card; property: "reveal"; from: 1; to: 0; duration: 155; easing.type: Easing.InOutQuad }
-      function shrink(point) {
-        opening.origin.x = point.x - x;
-        opening.origin.y = point.y - y;
-        retreat.restart();
-      }
-      function enter(point, switching) {
-        retreat.stop();
-        if (!workspaceRoot.motion || switching) { reveal = 1; return; }
-        opening.origin.x = point ? point.x - x : width / 2;
-        opening.origin.y = point ? point.y - surface.y - y : 20;
-        appear.restart();
-      }
-      NumberAnimation { id: resizeSheet; target: workspaceRoot; property: "split"; duration: 125; easing.type: Easing.OutCubic }
-      ParallelAnimation {
-        id: coast
-        NumberAnimation { id: glideX; target: card; property: "posX"; easing.type: Easing.OutQuad }
-        NumberAnimation { id: glideY; target: card; property: "posY"; easing.type: Easing.OutQuad }
-      }
-      function stopMotion() {
-        if (zoom.running) zoom.complete();
-        if (appear.running) appear.complete();
-        coast.stop();
-        resizeSheet.stop();
-      }
+      // Where it is wide enough, a task's session and its outline stand side by side; a task with neither session nor
+      // entries has nothing to put beside its outline.
+      readonly property bool paired: !isMedia && width >= 1100 && (page?.detail ?? null) !== null && ((page.detail.threads ?? []).length > 0 || (page.detail.dialog ?? []).length > 0)
+      // The half with the keys.
+      property string half: "dialog"
+      readonly property real split: Math.round(width * 0.57)
+      readonly property var keyed: paired && half === "task" && outline.item ? outline.item : page
+      readonly property string view: paired ? half : page?.view ?? savedView
+      readonly property string trail: (paired ? outline.item?.trail : page?.trail) ?? savedTrail
+      function turn(to) { savedView = to; half = to; if (!paired && page) page.view = to; }
+      function read(docs) { savedTrail = docs; const at = paired ? outline.item : page; if (at) at.trail = docs; }
+      function slideIn(way) { page?.flipIn?.(way); outline.item?.flipIn?.(way); }
+      // The header starts after the list's button.
+      readonly property real lead: 44
+      readonly property var previousTask: visible ? workspaceRoot.neighbor(card, -1) : null
+      readonly property var nextTask: visible ? workspaceRoot.neighbor(card, 1) : null
+      Component.onCompleted: show()
+      onVisibleChanged: if (visible) show(); else workspaceRoot.unloadWarm(false)
+      function show() { if (visible && workspaceRoot.active) { warm = true; lastShownSeq = ++workspaceRoot.serial; } }
       function focusKeys() { catcher.forceActiveFocus(); }
-      function minimize() { shield.over(card, workspaceRoot.minimize); }
-      // Qt clears activeTranslation before onActiveChanged reports release.
-      property real startX
-      property real startY
-      readonly property bool wide: workspaceRoot.wide
-      function toggleSize() {
-        coast.stop();
-        if (wide) {
-          if (borrowed) detachColumn();
-          previous = Qt.rect(x, y, width, height);
-          maximized = !maximized;
-          if (workspaceRoot.motion) zoom.restart();
-        } else {
-          const to = lowered ? 0 : 0.5;
-          if (workspaceRoot.motion) { resizeSheet.to = to; resizeSheet.restart(); }
-          else workspaceRoot.split = to;
-        }
-      }
-      property point travel
-      property real lastMove: 0
-      property real pulledHeight
-      property real originalInset
-      property real pressY
-      property real peakY
-      property bool fromGrip
-      function startMove(press, pointer) {
-        const local = mapFromItem(null, press);
-        fromGrip = Math.abs(local.x - width / 2) <= 28 && local.y <= 36;
-        pressY = press.y;
-        peakY = pointer.y;
-        stopMotion();
-        originalInset = inset;
-        travel = Qt.point(0, 0);
-        startX = x; startY = y;
-        if (!wide) { moveBy(pointer.x - press.x, pointer.y - press.y); return; }
-        detachColumn();
-        pulledHeight = maximized || dock || tall >= workspaceRoot.room ? tall : 0;
-        // Keep the grabbed point at the same fraction of the restored header.
-        if (maximized) {
-          const fraction = mapFromItem(null, press.x, press.y).x / width;
-          startX += fraction * (width - Math.min(span, maxSpan));
-        }
-        if (maximized || dock) {
-          dock = 0;
-          maximized = false;
-          moveBy(pointer.x - press.x, pointer.y - press.y);
-        }
-      }
-      // The grab ends. Taken away with the button still down (the window lost it, or a key put the sheet aside), the drag was
-      // not let go: nothing it was about to do happens.
-      function letGo(point) { if (point.state === EventPoint.Released) settle(point.velocity, point.scenePosition); else dropMove(); }
-      function dropMove() { closes = false; if (!wide) workspaceRoot.split = originalInset; }
-      // Up to full height with its ticket open.
-      function stretch() { previousFold = false; if (lowered) toggleSize(); }
-      readonly property var place: ({ source: source, column: column, bounds: custom ? [posX, posY, span, tall] : null, dock: dock, maximized: maximized })
-      // Out to a window of its own: it moves, so nothing stays here (Jon, 2027-01-01).
-      function popOut(item) {
-        if (item) workspaceRoot.shell.openMediaFrame(workspaceRoot.canonicalMediaKey(item), item, place);
-        else workspaceRoot.shell.openFrame(page.detail.key, page.view, { trail: page.trail, place: place });
-        dismissed();
-      }
-      function dismissed() { shield.over(card, workspaceRoot.dismiss); }
+      function openMedia(item) { workspaceRoot.openMedia(item); }
       function openProject(file) { workspaceRoot.openProject(file); }
+      function find() { workspaceRoot.startFind(); }
+      function leave() { workspaceRoot.leave(); }
+      function dismissed() { workspaceRoot.dismiss(card); }
+      // Out to a window of its own. Its row stays, and brings that window forward.
+      function popOut(item) {
+        if (item) { media = item; workspaceRoot.shell.openMediaFrame(key, item, { source: source }); }
+        else workspaceRoot.shell.openFrame(page.detail.key, view, { trail: trail, place: { source: source } });
+      }
       function flip(delta) {
-        const next = delta < 0 ? previousTask : nextTask;
-        if (!next) { if (page?.bump) page.bump(delta); return; }
-        if (wide) next.useFrame(card);
-        workspaceRoot.raise(next, false, wide, delta);
-        if (!isMedia && page?.doneFlash?.key === key) {
-          if (next.page?.showDone) next.page.showDone(page.doneFlash);
+        const next = delta < 0 ? previousTask : nextTask, done = keyed?.doneFlash;
+        if (!next) { page?.bump?.(delta); return; }
+        workspaceRoot.raise(next, delta);
+        if (done?.key === key) {
+          next.page?.showDone?.(done);
           workspaceRoot.dismiss(card);
-        } else if (wide) workspaceRoot.minimize(card, false);
-      }
-      function moveBy(dx, dy) {
-        if (minimized) return;
-        peakY = Math.max(peakY, pressY + dy);
-        closes = bottomRelease(pressY + dy);
-        travel = Qt.point(dx, dy);
-        lastMove = Date.now();
-        if (!wide) {
-          if (Math.abs(dy) >= Math.abs(dx)) workspaceRoot.split = Math.max(0, Math.min(limit, startY + dy)) / Math.max(1, workspaceRoot.room);
-          return;
         }
-        if (!floating) return;
-        // Give a full-height sheet room to follow a downward pull.
-        if (pulledHeight) tall = Math.min(pulledHeight, Math.max(420, workspaceRoot.room - (dy > 12 ? dy : 0)));
-        let px = startX + dx, py = startY + dy;
-        for (const other of workspaceRoot.cards) {
-          if (other === card || other.minimized || !other.visible) continue;
-          if (Math.abs(px - other.x - other.width) < 12) px = other.x + other.width;
-          if (Math.abs(px + width - other.x) < 12) px = other.x - width;
-          if (Math.abs(py - other.y) < 12) py = other.y;
-          if (Math.abs(py - other.y - other.height) < 12) py = other.y + other.height;
-          if (Math.abs(py + height - other.y) < 12) py = other.y - height;
-        }
-        posX = Math.max(0, Math.min(workspaceRoot.width - width, px));
-        posY = py < 12 ? 0 : Math.min(workspaceRoot.room - height, py > workspaceRoot.room - height - 12 ? workspaceRoot.room - height : py);
-      }
-      // Whether a drag of the grip let go at Y closes the sheet: well down, at the bottom edge, and not on its way back.
-      function bottomRelease(y) {
-        return fromGrip && y - pressY >= 96 && peakY - y <= 8 && surface.mapFromItem(null, 0, y).y >= workspaceRoot.room - 24;
-      }
-      function settle(velocity, release) {
-        // Put aside by a key while it was held: letting go is nothing more.
-        if (minimized) { dropMove(); return; }
-        const closing = release !== undefined && release !== null && bottomRelease(release.y);
-        if (!closing) closes = false;
-        if (closing) {
-          if (!wide) workspaceRoot.split = originalInset;
-          dismissed();
-          return;
-        }
-        const dx = travel.x, dy = travel.y;
-        if (!wide) {
-          if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy)) {
-            workspaceRoot.split = originalInset;
-            workspaceRoot.cycle(dx < 0 ? 1 : -1);
-          }
-          return;
-        }
-        if (!floating) return;
-        if (Math.abs(dx) > 12) dock = x < 10 ? -1 : x + width > workspaceRoot.width - 10 ? 1 : 0;
-        if (dock || Date.now() - lastMove > 80) return;
-        // Coast under constant deceleration. Bound the impulse of short, fast flicks.
-        const speed = Math.hypot(velocity.x, velocity.y);
-        const distance = Math.hypot(dx, dy);
-        if (speed < 500 || distance < 24 || !workspaceRoot.motion) return;
-        const launch = Math.min((speed - 500) * 0.65, 3000);
-        const travelPx = Math.min(launch * launch / (2 * 8500), distance * 1.25);
-        if (travelPx < 2) return;
-        glideX.to = Math.max(0, Math.min(workspaceRoot.width - width, x + travelPx * velocity.x / speed));
-        glideY.to = Math.max(0, Math.min(workspaceRoot.room - height, y + travelPx * velocity.y / speed));
-        glideX.duration = glideY.duration = Math.round(1000 * Math.sqrt(2 * travelPx / 8500));
-        coast.restart();
-      }
-      Rectangle {
-        anchors.fill: parent
-        color: Theme.paper
-        radius: Theme.consoleStyle || card.full ? 0 : 12
-        border.width: 2
-        border.color: card.activeFocus ? Theme.accent : Theme.muted
-        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
       }
       FocusTap {
         anchors.fill: parent
-        followMouse: workspaceRoot.followMouse
         onTouched: (moving, at) => {
-          if (!moving) { card.stopMotion(); workspaceRoot.raise(card); return; }
-          if (card.activeFocus || workspaceRoot.cardAt(at) !== card || card.minimized) return;
-          // Hand off shortcuts without raising a window over the one under the pointer.
-          const before = workspaceRoot.history?.place;
-          workspaceRoot.current = card;
-          card.focusKeys();
-          workspaceRoot.history?.followFocus(before);
-          Qt.callLater(workspaceRoot.revealCurrent);
+          const p = card.mapFromItem(null, at);
+          if (card.paired && p.y > outline.y) card.half = p.x > card.split ? "task" : "dialog";
+          if (workspaceRoot.peek === card) workspaceRoot.raise(card);
+          else if (!card.activeFocus) card.focusKeys();
         }
       }
       Item {
@@ -860,74 +624,36 @@ Item {
         Keys.onReleased: event => { if (event.key === Qt.Key_Space && !event.isAutoRepeat) workspaceRoot.endPeek(); }
         Keys.onPressed: event => {
           const ev = workspaceRoot.shell.keyEv(event);
-          if (!workspaceRoot.commandPending && card.page?.handleKey(ev)) event.accepted = true;
+          if (!workspaceRoot.commandPending && card.keyed?.handleKey(ev)) event.accepted = true;
           else workspaceRoot.unhandled(event);
         }
       }
+      readonly property bool keysHere: catcher.activeFocus
       Loader {
         id: bodyLoader
-        y: 2
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: parent.width - 4
-        height: Math.max(0, parent.height - y - 3)
+        anchors.fill: parent
         active: workspaceRoot.active && (card.visible || card.warm)
         sourceComponent: card.isMedia ? mediaBody : taskBody
         onLoaded: {
-          if (!card.isMedia && item) {
-            if (card.savedView !== "") item.view = card.savedView;
-            if (card.savedTrail !== "") item.trail = card.savedTrail;
-            card.previousFold = card.savedFolded;
-            if (card.savedFolded || card.compact) item.folded = true;
-          }
+          if (card.isMedia || !item) return;
+          if (card.savedView !== "") item.view = card.savedView;
+          if (card.savedTrail !== "") item.trail = card.savedTrail;
+          if (card.savedFolded) item.folded = true;
         }
       }
-      Component {
-        id: taskBody
-        TaskDetail {
-          id: taskPage
-          sheet: card
-          backLabel: ""
-          home: card.savedView !== "" ? card.savedView : (card.source === "desk" ? "task" : "dialog")
-          keyboardFocused: catcher.activeFocus
-          threads: workspaceRoot.shell
-          attach: threads.replyAttach
-          keeper: threads.replyDrafts ?? null
-          readonly property bool sheetLive: workspaceRoot.active && card.visible
-          property var lastDispatch: null
-          property var lastRoster: []
-          property var lastDetail: null
-          dispatch: sheetLive ? (threads.agentsBoard?.dispatch ?? null) : lastDispatch
-          roster: sheetLive ? (threads.clankerCards ?? threads.agentsView?.roster ?? []) : lastRoster
-          user: threads.agentsBoard?.user ?? ""
-          today: threads.agendaBoard?.today ?? ""
-          detail: sheetLive ? Board.taskPage(workspaceRoot.tasks, card.key, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers ?? []) : lastDetail
-          onDispatchChanged: if (sheetLive) lastDispatch = taskPage.dispatch
-          onRosterChanged: if (sheetLive) lastRoster = taskPage.roster
-          onDetailChanged: if (sheetLive) lastDetail = taskPage.detail
-          Component.onCompleted: if (sheetLive) { lastDispatch = taskPage.dispatch; lastRoster = taskPage.roster; lastDetail = taskPage.detail; }
-          heading: threads.headings[taskPage.detail?.key ?? card.key] ?? null
-          readonly property bool noticed: workspaceRoot.notice.key === card.key || workspaceRoot.notice.key === taskPage.detail?.key
-          undo: noticed ? workspaceRoot.notice.undo ?? null : null
-          notice: noticed ? workspaceRoot.notice.text ?? "" : ""
-          hasNext: card.nextTask !== null
-          onFlip: delta => card.flip(delta)
-          // The next review or question in needs you opens over this one, which goes to the taskbar, kept for its undo.
-          onNextNeed: {
-            const next = Board.nextNeed(threads.agentsView, taskPage.detail?.key ?? card.key);
-            if (next === "") return;
-            const opened = workspaceRoot.open(next, card.source);
-            if (opened && opened !== card) workspaceRoot.minimize(card);
-          }
-          onBack: card.dismissed()
-          // The terminal a sheet's own link opens fills the window, so the sheets over it make way.
-          onOpen: link => { threads.openLink(link, true, card.column); if (threads.embeddedTerminal && link.startsWith("herdr:")) workspaceRoot.makeWay(); }
-          onCopyText: text => workspaceRoot.copyText(text)
-          onRestoreFocus: card.focusKeys()
-          onEdit: change => workspaceRoot.edited(threads.editTask(taskPage.detail?.key ?? card.key, change))
-          onEditTask: (key, change) => workspaceRoot.edited(threads.editTask(key, change))
-          onWantHeading: key => threads.fetchHeading(key)
-        }
+      Loader {
+        id: outline
+        x: card.split + 1
+        y: card.page?.headerHeight ?? 0
+        width: card.width - x
+        height: card.height - y
+        active: card.paired
+        sourceComponent: outlineBody
+        onLoaded: { item.trail = card.page.trail || card.savedTrail; card.page.trail = ""; }
       }
+      Rectangle { visible: card.paired; x: card.split; y: outline.y - 42; width: 1; height: card.height - y; color: Theme.rule }
+      Component { id: taskBody; OpenTask { sheet: card; work: workspaceRoot; beside: card.paired ? outline.item : null } }
+      Component { id: outlineBody; OpenTask { sheet: card; work: workspaceRoot; outlineHalf: true; beside: card.page } }
       Component {
         id: mediaBody
         MediaSheet {
@@ -943,271 +669,6 @@ Item {
           onCopyText: text => workspaceRoot.copyText(text)
         }
       }
-      Repeater {
-        model: ["north", "south", "west", "east", "northwest", "northeast", "southwest", "southeast"]
-        delegate: MouseArea {
-          required property string modelData
-          objectName: "resize-" + modelData
-          preventStealing: true
-          readonly property bool north: modelData.startsWith("north")
-          readonly property bool south: modelData.startsWith("south")
-          readonly property bool west: modelData.endsWith("west")
-          readonly property bool east: modelData.endsWith("east")
-          readonly property bool corner: (north || south) && (west || east)
-          visible: card.floating || (!card.full && (card.frame.dock < 0 ? modelData === "east" : modelData === "west"))
-          // The top corners stop short of the project and the arrow at the header's ends.
-          readonly property int reach: north ? 12 : 18
-          width: corner ? reach : west || east ? 6 : parent.width
-          height: corner ? reach : north || south ? 6 : parent.height
-          x: east ? parent.width - width : 0
-          y: south ? parent.height - height : 0
-          cursorShape: corner ? (north === west ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
-                              : north || south ? Qt.SizeVerCursor : Qt.SizeHorCursor
-          property point origin
-          property rect initial
-          onPressed: mouse => {
-            coast.stop();
-            card.detachColumn();
-            origin = mapToItem(workspaceRoot, mouse.x, mouse.y);
-            // The span, without the gutter a docked sheet also covers.
-            initial = Qt.rect(card.x, card.y, card.frame.dock && !card.full ? Math.min(card.frame.span, card.maxSpan) : card.width, card.height);
-            // Pin the visible origin even when layout has clamped a stored position.
-            if (card.floating && east) card.posX = initial.x;
-            if (card.floating && south) card.posY = initial.y;
-          }
-          onPositionChanged: mouse => {
-            if (!pressed) return;
-            const p = mapToItem(workspaceRoot, mouse.x, mouse.y);
-            const dx = p.x - origin.x, dy = p.y - origin.y;
-            if (west) {
-              const right = initial.x + initial.width;
-              card.span = Math.min(card.maxSpan, right, Math.max(Board.MIN_SIDE, initial.width - dx));
-              if (!card.dock) card.posX = right - card.span;
-            } else if (east) card.span = Math.min(card.maxSpan, workspaceRoot.width - initial.x, Math.max(Board.MIN_SIDE, initial.width + dx));
-            if (north) {
-              card.posY = Math.max(0, Math.min(initial.y + initial.height - 420, initial.y + dy));
-              card.tall = initial.y + initial.height - card.posY;
-            } else if (south) card.tall = Math.max(420, Math.min(workspaceRoot.room - initial.y, initial.height + dy));
-          }
-        }
-      }
-    }
-  }
-
-  // Where a sheet's header just was, for as long as a second click may belong to the first: a double click on the bar or ×
-  // poked June behind it (Jon, 2026-12-31).
-  MouseArea {
-    id: shield
-    objectName: "sheetShield"
-    visible: guard.running
-    z: workspaceRoot.serial + 1
-    acceptedButtons: Qt.AllButtons
-    // LEAVE takes sheet C away. A sheet brought up after that ends it (raise).
-    function over(c, leave) {
-      const at = c.mapToItem(parent, 0, 0);
-      x = at.x; y = at.y; width = c.width; height = 40;
-      leave(c);
-      guard.restart();
-    }
-    function away() { guard.stop(); }
-    onPressed: guard.restart()
-    onWheel: event => event.accepted = true
-    Timer { id: guard; interval: Qt.styleHints.mouseDoubleClickInterval }
-  }
-  // Retain delegates across moves so the pointer grab and displacement animations survive.
-  ListModel { id: chips }
-  MouseArea {
-    anchors.fill: parent
-    visible: workspaceRoot.overview
-    z: workspaceRoot.serial + 1
-    onClicked: workspaceRoot.overview = false
-  }
-  Rectangle {
-    visible: height > 0
-    Behavior on height { enabled: workspaceRoot.motion && workspaceRoot.pulled < 0; NumberAnimation { duration: 145; easing.type: Easing.OutCubic } }
-    anchors.right: parent.right
-    width: workspaceRoot.overview ? Math.min(parent.width, 620) : parent.width
-    clip: true
-    height: workspaceRoot.overview ? Math.min(workspaceRoot.height, chips.count * 44 + 10) : Math.max(0, workspaceRoot.taskbarHeight - 20)
-    z: workspaceRoot.serial + 1
-    color: Theme.paper
-    bottomLeftRadius: workspaceRoot.overview ? 12 : 0
-    MouseArea { anchors.fill: parent }
-    ListView {
-      id: list
-      anchors.fill: parent
-      anchors.leftMargin: 16; anchors.rightMargin: 16 + overviewButton.width + spacing
-      anchors.topMargin: 8; anchors.bottomMargin: 8
-      displaced: Transition { enabled: workspaceRoot.motion; NumberAnimation { properties: "x,y"; duration: 110; easing.type: Easing.OutCubic } }
-      removeDisplaced: Transition {
-        enabled: workspaceRoot.motion
-        SequentialAnimation {
-          PauseAnimation { duration: 55 }
-          NumberAnimation { properties: "x,y"; duration: 115; easing.type: Easing.OutCubic }
-        }
-      }
-      orientation: workspaceRoot.overview ? ListView.Vertical : ListView.Horizontal
-      clip: true; spacing: 6
-      objectName: "taskbar"
-      model: chips
-      readonly property bool vertical: orientation === ListView.Vertical
-      onVerticalChanged: {
-        positionViewAtBeginning()
-        if (workspaceRoot.motion) unveil.restart()
-      }
-      NumberAnimation { id: unveil; target: list; property: "opacity"; from: 0.35; to: 1; duration: 145 }
-      add: Transition {
-        enabled: workspaceRoot.motion
-        NumberAnimation { properties: "scale,opacity"; from: 0; to: 1; duration: 120; easing.type: Easing.OutCubic }
-      }
-      remove: Transition {
-        enabled: workspaceRoot.motion
-        NumberAnimation { property: "scale"; to: 0; duration: 105; easing.type: Easing.InQuad }
-        NumberAnimation { property: "opacity"; to: 0; duration: 95 }
-      }
-      delegate: Rectangle {
-        id: chip
-        required property var ticket
-        required property int index
-        width: list.vertical ? list.width : Math.min(240, Math.max(164, (list.width + list.spacing) / Math.max(1, list.count) - list.spacing))
-        readonly property bool selected: workspaceRoot.current === ticket && !workspaceRoot.hidden
-        readonly property bool keyed: selected && workspaceRoot.hasKeys
-        readonly property bool isMedia: ticket?.isMedia ?? false
-        readonly property string title: ticket?.taskTitle ?? ""
-        // Tabs of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
-        readonly property string day: {
-          if (isMedia || title === "" || workspaceRoot.listed.filter(c => !c.isMedia && c.taskTitle === title).length < 2) return "";
-          const label = ticket?.taskDayLabel ?? "";
-          return label.split(" · ")[0].replace(/ \d{1,2}:\d{2}(–\d{1,2}:\d{2})?$/, "");
-        }
-        property bool held: false
-        property real grab
-        property real pointer
-        readonly property real offset: pointer - grab + (list.vertical ? list.contentY - y : list.contentX - x)
-        z: held ? 5 : 1
-        transform: Translate {
-          x: chip.held && !list.vertical ? chip.offset : 0
-          y: chip.held && list.vertical ? chip.offset : 0
-          Behavior on x { enabled: !chip.held && workspaceRoot.motion; NumberAnimation { duration: 95; easing.type: Easing.OutCubic } }
-          Behavior on y { enabled: !chip.held && workspaceRoot.motion; NumberAnimation { duration: 95; easing.type: Easing.OutCubic } }
-        }
-        function place() {
-          if (index < 0) return
-          const step = (list.vertical ? height : width) + list.spacing
-          const start = list.vertical ? list.contentY - list.originY : list.contentX - list.originX
-          const target = Math.max(0, Math.min(list.count - 1, Math.round((start + pointer - grab) / step)))
-          if (index !== target) workspaceRoot.reorder(ticket, workspaceRoot.listed[target])
-        }
-        Timer {
-          interval: 16; repeat: true; running: chip.held
-          onTriggered: {
-            const end = list.vertical ? list.height : list.width
-            const delta = chip.pointer < 22 ? -9 : chip.pointer > end - 22 ? 9 : 0
-            if (!delta) return
-            if (list.vertical) list.contentY = list.originY + Math.max(0, Math.min(list.contentHeight - end, list.contentY - list.originY + delta))
-            else list.contentX = list.originX + Math.max(0, Math.min(list.contentWidth - end, list.contentX - list.originX + delta))
-            chip.place()
-          }
-        }
-        height: 38; radius: 8
-        color: held ? Qt.tint(Theme.surface, Qt.alpha(Theme.accent, 0.28))
-                    : keyed ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
-                    : hit.containsMouse ? Qt.tint(Theme.surface, Theme.rule) : Theme.surface
-        Behavior on color { enabled: workspaceRoot.motion; ColorAnimation { duration: 95 } }
-        border.width: held || keyed ? 2 : 1
-        border.color: held || keyed ? Theme.accent : Theme.rule
-        StateKey { visible: !chip.isMedia; x: 7; anchors.verticalCenter: parent.verticalCenter; orgState: chip.ticket?.taskState ?? "" }
-        Rectangle {
-          visible: chip.isMedia
-          x: 7; anchors.verticalCenter: parent.verticalCenter
-          width: 22; height: 22; radius: 4
-          color: (chip.ticket?.mediaKind ?? "") === "evidence"
-            ? (chip.ticket?.page?.evidenceLook?.mine ?? "#2a6f4e")
-            : "#1b1e2b"
-          border.width: 1; border.color: Theme.rule
-          clip: true
-          Image {
-            id: chipThumb
-            anchors.fill: parent; anchors.margins: 1
-            visible: status === Image.Ready
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize.width: 48; sourceSize.height: 48
-            source: chip.isMedia ? (chip.ticket?.mediaThumb ?? "") : ""
-          }
-          Text {
-            visible: chipThumb.status !== Image.Ready
-            anchors.centerIn: parent
-            color: (chip.ticket?.mediaKind ?? "") === "evidence"
-              ? (chip.ticket?.page?.evidenceLook?.mineInk ?? "#ffffff")
-              : "#e4e8f2"
-            font.pixelSize: 11; font.bold: true
-            text: {
-              const k = chip.ticket?.mediaKind ?? "";
-              if (k === "evidence") {
-                const s = chip.ticket?.page?.evidenceSource ?? "";
-                return s === "email" ? "✉" : s === "calendar" ? "◫" : s === "slack" ? "#" : "◈";
-              }
-              return k === "pdf" ? "P" : k === "video" ? "▶" : k === "audio" ? "♪" : k === "text" || k === "html" ? "≡" : "▣";
-            }
-          }
-        }
-        Text {
-          anchors.fill: parent; anchors.leftMargin: 36; anchors.rightMargin: 38
-          verticalAlignment: Text.AlignVCenter; elide: chip.isMedia || chip.day !== "" ? Text.ElideMiddle : Text.ElideRight; color: Theme.surfaceInk
-          textFormat: Text.PlainText
-          text: chip.title + (chip.day !== "" ? " · " + chip.day : "")
-        }
-        MouseArea {
-          id: hit
-          anchors.fill: parent
-          acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-          hoverEnabled: true
-          cursorShape: chip.held ? Qt.ClosedHandCursor : Qt.PointingHandCursor
-          preventStealing: true
-          onWheel: event => {
-            if (list.vertical) { event.accepted = false; return; }
-            list.contentX = list.originX + Math.max(0, Math.min(list.contentWidth - list.width, list.contentX - list.originX - (event.angleDelta.y || event.angleDelta.x)));
-          }
-          onPressed: mouse => chip.grab = list.vertical ? mouse.y : mouse.x
-          onPositionChanged: mouse => {
-            if (!(pressedButtons & Qt.LeftButton)) return
-            const p = mapToItem(list, mouse.x, mouse.y)
-            chip.pointer = list.vertical ? p.y : p.x
-            if (!chip.held && Math.abs(chip.offset) < 6) return
-            chip.held = true
-            chip.place()
-          }
-          onCanceled: chip.held = false
-          onReleased: mouse => {
-            if (chip.held) { chip.held = false; return }
-            if (!containsMouse) return
-            if (mouse.button === Qt.MiddleButton) workspaceRoot.dismiss(chip.ticket)
-            else if (chip.selected && !list.vertical) workspaceRoot.minimize(chip.ticket)
-            else workspaceRoot.raise(chip.ticket)
-          }
-        }
-        TaskTool { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: "Dismiss"; symbol: "×"; onClicked: workspaceRoot.dismiss(chip.ticket) }
-      }
-    }
-    // The row fades out at an edge where more tabs are scrolled past it.
-    Rectangle {
-      visible: !list.vertical && list.contentX - list.originX > 1
-      x: list.x; y: list.y; width: 28; height: list.height
-      gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.paper } GradientStop { position: 1; color: Qt.alpha(Theme.paper, 0) } }
-    }
-    Rectangle {
-      visible: !list.vertical && list.contentX - list.originX < list.contentWidth - list.width - 1
-      x: list.x + list.width - width; y: list.y; width: 28; height: list.height
-      gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Qt.alpha(Theme.paper, 0) } GradientStop { position: 1; color: Theme.paper } }
-    }
-    TaskTool {
-      id: overviewButton
-      anchors.right: parent.right; anchors.rightMargin: 16; anchors.top: parent.top; anchors.topMargin: 8
-      width: 52; height: 38
-      symbol: "≡ " + workspaceRoot.listed.length
-      label: workspaceRoot.overview ? "Collapse tasks" : "All open tasks"
-      onClicked: workspaceRoot.overview = !workspaceRoot.overview
     }
   }
 }

@@ -15,12 +15,12 @@ test("history keeps each new place after the current one", () => {
 });
 
 test("another wide column is another place, and back and forth between two is a step back", () => {
-	// Jon, 2026-12-11: June, then the desk, the editor, the terminal and the floor; back goes all the way to June.
-	let h = walk(at("columns", { focus: "chat" }), at("columns", { focus: "projects" }), at("editor"), at("terminal"), at("columns", { focus: "agents" }));
+	// Jon, 2026-12-11: June, then the desk, the open tasks, the terminal and the floor; back goes all the way to June.
+	let h = walk(at("columns", { focus: "chat" }), at("columns", { focus: "projects" }), at("open"), at("terminal"), at("columns", { focus: "agents" }));
 	assert.equal(h.entries.length, 5);
 	const pages = [];
 	for (let b = back(h); b; b = back(h)) { pages.push(b.place.page === "columns" ? b.place.focus : b.place.page); h = b.history; }
-	assert.deepEqual(pages, ["terminal", "editor", "projects", "chat"]);
+	assert.deepEqual(pages, ["terminal", "open", "projects", "chat"]);
 	assert.equal(same(at("columns", { focus: "a" }), at("columns", { focus: "b" })), false);
 	h = walk(at("columns", { focus: "chat" }), at("columns", { focus: "agents" }), at("columns", { focus: "chat" }));
 	assert.deepEqual([h.entries.length, h.at], [2, 0]);
@@ -39,12 +39,12 @@ test("back and forward step through the places and say where to go", () => {
 });
 
 test("putting a sheet away is a step back, so forward opens it again", () => {
-	let h = walk(at("projects"), at("projects", { deskSheet: "task:a" }));
-	// Esc, the close button or the phone's back gesture: the board without its sheet, the place before.
-	h = record(h, at("projects", { deskSheet: "" }));
+	let h = walk(at("projects"), at("open", { openTask: "task:a" }));
+	// Esc, the close button or the phone's back gesture: the page it was opened over, the place before.
+	h = record(h, at("projects"));
 	assert.equal(h.at, 0);
 	assert.equal(h.entries.length, 2);
-	assert.equal(forward(h).place.deskSheet, "task:a");
+	assert.equal(forward(h).place.openTask, "task:a");
 });
 
 test("a new place after going back drops what was forward", () => {
@@ -64,12 +64,12 @@ test("going back recorded as the window lands there changes nothing", () => {
 });
 
 test("settling replaces the current entry with what the window could show", () => {
-	let h = walk(at("chat"), at("projects", { deskSheet: "task:gone" }));
+	let h = walk(at("chat"), at("open", { openTask: "task:gone" }));
 	h = back(h).history;
 	h = forward(h).history;
-	h = settle(h, at("projects", { deskSheet: "" }));
+	h = settle(h, at("open", { openTask: "" }));
 	assert.equal(h.entries.length, 2);
-	assert.equal(h.entries[1].deskSheet, "");
+	assert.equal(h.entries[1].openTask, "");
 	assert.equal(settle(start(), at("chat")).entries.length, 1);
 });
 
@@ -83,28 +83,22 @@ test("history keeps at most LIMIT places, dropping the oldest", () => {
 
 test("a window's boards give their lenses, sheets and pick, and are put back so", async () => {
 	const { boardsPlace, restoreBoards } = await import("../desktop/history.mjs");
-	const floor = { mode: "activity", detailKey: "", clankerNew: false, clankerSlug: "", hostKey: "", setSection(m) { this.mode = m; this.detailKey = ""; this.clankerSlug = ""; this.hostKey = ""; } };
-	const desk = { mode: "agenda", day: 0, pickState: "", pickArea: "", detailKey: "", setSection(m) { this.mode = m; this.detailKey = ""; } };
-	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", floorView: "", floorDocs: "", deskView: "", deskDocs: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "", deskSheet: "" });
-	restoreBoards(floor, desk, { floor: "crew", floorSheet: "clanker:pax", desk: "tasks", deskState: "LOOK", deskSheet: "id:abc" });
+	const floor = { mode: "activity", clankerNew: false, clankerSlug: "", hostKey: "", setSection(m) { this.mode = m; this.clankerSlug = ""; this.hostKey = ""; } };
+	const desk = { mode: "agenda", day: 0, pickState: "", pickArea: "", setSection(m) { this.mode = m; } };
+	assert.deepEqual(boardsPlace(floor, desk), { floor: "activity", floorSheet: "", desk: "agenda", deskDay: "", deskState: "", deskArea: "" });
+	restoreBoards(floor, desk, { floor: "crew", floorSheet: "clanker:pax", desk: "tasks", deskState: "LOOK" });
 	assert.equal(floor.mode, "crew");
 	assert.equal(floor.clankerSlug, "pax");
 	assert.equal(desk.mode, "tasks");
 	assert.equal(desk.pickState, "LOOK");
-	assert.equal(desk.detailKey, "id:abc");
 	assert.equal(boardsPlace(floor, desk).floorSheet, "clanker:pax");
 	restoreBoards(floor, desk, { floor: "capacity", floorSheet: "host:kit", desk: "tasks" });
 	assert.equal(floor.mode, "capacity");
 	assert.equal(floor.hostKey, "kit");
 	assert.equal(floor.clankerSlug, "");
-	restoreBoards(floor, desk, { floor: "crew", floorSheet: "task:a:b", desk: "tasks" });
-	assert.equal(floor.detailKey, "a:b");
-	assert.equal(floor.clankerSlug, "");
-	assert.equal(desk.detailKey, "");
 });
 
-test("the documents a sheet reads are part of the place, each level a step, and named in the menu", async () => {
-	const { boardsPlace, restoreBoards } = await import("../desktop/history.mjs");
+test("the documents a task reads are part of the place, each level a step, and named in the menu", async () => {
 	const { trailBack, trailInto, trailOf } = await import("../desktop/heading.mjs");
 	const one = trailInto("", "file:~/org/a/review.org", "kit", "dialog");
 	const two = trailInto(one, "file:~/org/a/a.org::*Work/Fix it", "", "task");
@@ -113,23 +107,14 @@ test("the documents a sheet reads are part of the place, each level a step, and 
 	assert.equal(trailBack(two), one);
 	assert.equal(trailBack(one), "");
 	assert.deepEqual([trailOf("").docs, trailOf("{").docs], [[], []]);
-	const sheet = () => ({ mode: "agenda", day: 0, pickState: "", pickArea: "", detailKey: "", detailView: "task", detailDocs: "", setSection(m) { this.mode = m; } });
-	const desk = sheet();
-	Object.assign(desk, { detailKey: "id:abc", detailDocs: two });
-	const place = describe({ page: "projects", ...boardsPlace(null, desk) }, { deskTask: "Redesign it" });
-	assert.deepEqual([place.title, place.detail], ["Redesign it", "desk · agenda · reading Fix it"]);
-	desk.detailKey = "";
-	assert.equal(boardsPlace(null, desk).deskDocs, "", "none without its sheet");
-	const back = sheet();
-	restoreBoards(null, back, place);
-	assert.deepEqual([back.detailKey, back.detailDocs], ["id:abc", two]);
-	restoreBoards(null, back, { ...place, deskDocs: "" });
-	assert.equal(back.detailDocs, "");
+	const place = describe(at("open", { openTask: "id:abc", openView: "task", openDocs: two }), { openTask: "Redesign it" });
+	assert.deepEqual([place.title, place.detail], ["Redesign it", "open · reading Fix it"]);
+	assert.equal(same(place, { ...place, openDocs: one }), false);
 });
 
 test("a place's title and detail are not part of it", () => {
 	assert.equal(same(describe(at("chat")), at("chat", { title: "other", detail: "" })), true);
-	const h = walk(describe(at("agents")), describe(at("agents", { floorSheet: "task:id:a" }), { floorTask: "Fix it" }));
+	const h = walk(describe(at("agents")), describe(at("agents", { floorSheet: "clanker:pax" })));
 	assert.equal(h.entries.length, 2);
 });
 
@@ -156,31 +141,21 @@ test("a place is titled by what it shows most closely", () => {
 	assert.deepEqual(t(at("agents", { floor: "capacity" })), ["Floor", "capacity"]);
 	assert.deepEqual(t(at("agents", { floor: "crew", floorSheet: "clanker:pax" })), ["pax", "floor · clanker"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "host:kit" })), ["kit", "floor · host"]);
-	assert.deepEqual(t(at("agents", { floorSheet: "task:id:a" }), { floorTask: "Fix the build" }), ["Fix the build", "floor · activity"]);
+	assert.deepEqual(t(at("open", { openTask: "id:a" }), { openTask: "Fix the build" }), ["Fix the build", "open"]);
+	assert.deepEqual(t(at("open")), ["Open tasks", ""]);
 	assert.deepEqual(t(at("projects", { desk: "tasks", deskState: "WORK" })), ["Desk", "tasks · WORK"]);
 	assert.deepEqual(t(at("projects", { deskDay: "2" })), ["Desk", "agenda · +2 days"]);
-	assert.deepEqual(t(at("projects", { desk: "tasks", deskSheet: "id:b" }), { deskTask: "Write docs" }), ["Write docs", "desk · tasks"]);
 	assert.deepEqual(t(at("terminal", { terminal: "{}" }), { terminal: "pax (kit)" }), ["pax (kit)", "terminal"]);
 	assert.deepEqual(t(at("editor")), ["Editor", ""]);
 	assert.deepEqual(t(at("columns", { focus: "agents", floor: "crew" })), ["Floor", "crew"]);
-	assert.deepEqual(t(at("columns", { focus: "chat", deskSheet: "id:b" }), { deskTask: "Write docs" }), ["Write docs", "desk · agenda"]);
 	assert.deepEqual(t(at("columns", { focus: "chat" })), ["June", "floor activity · desk agenda"]);
 	assert.equal(dayName("2026-01-31"), "Jan 31");
 });
 
-test("a task sheet's tab is part of the place, and its menu line says which", () => {
-	assert.equal(same(at("agents", { floorSheet: "task:id:a", floorView: "task" }), at("agents", { floorSheet: "task:id:a", floorView: "dialog" })), false);
-	assert.deepEqual([describe(at("agents", { floorSheet: "task:id:a", floorView: "dialog" }), { floorTask: "Fix it" }).detail], ["floor · activity · session"]);
-	assert.deepEqual([describe(at("projects", { desk: "tasks", deskSheet: "id:b", deskView: "properties" }), { deskTask: "Docs" }).detail], ["desk · tasks · properties"]);
-	assert.equal(describe(at("agents", { floorSheet: "task:id:a", floorView: "task" })).detail, "floor · activity");
-});
-
-test("boards put back a task sheet's view after its task", () => {
-	const log = [];
-	const ab = { mode: "activity", setSection() {}, set detailKey(v) { log.push("key " + v); this._k = v; }, get detailKey() { return this._k ?? ""; }, set detailView(v) { log.push("view " + v); }, get detailView() { return "task"; }, clankerNew: false, clankerSlug: "", hostKey: "" };
-	restoreBoards(ab, null, { floor: "activity", floorSheet: "task:id:a", floorView: "dialog" });
-	assert.deepEqual(log, ["key id:a", "view dialog"]);
-	assert.equal(boardsPlace(ab, null).floorView, "task");
+test("an open task's tab is part of the place, and its menu line says which", () => {
+	assert.equal(same(at("open", { openTask: "id:a", openView: "task" }), at("open", { openTask: "id:a", openView: "dialog" })), false);
+	assert.equal(describe(at("open", { openTask: "id:a", openView: "dialog" }), { openTask: "Fix it" }).detail, "open · session");
+	assert.equal(describe(at("open", { openTask: "id:a", openView: "task" })).detail, "open");
 });
 
 test("June's search is one place, its words and marked hit carried along, and back from a hit returns to it", () => {
@@ -226,16 +201,16 @@ const act = (id, key, title = "Fix it") => ({ id, key, title, did: "DONE" });
 const ids = (acts) => acts.map((a) => a.id);
 
 test("done & next is one step: back returns to the task and undoes it, forward goes on and does it again", () => {
-	const a = at("projects", { deskSheet: "id:a", title: "Fix it" }), b = at("projects", { deskSheet: "id:b", title: "Next" });
+	const a = at("open", { openTask: "id:a", title: "Fix it" }), b = at("open", { openTask: "id:b", title: "Next" });
 	let h = did(walk(at("projects"), a), b, act(1, "id:a"));
 	assert.equal(h.entries.length, 3);
 	assert.equal(crossing(h, -1), "undoes DONE: Fix it");
 	const gone = back(h);
-	assert.deepEqual([gone.place.deskSheet, ids(gone.undo), ids(gone.redo)], ["id:a", [1], []]);
+	assert.deepEqual([gone.place.openTask, ids(gone.undo), ids(gone.redo)], ["id:a", [1], []]);
 	h = record(gone.history, a);
 	assert.equal(crossing(h, 1), "redoes DONE: Fix it");
 	const again = forward(h);
-	assert.deepEqual([again.place.deskSheet, ids(again.undo), ids(again.redo)], ["id:b", [], [1]]);
+	assert.deepEqual([again.place.openTask, ids(again.undo), ids(again.redo)], ["id:b", [], [1]]);
 	// The window settling there, and flipping back to the task by hand, keep it: only a step over it undoes it.
 	h = record(settle(again.history, b), a);
 	assert.equal(h.entries.length, 4);
@@ -243,16 +218,16 @@ test("done & next is one step: back returns to the task and undoes it, forward g
 });
 
 test("a change that moves nowhere is a step of its own, and leaving the sheet undoes nothing", () => {
-	const a = at("projects", { deskSheet: "id:a" });
+	const a = at("open", { openTask: "id:a" });
 	let h = did(did(walk(at("projects"), a), a, act(1, "id:a")), a, act(2, "id:a"));
 	assert.deepEqual([h.entries.length, h.at], [4, 3]);
 	// Esc: the board is a new step, not the one before the sheet.
 	h = record(h, at("projects"));
 	assert.deepEqual([h.entries.length, h.at], [5, 4]);
 	const sheet = back(h);
-	assert.deepEqual([sheet.place.deskSheet, sheet.undo], ["id:a", []]);
+	assert.deepEqual([sheet.place.openTask, sheet.undo], ["id:a", []]);
 	const one = back(sheet.history);
-	assert.deepEqual([one.place.deskSheet, ids(one.undo)], ["id:a", [2]]);
+	assert.deepEqual([one.place.openTask, ids(one.undo)], ["id:a", [2]]);
 	// The menu says what each place past a change undoes, and a jump over several takes them newest first.
 	assert.deepEqual(menu(sheet.history, -1).map((m) => m.detail.split(":")[0].split(" ")[0]), ["", "undoes", "undoes"]);
 	assert.deepEqual(ids(jump(h, 0).undo), [2, 1]);
@@ -260,15 +235,15 @@ test("a change that moves nowhere is a step of its own, and leaving the sheet un
 });
 
 test("an undo of its own is the step back, a refused change is no step, and a task's new key follows it", () => {
-	const a = at("projects", { deskSheet: "a" });
+	const a = at("open", { openTask: "a" });
 	const h = did(walk(at("projects"), a), a, act(1, "a"));
 	assert.deepEqual([undone(h, "a").at, undone(h, "a").entries.length], [1, 3], "forward makes it again");
 	// Undone from the next task's sheet (the toast), the window stays there and the change is forgotten.
-	const on = did(walk(a), at("projects", { deskSheet: "b" }), act(1, "a"));
+	const on = did(walk(a), at("open", { openTask: "b" }), act(1, "a"));
 	assert.deepEqual([undone(on, "a").at, crossing(undone(on, "a"), -1)], [1, ""]);
 	assert.equal(undone(on, "other"), on);
 	assert.deepEqual([forget(h, [1]).entries.length, forget(h, [1]).at], [2, 1]);
 	assert.deepEqual([forget(on, [1]).entries.length, forget(on, [1]).entries[1].act], [2, undefined]);
 	const m = moved(h, "a", "id:n");
-	assert.deepEqual(m.entries.map((e) => [e.deskSheet, e.act?.key]), [[undefined, undefined], ["id:n", undefined], ["id:n", "id:n"]]);
+	assert.deepEqual(m.entries.map((e) => [e.openTask, e.act?.key]), [[undefined, undefined], ["id:n", undefined], ["id:n", "id:n"]]);
 });

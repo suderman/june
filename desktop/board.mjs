@@ -788,7 +788,7 @@ function withPending(board, pending, user) {
  * fallback); else the harness its newest session ran, else its AGENT. The session link names only the harness, so it
  * never stands in for a clanker the task names.
  */
-function assignedAgents(task) {
+export function assignedAgents(task) {
 	const named = String(task?.agent ?? "").split(/\s+/).filter(Boolean);
 	if (named.some((n) => harnessOf(n) === "other")) return named;
 	const agent = taskAgent(task);

@@ -7,31 +7,27 @@ Item {
   property string label: ""
   property string number: ""
   property string count: ""
+  // Room at the left for a button over it.
+  property real lead: 0
   default property alias trailing: trail.data
-  // Room kept clear in the middle (a sheet's controls), and round top corners (a sheet's top).
-  property real middle: 0
-  readonly property real middleX: (width - middle) / 2
-  property real radius: 0
   width: parent ? parent.width : 0
   height: 32
 
   // On its card's surface (Inked's fill), painted under the dots, and unclipped: the canvas keeps to its own size.
-  Screentone { anchors.fill: parent; anchors.margins: Theme.consoleStyle ? 0 : 2; density: 0.13; base: Theme.surface; radius: Math.max(0, band.radius - 2) }
+  Screentone { anchors.fill: parent; anchors.margins: Theme.consoleStyle ? 0 : 2; density: 0.13; base: Theme.surface }
   Words {
     anchors.left: parent.left
-    anchors.leftMargin: 10
-    width: Math.max(0, Math.min(band.middle > 0 ? band.middleX : band.width, num.x) - 16)
+    anchors.leftMargin: band.lead + 10
+    width: Math.max(0, num.x - band.lead - 16)
     anchors.verticalCenter: parent.verticalCenter
     role: "label"
     elide: Text.ElideRight
-    text: Theme.consoleStyle ? "┌─ " + band.label.toLowerCase() : band.label.toUpperCase()
+    text: band.label === "" ? "" : Theme.consoleStyle ? "┌─ " + band.label.toLowerCase() : band.label.toUpperCase()
     color: Qt.alpha(Theme.surfaceInk, 0.85)
   }
   Words {
     id: num
-    // On a narrow PDF the page count fits beside the title instead of beside the paging tools.
-    readonly property real endX: trail.x - (text !== "" ? 6 : 0)
-    x: band.middle > 0 && endX - width < band.middleX + band.middle ? band.middleX - width - 6 : endX - width
+    x: trail.x - (text !== "" ? 6 : 0) - width
     anchors.verticalCenter: parent.verticalCenter
     role: "number"
     text: band.number === "" ? band.count : (Theme.consoleStyle ? band.number : "Nº " + band.number)

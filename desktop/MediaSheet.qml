@@ -1,7 +1,5 @@
-// A media window on TaskWorkspace's upper taskbar (images, PDFs, video, audio, text, files), floated from the preview; or,
-// with no SHEET, the whole of a window of its own (FrameWindow.qml).
-// Shares TaskDetail's header (the bar, ↗ and ×; drag, float, dock, resize, maximize)
-// and Preview.qml's zoom/pan/coast and PDF paging mechanics.
+// A file kept on the open page (TaskWorkspace.qml: images, PDFs, video, audio, text), floated from the preview; or, with no
+// SHEET, the whole of a window of its own (FrameWindow.qml). It has a task's header (↗ or ↙, then ×) and Preview.qml's zoom/pan/coast and PDF paging mechanics.
 import QtQuick
 import QtQuick.Controls
 import "Code.mjs" as Code
@@ -34,7 +32,7 @@ Item {
   signal back()
   // Something louder is over it: the preview is playing.
   property bool hushed: false
-  readonly property bool up: visible && !(sheet?.minimized ?? false)
+  readonly property bool up: visible
   // Put away, this page is unloaded: KEPT is ITEM as it was left, the one selected, its page and where it was playing.
   signal putAway(var kept)
   property bool keepsPlayer: false
@@ -193,7 +191,7 @@ Item {
     if (!res) return false;
     switch (res.action) {
     case "closePreview":
-      if (ev.key === "Escape" && sheet) sheet.minimize();
+      if (ev.key === "Escape" && sheet) sheet.leave();
       else if (sheet) sheet.dismissed();
       else back();
       return true;
@@ -229,39 +227,21 @@ Item {
     request.send();
   }
 
-  readonly property real corner: sheet && !sheet.full && !Theme.consoleStyle ? 12.5 : 0
-
   Column {
     anchors.fill: parent
     spacing: 0
 
-    // The header: a drag moves the sheet, or the window it is the whole of; a double click beside the bar changes a
-    // sheet's size.
+    // The header: a drag moves the window it is the whole of.
     Item {
       id: header
       objectName: "mediaHandle"
       width: parent.width
       height: 36
-      Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: page.corner; topRightRadius: page.corner }
-      DragHandler {
-        target: null
-        enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition)
-        onGrabChanged: (transition, point) => {
-          if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive) page.sheet?.letGo(point);
-        }
-        onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
-      }
+      Rectangle { anchors.fill: parent; color: Theme.surface }
       DragHandler { target: null; enabled: page.sheet === null; onActiveChanged: if (active) page.Window.window.startSystemMove() }
-      MouseArea {
-        anchors.fill: parent
-        cursorShape: Qt.OpenHandCursor
-        onDoubleClicked: if (page.sheet) page.sheet.toggleSize()
-      }
       Band {
+        lead: page.sheet?.lead ?? 0
         height: parent.height
-        middle: page.sheet ? grip.width : 0
-        radius: page.corner
         label: page.kindLabel + " · " + page.title
         count: page.paging ? page.pageNo + "/" + page.pages
           : page.stepping ? (page.at + 1) + "/" + page.set.length
@@ -286,12 +266,9 @@ Item {
           onPressAndHold: mouse => { if (page.browsable) page.toBrowser(); else mouse.accepted = false; }
         }
         TaskTool { objectName: "mediaDock"; visible: page.sheet === null; symbol: "↙"; label: "Move back to June"; onClicked: page.toWindow() }
-        // Closes the view and its tab, or its window (Jon, 2027-01-01: every sheet has it, last).
-        TaskTool { objectName: "mediaClose"; label: page.sheet ? "Close" : "Close window"; symbol: "×"; onClicked: page.sheet ? page.sheet.dismissed() : page.back() }
-        // Clear of the corner a floating sheet is resized by (TaskWorkspace.qml).
-        Item { visible: page.sheet !== null; width: 6; height: 1 }
+        // Off the list, or its window closed (Jon, 2027-01-01: every sheet has it, last).
+        TaskTool { objectName: "mediaClose"; label: page.sheet ? "Take it off the list" : "Close window"; symbol: "×"; onClicked: page.sheet ? page.sheet.dismissed() : page.back() }
       }
-      SheetGrip { id: grip; objectName: "mediaGrip"; sheet: page.sheet; anchors.centerIn: parent }
     }
 
     // Media stage.
@@ -300,8 +277,6 @@ Item {
       width: parent.width
       height: Math.max(0, parent.height - header.height)
       color: "#14151c"
-      bottomLeftRadius: page.corner
-      bottomRightRadius: page.corner
       clip: true
 
       Item {

@@ -1,8 +1,8 @@
-// The five-icon Muse-style bottom bar for narrow desktop windows and overlays: terminal, floor, June, desk, editor. The three middle icons switch tabs; the outer two focus or launch Herdr and Emacs. Given GROUPS (the wide
+// The five-icon Muse-style bottom bar for narrow desktop windows and overlays: terminal, floor, June, desk, open. The three middle icons switch tabs; the outer two open their pages over them. Given GROUPS (the wide
 // window), the bar keeps the five as named pills, each pair under the column it switches (terminal and floor under the
-// floor, June under the chat, desk and editor under the desk), so the terminal and editor stay a click away beside the
+// floor, June under the chat, desk and open under the desk), so the terminal and the open tasks stay a click away beside the
 // three columns (Jon, 2026-12-10). There only the column with the keys shows as on, as the focus rail above it does
-// (Jon, 2026-12-11: all three lit just because they were visible was confusing), unless a terminal covers them.
+// (Jon, 2026-12-11: all three lit just because they were visible was confusing), unless a page covers them.
 // Back and forward (History.qml) sit either side of June, where there is more room than at the bar's ends (Jon,
 // 2026-12-11, back from a morning at the ends), smaller than the pages, so they read as June's pair and not as more
 // tabs: wide, two small pills beside June's, wherever GROUPS puts "back" and "forward"; narrow, tucked close either
@@ -10,7 +10,7 @@
 // (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
 // The same on the floor, June or the desk lists that page's lenses, another way to them (Jon, 2026-12-11): the floor's
 // activity, crew and capacity; June's chat, search (the calendar and search), her plans and settings; the desk's agenda, tasks and
-// projects. A choice goes to the page there (LENS).
+// projects; the terminal's, June's Emacs. A choice goes to the page there (LENS).
 import QtQuick
 import QtQuick.Controls
 
@@ -18,12 +18,14 @@ Item {
   id: bar
 
   property string tab: "chat"
-  property bool taskFocused: false
   property int needs: 0
   // The embedded terminal is the page on show (TerminalOverlay docked over the content), so its icon is the selected one.
   property bool terminalOn: false
-  // June's terminal Emacs is on show (the Editor tab), so the Editor icon is the selected one.
+  // June's terminal Emacs is on show, which is the terminal page's.
   property bool editorOn: false
+  // The open page is on show, and how many tasks it has.
+  property bool tasksOn: false
+  property int openCount: 0
   // Wide: [{ x, width, kinds: ["terminal", "agents"] }, ...], each group centred over its column's span.
   property var groups: []
   readonly property bool wide: groups.length > 0
@@ -43,6 +45,7 @@ Item {
   // A page's lens from its list: ("agents", "crew"), ("chat", "search"), ("projects", "tasks").
   signal lens(string page, string lens)
   readonly property var lenses: ({
+    terminal: [["terminal", "terminals"], ["editor", "emacs"]],
     agents: [["activity", "activity"], ["crew", "crew"], ["capacity", "capacity"]],
     chat: [["chat", "chat"], ["search", "search"], ["page", "plans"], ["settings", "settings"]],
     projects: [["agenda", "agenda"], ["tasks", "tasks"], ["projects", "projects"]],
@@ -85,7 +88,7 @@ Item {
   // A held or right-clicked slot or pill: an arrow's places, or a page's lenses.
   function hold(item, entry) {
     if (entry.nav) openMenu(item, entry.nav);
-    else if (entry.page) openLenses(item, entry.page);
+    else openLenses(item, entry.page ?? entry.kind);
   }
   HistoryMenu { id: historyMenu; onChosen: i => { if (bar.menuPage !== "") bar.lens(bar.menuPage, bar.lenses[bar.menuPage][i][0]); else bar.jump(i); } }
 
@@ -93,11 +96,11 @@ Item {
   height: 48
 
   readonly property var items: [
-    { kind: "terminal", tip: "Terminal (Alt+1)", app: "terminal" },
+    { kind: "terminal", tip: "Terminal (Alt+1) · hold or right-click for Emacs", app: "terminal" },
     { kind: "agents", tip: "Floor (Alt+2) · hold or right-click for its lenses", page: "agents" },
     { kind: "chat", tip: "June (Alt+3) · hold or right-click for chat, search, plans, settings", page: "chat" },
     { kind: "projects", tip: "Desk (Alt+4) · hold or right-click for its lenses", page: "projects" },
-    { kind: "editor", tip: "Editor (Alt+5)", app: "editor" },
+    { kind: "open", tip: "Open tasks (Alt+5)", app: "open" },
   ]
 
   Rectangle {
@@ -121,12 +124,11 @@ Item {
     else if (item.page) bar.chooseTab(item.page);
     else if (item.app) bar.launch(item.app);
   }
-  readonly property var labels: ({ terminal: "terminal", agents: "floor", chat: "june", projects: "desk", editor: "editor" })
+  readonly property var labels: ({ terminal: "terminal", agents: "floor", chat: "june", projects: "desk", open: "open" })
   function itemOf(kind) { return arrows[kind] ?? items.find(i => i.kind === kind); }
   function isSelected(kind) {
-    if (taskFocused) return false;
-    if (terminalOn) return kind === "terminal";
-    if (editorOn) return kind === "editor";
+    if (tasksOn) return kind === "open";
+    if (terminalOn || editorOn) return kind === "terminal";
     return kind === bar.tab;
   }
 
@@ -178,6 +180,14 @@ Item {
                 text: bar.labels[pill.modelData] ?? ""
                 color: pill.on || pillHover.containsMouse ? Theme.pageInk : Theme.muted
               }
+              Words {
+                objectName: "navOpenCount"
+                visible: pill.modelData === "open" && bar.openCount > 0
+                anchors.verticalCenter: parent.verticalCenter
+                role: "meta"
+                text: String(bar.openCount)
+                color: Theme.muted
+              }
               Badge {
                 visible: pill.modelData === "agents" && bar.needs > 0
                 anchors.verticalCenter: parent.verticalCenter
@@ -194,7 +204,7 @@ Item {
               cursorShape: pill.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
               acceptedButtons: Qt.LeftButton | Qt.RightButton
               onClicked: mouse => { if (mouse?.button === Qt.RightButton) bar.hold(pill, pill.item); else bar.pick(pill.item); }
-              onPressAndHold: mouse => { if (pill.arrow || bar.lenses[pill.item.page ?? ""]) bar.hold(pill, pill.item); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
+              onPressAndHold: mouse => { if (pill.arrow || bar.lenses[pill.modelData]) bar.hold(pill, pill.item); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
             }
             ToolTip.visible: pillHover.containsMouse
             ToolTip.delay: 500
@@ -284,7 +294,7 @@ Item {
       cursorShape: slot.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
       acceptedButtons: Qt.LeftButton | Qt.RightButton
       onClicked: mouse => { if (mouse?.button === Qt.RightButton) bar.hold(slot, slot.modelData); else bar.pick(slot.modelData); }
-      onPressAndHold: mouse => { if (slot.modelData.nav || bar.lenses[slot.modelData.page ?? ""]) bar.hold(slot, slot.modelData); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
+      onPressAndHold: mouse => { if (slot.modelData.nav || bar.lenses[slot.modelData.kind]) bar.hold(slot, slot.modelData); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
     }
 
     ToolTip.visible: hover.containsMouse

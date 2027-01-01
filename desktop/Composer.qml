@@ -121,6 +121,8 @@ Rectangle {
   // The microphone (Hearing.qml), where this computer can recognise speech: while it records for this bar, the bar is its.
   property var ear: null
   readonly property bool speaking: ear !== null && ear.owner === composer && ear.stage !== ""
+  // Spoken, the words are in the field, with the keys. Not as the row hides with its page, which is no one's word.
+  onSpeakingChanged: if (!speaking && visible) input.forceActiveFocus()
   readonly property bool hears: ear !== null && ear.able && input.text === "" && enabled
   onVisibleChanged: if (!visible) ear?.leaves(composer)
   Component.onDestruction: ear?.leaves(composer)
@@ -586,7 +588,7 @@ Rectangle {
     visible: composer.speaking
     anchors.fill: parent; radius: composer.radius; color: Theme.surface
     border.color: Theme.accent; border.width: 1.5
-    MicRow { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.barHeight; ear: composer.ear; visible: composer.speaking; onVisibleChanged: if (!visible) input.forceActiveFocus() }
+    MicRow { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.barHeight; ear: composer.ear; visible: composer.speaking }
   }
 
   // Eye-catching beacon rim and wash drawn over the bar during focusFlash.

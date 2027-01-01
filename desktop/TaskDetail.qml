@@ -34,7 +34,7 @@ Item {
     if (page.sheet && typeof page.sheet.openMedia === "function") page.sheet.openMedia(item);
     else mediaPreview.show(item);
   }
-  // A link from the sheet: a media file (board.mjs mediaRefs) opens in the taskbar, an Org or Markdown document is read
+  // A link from the sheet: a media file (board.mjs mediaRefs) opens in the preview, an Org or Markdown document is read
   // on the desk (TRAIL), anything else goes out.
   function follow(link) {
     const path = String(link ?? "").replace(/^file:(\/\/(?=\/))?/, "").replace(/::.*$/, "");
@@ -51,6 +51,21 @@ Item {
   // reviewing, he stays on the sheet): "" for none. The boards keep it as part of the window's place, so back and
   // forward walk it too.
   property string trail: ""
+  // Beside each other on a wide open page (TaskWorkspace.qml): this page with the ticket and the session, and BESIDE, its
+  // outline, which is the same task's page with OUTLINEHALF and only its outline and the bar under it. SPLITAT is where
+  // the session ends. What belongs to the other half (a document to read, the reply, the ticket's fields) is done there.
+  property var beside: null
+  property bool outlineHalf: false
+  property real splitAt: 0
+  readonly property bool paired: !outlineHalf && beside !== null
+  readonly property real headerHeight: header.height
+  readonly property string fixedView: outlineHalf ? "task" : paired ? "dialog" : ""
+  onFixedViewChanged: holdView()
+  function holdView() {
+    if (fixedView === "" || view === fixedView) return;
+    if (paired) sheet.half = view;
+    view = fixedView;
+  }
   readonly property var docs: Heading.trailOf(trail).docs
   readonly property var docAt: docs.length > 0 ? docs[docs.length - 1] : null
   readonly property bool reading: docAt !== null
@@ -65,6 +80,7 @@ Item {
   property var cursorMemo: ({})
   property int cursorWanted: -1
   function read(link) {
+    if (paired) { sheet.half = "task"; beside.read(link); return; }
     const from = view;
     if (currentItem()?.group === "view") cursorMemo[scrollSlot] = cursorAt;
     const next = Heading.trailInto(trail, link, readHost, from);
@@ -78,7 +94,7 @@ Item {
   function readBack() {
     const from = Heading.trailOf(trail).from;
     trail = Heading.trailBack(trail);
-    if (trail === "" && view === "task") view = from;
+    if (trail === "" && view === "task" && !outlineHalf) view = from;
   }
   function readDone() { trail = ""; }
   function docName(at) { const r = threads?.documents?.[threads.documentSlot(at.link, at.host)]; return r && r.error === undefined ? Heading.documentPage(r).title : Heading.linkName(at.link); }
@@ -106,7 +122,7 @@ Item {
   signal edit(var change)
   // An edit of another task by KEY: done & next's undo, after the sheet has moved on.
   signal editTask(string key, var change)
-  // Whether the taskbar has another task, for navigation and done & next.
+  // Whether another task is open, for navigation and done & next.
   property bool hasNext: false
   // Asked once a review or question here has been answered or snoozed: open the next item in needs you, if one waits
   // (Jon, 2026-12-18, after T3 Code's send and go to next).
@@ -126,9 +142,9 @@ Item {
   function flipIn(dir) {
     flipDir = dir;
     bumpAnim.stop();
-    // Wide sheets keep their toolbar hit targets stationary during rapid clicks.
-    flipShift.x = sheet?.wide ? 0 : dir * Math.min(page.width * 0.4, 220);
-    flipTurn.angle = sheet?.wide ? 0 : dir * 3;
+    // The open page keeps its toolbar hit targets stationary during rapid clicks.
+    flipShift.x = sheet ? 0 : dir * Math.min(page.width * 0.4, 220);
+    flipTurn.angle = sheet ? 0 : dir * 3;
     page.opacity = 0.35;
     flipAnim.restart();
   }
@@ -151,12 +167,11 @@ Item {
     NumberAnimation { target: flipTurn; property: "angle"; to: 0; duration: 200; easing.type: Easing.OutCubic }
   }
   property var sheet: null
+  // Room at the head's left for the open page's list button.
+  readonly property real lead: sheet?.lead ?? 0
   // Shared by both views. Loading a thread or restoring a reading position leaves the ticket alone.
   property bool folded: false
-  // A short sheet has no room for the open ticket: asked for there, it brings the sheet up with it.
-  readonly property bool cramped: sheet?.compact ?? false
-  function openTicket() { if (cramped) sheet.stretch(); folded = false; }
-  function unfold() { openTicket(); flick.contentY = 0; }
+  function unfold() { folded = false; flick.contentY = 0; }
   // Whether June watches the task: as last asked until the
   // daemon answers, else whether her follows name its ID. THREADS is the shell, which sends the ask.
   readonly property bool watchable: (detail?.id ?? "") !== "" && threads !== null && threads.watchHeld !== undefined
@@ -194,6 +209,7 @@ Item {
   property var lastViews: ({})
   readonly property var views: ["dialog", "task"]
   function stepView(d) {
+    if (beside) { sheet.half = d < 0 ? "dialog" : "task"; return; }
     const i = views.indexOf(view);
     view = views[Math.max(0, Math.min(views.length - 1, i + d))];
     // The cursor goes into the new view, so j and k work in it at once: at the top, or in a thread, which opens at its
@@ -202,7 +218,7 @@ Item {
     const at = chat ? navItems.length - 1 : navItems.findIndex(x => x.group === "view");
     if (at >= 0) cursorTo(at);
   }
-  onViewChanged: if (detail) {
+  onViewChanged: if (fixedView !== "" && view !== fixedView) holdView(); else if (detail) {
     const v = Object.assign({}, lastViews); v[detail.key] = view; lastViews = v; showScroll();
     // Within one task the view slides in from the side it lies on; another task's first view comes with its flip.
     const at = views.indexOf(view);
@@ -266,9 +282,9 @@ Item {
   // The header belongs to the task. Only the reader's movement changes it, never a restored tab or a new reply.
   function followFold() {
     if (flick.contentY > 56) folded = true;
-    else if (flick.contentY < 4 && flick.contentHeight > flick.height + 4) folded = cramped;
+    else if (flick.contentY < 4 && flick.contentHeight > flick.height + 4) folded = false;
   }
-  function unfoldUp() { if (folded && flick.contentY < 4) folded = cramped; }
+  function unfoldUp() { if (folded && flick.contentY < 4) folded = false; }
   Timer { id: scrollSettle; interval: 250; onTriggered: page.settleScroll() }
   Timer { id: cursorSettle; interval: 300; onTriggered: if (page.cursorWanted >= 0 && page.cursorWanted < page.navItems.length) page.cursorTo(page.cursorWanted) }
   // The task's agent sessions (board.mjs taskThreads) and the thread of the one picked, read by the shell (THREADS,
@@ -626,7 +642,8 @@ Item {
   // The user's words no session has read yet, which show after the thread; everything else is earlier.
   readonly property var waiting: (detail?.dialog ?? []).filter(e => (detail?.waiting ?? []).includes(e.key))
   readonly property var earlier: (detail?.dialog ?? []).filter(e => e !== asked && !waiting.includes(e))
-  readonly property var navItems: detail === null ? [] : KeyNav.taskDetailItems({
+  readonly property var navItems: detail === null ? [] : outlineHalf ? pageItems.filter(x => x.group === "view") : pageItems
+  readonly property var pageItems: detail === null ? [] : KeyNav.taskDetailItems({
     view: page.view,
     datable: page.changing && page.editable,
     viewCount: page.view === "task" ? page.taskStops.length : 0,
@@ -919,6 +936,7 @@ Item {
   }
   // A passage of an agent's words, quoted into the reply after what is written there, the cursor after it for a comment.
   function quoteIntoReply(passage) {
+    if (outlineHalf) { beside.quoteIntoReply(passage); return; }
     if (!editable) return;
     reply.text = Board.quoteReply(reply.text, passage);
     reply.focusField();
@@ -952,7 +970,7 @@ Item {
       if (lastDetailKey !== "") keepDraft(lastDetailKey, reply.text);
       reply.text = "";
       // Closed: the next open of a task starts each view at its top, as a fresh page on the phone does.
-      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = cramped; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorTo(0); stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
+      picking = ""; renaming = false; statePick = false; stateKeys = false; assignOpen = false; folded = false; trail = ""; lastViews = ({}); lastDetailKey = ""; cursorTo(0); stateCursor = 0; handCursor = 0; openEntries = ({}); entryTabCycle = null; scrollSlot = ""; scrollMemo = ({}); return;
     }
     const k = detail.key ?? "";
     Qt.callLater(ensureHeading);
@@ -979,13 +997,13 @@ Item {
       lastDetailKey = k;
       // An open picker or rename belongs to the task it was opened on.
       changing = false; stateKeys = false; assignOpen = false; picking = ""; statePick = false; assignPick = false; renaming = false; handoff = null;
-      // Every task opens with its ticket open, until its view is scrolled (followFold), but on a short sheet.
-      folded = cramped;
+      // Every task opens with its ticket open, until its view is scrolled (followFold).
+      folded = false;
       openSections = threads?.openSections?.[k] ?? ({});
       trail = "";
       // A question opens on Dialog; anything else on Task, or on the view it was left on.
       // (Read from the detail itself: this handler can run before the asked binding catches up.)
-      view = lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : page.home);
+      view = fixedView || (lastViews[k] ?? ((detail.ask ?? "") !== "" ? "dialog" : page.home));
       // The view it opens on is where the first switch slides from, even when it is the view the last task showed.
       slideKey = k; slideAt = views.indexOf(view);
       cursorTo(0);
@@ -1008,8 +1026,8 @@ Item {
   }
   // The state keys in place of the title (Jon, 2026-12-14: by the key that opens them, not down the page).
   property bool stateKeys: false
-  // Done & next (Jon, 2026-12-14): DONE, then the next open task on the taskbar, or with none the
-  // sheet closes; a toast names what closed, with undo, which puts its state back. DONE from the state keys stays.
+  // Done & next (Jon, 2026-12-14): DONE, then the next open task, or with none the
+  // task leaves the list; a toast names what closed, with undo, which puts its state back. DONE from the state keys stays.
   property var doneFlash: null
   function showDone(was) { doneFlash = was; doneFlashTimer.restart(); }
   function doneAndNext() {
@@ -1203,11 +1221,21 @@ Item {
     page.handoff = { agent: pick.agent, name: pick.name, host: pick.host, when: "", fixed: pick.fixed };
     scrollToBottom();
   }
+  // What the outline half does with its own keys: its rows, and the document it reads. The task's are the other half's.
+  function ownKey(k, t) {
+    if (beside.changeShown || beside.statePick || beside.assignPick || beside.renaming || beside.stateKeys) return false;
+    return ["j", "k", "h", "l", "[", "]", "N", "P", "Z", "o", "c", "/"].includes(t) || ["Up", "Down", "Left", "Right", "PageUp", "PageDown", "Return", "Enter", "Tab", "Z"].includes(k)
+      || (reading && (["Escape", "Backspace"].includes(k) || ["q", "e", "T", "X"].includes(t)));
+  }
   function handleKey(ev) {
     if (!ev || ev.ctrl || ev.alt) return false;
     cursorSettle.stop();
     const k = ev.key || "";
     const t = ev.text || "";
+    if (outlineHalf && !mediaPreview.open && !ownKey(k, t)) {
+      if (t === "i" || t === "a" || t === "r") sheet.half = "dialog";
+      return beside.handleKey(ev);
+    }
     if (mediaPreview.open) {
       if (t === "?") return false;
       mediaPreview.run(KeyNav.dispatchNormalKey(ev, { previewOpen: true, previewZoomed: mediaPreview.zoom > 1 }));
@@ -1263,7 +1291,7 @@ Item {
       if (page.assignOpen) { page.assignOpen = false; return true; }
       if (page.stateKeys) { page.stateKeys = false; return true; }
       if (page.reading && page.view === "task") { page.readBack(); return true; }
-      if (k === "Escape" && page.sheet) page.sheet.minimize(); else page.back();
+      if (k === "Escape" && page.sheet) page.sheet.leave(); else page.back();
       return true;
     }
     // n and p flip to the next or previous task wherever the cursor is; N, P and the page keys scroll.
@@ -1339,8 +1367,8 @@ Item {
       return true;
     }
     if (t === "s" && page.stateOptions.length > 0) { page.statePick = true; return true; }
-    // A sheet has no search field. Keep / out of the column behind it.
-    if (t === "/") return true;
+    // The open page's list has the find field; a window of its own has none.
+    if (t === "/") { page.sheet?.find(); return true; }
     if (t === "i" || t === "a" || t === "r") {
       if (page.editable) {
         page.view = "dialog";
@@ -1396,6 +1424,7 @@ Item {
   // to the view tabs.
   Column {
     id: header
+    visible: !page.outlineHalf
     objectName: "taskDetailHeader"
     width: parent.width
     spacing: 0
@@ -1407,36 +1436,19 @@ Item {
       height: band.height + (!page.detail ? 0 : page.folded ? foldedLine.height : slip.implicitHeight)
       clip: true
       Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-      readonly property real corner: page.sheet && !page.sheet.full && !Theme.consoleStyle ? 12.5 : 0
-      Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
-      // Drag anywhere on the ticket, including the grip: the sheet, or the window it is the whole of.
+      Rectangle { anchors.fill: parent; color: Theme.surface }
+      // Drag anywhere on the ticket to move the window it is the whole of.
       DragHandler { target: null; enabled: page.sheet === null; onActiveChanged: if (active) page.Window.window.startSystemMove() }
-      DragHandler {
-        target: null
-        enabled: page.sheet !== null
-        onActiveChanged: if (active) page.sheet.startMove(centroid.scenePressPosition, centroid.scenePosition)
-        onGrabChanged: (transition, point) => {
-          if (transition === PointerDevice.UngrabExclusive || transition === PointerDevice.CancelGrabExclusive) page.sheet?.letGo(point);
-        }
-        onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
-      }
       Item {
         id: band
         objectName: "taskHandle"
         width: parent.width
         height: 36
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.OpenHandCursor
-          onDoubleClicked: page.sheet?.toggleSize()
-        }
         Band {
           id: ticketBand
           height: parent.height
-          middle: page.sheet ? grip.width : 0
-          radius: ticket.corner
-          // The left half's end: the grip, or without one the buttons.
-          readonly property real wordsEnd: (page.sheet ? middleX : width - dismiss.width * 2 - 4) - 6
+          // Where the words end and the buttons start.
+          readonly property real wordsEnd: width - dismiss.width * 2 - 10
           TaskTool {
             objectName: "taskPopOut"
             anchors.verticalCenter: parent.verticalCenter
@@ -1453,24 +1465,22 @@ Item {
             visible: page.sheet === null
             onClicked: page.dock()
           }
-          // Its tab closed, or its window. The task itself is left alone.
+          // Off the list, or its window closed. The task itself is left alone.
           TaskTool {
             id: dismiss
             objectName: "taskClose"
             anchors.verticalCenter: parent.verticalCenter
-            label: page.sheet ? "Close" : "Close window"
+            label: page.sheet ? "Take it off the list" : "Close window"
             symbol: "×"
             onClicked: page.sheet ? page.sheet.dismissed() : page.back()
           }
-          // Clear of the corner a floating sheet is resized by (TaskWorkspace.qml).
-          Item { visible: page.sheet !== null; width: 6; height: 1 }
         }
         // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
         MouseArea {
           id: projectLink
           objectName: "taskProject"
           visible: page.projectLinked
-          x: 10; y: 4
+          x: page.lead + 10; y: 4
           width: Math.min(projectName.implicitWidth + 8, ticketBand.wordsEnd - number.implicitWidth - x)
           height: 28
           hoverEnabled: true
@@ -1494,7 +1504,7 @@ Item {
         Words {
           id: plainName
           visible: !page.projectLinked
-          x: 10
+          x: page.lead + 10
           width: Math.min(implicitWidth, ticketBand.wordsEnd - number.implicitWidth - x)
           anchors.verticalCenter: parent.verticalCenter
           role: "label"
@@ -1506,7 +1516,7 @@ Item {
         Words {
           id: number
           objectName: "taskNumber"
-          x: page.projectLinked ? projectLink.x + projectLink.width : plainName.width + 18
+          x: page.projectLinked ? projectLink.x + projectLink.width : plainName.x + plainName.width + 8
           anchors.verticalCenter: parent.verticalCenter
           rightPadding: 6
           role: "number"
@@ -1532,7 +1542,6 @@ Item {
           text: (n => Theme.consoleStyle ? n.toLowerCase() : n.toUpperCase())((page.org?.tags ?? []).join(" "))
           color: Theme.surfaceMuted
         }
-        SheetGrip { id: grip; objectName: "taskGrip"; sheet: page.sheet; anchors.centerIn: parent }
       }
       Column {
         id: slip
@@ -1936,7 +1945,7 @@ Item {
           }
         }
         Words { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; role: "row"; color: unfoldArea.containsMouse ? Theme.accent : Theme.surfaceMuted; text: Theme.consoleStyle ? "[+]" : "▾" }
-        MouseArea { id: unfoldArea; x: foldedWords.x; width: parent.width - x; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.openTicket() }
+        MouseArea { id: unfoldArea; x: foldedWords.x; width: parent.width - x; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.folded = false }
       }
     }
     // The tabs, on the ticket's bottom edge in the navbar's five columns, so each sits over its icon there: the
@@ -1950,10 +1959,11 @@ Item {
       height: 42
       readonly property real cell: width / 5
       readonly property real line: Theme.consoleStyle ? 1 : 1.5
-      Rectangle { anchors.fill: parent; color: Theme.surface }
-      Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: tabRow.line; color: Theme.edge }
+      Rectangle { anchors.fill: parent; color: page.paired ? Theme.paper : Theme.surface }
+      Rectangle { y: page.paired ? 0 : parent.height - height; width: parent.width; height: tabRow.line; color: Theme.edge }
       Rectangle {
         id: folderTab
+        visible: !page.paired
         x: page.view === "dialog" ? 6 : tabRow.cell * 3
         y: 6
         width: tabRow.cell * 2 - 6
@@ -1975,23 +1985,25 @@ Item {
         delegate: Item {
           id: tab
           required property var modelData
-          readonly property bool on: page.view === modelData.id
+          readonly property bool on: page.paired || page.view === modelData.id
           readonly property bool first: modelData.id === "dialog"
-          x: first ? 6 : tabRow.cell * 3
+          // Side by side each names its half, its door before its name.
+          readonly property bool doorFirst: first || page.paired
+          x: page.paired ? (first ? 14 : page.splitAt + 14) : first ? 6 : tabRow.cell * 3
           y: 6
-          width: tabRow.cell * 2 - 6
+          width: page.paired ? both.width + 12 : tabRow.cell * 2 - 6
           height: parent.height - 6
           MouseArea {
             objectName: "taskTab:" + tab.modelData.name
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             // The tab showing takes its view back to its top, as the boards' sections do.
-            onClicked: { if (!tab.on) page.view = tab.modelData.id; else if (page.cramped) flick.contentY = 0; else page.unfold(); }
+            onClicked: { if (page.paired) page.sheet.half = tab.modelData.id; else if (!tab.on) page.view = tab.modelData.id; else page.unfold(); }
           }
           Row {
             id: both
             anchors.centerIn: parent
-            layoutDirection: tab.first ? Qt.LeftToRight : Qt.RightToLeft
+            layoutDirection: tab.doorFirst ? Qt.LeftToRight : Qt.RightToLeft
             spacing: page.tightTabs ? 4 : 7
             BandLink {
               id: door
@@ -2003,7 +2015,7 @@ Item {
             Words {
               anchors.verticalCenter: parent.verticalCenter
               role: "button"
-              text: Theme.consoleStyle && tab.on && !page.tightTabs ? "[" + tab.modelData.name + "]" : tab.modelData.name
+              text: Theme.consoleStyle && tab.on && !page.paired && !page.tightTabs ? "[" + tab.modelData.name + "]" : tab.modelData.name
               color: tab.on ? Theme.pageInk : Theme.muted
             }
             // A question waiting is the floor's, as the boards count what needs the user.
@@ -2018,9 +2030,9 @@ Item {
           // From the tab's edge to the middle of the space before its name. With nothing to open, it is the tab's.
           MouseArea {
             id: doorHalf
-            readonly property real middle: both.x + (tab.first ? door.width : both.width - door.width) + (tab.first ? both.spacing : -both.spacing) / 2
-            x: tab.first ? 0 : middle
-            width: tab.first ? middle : parent.width - middle
+            readonly property real middle: both.x + (tab.doorFirst ? door.width : both.width - door.width) + (tab.doorFirst ? both.spacing : -both.spacing) / 2
+            x: tab.doorFirst ? 0 : middle
+            width: tab.doorFirst ? middle : parent.width - middle
             height: parent.height
             enabled: door.usable
             hoverEnabled: true
@@ -2040,7 +2052,7 @@ Item {
         id: watchKey
         objectName: "taskDetailWatch"
         visible: page.watchable
-        x: tabRow.cell * 2 + (tabRow.cell - width) / 2
+        x: page.paired ? page.splitAt - width - 14 : tabRow.cell * 2 + (tabRow.cell - width) / 2
         y: 6 + (parent.height - 6 - height) / 2
         width: Math.min(68, tabRow.cell - 4); height: 26
         radius: Theme.consoleStyle ? 0 : 8
@@ -2112,6 +2124,7 @@ Item {
     objectName: "taskDetailScroll"
     anchors.fill: parent
     anchors.topMargin: header.visible ? header.height + 6 : 0
+    anchors.rightMargin: page.paired ? page.width - page.splitAt : 0
     anchors.bottomMargin: dock.room + (keyPromptBar.visible ? keyPromptBar.height + 6 : 0)
     contentHeight: column.implicitHeight + 16
     // While the middle rolls up, all that shrinks is above the button that did it, which keeps its place.
@@ -2141,7 +2154,8 @@ Item {
       id: column
       objectName: "taskDetailColumn"
       x: 20
-      width: parent.width - 40
+      // No wider than reads well, where a task has the whole page.
+      width: Math.min(parent.width - 40, 900)
       spacing: 10
       // Room above the first row for the keyboard's box, which reaches 2 px past it (Jon, 2026-12-10: it was cut off).
       topPadding: 4
@@ -3100,7 +3114,7 @@ Item {
     readonly property bool shown: page.detail !== null
     readonly property real room: shown ? height + anchors.bottomMargin + 6 : 0
     visible: shown
-    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 9 }
+    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: page.paired ? page.width - page.splitAt + 12 : Math.max(12, page.width - 928); bottomMargin: 9 }
     height: floor ? (dockNote.visible ? dockNote.height + 6 : 0) + reply.height : deskBar.height
     // The swipe between the tabs (BarSwipe.qml): how far the bars have moved with the fingers.
     readonly property real shift: barSwipe.shift
@@ -3170,15 +3184,17 @@ Item {
         allOpen: page.allOpen
         able: page.fieldStops.concat(page.sectionKeys.length > 0 ? ["sections"] : [], page.hasNext ? ["previous", "next"] : [])
         onTool: name => {
-          if (name === "done") page.doneAndNext();
+          // The ticket is over the other half.
+          const at = page.outlineHalf ? page.beside : page;
+          if (name === "done") at.doneAndNext();
           else if (name === "previous" || name === "next") page.flip(name === "next" ? 1 : -1);
           else if (name === "sections") page.openAll(!page.allOpen);
           else {
             // A field of the ticket: open there, or closed again.
-            const was = name === "handTo" ? page.assignOpen : page.picking === name;
-            page.scrollToBottom();
-            page.picking = "";
-            if (!was) page.openField(name);
+            const was = name === "handTo" ? at.assignOpen : at.picking === name;
+            at.scrollToBottom();
+            at.picking = "";
+            if (!was) at.openField(name);
           }
         }
       }
@@ -3207,7 +3223,7 @@ Item {
         anchors.fill: parent
         span: width
         touch: !dock.floor || reply.text === ""
-        can: way => way === (page.view === "dialog" ? 1 : -1)
+        can: way => !page.beside && way === (page.view === "dialog" ? 1 : -1)
         onStep: way => {
           const writing = reply.fieldFocused;
           page.stepView(way);

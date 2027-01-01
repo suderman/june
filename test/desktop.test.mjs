@@ -1697,8 +1697,8 @@ test("desktop tab names normalize strip to chat and companion app launchers resp
 	assert.equal(normalizeTab("agents"), "agents");
 	assert.equal(normalizeTab("projects"), "projects");
 	assert.equal(normalizeTab("other"), null);
-	assert.deepEqual(PAGES, ["terminal", "floor", "june", "desk", "editor"]);
-	assert.deepEqual(PAGES.map(normalizePage), ["terminal", "agents", "chat", "projects", "editor"], "the five pages by the names the user sees");
+	assert.deepEqual(PAGES, ["terminal", "floor", "june", "desk", "open"]);
+	assert.deepEqual(PAGES.map(normalizePage), ["terminal", "agents", "chat", "projects", "open"], "the five pages by the names the user sees");
 	const term = appLaunchCommand("terminal");
 	assert.equal(term[0], "sh");
 	assert.match(term[2], /herdr-app/);
@@ -1931,7 +1931,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(K.dispatchNormalKey({ text: "j" }, { surface: "window", previewOpen: true }), { action: "previewScroll", delta: 1 });
 	assert.deepEqual(K.dispatchNormalKey({ text: "Z", shift: true }, { surface: "window", previewOpen: true }), { action: "previewBottomTop" });
 	assert.deepEqual(K.dispatchNormalKey({ text: "o" }, { surface: "window", column: "agents" }), { action: "fold" });
-	assert.equal(K.helpSections("window", "agents", "task")[0].title, "Task sheet · Move");
+	assert.equal(K.helpSections("window", "agents", "task")[0].title, "Task · Move");
 	assert.equal(K.helpSections("window", "agents", "document")[0].title, "Reading a document");
 	assert.equal(K.helpSections("window", "agents", "host")[0].title, "Host page");
 	const td = K.taskDetailItems({ renamable: true, hasAsked: false, earlierCount: 3, editable: true, stateCount: 4, assignable: true, assignCount: 5 });
@@ -1987,7 +1987,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "terminal", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "projects", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "editor", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "open", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "tasks", delta: -1 }), { column: "chat", section: "" });
 
 	// Org-style sibling heading jump ([ / ]) across collapsible agenda days, agent activity sections, and scrollable sheets.
@@ -2101,9 +2101,9 @@ test("boards and Terminal use one workspace to fetch headings", async () => {
 	assert.ok(workspace);
 	for (const b of boards) assert.equal(/workspace: (\w+)/.exec(b)?.[1], workspace);
 	assert.match(qml, /TaskWorkspace \{[^}]*shell: (?:root|win\.shell)\n/);
-	const file = await readFile(new URL("../desktop/TaskWorkspace.qml", import.meta.url), "utf8");
-	assert.match(file, /heading: threads\.headings\[/);
-	assert.match(file, /onWantHeading: key => threads\.fetchHeading\(key\)/);
+	const page = await readFile(new URL("../desktop/OpenTask.qml", import.meta.url), "utf8");
+	assert.match(page, /heading: threads\.headings\[/);
+	assert.match(page, /onWantHeading: key => threads\.fetchHeading\(key\)/);
 });
 
 test("the terminal switcher lists the board's agents as the phone does: working, blocked, then the most recently changed", async () => {
@@ -2239,7 +2239,8 @@ test("the terminal's NORMAL keys are June's until i or a, and h and l stop at th
 	assert.equal(k("w"), null);
 	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: 1 }), { column: "agents", section: "" }, "l from the terminal lands on the floor at its lens");
 	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: -1 }), { column: "terminal", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "editor", delta: -1 }), { column: "projects", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "open", delta: -1 }), { column: "projects", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "editor", delta: 1 }), { column: "agents", section: "" }, "June's Emacs is the terminal page's");
 	assert.equal(K.helpSections("window", "terminal", "")[0].title, "Terminal · NORMAL");
 });
 

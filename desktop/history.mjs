@@ -99,9 +99,7 @@ export function moved(h, from, to) {
 	const entries = h.entries.map((e) => {
 		const next = {};
 		if (e.act && e.act.key === from) next.act = Object.assign({}, e.act, { key: to });
-		if (e.floorSheet === "task:" + from) next.floorSheet = "task:" + to;
-		if (e.deskSheet === from) next.deskSheet = to;
-		if (e.terminalTask === from) next.terminalTask = to;
+		if (e.openTask === from) next.openTask = to;
 		return Object.keys(next).length > 0 ? Object.assign({}, e, next) : e;
 	});
 	return { entries, at: h.at };
@@ -208,19 +206,17 @@ function deskLens(p) {
 
 /**
  * PLACE with the menu's line for it: TITLE what it shows most closely (a sheet's task, clanker or host, else the page),
- * DETAIL where (the page and lens, June's day). NAMES gives what the place keeps only as keys: floorTask and deskTask,
- * the open tasks' titles, and terminal, the session's name.
+ * DETAIL where (the page and lens, June's day). NAMES gives what the place keeps only as keys: openTask, the title of
+ * the open page's task, and terminal, the session's name.
  */
 export function describe(place, names = {}) {
 	const p = place;
 	const day = p.day ? dayName(p.day) : "";
 	const [kind, value] = splitSheet(p.floorSheet);
-	const floorSheet = kind === "task" ? { title: names.floorTask || "Task", detail: join("floor", p.floor, viewName(p.floorView), reading(p.floorDocs)) }
-		: kind === "clanker" ? { title: value, detail: "floor · clanker" }
+	const floorSheet = kind === "clanker" ? { title: value, detail: "floor · clanker" }
 		: kind === "new" ? { title: "New clanker", detail: "floor" }
 		: kind === "host" ? { title: value, detail: "floor · host" }
 		: null;
-	const deskSheet = p.deskSheet ? { title: names.deskTask || "Task", detail: join("desk", deskLens(p), viewName(p.deskView), reading(p.deskDocs)) } : null;
 	const floor = { title: "Floor", detail: p.floor || "activity" };
 	const desk = { title: "Desk", detail: deskLens(p) };
 	const june = p.juneSearch
@@ -228,37 +224,32 @@ export function describe(place, names = {}) {
 		: p.talk ? { title: p.talkTime || "June", detail: p.talkWords || "" }
 		: { title: "June", detail: join(day || "today", p.moment ? "a moment" : "") };
 	let line;
-	if (p.page === "terminal") line = { title: names.terminal || "Terminal", detail: join("terminal", p.terminalTask ? "task" : "") };
+	if (p.page === "terminal") line = { title: names.terminal || "Terminal", detail: "terminal" };
+	else if (p.page === "open") line = p.openTask ? { title: names.openTask || "Task", detail: join("open", viewName(p.openView), reading(p.openDocs)) } : { title: "Open tasks", detail: "" };
 	else if (p.page === "editor") line = { title: "Editor", detail: "" };
 	else if (p.juneSheet) line = { title: p.juneSheet === "settings" ? "Settings" : "Plans", detail: p.juneSheet === "settings" ? "" : day };
 	else if (p.page === "agents") line = floorSheet ?? floor;
-	else if (p.page === "projects") line = deskSheet ?? desk;
+	else if (p.page === "projects") line = desk;
 	else if (p.page === "columns") {
-		const focus = p.focus === "agents" ? floorSheet ?? floor : p.focus === "projects" ? deskSheet ?? desk : p.juneSearch || p.talk ? june : null;
-		line = focus ?? deskSheet ?? floorSheet ?? { title: "June", detail: join(day, "floor " + (p.floor || "activity"), "desk " + deskLens(p)) };
+		const focus = p.focus === "agents" ? floorSheet ?? floor : p.focus === "projects" ? desk : p.juneSearch || p.talk ? june : null;
+		line = focus ?? floorSheet ?? { title: "June", detail: join(day, "floor " + (p.floor || "activity"), "desk " + deskLens(p)) };
 	} else line = june;
 	return Object.assign({}, place, line);
 }
 
 /**
  * The desktop boards' part of a place, from the floor (AB, AgentsBoard.qml) and the desk (PB, ProjectsBoard.qml): each
- * lens and open sheet, a task sheet's view (task, sessions or properties: Jon, 2026-12-11, its tabs are steps too) and
- * the documents its desk reads (heading.mjs trailOf), and the desk rail's pick. Read in a window's place binding, so it follows their properties.
+ * lens, the floor's open sheet and the desk rail's pick. Read in a window's place binding, so it follows their properties.
  */
 export function boardsPlace(ab, pb) {
-	const floorSheet = !ab ? "" : ab.detailKey !== "" ? "task:" + ab.detailKey : ab.clankerNew ? "new" : ab.clankerSlug !== "" ? "clanker:" + ab.clankerSlug : ab.hostKey !== "" ? "host:" + ab.hostKey : "";
+	const floorSheet = !ab ? "" : ab.clankerNew ? "new" : ab.clankerSlug !== "" ? "clanker:" + ab.clankerSlug : ab.hostKey !== "" ? "host:" + ab.hostKey : "";
 	return {
 		floor: ab ? ab.mode : "",
 		floorSheet,
-		floorView: ab && ab.detailKey !== "" ? ab.detailView ?? "" : "",
-		deskView: pb && pb.detailKey !== "" ? pb.detailView ?? "" : "",
-		floorDocs: ab && ab.detailKey !== "" ? ab.detailDocs ?? "" : "",
-		deskDocs: pb && pb.detailKey !== "" ? pb.detailDocs ?? "" : "",
 		desk: pb ? pb.mode : "",
 		deskDay: pb && pb.day ? String(pb.day) : "",
 		deskState: pb ? pb.pickState : "",
 		deskArea: pb ? pb.pickArea : "",
-		deskSheet: pb ? pb.detailKey : "",
 	};
 }
 
@@ -267,24 +258,15 @@ export function restoreBoards(ab, pb, place) {
 	if (ab && place.floor) {
 		if (ab.mode !== place.floor) ab.setSection(place.floor);
 		const [kind, value] = splitSheet(place.floorSheet);
-		if (ab.workspace) ab.workspace.restore("floor", kind === "task" ? value : "", place.floorView, place.floorDocs);
-		else ab.detailKey = kind === "task" ? value : "";
 		ab.clankerNew = kind === "new";
 		ab.clankerSlug = kind === "clanker" ? value : "";
 		ab.hostKey = kind === "host" ? value : "";
-		// After the task, whose change puts its sheet on the view it opens on.
-		if (!ab.workspace && kind === "task" && place.floorView && ab.detailView !== undefined) ab.detailView = place.floorView;
-		if (!ab.workspace && ab.detailDocs !== undefined) ab.detailDocs = kind === "task" ? place.floorDocs || "" : "";
 	}
 	if (pb && place.desk) {
 		if (pb.mode !== place.desk) pb.setSection(place.desk);
 		pb.day = Number(place.deskDay || 0);
 		pb.pickState = place.deskState || "";
 		pb.pickArea = place.deskArea || "";
-		if (pb.workspace) pb.workspace.restore("desk", place.deskSheet, place.deskView, place.deskDocs);
-		else pb.detailKey = place.deskSheet || "";
-		if (!pb.workspace && place.deskSheet && place.deskView && pb.detailView !== undefined) pb.detailView = place.deskView;
-		if (!pb.workspace && pb.detailDocs !== undefined) pb.detailDocs = place.deskSheet ? place.deskDocs || "" : "";
 	}
 }
 

@@ -141,6 +141,19 @@ Canvas {
       ctx.strokeStyle = icon.ink;
       ctx.stroke();
       poly(mark, [17.94, 5.24, 20.06, 7.36]);
+    } else if (icon.kind === "open") {
+      // A ticket: notched at the sides, with its two lines.
+      ctx.beginPath();
+      ctx.moveTo(5.5, 3.5); ctx.lineTo(18.5, 3.5); ctx.arcTo(20.5, 3.5, 20.5, 5.5, 2); ctx.lineTo(20.5, 8.5);
+      ctx.arc(20.5, 10.7, 2.2, -Math.PI / 2, Math.PI / 2, true);
+      ctx.lineTo(20.5, 18.5); ctx.arcTo(20.5, 20.5, 18.5, 20.5, 2); ctx.lineTo(5.5, 20.5); ctx.arcTo(3.5, 20.5, 3.5, 18.5, 2); ctx.lineTo(3.5, 12.9);
+      ctx.arc(3.5, 10.7, 2.2, Math.PI / 2, -Math.PI / 2, true);
+      ctx.lineTo(3.5, 5.5); ctx.arcTo(3.5, 3.5, 5.5, 3.5, 2);
+      ctx.closePath();
+      if (icon.on) { ctx.fillStyle = icon.ink; ctx.fill(); }
+      ctx.strokeStyle = icon.ink; ctx.stroke();
+      poly(mark, [8.5, 10.7, 15.5, 10.7]);
+      poly(mark, [8.5, 15, 13, 15]);
     } else if (icon.kind === "files") {
       poly(icon.ink, [13.5, 3, 6, 3, 6, 21, 18, 21, 18, 7.5, 13.5, 3, 13.5, 7.5, 18, 7.5]);
       poly(icon.ink, [9.5, 12.5, 14.5, 12.5]);

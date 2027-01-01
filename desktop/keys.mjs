@@ -9,15 +9,15 @@ export const AGENT_SECTIONS = ["capacity", "crew", "activity"];
 export const PROJECT_SECTIONS = ["agenda", "tasks", "projects"];
 
 /** The pages in the navbar's order, which h and l walk as the phone's swipes do. */
-export const PAGES = ["terminal", "agents", "chat", "projects", "editor"];
+export const PAGES = ["terminal", "agents", "chat", "projects", "open"];
 
 /**
- * h or l: the page beside COLUMN in the navbar's order, terminal | floor | June | desk | editor, entered at the lens it
- * last showed (Jon, 2026-12-10: as the phone's swipes, not through the lenses, which [ and ] step). The terminal and the
- * editor are the ends, where h and l stop. Returns `{ column, section: "" }`; the other arguments are kept for callers.
+ * h or l: the page beside COLUMN in the navbar's order, terminal | floor | June | desk | open, entered at the lens it
+ * last showed (Jon, 2026-12-10: as the phone's swipes, not through the lenses, which [ and ] step). The terminal, which
+ * June's Emacs counts as, and the open tasks are the ends, where h and l stop. Returns `{ column, section: "" }`; the other arguments are kept for callers.
  */
 export function stepHorizontal({ column, delta }) {
-	const i = PAGES.indexOf(column);
+	const i = PAGES.indexOf(column === "editor" ? "terminal" : column);
 	const from = i >= 0 ? i : PAGES.indexOf("chat");
 	return { column: PAGES[Math.max(0, Math.min(PAGES.length - 1, from + (delta < 0 ? -1 : 1)))], section: "" };
 }
@@ -613,7 +613,7 @@ export function helpSections(surface, column, sheet) {
 		const reading = sheet === "document";
 		return [
 			{
-				title: reading ? "Reading a document" : "Task sheet · Move",
+				title: reading ? "Reading a document" : "Task · Move",
 				rows: [
 					["j / k", "next / prev row, through a long one first"],
 					["[ / ]", reading ? "prev / next section" : "prev / next section, or turn of the thread"],
@@ -625,7 +625,7 @@ export function helpSections(surface, column, sheet) {
 					["m", "a letter on everything clickable"],
 				].concat(reading
 					? [["Esc / Bksp / q", "back a level"], ["X", "straight back to the task"]]
-					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest session"], ["Esc", "minimize to the taskbar"], ["Ctrl+W / q / Bksp", "dismiss the sheet"], ["Ctrl+Tab", "cycle open tasks"], ["Ctrl+Shift+H", "hide or restore sheets"]]),
+					: [["n / p", "next / prev task"], ["< / > / .", "older / newer / newest session"], ["/", "find an open task"], ["Esc", "back where you were"], ["Ctrl+W / q / Bksp", "take it off the list"], ["Ctrl+Tab", "the next open task"], ["Ctrl+Shift+H", "the open page, and back"]]),
 			},
 			{
 				title: "Do",
@@ -646,9 +646,9 @@ export function helpSections(surface, column, sheet) {
 			},
 		];
 	}
-	// The preview over the window ("preview"), or a sheet of the same on the taskbar or in a window of its own ("media").
+	// The preview over the window ("preview"), or the same on the open page or in a window of its own ("media").
 	if (sheet === "preview" || sheet === "media") {
-		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ...(sheet === "preview" ? [["f", "float it, with its own tab"]] : []), ["Space", "play or pause"], ["e / o", "open it in the browser"], ["c", "copy code or a note"], ["s", "a page's source, or the page again"], ["q / Esc / Bksp", "close"]] }];
+		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ...(sheet === "preview" ? [["f", "keep it on the open page"]] : []), ["Space", "play or pause"], ["e / o", "open it in the browser"], ["c", "copy code or a note"], ["s", "a page's source, or the page again"], ["q / Esc / Bksp", "close"]] }];
 	}
 	if (sheet === "create") {
 		return [{ title: "New task", rows: [["RET / Ctrl+RET", "create task"], ["Esc / q", "close"]] }];
@@ -685,10 +685,10 @@ export function helpSections(surface, column, sheet) {
 	}
 	const nav = [
 		["i / a", "Insert mode (Esc back)"],
-		["h / l", "left / right through the pages, out to terminal / editor"],
+		["h / l", "left / right through the pages, out to terminal / open"],
 		["[ / ]", "prev / next lens"],
 		["1 / 2 / 3", "floor / june / desk"],
-		["Alt+1 … 5", "terminal / floor / june / desk / editor, from anywhere, terminal included"],
+		["Alt+1 … 5", "terminal / floor / june / desk / open, from anywhere, terminal included"],
 		["Alt+h j k l", "h j k l from anywhere, typing included: in the terminal h / l leave and j / k scroll; in the editor only h / l, so Emacs keeps M-j and M-k"],
 		["Alt+← / →, Alt+b / f", "back / forward through where you have been, undoing and redoing changes to tasks on the way (b / f in NORMAL; B / F list the places)"],
 		["n / p", "next / prev heading"],
