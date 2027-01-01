@@ -15,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -34,22 +33,55 @@ private const val PageAddress = "https://page.invalid/"
  * The HTML file at PATH as its page (WebPage.qml on the desktop), which whoever wrote it is not trusted with: the bytes
  * come from the daemon by June's own client, and the view that draws them has no scripts, files, cookies or network and
  * follows no link. A recording in it plays only when its own control is pressed and stops when the page leaves the
- * screen. BROKEN when it cannot be drawn here, and its source shows instead.
+ * screen. It waits for June's address, and stays through a dropped connection for as long as its session and history
+ * do. BROKEN when a page that was asked for cannot be had or drawn, and its source shows instead.
  */
 @Composable
-internal fun WebPage(path: String, attachments: Attachments, loading: @Composable () -> Unit, broken: () -> Unit) = key(path, attachments) {
+internal fun WebPage(path: String, attachments: Attachments?, loading: @Composable (String) -> Unit, broken: () -> Unit) {
+    // Leaving June takes ATTACHMENTS away until she is back; the page on show is only taken down when what it came from is.
+    val from = remember(path) { arrayOfNulls<ReadCache.Stamp>(1) }
+    from[0] = attachments?.ticket ?: from[0]?.takeIf { ReadCache.valid(it) }
+    key(path, from[0]) { OwnedPage(path, attachments, loading, broken) }
+}
+
+@Composable
+private fun OwnedPage(path: String, attachments: Attachments?, loading: @Composable (String) -> Unit, broken: () -> Unit) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(broken)
-    val got by produceState<List<ByteArray>?>(null) { value = listOfNotNull(attachments.bytes("$path/html")) }
     var view by remember { mutableStateOf<PageView?>(null) }
-    LaunchedEffect(got) {
-        val bytes = got ?: return@LaunchedEffect
+    val address = attachments?.url("$path/html")
+    LaunchedEffect(address) {
+        if (view != null || address == null) return@LaunchedEffect
         // A phone may have no WebView, or be changing it for a newer one.
-        view = bytes.firstOrNull()?.let { runCatching { PageView(context, it) { failed() } }.getOrNull() }
+        view = attachments.bytes("$path/html")?.let { runCatching { PageView(context, it) { failed() } }.getOrNull() }
         if (view == null) failed()
     }
     val page = view
-    if (page == null) loading() else AndroidView({ page }, Modifier.fillMaxSize(), onRelease = { it.leave() })
+    if (page == null) loading(loadingWords(address)) else AndroidView({ page }, Modifier.fillMaxSize(), onRelease = { it.leave() })
+}
+
+internal fun loadingWords(address: String?) = if (address == null) "waiting for June…" else "loading…"
+
+/**
+ * Whether an HTML file shows as its page. ASSOURCE is a person's choice and stays; PAGELESS is a page that failed, over
+ * until it is tried again: by hand, or with the next connection.
+ */
+internal class PageShow {
+    var asSource by mutableStateOf(false)
+    var pageless by mutableStateOf(false)
+    val source get() = asSource || pageless
+    val label get() = if (pageless) "Try the page again" else if (asSource) "Show the page" else "Show its source"
+    fun flip() {
+        if (pageless) { pageless = false; asSource = false } else asSource = !asSource
+    }
+}
+
+@Composable
+internal fun rememberPageShow(item: Previewing, attachments: Attachments?, vararg keys: Any?): PageShow {
+    val show = remember(item, *keys) { PageShow() }
+    val address = if (item.kind == "html") attachments?.url("${item.path}/html") else null
+    LaunchedEffect(show, address) { if (address != null) show.pageless = false }
+    return show
 }
 
 @SuppressLint("ViewConstructor")

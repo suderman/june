@@ -347,10 +347,12 @@ Item {
         }
       }
 
+      // A window of its own is moved by its line.
+      DragHandler { target: null; enabled: overlay.pinned; onActiveChanged: if (active) overlay.Window.window.startSystemMove() }
       Row {
         id: buttons
         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-        spacing: 8
+        spacing: 4
         // Where the keys go: June's (NORMAL), the compose bar's (INSERT) or the program's (DIRECT, Esc back).
         Rectangle {
           objectName: "terminalMode"
@@ -412,7 +414,8 @@ Item {
         }
         LineButton {
           objectName: "terminalEmacs"
-          icon: "external"
+          // Emacs's own E in its disc, as the phone's: the arrow is for June's windows.
+          path: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15.2 7.6c-2.6-.9-5.9-.2-5.9 1.8c0 1.8 2.2 2.2 3.9 2.2c-2.3 0-4.9.7-4.9 2.7c0 2.5 4 2.9 7.3 1.9"
           label: "Open in Emacs"
           visible: overlay.editing !== "" || overlay.editor
           // The buffer on show's file, at the same path here (~/org syncs) or over TRAMP for non-Org files on another
@@ -445,11 +448,11 @@ Item {
           objectName: "terminalWindow"
           label: "Open in new window or switch to it"
           readonly property string identity: Desktop.frameIdentity(overlay.target?.link || (overlay.pane?.stream?.attached ? overlay.pane.stream.sessionLink : ""))
-          svg: "M3 5h9v2H5v12h12v-7h2v9H3zM14 3h7v7h-2V6.4l-9 9L8.6 14l9-9H14z"
+          symbol: "↗"
           visible: !overlay.pinned && !overlay.editor && !!overlay.shell && identity !== ""
           onClicked: overlay.shell.openFrame(identity)
         }
-        LineButton { objectName: "terminalClose"; label: "✕"; visible: overlay.pinned || !overlay.docked; onClicked: overlay.close() }
+        LineButton { objectName: "terminalClose"; label: overlay.pinned ? "Close window" : "Close"; symbol: "×"; visible: overlay.pinned || !overlay.docked; onClicked: overlay.close() }
         // Closing the pane, at the far end (Jon, 2026-12-10): the phone's trash can; never on the editor, whose frame q
         // closes.
         LineButton {
@@ -853,21 +856,23 @@ Item {
     }
   }
 
-  // A button on the line: its label, or with `icon` ("find", "external") or `svg` a round icon whose label is its
+  // A button on the line: its label, or with `icon` ("find"), `svg`, `path` or `symbol` a round icon whose label is its
   // tooltip (Jon, 2026-12-10: the worded buttons took too much of the line).
   component LineButton: Rectangle {
     id: button
     property string label: ""
     property string icon: ""
-    // A Material icon's path, on its 24-unit square, filled.
+    // A Material icon's path, on its 24-unit square, filled; or PATH, stroked; or SYMBOL, drawn as a sheet's is (TaskTool.qml).
     property string svg: ""
+    property string path: ""
+    property string symbol: ""
     property bool danger: false
     signal clicked()
     readonly property color ink: danger ? "#F38BA8" : "#E4E8F2"
-    readonly property bool iconic: icon !== "" || svg !== ""
-    width: iconic ? 30 : text.implicitWidth + 24
-    height: 30
-    radius: 15
+    readonly property bool iconic: icon !== "" || svg !== "" || path !== "" || symbol !== ""
+    width: iconic ? 36 : text.implicitWidth + 24
+    height: iconic ? 34 : 30
+    radius: height / 2
     color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
     Accessible.role: Accessible.Button
     Accessible.name: label
@@ -876,7 +881,8 @@ Item {
     ToolTip.delay: 400
     ToolTip.text: label
     Text { id: text; visible: !button.iconic; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: "CommitMono"; font.pixelSize: 13 }
-    // The icons, drawn on a 16-unit square.
+    Text { visible: button.symbol !== ""; anchors.centerIn: parent; text: button.symbol; color: button.ink; font.pixelSize: button.symbol === "↗" ? 15 : 19 }
+    // The icon drawn on a 16-unit square.
     Shape {
       visible: button.icon !== ""
       anchors.centerIn: parent
@@ -889,22 +895,15 @@ Item {
         PathAngleArc { centerX: 6.8; centerY: 6.8; radiusX: 4.6; radiusY: 4.6; startAngle: 0; sweepAngle: 360 }
         PathMove { x: 10.3; y: 10.3 } PathLine { x: 14.2; y: 14.2 }
       }
-      // Open elsewhere: a box, open at its corner, with an arrow leaving it.
-      ShapePath {
-        strokeColor: button.icon === "external" ? button.ink : "transparent"
-        strokeWidth: 1.7; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-        PathMove { x: 7.5; y: 2.5 } PathLine { x: 2.5; y: 2.5 } PathLine { x: 2.5; y: 13.5 } PathLine { x: 13.5; y: 13.5 } PathLine { x: 13.5; y: 8.5 }
-        PathMove { x: 7.5; y: 8.5 } PathLine { x: 13.5; y: 2.5 }
-        PathMove { x: 9.5; y: 2.5 } PathLine { x: 13.5; y: 2.5 } PathLine { x: 13.5; y: 6.5 }
-      }
     }
     Shape {
-      visible: button.svg !== ""
+      visible: button.svg !== "" || button.path !== ""
       anchors.centerIn: parent
       width: 24; height: 24
       scale: 17 / 24
       preferredRendererType: Shape.CurveRenderer
       ShapePath { strokeColor: "transparent"; fillColor: button.ink; PathSvg { path: button.svg } }
+      ShapePath { strokeColor: button.path === "" ? "transparent" : button.ink; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin; PathSvg { path: button.path } }
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: button.clicked() }
   }
@@ -915,6 +914,7 @@ Item {
     objectName: "terminalMediaPreview"
     anchors.fill: parent
     z: 1000
+    linked: overlay.shell?.linked !== false
     onExternal: url => { mediaPreview.close(); Qt.openUrlExternally(url); }
   }
 }

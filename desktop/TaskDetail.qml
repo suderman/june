@@ -1405,7 +1405,8 @@ Item {
       Behavior on height { enabled: Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
       readonly property real corner: page.sheet && !page.sheet.full && !Theme.consoleStyle ? 12.5 : 0
       Rectangle { anchors.fill: parent; color: Theme.surface; topLeftRadius: ticket.corner; topRightRadius: ticket.corner }
-      // Drag anywhere on the ticket, including the grip.
+      // Drag anywhere on the ticket, including the grip: the sheet, or the window it is the whole of.
+      DragHandler { target: null; enabled: page.sheet === null; onActiveChanged: if (active) page.Window.window.startSystemMove() }
       DragHandler {
         target: null
         enabled: page.sheet !== null
@@ -1422,9 +1423,8 @@ Item {
         height: 36
         MouseArea {
           anchors.fill: parent
-          enabled: page.sheet !== null
           cursorShape: Qt.OpenHandCursor
-          onDoubleClicked: page.sheet.toggleSize()
+          onDoubleClicked: page.sheet?.toggleSize()
         }
         Band {
           id: ticketBand
@@ -1434,44 +1434,24 @@ Item {
           // The left half's end: the grip, or without one the buttons.
           readonly property real wordsEnd: (page.sheet ? middleX : width - dismiss.width - 4) - 6
           TaskTool {
-            id: popOut
             objectName: "taskPopOut"
-            height: 28
             anchors.verticalCenter: parent.verticalCenter
             label: "Open in new window or switch to it"
             symbol: "↗"
             visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
             onClicked: page.threads.openFrame(page.detail.key, page.view)
           }
-          // Aside to its tab, and its tab closed (Jon, 2026-12-31: a sheet lacked both). Neither touches the task.
+          // Its tab closed, or its window. The task itself is left alone.
           TaskTool {
-            objectName: "taskMinimize"
-            height: 28
-            anchors.verticalCenter: parent.verticalCenter
-            visible: page.sheet !== null
-            label: "Minimize"
-            symbol: "−"
-            onClicked: page.sheet.minimize()
-          }
-          TaskTool {
+            id: dismiss
             objectName: "taskClose"
-            height: 28
             anchors.verticalCenter: parent.verticalCenter
-            visible: page.sheet !== null
-            label: "Close"
+            label: page.sheet ? "Close" : "Close window"
             symbol: "×"
-            onClicked: page.sheet.dismissed()
+            onClicked: page.sheet ? page.sheet.dismissed() : page.back()
           }
           // Clear of the corner a floating sheet is resized by (TaskWorkspace.qml).
           Item { visible: page.sheet !== null; width: 6; height: 1 }
-          TaskTool {
-            id: dismiss
-            visible: page.sheet === null
-            anchors.verticalCenter: parent.verticalCenter
-            label: "Dismiss"
-            symbol: "×"
-            onClicked: page.back()
-          }
         }
         // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
         MouseArea {
@@ -1540,15 +1520,7 @@ Item {
           text: (n => Theme.consoleStyle ? n.toLowerCase() : n.toUpperCase())((page.org?.tags ?? []).join(" "))
           color: Theme.surfaceMuted
         }
-        // The handle the sheet is pulled by, as the whole band is. It is no button (Jon, 2026-12-31): − minimizes.
-        Item {
-          id: grip
-          visible: page.sheet !== null
-          objectName: "taskGrip"
-          anchors.centerIn: parent
-          width: 56; height: 34
-          Rectangle { anchors.centerIn: parent; width: 36; height: 4; radius: 2; color: Theme.surfaceMuted }
-        }
+        SheetGrip { id: grip; objectName: "taskGrip"; sheet: page.sheet; anchors.centerIn: parent }
       }
       Column {
         id: slip
@@ -3572,6 +3544,7 @@ Item {
     parent: page.Window.contentItem ?? page
     anchors.fill: parent
     z: 1000
+    linked: page.threads?.linked !== false
     onExternal: url => { mediaPreview.close(); Qt.openUrlExternally(url); }
   }
 }

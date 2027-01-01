@@ -25,14 +25,24 @@ Item {
   // A picture not sent yet is here whole, with no address a browser could open.
   readonly property bool unsent: open && String(what.url ?? "").startsWith("data:")
   // An HTML file shown as its source is a text file like any other.
-  readonly property string kind: !open ? "" : what.kind === "html" && asSource ? "text" : (what.kind ?? "picture")
+  readonly property string kind: !open ? "" : sourced && !asPage ? "text" : (what.kind ?? "picture")
   property bool asSource: false
-  // Its page could not be drawn here, so there is only the source.
+  // Its page could not be drawn, so its source shows instead of it, as against ASSOURCE, which was asked for; SOURCEONLY
+  // when no page can be drawn here at all.
   property bool pageless: false
+  property bool sourceOnly: false
   readonly property bool sourced: open && what.kind === "html"
+  readonly property bool asPage: sourced && !asSource && !pageless
+  // June's connection to the daemon. A page not drawn yet waits for it, and one that failed is tried again with it.
+  property bool linked: true
+  onLinkedChanged: {
+    if (!linked) return;
+    if (pageless && !sourceOnly) pageless = false;
+    else if (kind === "text" && failed) readWords();
+  }
   // The page has the keys, Escape among them.
   readonly property bool pageKeys: pageLoader.item?.focused ?? false
-  function flipSource() { if (!sourced || pageless) return; asSource = !asSource; if (asSource) readWords(); }
+  function flipSource() { if (!sourced || sourceOnly) return; if (pageless) { pageless = false; asSource = false; return; } asSource = !asSource; if (asSource) readWords(); }
   // A PDF's pages: how many (-1 while asking), and the one shown, from 1.
   property int pages: -1
   property int page: 1
@@ -103,7 +113,7 @@ Item {
     look(item);
   }
   function look(item) {
-    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; fit();
+    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; sourceOnly = false; fit();
     if (kind === "evidence") ask(item.url, text => { try { evidence = JSON.parse(text); } catch (error) { failed = true; } }, () => { failed = true; });
     if (kind === "artifact") { words = item.text; lit = item.lines ?? null; }
     if (kind === "pdf") ask(item.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
@@ -297,11 +307,11 @@ Item {
       objectName: "page"
       anchors.fill: parent
       anchors.leftMargin: preview.stepping ? 48 : 0; anchors.rightMargin: anchors.leftMargin
-      active: preview.kind === "html" && (preview.what?.url ?? "") !== ""
+      active: preview.kind === "html" && (preview.what?.url ?? "") !== "" && (preview.linked || ready)
       source: "WebPage.qml"
       readonly property bool ready: item?.ready ?? false
       readonly property bool broken: active && (status === Loader.Error || (item?.broken ?? false))
-      onBrokenChanged: if (broken) Qt.callLater(() => { if (pageLoader.broken) { preview.pageless = true; preview.asSource = true; preview.readWords(); } })
+      onBrokenChanged: if (broken) Qt.callLater(() => { if (pageLoader.broken) { preview.sourceOnly = status === Loader.Error || item.engineless === true; preview.pageless = true; preview.readWords(); } })
       onReadyChanged: if (ready) item.takeKeys()
       onLoaded: { item.keysTo = preview; item.url = Qt.binding(() => preview.what?.url ? preview.what.url + "/html" : ""); item.escaped.connect(preview.close); }
     }
@@ -336,7 +346,7 @@ Item {
     readonly property bool broken: (preview.kind === "picture" || (preview.kind === "pdf" && preview.pages > 0)) ? picture.status === Image.Error
       : preview.kind === "pdf" ? preview.pages === 0 : (preview.kind === "text" || preview.kind === "evidence") && preview.failed
     visible: loading || broken
-    text: loading ? "loading…" : preview.kind === "evidence" ? "June could not read this evidence. Recall may have rebuilt that day since she cited it."
+    text: loading ? (preview.kind === "html" && !preview.linked ? "waiting for June…" : "loading…") : preview.kind === "evidence" ? "June could not read this evidence. Recall may have rebuilt that day since she cited it."
       : preview.kind === "pdf" && preview.pages === 0 ? "Its pages could not be read here. Open it in the browser instead."
       : "It could not be loaded. June's inbox may have dropped it."
     font.family: Theme.caption; font.pixelSize: 16; color: "#ffffff"
@@ -418,9 +428,9 @@ Item {
     Button { objectName: "previous"; label: "Previous page"; symbol: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
     Button { objectName: "next"; label: "Next page"; symbol: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy full text"; symbol: copied.running ? "✓" : "⧉"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
-    Button { objectName: "source"; label: preview.asSource ? "Show the page" : "Show its source"; symbol: preview.asSource ? "▤" : "‹›"; visible: preview.sourced && !preview.pageless; onClicked: preview.flipSource() }
+    Button { objectName: "source"; label: preview.asPage ? "Show its source" : preview.pageless ? "Try the page again" : "Show the page"; symbol: preview.asPage ? "‹›" : "▤"; visible: preview.sourced && !preview.sourceOnly; onClicked: preview.flipSource() }
     Button { objectName: "float"; label: "Float on taskbar"; symbol: "▣"; visible: preview.floatable; onClicked: preview.floatIt() }
-    Button { objectName: "external"; label: "Open in browser"; symbol: "↗"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
+    Button { objectName: "external"; label: "Open in browser"; symbol: "globe"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "Close preview"; symbol: "×"; onClicked: preview.close() }
   }
 

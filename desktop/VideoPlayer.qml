@@ -122,7 +122,7 @@ Item {
     }
     TaskTool {
       anchors.horizontalCenter: parent.horizontalCenter
-      label: "Open in browser"; symbol: "↗"
+      label: "Open in browser"; symbol: "globe"
       Rectangle { anchors.fill: parent; z: -1; radius: 6; color: Theme.surface }
       onClicked: root.external(root.source)
     }

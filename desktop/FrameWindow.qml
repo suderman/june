@@ -12,7 +12,7 @@ FloatingWindow {
   // What it shows when it is media ({ kind, url, name, page, start }), not a task or a terminal.
   property var media: null
   readonly property bool task: identity.startsWith("id:")
-  title: "June · " + (media ? ({ picture: "Image", pdf: "PDF", video: "Video", audio: "Audio", text: "Text", evidence: "Recall" })[media.kind] ?? "File" : task ? "Task " + Board.ticketNo(identity) : identity.slice(6).split(":")[0]) + " · " + serial
+  title: "June · " + (media ? ({ picture: "Image", pdf: "PDF", video: "Video", audio: "Audio", html: "Page", text: "Text", evidence: "Recall" })[media.kind] ?? "File" : task ? "Task " + Board.ticketNo(identity) : identity.slice(6).split(":")[0]) + " · " + serial
   implicitWidth: media ? (media.kind === "evidence" ? 560 : 960) : task ? 560 : 840
   implicitHeight: media && media.kind !== "evidence" ? 680 : 800
   minimumSize: Qt.size(340, 400)
@@ -23,14 +23,17 @@ FloatingWindow {
   onFocusedChanged: if (focused) shell.focusedFrame = frame; else if (shell.focusedFrame === frame) shell.focusedFrame = null
 
   // Quickshell creates the native window asynchronously. Its Wayland role exists
-  // by the first animation tick, before Hyprland records the initial class.
+  // by the first animation tick, before Hyprland records the initial class. Each kind has its own, for the compositor's
+  // rules (docs/usage.org); an older JuneTerminal has only june-frame, which it gives by itself.
   Connections {
     target: frame.contentItem.Window.window
     function onAfterAnimating() {
       enabled = false;
       // Keep task windows usable with an older wrapper or without JuneTerminal.
       const component = Qt.createComponent("JuneTerminal", "FrameAppId");
-      if (component.status === Component.Ready) component.createObject(frame)?.applyTo(target);
+      const names = component.status === Component.Ready ? component.createObject(frame) : null;
+      if (names && "appId" in names) names.appId = frame.media ? "june-media" : frame.task ? "june-task" : "june-terminal";
+      names?.applyTo(target);
     }
   }
 
@@ -77,6 +80,7 @@ FloatingWindow {
       id: mediaPage
       focus: true
       item: frame.media
+      linked: frame.shell.linked
       keyboardFocused: activeFocus
       Keys.onPressed: event => { if (handleKey(frame.shell.keyEv(event))) event.accepted = true; }
       onExternal: url => Qt.openUrlExternally(url)

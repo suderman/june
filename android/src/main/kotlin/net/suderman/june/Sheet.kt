@@ -12,7 +12,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -93,10 +92,10 @@ internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<
 
 /** The sheet's grabber: a short bar. A tap puts the sheet away. */
 @Composable
-internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label: String = "Close", onDoubleTap: (() -> Unit)? = null) {
+internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label: String = "Close") {
     Box(
         modifier.size(width = 72.dp, height = 44.dp).semantics { role = Role.Button; contentDescription = label }
-            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss, onDoubleClick = onDoubleTap),
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         HandleBar()
@@ -106,10 +105,6 @@ internal fun Grabber(onDismiss: () -> Unit, modifier: Modifier = Modifier, label
 /** The bar alone (Jon, 2026-12-14: no chevron under it). */
 @Composable
 private fun HandleBar() = Box(Modifier.size(width = 36.dp, height = 4.dp).background(LocalPalette.current.muted.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
-
-/** The same bar as a sign that the header under it pulls the sheet, with no tap of its own. */
-@Composable
-internal fun Handle(modifier: Modifier = Modifier) { Box(modifier.height(44.dp), contentAlignment = Alignment.Center) { HandleBar() } }
 
 /**
  * The sheets open on one board page: while there is one, the page's bottom bar gives its room to the sheet, or shows the

@@ -916,6 +916,7 @@ Item {
         MediaSheet {
           sheet: card
           item: card.media
+          linked: workspaceRoot.shell.linked !== false
           hushed: workspaceRoot.hushed
           onPutAway: kept => card.media = kept
           onWindowed: item => workspaceRoot.shell.openMediaFrame(workspaceRoot.canonicalMediaKey(item), item)
@@ -976,7 +977,7 @@ Item {
     }
   }
 
-  // Where a sheet's header just was, for as long as a second click may belong to the first: a double click on − or ×
+  // Where a sheet's header just was, for as long as a second click may belong to the first: a double click on the bar or ×
   // poked June behind it (Jon, 2026-12-31).
   MouseArea {
     id: shield

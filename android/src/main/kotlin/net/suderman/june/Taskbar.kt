@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -519,6 +520,8 @@ internal val LocalTaskbar = staticCompositionLocalOf<Taskbar> { error("Taskbar m
 internal val LocalOpenMedia = staticCompositionLocalOf<((List<Previewing>, Int) -> Unit)?> { null }
 internal val TaskbarHeight = 56.dp
 internal val TaskbarGripHeight = 24.dp
+private val TabsUp by lazy { strokeIcon("TabsUp", "M6 15l6-6 6 6") }
+private val TabsDown by lazy { strokeIcon("TabsDown", "M6 9l6 6 6-6") }
 
 // Observe the original touch. Leave gestures to the board.
 internal fun Modifier.sheetOrigin(taskbar: Taskbar) = pointerInput(taskbar) {
@@ -533,6 +536,13 @@ internal fun Modifier.sheetOrigin(taskbar: Taskbar) = pointerInput(taskbar) {
 internal fun TaskbarButton(label: String, glyph: String, action: () -> Unit) {
     Box(Modifier.size(48.dp).semantics { contentDescription = label }.clickable(role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
         Text(glyph, style = LocalPalette.current.type.button.copy(color = LocalPalette.current.pageInk))
+    }
+}
+
+@Composable
+internal fun TaskbarButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
+    Box(Modifier.size(48.dp).clickable(role = Role.Button, onClick = action), contentAlignment = Alignment.Center) {
+        androidx.compose.material3.Icon(icon, label, Modifier.size(20.dp), tint = LocalPalette.current.pageInk)
     }
 }
 
@@ -622,7 +632,7 @@ private fun TaskbarItem(link: Link, taskbar: Taskbar, ticket: Ticket, attachment
                 Text(task?.optString("title") ?: "Task unavailable", style = p.type.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        TaskbarButton("Dismiss", "×", dismiss)
+        TaskbarButton("Close", CloseIcon, dismiss)
     }
 }
 
@@ -896,10 +906,15 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
         val tabs = (taskbarSpace - TaskbarGripHeight).coerceAtLeast(0.dp)
         if (taskbar.tickets.isNotEmpty() && !landscape && !taskbar.overview) {
             val hidden = taskbar.retracted
-            Grabber({ taskbar.retracted = !hidden },
-                Modifier.align(Alignment.TopCenter).offset(y = tabs)
-                    .width(96.dp).height(TaskbarGripHeight).dragTaskbar(taskbar),
-                if (hidden) "Show taskbar" else "Hide taskbar")
+            // A chevron, so the one bar on the screen is the sheet's (Jon, 2027-01-01). It is pulled as the bar was.
+            Box(
+                Modifier.align(Alignment.TopCenter).offset(y = tabs).width(96.dp).height(TaskbarGripHeight).dragTaskbar(taskbar)
+                    .clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { taskbar.retracted = !hidden },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(if (hidden) TabsDown else TabsUp, if (hidden) "Show taskbar" else "Hide taskbar",
+                    Modifier.size(18.dp), tint = LocalPalette.current.muted)
+            }
         }
         if (displayed != null) SlidingPages(displayed, swipe, Modifier.fillMaxSize(),
             { if (it in taskbar.tickets) taskbar.direction else 0 }, taskbar::neighbor) { ticket, slide ->

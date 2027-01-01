@@ -10,7 +10,9 @@ Item {
   // The item whose Keys hear what the page does not use. Escape is told apart.
   property Item keysTo: null
   readonly property bool ready: view.item?.ready ?? false
-  readonly property bool broken: !view.active || view.status === Loader.Error || (view.item?.broken ?? false)
+  readonly property bool broken: engineless || (view.item?.broken ?? false)
+  // No page can be drawn under this wrapper, so there is nothing to try again.
+  readonly property bool engineless: !view.active || view.status === Loader.Error
   readonly property bool focused: view.item?.focused ?? false
   signal escaped()
   // Arrows, Space and the page keys scroll it once it has the keys.

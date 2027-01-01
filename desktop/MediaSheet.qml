@@ -1,6 +1,6 @@
 // A media window on TaskWorkspace's upper taskbar (images, PDFs, video, audio, text, files), floated from the preview; or,
 // with no SHEET, the whole of a window of its own (FrameWindow.qml).
-// Shares TaskDetail's band + grip window ergonomics (drag, float, dock, resize, maximize, minimize, dismiss)
+// Shares TaskDetail's header (the bar, ↗ and ×; drag, float, dock, resize, maximize)
 // and Preview.qml's zoom/pan/coast and PDF paging mechanics.
 import QtQuick
 import QtQuick.Controls
@@ -70,13 +70,22 @@ Item {
   property var evidence: null
   readonly property bool stepping: set.length > 1
   // As in Preview.qml: an HTML file's page, or its source as text.
-  readonly property string kind: !what ? "picture" : what.kind === "html" && asSource ? "text" : (what.kind ?? "picture")
+  readonly property string kind: !what ? "picture" : sourced && !asPage ? "text" : (what.kind ?? "picture")
   property bool asSource: false
   property bool pageless: false
+  property bool sourceOnly: false
   readonly property bool sourced: what?.kind === "html"
+  readonly property bool asPage: sourced && !asSource && !pageless
+  // June's connection to the daemon. A page not drawn yet waits for it, and one that failed is tried again with it.
+  property bool linked: true
+  onLinkedChanged: {
+    if (!linked) return;
+    if (pageless && !sourceOnly) pageless = false;
+    else if (kind === "text" && failed) readWords();
+  }
   // The item whose Keys work the sheet, for what a page does not use.
   property Item keysTo: page
-  function flipSource() { if (!sourced || pageless) return; asSource = !asSource; if (asSource) readWords(); }
+  function flipSource() { if (!sourced || sourceOnly) return; if (pageless) { pageless = false; asSource = false; return; } asSource = !asSource; if (asSource) readWords(); }
   readonly property string evidenceSource: evidence?.source ?? ""
   readonly property var evidenceLook: kind === "evidence" ? Evidence.evidenceLook(evidenceSource) : null
   readonly property string title: kind === "evidence"
@@ -125,7 +134,7 @@ Item {
   onItemChanged: if (item) loadItem(item)
 
   function look(entry) {
-    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; fit();
+    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; sourceOnly = false; fit();
     if (!entry) return;
     if (kind === "evidence") {
       ask(entry.url, text => { try { evidence = JSON.parse(text); } catch (e) { failed = true; } }, () => { failed = true; });
@@ -226,7 +235,8 @@ Item {
     anchors.fill: parent
     spacing: 0
 
-    // Window header band: drag to move/dock, single-click grip to minimize, double-click to maximize.
+    // The header: a drag moves the sheet, or the window it is the whole of; a double click beside the bar changes a
+    // sheet's size.
     Item {
       id: header
       objectName: "mediaHandle"
@@ -242,6 +252,7 @@ Item {
         }
         onActiveTranslationChanged: if (active) page.sheet.moveBy(activeTranslation.x, activeTranslation.y)
       }
+      DragHandler { target: null; enabled: page.sheet === null; onActiveChanged: if (active) page.Window.window.startSystemMove() }
       MouseArea {
         anchors.fill: parent
         cursorShape: Qt.OpenHandCursor
@@ -249,19 +260,24 @@ Item {
       }
       Band {
         height: parent.height
-        middle: page.sheet ? grip.width : dismiss.width
+        middle: page.sheet ? grip.width : 0
         radius: page.corner
         label: page.kindLabel + " · " + page.title
-        number: page.paging ? page.pageNo + "/" + page.pages
+        count: page.paging ? page.pageNo + "/" + page.pages
           : page.stepping ? (page.at + 1) + "/" + page.set.length
           : page.zoom > 1.01 ? Math.round(page.zoom * 100) + "%" : ""
-        TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
-        TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
-        TaskTool { visible: page.zoom > 1.01; width: 32; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
-        TaskTool { objectName: "mediaSource"; visible: page.sourced && !page.pageless; width: 28; symbol: page.asSource ? "▤" : "‹›"; label: page.asSource ? "Show the page" : "Show its source"; onClicked: page.flipSource() }
+        TaskTool { visible: page.paging || page.stepping; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
+        TaskTool { visible: page.paging || page.stepping; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
+        TaskTool { visible: page.zoom > 1.01; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
+        TaskTool {
+          objectName: "mediaSource"
+          visible: page.sourced && !page.sourceOnly
+          symbol: page.asPage ? "‹›" : "▤"
+          label: page.asPage ? "Show its source" : page.pageless ? "Try the page again" : "Show the page"
+          onClicked: page.flipSource()
+        }
         // As a task's arrow, a window outside June's; held, the browser.
         TaskTool {
-          id: popOut
           objectName: "mediaPopOut"
           visible: page.sheet !== null && (page.what?.url ?? "") !== ""
           symbol: "↗"
@@ -269,37 +285,12 @@ Item {
           onClicked: page.toWindow()
           onPressAndHold: mouse => { if (page.browsable) page.toBrowser(); else mouse.accepted = false; }
         }
-        // Clear of the sheet's resize corner.
-        Item { visible: popOut.visible; width: 4; height: 1 }
+        // Closes the view and its tab, or its window (Jon, 2027-01-01: every sheet has it, last).
+        TaskTool { objectName: "mediaClose"; label: page.sheet ? "Close" : "Close window"; symbol: "×"; onClicked: page.sheet ? page.sheet.dismissed() : page.back() }
+        // Clear of the corner a floating sheet is resized by (TaskWorkspace.qml).
+        Item { visible: page.sheet !== null; width: 6; height: 1 }
       }
-      // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
-      TaskTool {
-        id: dismiss
-        objectName: "mediaDismiss"
-        visible: page.sheet === null
-        anchors.centerIn: parent
-        label: "Close"
-        symbol: "×"
-        onClicked: page.back()
-      }
-      TaskTool {
-        id: grip
-        visible: page.sheet !== null
-        objectName: "mediaGrip"
-        anchors.centerIn: parent
-        width: 56
-        label: "Minimize"
-        symbol: ""
-        Timer { id: single; interval: Qt.styleHints.mouseDoubleClickInterval; onTriggered: if (page.sheet) page.sheet.minimize() }
-        onClicked: mouse => { if (mouse && page.sheet?.wide) single.restart(); else if (page.sheet) page.sheet.minimize() }
-        onDoubleClicked: { single.stop(); if (page.sheet) page.sheet.toggleSize() }
-        onCanceled: single.stop()
-        Rectangle {
-          anchors.centerIn: parent
-          width: 36; height: 4; radius: 2
-          color: grip.containsMouse ? Theme.accent : Theme.surfaceMuted
-        }
-      }
+      SheetGrip { id: grip; objectName: "mediaGrip"; sheet: page.sheet; anchors.centerIn: parent }
     }
 
     // Media stage.
@@ -347,9 +338,21 @@ Item {
           sourceSize.height: 4096
         }
 
+        Text {
+          id: whySource
+          objectName: "mediaWhy"
+          visible: page.pageless && page.words !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          horizontalAlignment: Text.AlignHCenter
+          text: page.sourceOnly ? "June cannot draw pages here, so this is its source." : "The page could not be loaded, so this is its source."
+          font.family: Theme.caption; font.pixelSize: 15; color: "#d7dbe3"
+        }
+
         Rectangle {
           objectName: "mediaWords"
           anchors.fill: parent
+          anchors.topMargin: whySource.visible ? whySource.height + 10 : 0
           visible: (page.kind === "text" && page.words !== "") || page.kind === "artifact"
           color: page.lit ? Theme.cardFill : "#fbf8f1"
           radius: 6
@@ -403,11 +406,11 @@ Item {
           id: pageLoader
           objectName: "mediaPage"
           anchors.fill: parent
-          active: page.up && !page.hushed && page.kind === "html" && (page.what?.url ?? "") !== ""
+          active: page.up && !page.hushed && page.kind === "html" && (page.what?.url ?? "") !== "" && (page.linked || ready)
           source: "WebPage.qml"
           readonly property bool ready: item?.ready ?? false
           readonly property bool broken: active && (status === Loader.Error || (item?.broken ?? false))
-          onBrokenChanged: if (broken) Qt.callLater(() => { if (pageLoader.broken) { page.pageless = true; page.asSource = true; page.readWords(); } })
+          onBrokenChanged: if (broken) Qt.callLater(() => { if (pageLoader.broken) { page.sourceOnly = status === Loader.Error || item.engineless === true; page.pageless = true; page.readWords(); } })
           onReadyChanged: if (ready && page.keyboardFocused) item.takeKeys()
           onLoaded: { item.keysTo = Qt.binding(() => page.keysTo); item.url = Qt.binding(() => page.what?.url ? page.what.url + "/html" : ""); item.escaped.connect(() => page.handleKey({ key: "Escape", text: "" })); }
         }
@@ -443,7 +446,7 @@ Item {
         width: Math.min(implicitWidth, parent.width - 32)
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter
-        text: loading ? "loading…"
+        text: loading ? (page.kind === "html" && !page.linked ? "waiting for June…" : "loading…")
           : page.kind === "evidence" ? "June could not read this evidence. Recall may have rebuilt that day since she cited it."
           : page.kind === "pdf" && page.pages === 0 ? "Its pages could not be read here. Open it in the browser instead."
           : "It could not be loaded. The file may be gone or outside June's media folders."

@@ -313,7 +313,7 @@ private fun attachmentUrl(pairing: Pairing?, base: String, path: String): String
 
 internal class Attachments(
     private val context: Context, private val client: okhttp3.OkHttpClient,
-    private val ticket: ReadCache.Stamp, private val base: String?, private val kept: Boolean,
+    internal val ticket: ReadCache.Stamp, private val base: String?, private val kept: Boolean,
     // The hello's `media`: a path "media/HOST/PATH" (PATH encoded as one segment) is a task's file there (Media.kt).
     private val media: String? = null,
     // The hello's `evidence`: a path "evidence/LINE/PATH" is Recall evidence June cited, as JSON (Evidence.kt).
@@ -467,11 +467,10 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
     var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
-    // An HTML file shown as its source is a text file like any other; PAGELESS when its page cannot be drawn here.
-    var asSource by remember(set, at) { mutableStateOf(false) }
-    var pageless by remember(set, at) { mutableStateOf(false) }
+    // An HTML file shown as its source is a text file like any other.
+    val show = rememberPageShow(set[at], attachments, set, at)
     val sourced = set[at].kind == "html"
-    val shown = remember(set, at, asSource) { if (sourced && asSource) set[at].copy(kind = "text") else set[at] }
+    val shown = remember(set, at, show.source) { if (sourced && show.source) set[at].copy(kind = "text") else set[at] }
     val stepping = set.size > 1
     var page by remember(shown) { mutableStateOf(1) }
     val playing = remember(set, at) { Playing() }
@@ -492,11 +491,17 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     }
     val picture = got?.firstOrNull()
     // Code's highlighted lines from the daemon (src/highlight.ts), drawn on the tool card's dark ground; null for words.
-    val lit by produceState<JSONArray?>(null, shown) {
-        value = if (shown.kind == "artifact") shown.lines else if (shown.kind != "text") null else attachments?.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() }
+    // Words wait for June's address, and what was read stays through a dropped connection.
+    val address = attachments?.url(shown.path)
+    val lit by androidx.compose.runtime.key(shown) {
+        produceState<JSONArray?>(shown.lines.takeIf { shown.kind == "artifact" }, address) {
+            if (shown.kind == "text" && address != null) value = attachments.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() } ?: value
+        }
     }
-    val words by produceState<String?>(null, shown) {
-        value = if (shown.kind == "artifact") shown.text else if (shown.kind != "text") null else attachments?.bytes(shown.path)?.let { val t = String(it, Charsets.UTF_8); if (t.length > 200_000) t.take(200_000) + "\n…" else t } ?: ""
+    val words by androidx.compose.runtime.key(shown) {
+        produceState<String?>(shown.text.takeIf { shown.kind == "artifact" }, address) {
+            if (shown.kind == "text" && address != null) value = attachments.bytes(shown.path)?.let { val t = String(it, Charsets.UTF_8); if (t.length > 200_000) t.take(200_000) + "\n…" else t } ?: value ?: ""
+        }
     }
     // A swipe, or ‹ › at the sides: a PDF's pages first, then on to the next thing the message brought, wrapping round.
     val step = { by: Int ->
@@ -534,8 +539,8 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
                     Player(address, shown.kind == "audio", playing, close)
                 }
-                shown.kind == "html" && attachments != null -> Box(still.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    WebPage(shown.path, attachments, { Text("loading…", style = noteBody.copy(color = Color.White)) }) { pageless = true; asSource = true }
+                shown.kind == "html" -> Box(still.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    WebPage(shown.path, attachments, { Text(it, style = noteBody.copy(color = Color.White)) }) { show.pageless = true }
                 }
                 shown.kind == "evidence" && attachments != null && decisions != null -> EvidenceSheetBody(shown.path, attachments, decisions, full = false)
                 else -> Text(
@@ -545,6 +550,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                         shown.kind == "pdf" && pages == 0 -> "Its pages could not be read here. Open it in the browser instead."
                         shown.kind == "text" && words == "" -> "It could not be loaded. June's inbox may have dropped it."
                         (shown.kind == "picture" || shown.kind == "pdf" && pages > 0) && got != null -> "It could not be loaded. June's inbox may have dropped it."
+                        shown.kind == "text" -> loadingWords(address)
                         else -> "loading…"
                     },
                     color = Color.White, style = noteBody.copy(color = Color.White),
@@ -558,7 +564,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 PreviewButton("Previous page", ToolPrevious, enabled = page > 1) { page-- }
                 PreviewButton("Next page", ToolNext, enabled = page < pages) { page++ }
             }
-            if (sourced && !pageless) PreviewButton(if (asSource) "Show the page" else "Show its source", if (asSource) SheetIcon else SourceIcon) { asSource = !asSource }
+            if (sourced) PreviewButton(show.label, if (show.source) SheetIcon else SourceIcon, onClick = show::flip)
             // Only looking leaves nothing behind; kept, it goes on as a sheet from the same page or moment.
             if (float != null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("Float on taskbar", FloatIcon) {
                 val kept = MediaWindow(set, at).also { it.page = page; it.playing = playing.take() }
@@ -566,21 +572,20 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 float(kept)
             }
             if (shown.kind == "artifact") CopyArtifact(shown.text.orEmpty())
-            else if (shown.inlineImage == null && shown.kind != "evidence") PreviewButton("Open in browser", OpenIcon) {
-                val address = attachments?.url(shown.path)
+            else if (shown.inlineImage == null && shown.kind != "evidence") PreviewButton("Open in browser", GlobeIcon) {
                 val opened = address != null && runCatching {
                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.isSuccess
                 if (opened) { close(); leave() } else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
             }
-            PreviewButton("Close preview", ToolHome, onClick = close)
+            PreviewButton("Close preview", CloseIcon, onClick = close)
         }
         if (stepping) {
             Box(Modifier.align(androidx.compose.ui.Alignment.CenterStart).padding(start = 6.dp)) { PreviewButton("Previous item", ToolPrevious) { step(-1) } }
             Box(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 6.dp)) { PreviewButton("Next item", ToolNext) { step(1) } }
         }
         Text(
-            (if (stepping && shown.kind != "picture") "${at + 1} of ${set.size}  ·  " else "") + shown.name + if (shown.kind == "pdf" && pages > 0) "  ·  page $page of $pages" else if (pageless) "  ·  page unavailable, source shown" else if (asSource) "  ·  source" else "",
+            (if (stepping && shown.kind != "picture") "${at + 1} of ${set.size}  ·  " else "") + shown.name + if (shown.kind == "pdf" && pages > 0) "  ·  page $page of $pages" else if (show.pageless) "  ·  page unavailable, source shown" else if (show.asSource) "  ·  source" else "",
             style = noteBody.copy(color = Color.White, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 16.dp, start = 24.dp, end = 24.dp),
         )
@@ -702,6 +707,8 @@ internal fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString 
 }
 
 internal val SourceIcon by lazy { strokeIcon("Source", "M8 6l-6 6 6 6M16 6l6 6-6 6") }
+/** "Open in browser", everywhere; the arrow is for a window of June's. The desktop's is TaskTool.qml's globe. */
+private val GlobeIcon by lazy { strokeIcon("Globe", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c3 2.6 4.2 5.6 4.2 9s-1.2 6.4-4.2 9c-3-2.6-4.2-5.6-4.2-9s1.2-6.4 4.2-9") }
 internal val SheetIcon by lazy { strokeIcon("Page", "M5 3h14v18H5z M8.5 8h7 M8.5 12h7 M8.5 16h4") }
 private val FloatIcon by lazy { strokeIcon("Float", "M3 5h18v14H3z M3 9h18 M11 12h7v4h-7z") }
 

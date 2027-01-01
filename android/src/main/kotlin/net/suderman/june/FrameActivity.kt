@@ -32,9 +32,7 @@ internal fun frameIdentity(key: String): String? = when {
 
 @Composable
 internal fun SheetOpenButton(label: String, action: () -> Unit) {
-    IconButton(onClick = action, modifier = Modifier.size(48.dp)) {
-        Icon(OpenIcon, label, Modifier.size(14.dp), tint = LocalPalette.current.pageInk)
-    }
+    TaskbarButton(label, WindowIcon, action)
 }
 
 @Composable
@@ -55,7 +53,7 @@ internal fun WindowButton(key: String, terminalInk: Color? = null, view: String 
         if (existing == null || runCatching { existing.moveToFront() }.isFailure) context.startActivity(intent)
     }
     if (terminalInk == null) SheetOpenButton(label, open)
-    else IconButton(onClick = open) { Icon(OpenIcon, label, tint = terminalInk) }
+    else IconButton(onClick = open) { Icon(WindowIcon, label, Modifier.size(20.dp), tint = terminalInk) }
 }
 
 /** The file behind KEY (Taskbar canonicalMediaKey) as a document's name for Android, which is not told what it is called. */
@@ -74,7 +72,7 @@ internal fun mediaWindow(packed: String?): MediaWindow? = runCatching {
         .also { it.page = o.optInt("page", 1); it.playing = Playing(o.optInt("time"), o.optBoolean("on", true)) }
 }.getOrNull()
 
-/** The arrow at the end of a media sheet's band: a tap opens what WINDOW shows in a window of its own, as a task's does; a hold, in the browser. */
+/** The arrow in a media sheet's band: a tap opens what WINDOW shows in a window of its own, as a task's does; a hold, in the browser. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun MediaWindowButton(window: MediaWindow, key: String, browser: () -> Unit) {
@@ -96,7 +94,7 @@ internal fun MediaWindowButton(window: MediaWindow, key: String, browser: () -> 
     Box(
         Modifier.size(48.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Open in browser", onLongClick = held, onClick = open),
         contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) { Icon(OpenIcon, "Open in new window or switch to it", Modifier.size(14.dp), tint = LocalPalette.current.pageInk) }
+    ) { Icon(WindowIcon, "Open in new window or switch to it", Modifier.size(20.dp), tint = LocalPalette.current.pageInk) }
 }
 
 class FrameActivity : ComponentActivity() {

@@ -448,7 +448,7 @@ private fun AttachedPreview(pictures: List<Attachment>, now: Attachment, show: (
             Box(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 60.dp, bottom = 60.dp).clipToBounds(), contentAlignment = Alignment.Center) {
                 picture?.let { androidx.compose.runtime.key(now.key) { ZoomPicture(it, now.name, close) } }
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { PreviewButton("Close preview", ToolHome, onClick = close) }
+            Box(Modifier.align(Alignment.TopEnd).padding(12.dp)) { PreviewButton("Close preview", CloseIcon, onClick = close) }
             if (pictures.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 PreviewButton("Previous picture", ToolPrevious, enabled = at > 0) { show(pictures[at - 1]) }
                 BasicText("${at + 1} of ${pictures.size}", style = TextStyle(color = Color.White, fontSize = 14.sp))

@@ -270,10 +270,9 @@ internal fun MediaSheet(
     val context = LocalContext.current
     val leave = LocalLeave.current
     val sheetPull = LocalSheetPull.current
-    var asSource by remember(window.current) { mutableStateOf(false) }
-    var pageless by remember(window.current) { mutableStateOf(false) }
+    val show = rememberPageShow(window.current, attachments)
     val sourced = window.current.kind == "html"
-    val shown = remember(window.current, asSource) { if (sourced && asSource) window.current.copy(kind = "text") else window.current }
+    val shown = remember(window.current, show.source) { if (sourced && show.source) window.current.copy(kind = "text") else window.current }
     val stepping = window.set.size > 1
 
     val pages by produceState(if (shown.kind == "pdf") -1 else 0, shown, attachments) {
@@ -294,20 +293,25 @@ internal fun MediaSheet(
         value = listOfNotNull(bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() })
     }
     val picture = got?.firstOrNull()
-    val lit by produceState<JSONArray?>(null, shown, attachments) {
-        value = if (shown.kind == "artifact") shown.lines
-        else if (shown.kind != "text") null
-        else attachments?.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() }
+    // Words wait for June's address, and what was read stays through a dropped connection.
+    val address = attachments?.url(shown.path)
+    val lit by key(shown) {
+        produceState<JSONArray?>(shown.lines.takeIf { shown.kind == "artifact" }, address) {
+            if (shown.kind == "text" && address != null) value = attachments.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() } ?: value
+        }
     }
-    val words by produceState<String?>(null, shown, attachments) {
-        value = if (shown.kind == "artifact") shown.text
-        else if (shown.kind != "text") null
-        else attachments?.bytes(shown.path)?.let {
-            val s = String(it, Charsets.UTF_8)
-            if (s.length > 200_000) s.take(200_000) + "\n…" else s
-        } ?: ""
+    val words by key(shown) {
+        produceState<String?>(shown.text.takeIf { shown.kind == "artifact" }, address) {
+            if (shown.kind == "text" && address != null) value = attachments.bytes(shown.path)?.let {
+                val s = String(it, Charsets.UTF_8)
+                if (s.length > 200_000) s.take(200_000) + "\n…" else s
+            } ?: value ?: ""
+        }
     }
 
+    // A PDF's pages first, then the set.
+    val step = { by: Int -> if (shown.kind == "pdf" && window.page + by in 1..pages) window.page += by else window.step(by) }
+    val stepName = { by: Int -> if (shown.kind == "pdf" && window.page + by in 1..pages) "page" else "item" }
     val headerPull = if (sheetPull == null) Modifier else Modifier.draggable(
         rememberDraggableState { dy -> sheetPull.drag(dy) },
         Orientation.Vertical,
@@ -332,6 +336,8 @@ internal fun MediaSheet(
     Column(Modifier.fillMaxSize()) {
         // Window band: drag vertically to resize or close, swipe horizontally to switch taskbar items.
         Column(Modifier.fillMaxWidth().background(p.surface).then(headerPull).then(headerTap)) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val wide = maxWidth
             Row(
                 Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -345,17 +351,11 @@ internal fun MediaSheet(
                         overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
-                // A sheet closes from its tab on the taskbar (Jon, 2026-12-30); only a window of its own has the × here.
-                if (context is FrameActivity) TaskbarButton("Dismiss", "×", onDismiss)
-                else Grabber({ taskbar.minimize() }, Modifier.width(52.dp), "Minimize", onDoubleTap = expand)
+                // A task's header (TaskSheet.kt): the bar puts the sheet aside, × is last and closes its tab, or its window.
+                if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.size((wide - 144.dp * 2).coerceIn(24.dp, 52.dp), 48.dp), "Minimize")
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    if (shown.kind == "pdf" && pages > 1) {
-                        TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
-                        TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
-                    }
-                    if (sourced && !pageless) TaskbarButton(if (asSource) "Show the page" else "Show its source", if (asSource) "▤" else "‹›") { asSource = !asSource }
+                    if (sourced) TaskbarButton(show.label, if (show.source) SheetIcon else SourceIcon, show::flip)
                     if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(window.current)) {
-                        val address = attachments?.url(shown.path)
                         window.playing.take()
                         val opened = address != null && runCatching {
                             context.startActivity(
@@ -366,16 +366,23 @@ internal fun MediaSheet(
                         if (opened) leave()
                         else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
                     }
+                    TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
+                        if (context is FrameActivity) onDismiss() else sheetPull?.dismiss?.invoke()
+                    }
                 }
+            }
             }
             Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
         }
 
+        if (show.pageless) Text(
+            "The page could not be loaded, so this is its source.",
+            Modifier.fillMaxWidth().background(Color(0xFF14151C)).padding(start = 12.dp, end = 12.dp, top = 8.dp),
+            style = t.meta.copy(color = Color(0xFFD7DBE3)),
+        )
+
         // Media stage.
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C)).gallerySwipe(window.set, shown.kind == "html") { by ->
-            if (shown.kind == "pdf" && window.page + by in 1..pages) window.page += by
-            else window.step(by)
-        }) {
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C)).gallerySwipe(window.set, shown.kind == "html", step)) {
             Box(
                 Modifier.fillMaxSize().padding(
                     top = if (shown.kind == "evidence") 0.dp else 8.dp,
@@ -416,8 +423,8 @@ internal fun MediaSheet(
                             Text(words.orEmpty(), style = t.meta.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Style.ink))
                         }
                     }
-                    shown.kind == "html" && attachments != null -> WebPage(shown.path, attachments, { Text("loading…", style = t.meta.copy(color = Color(0xFFD7DBE3))) }) { pageless = true; asSource = true }
-                    shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
+                    shown.kind == "html" -> WebPage(shown.path, attachments, { Text(it, style = t.meta.copy(color = Color(0xFFD7DBE3))) }) { show.pageless = true }
+                    shown.kind == "video" || shown.kind == "audio" -> address?.let { address ->
                         Player(address, shown.kind == "audio", window.playing) {}
                     }
                     else -> Text(
@@ -427,6 +434,7 @@ internal fun MediaSheet(
                             shown.kind == "pdf" && pages == 0 -> "Its pages could not be read here. Open it in the browser instead."
                             shown.kind == "text" && words == "" -> "It could not be loaded."
                             (shown.kind == "picture" || (shown.kind == "pdf" && pages > 0)) && got != null -> "It could not be loaded."
+                            shown.kind == "text" -> loadingWords(address)
                             else -> "loading…"
                         },
                         color = Color(0xFFD7DBE3),
@@ -443,8 +451,9 @@ internal fun MediaSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    if (stepping) {
-                        PreviewButton("Previous item", ToolPrevious) { window.step(-1) }
+                    val turning = pages > 1
+                    if (stepping || turning) {
+                        PreviewButton("Previous ${stepName(-1)}", ToolPrevious, enabled = stepping || window.page > 1) { step(-1) }
                     } else Spacer(Modifier.width(8.dp))
                     Text(
                         buildString {
@@ -458,8 +467,8 @@ internal fun MediaSheet(
                         overflow = TextOverflow.MiddleEllipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     )
-                    if (stepping) {
-                        PreviewButton("Next item", ToolNext) { window.step(1) }
+                    if (stepping || turning) {
+                        PreviewButton("Next ${stepName(1)}", ToolNext, enabled = stepping || window.page < pages) { step(1) }
                     } else Spacer(Modifier.width(8.dp))
                 }
             }

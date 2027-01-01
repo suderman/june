@@ -1,4 +1,4 @@
-// A ticket's or card's header band: a small-caps LABEL on screentone and a NUMBER ("Nº 4F2A") at the right, then what
+// A ticket's or card's header band: a small-caps LABEL on screentone and a NUMBER ("Nº 4F2A", or a COUNT as it is) at the right, then what
 // TRAILS it (the item's children), over a rule. The console opens its frame: "┌─ label".
 import QtQuick
 
@@ -6,6 +6,7 @@ Item {
   id: band
   property string label: ""
   property string number: ""
+  property string count: ""
   default property alias trailing: trail.data
   // Room kept clear in the middle (a sheet's controls), and round top corners (a sheet's top).
   property real middle: 0
@@ -29,11 +30,11 @@ Item {
   Words {
     id: num
     // On a narrow PDF the page count fits beside the title instead of beside the paging tools.
-    readonly property real endX: trail.x - (band.number !== "" ? 6 : 0)
+    readonly property real endX: trail.x - (text !== "" ? 6 : 0)
     x: band.middle > 0 && endX - width < band.middleX + band.middle ? band.middleX - width - 6 : endX - width
     anchors.verticalCenter: parent.verticalCenter
     role: "number"
-    text: band.number === "" ? "" : (Theme.consoleStyle ? band.number : "Nº " + band.number)
+    text: band.number === "" ? band.count : (Theme.consoleStyle ? band.number : "Nº " + band.number)
     color: Theme.surfaceMuted
   }
   Row {

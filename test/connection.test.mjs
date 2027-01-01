@@ -824,7 +824,7 @@ test("Qt's preview shows a picture over the strip, hands it to the desktop on re
 	await writeFile(join(dir, "page.html"), "<p>hello</p>\n");
 	await writeFile(join(dir, "ui", "WebPage.qml"), `
 import QtQuick
-Item { property string url: ""; property Item keysTo: null; property bool ready: false; property bool broken: false; property int asked: 0; property bool focused: false; signal escaped(); function takeKeys() { asked++; } }
+Item { property string url: ""; property Item keysTo: null; property bool ready: false; property bool broken: false; property bool engineless: false; property int asked: 0; property bool focused: false; signal escaped(); function takeKeys() { asked++; } }
 `);
 	await writeFile(join(dir, "tst_preview.qml"), `
 import QtQuick
@@ -938,11 +938,30 @@ Item {
       preview.show({ kind: "html", url: String(Qt.resolvedUrl("page.html")), name: "page.html" });
       const loader = findChild(preview, "page");
       tryVerify(() => loader.item !== null);
-      loader.item.broken = true;
+      loader.item.engineless = true; loader.item.broken = true;
       tryCompare(preview, "words", "<p>hello</p>\\n"); compare(preview.kind, "text");
       verify(findChild(preview, "words").visible); compare(findChild(preview, "source").visible, false, "there is no page to go back to");
       preview.floatIt(); compare(root.floated.kind, "html", "kept as what it is, for a device that can draw it");
       preview.floats = false;
+    }
+    // A page that failed says so over its source and is tried again, by hand or when June is back; one drawn stays.
+    function test_page_waits_for_june_and_recovers() {
+      const url = String(Qt.resolvedUrl("page.html")), loader = findChild(preview, "page"), source = findChild(preview, "source"), status = findChild(preview, "status");
+      preview.linked = false;
+      preview.show({ kind: "html", url: url, name: "page.html" });
+      wait(50); compare(loader.item, null, "nothing is asked before June is there"); compare(status.text, "waiting for June…"); verify(status.visible);
+      preview.linked = true; tryVerify(() => loader.item !== null);
+      loader.item.broken = true;
+      tryCompare(preview, "words", "<p>hello</p>\\n"); compare(preview.kind, "text"); verify(source.visible); compare(source.label, "Try the page again");
+      waitForRendering(preview); mouseClick(source, source.width / 2, source.height / 2);
+      tryVerify(() => loader.item !== null); compare(preview.kind, "html");
+      loader.item.broken = true; tryCompare(preview, "kind", "text");
+      preview.linked = false; preview.linked = true; compare(preview.kind, "html", "June back tries it by itself"); tryVerify(() => loader.item !== null);
+      loader.item.ready = true; const shown = loader.item;
+      preview.linked = false; wait(50); compare(loader.item, shown, "a page on show stays through a drop");
+      preview.linked = true; compare(loader.item, shown);
+      preview.flipSource(); compare(source.label, "Show the page"); preview.linked = false; preview.linked = true;
+      compare(preview.kind, "text", "the source a person chose stays"); compare(loader.item, null);
     }
     function test_steps_through_what_a_message_brought() {
       compare(preview.stepping, false, "a lone picture has nothing to step to");
@@ -1000,7 +1019,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 15 passed, 0 failed/);
+	assert.match(output, /Totals: 16 passed, 0 failed/);
 });
 
 test("Qt's June rail counts what she is doing now, and nothing in it runs into WATCHING at any width", { skip: !qml, timeout: 20000 }, async (t) => {
@@ -1942,16 +1961,17 @@ Item {
         const handle=findChild(c,"taskHandle"), grip=findChild(c,"taskGrip"), link=findChild(c,"taskProject"), number=findChild(c,"taskNumber"), out=findChild(c,"taskPopOut");
         const at=item => item.mapToItem(handle,0,0).x;
         compare(grip.x+grip.width/2,handle.width/2);
-        const aside=findChild(c,"taskMinimize"), shut=findChild(c,"taskClose");
+        const shut=findChild(c,"taskClose");
         verify(at(number)>8 && at(number)+number.width<=grip.x,"the number keeps off the grip");
-        verify(aside.visible && shut.visible && at(aside)>=grip.x+grip.width && at(shut)>=at(aside)+aside.width,"minimize, then close");
+        verify(grip.visible && grip.label==="Minimize" && shut.visible && at(shut)>=grip.x+grip.width,"the bar minimizes, × closes");
         verify(at(shut)+shut.width<=handle.width-8,"close is clear of the corner the sheet is resized by");
         if (key === loose) {
           verify(!link.visible,"a loose task names no project to open");
           mouseClick(handle,16,15); wait(50);
           compare(root.projects.length,0);
-          verify(out.visible && at(out)>=grip.x+grip.width && at(aside)>=at(out)+out.width,"the arrow comes first");
-          mouseClick(out,out.width-2,2);
+          verify(out.visible && at(out)>=grip.x+grip.width && at(shut)>=at(out)+out.width,"the arrow, then ×, last");
+          for (const tool of [out,shut]) compare([tool.width,tool.height],[36,34]);
+          mouseClick(out,out.width-2,6); // below the sheet's top edge, which resizes it
           compare(root.framed,[loose]);
           verify(c.visible);
         } else {
@@ -1983,7 +2003,7 @@ Item {
       mw.wide=wide
       const other=mw.open("b","desk"), c=mw.open("a","floor"); wait(200)
       const reply=findChild(c,"taskDetailReply"); reply.text="half a thought"; c.page.view="task"
-      mouseClick(findChild(c,"taskMinimize")); wait(200)
+      mouseClick(findChild(c,"taskGrip")); verify(c.minimized,"at once"); wait(200)
       verify(c.minimized && !c.visible); compare(mw.listed.length,2)
       mw.raise(c); wait(200)
       verify(c.visible); compare(c.page.view,"task"); compare(findChild(c,"taskDetailReply").text,"half a thought")
@@ -2015,16 +2035,14 @@ Item {
     const other=mw.open("b","desk"); wait(200); verify(other.compact && other.page.folded)
     mw.destroy(); wait(50)
   }
-  // The handle is no button, and a second click on − or × is not one for what was behind the sheet.
+  // A second click on the bar or × is not one for what was behind the sheet.
   function test_noClickGoesThroughASheet() {
     root.stored=""
     const mw=restart.createObject(root); behind.clicks=0
     for (const wide of [true,false]) {
       mw.wide=wide
       const c=mw.open("a","floor"); wait(250)
-      const grip=findChild(c,"taskGrip").mapToItem(mw,28,17)
-      mouseClick(mw,grip.x,grip.y); wait(Qt.styleHints.mouseDoubleClickInterval+100); verify(c.visible && !c.minimized,"a click on the handle does nothing")
-      for (const name of ["taskMinimize","taskClose"]) {
+      for (const name of ["taskGrip","taskClose"]) {
         mw.raise(c); wait(250)
         const at=findChild(c,name).mapToItem(mw,18,14)
         mouseClick(mw,at.x,at.y); verify(c.minimized)
@@ -2032,7 +2050,7 @@ Item {
         compare(behind.clicks,0,name)
         tryCompare(findChild(mw,"sheetShield"),"visible",false); mouseClick(mw,at.x,at.y); compare(behind.clicks,1,"and then the place is what it shows"); behind.clicks=0
         // Brought straight back, the sheet takes its own clicks.
-        if (name==="taskMinimize") { mw.raise(c); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized); mw.raise(c); verify(!findChild(mw,"sheetShield").visible); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized,"at once") }
+        if (name==="taskGrip") { mw.raise(c); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized); mw.raise(c); verify(!findChild(mw,"sheetShield").visible); wait(180); mouseClick(mw,at.x,at.y); verify(c.minimized,"at once") }
       }
       wait(50)
     }
@@ -2279,7 +2297,7 @@ Item {
     compare(a.x,(w.width-a.width)/2)
     compare(a.height,w.room)
     const grip=findChild(a,"taskGrip");
-    mouseDoubleClickSequence(grip,28,15,Qt.LeftButton)
+    mouseDoubleClickSequence(handle,110,15,Qt.LeftButton)
     wait(175)
     compare(a.width,originalWidth)
     compare(a.x,before)
@@ -2482,7 +2500,7 @@ Item {
     verify(number.mapToItem(grip,0,0).x + number.width <= 0)
     verify(!findChild(a,"taskPopOut").visible)
     wait(160)
-    mouseClick(findChild(a,"taskMinimize"))
+    mouseClick(grip)
     compare(taskbar.count,2)
     wait(70)
     verify(a.reveal>0 && a.reveal<1 && a.visible)
@@ -2707,11 +2725,11 @@ Item {
     compare(mw.cards.length,2)
     compare(mw.current,m1)
     compare(m1.page.title,"shot.png")
-    // The header: the grip in the middle, the arrow last, and no × while it is a sheet.
-    const arrow=findChild(m1.page,"mediaPopOut"), grip=findChild(m1.page,"mediaGrip")
-    verify(arrow.visible && grip.visible && !findChild(m1.page,"mediaDismiss").visible)
+    // The header, as a task's: the bar in the middle, the arrow, then ×, last.
+    const arrow=findChild(m1.page,"mediaPopOut"), grip=findChild(m1.page,"mediaGrip"), shut=findChild(m1.page,"mediaClose")
+    verify(arrow.visible && grip.visible && shut.visible)
     compare(Math.round(grip.mapToItem(m1.page,grip.width/2,0).x),Math.round(m1.page.width/2))
-    verify(arrow.mapToItem(m1.page,arrow.width,0).x>m1.page.width-12)
+    verify(shut.mapToItem(m1.page,0,0).x>=arrow.mapToItem(m1.page,arrow.width,0).x && shut.mapToItem(m1.page,shut.width,0).x>m1.page.width-20)
     // A click asks for a window of its own, holding it for the browser: one or the other.
     const went=[]
     root.mediaFramed=[]

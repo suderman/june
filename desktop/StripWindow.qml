@@ -1180,6 +1180,7 @@ FloatingWindow {
     objectName: "gallery"
     anchors.fill: parent
     floats: true
+    linked: win.shell.linked
     // Words selected in it have the keys themselves; what they do not use still works it.
     Keys.onPressed: event => win.handleNormalKey(event)
     onFloated: item => windowTasks.floatMedia(item, win.mediaFrom)

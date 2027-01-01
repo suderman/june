@@ -686,7 +686,7 @@ internal fun TaskSheet(
     if (d == null) {
         Row(modifier.padding(8.dp)) {
             if (gone) Text("That task is no longer on the boards.", Modifier.weight(1f), style = t.lettering.copy(color = p.muted))
-            TaskbarButton("Dismiss", "×") {
+            TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
                 if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
             }
         }
@@ -1048,7 +1048,7 @@ internal fun TaskSheet(
                             // Equal sides keep the middle centred, however long the project's name or the number.
                             Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 // What it is at the left, what can be done with the sheet at the right: out to its own window,
-                                // aside to its tab, and its tab closed. Neither of the last two touches the task.
+                                // and closed, its tab or its window, which leaves the task alone.
                                 SlipLabel(
                                     Modifier.weight(1f),
                                     name = {
@@ -1079,15 +1079,12 @@ internal fun TaskSheet(
                                         if (tags.isNotEmpty()) Text(tags.joinToString(" ").let { if (p.console) it.lowercase() else it.uppercase() }, style = t.label.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     },
                                 )
-                                // On a narrow screen the grip gives way first, so the three buttons keep their size.
-                                // It is no button (Jon, 2026-12-31): − minimizes.
-                                if (context !is FrameActivity) Handle(Modifier.width((wide - 144.dp * 2).coerceIn(24.dp, 52.dp)))
+                                // The bar puts the sheet aside (Jon, 2027-01-01); a window of its own has none.
+                                if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.size(52.dp, 48.dp), "Minimize")
                                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                     WindowButton(key, view = view)
-                                    if (context is FrameActivity) TaskbarButton("Dismiss", "×") { context.finishAndRemoveTask() }
-                                    else {
-                                        TaskbarButton("Minimize", "−") { taskbar.minimize() }
-                                        TaskbarButton("Close", "×") { sheetPull?.dismiss?.invoke() }
+                                    TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
+                                        if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
                                     }
                                 }
                             }
@@ -1588,13 +1585,12 @@ private fun DocTools(modifier: Modifier, reading: Reading, sections: (() -> Unit
         tool(if (allOpen) ToolFold else ToolUnfold, if (allOpen) "Fold all sections" else "Open all sections", sections)
         reading.task?.let { tool(ToolTask, "Open this task's sheet", it) }
         tool(ToolEdit, "Open in the Editor", reading.editor)
-        reading.home?.let { tool(ToolHome, "Back to the task", it) }
+        reading.home?.let { tool(CloseIcon, "Back to the task", it) }
     }
 }
 
 private val ToolTask by lazy { strokeIcon("Task", "M6 3.5h12a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5ZM8.5 12.5l2.5 2.5 4.5-5.5") }
 private val ToolEdit by lazy { strokeIcon("Edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
-internal val ToolHome by lazy { strokeIcon("Home", "M5 5l14 14M19 5L5 19") }
 
 /** The heading's session links that none of THREADS (board.mjs taskThreads) stands for, as board.mjs strayLinks. */
 private fun strayLinks(page: JSONObject?, threads: List<JSONObject>): List<JSONObject> {

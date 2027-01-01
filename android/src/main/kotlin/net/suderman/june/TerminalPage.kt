@@ -539,7 +539,7 @@ internal fun TerminalPage(
                 }
             }
             if (editor) {
-                if (shownBuffer?.optBoolean("modified") == true) BarIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
+                if (shownBuffer?.optBoolean("modified") == true) LineIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
                 val hosts = link.editorHosts
                 if (hosts.size > 1) {
                     val activeHost = target.host.ifEmpty { link.editorHost }.ifEmpty { hosts.first() }
@@ -561,7 +561,7 @@ internal fun TerminalPage(
                     }
                 }
                 // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else Emacs itself.
-                BarIcon(OpenIcon, "Open in Emacs", ink) {
+                LineIcon(EmacsIcon, "Open in Emacs", ink) {
                     val file = shownBuffer?.optString("file").orEmpty()
                     val target = if (file.isNotEmpty()) "file:$file" else link.editorLink
                     (if (target.isNotEmpty()) Links.open(context, target) else Links.launch(context, "org.gnu.emacs"))?.let { note = it }
@@ -573,19 +573,19 @@ internal fun TerminalPage(
                     TerminalTaskChip(palette) { view.hideKeyboard(); onTask(shownTask) }
                 }
                 val said = here?.worker?.optJSONObject("said")?.optString("text").orEmpty()
-                if (said.isNotEmpty()) BarIcon(CopyIcon, "Copy the last reply", ink) {
+                if (said.isNotEmpty()) LineIcon(CopyIcon, "Copy the last reply", ink) {
                     context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
                     android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
                 }
                 // And heard, for when he is not looking at the phone.
                 here?.worker?.let { worker -> aloud(link, target.key, said, worker.optString("agent"), worker.optString("rosterAgent")) }?.let {
                     val action = it.gesture.action
-                    BarIcon(when (action) { "Pause" -> PauseIcon; "Stop" -> StopSquareIcon; else -> PlayIcon },
-                        if (action == "Play") "Read the last reply aloud" else "$action reading", ink, onClick = it.press)
+                    LineIcon(when (action) { "Pause" -> PauseIcon; "Stop" -> StopSquareIcon; else -> PlayIcon },
+                        if (action == "Play") "Read the last reply aloud" else "$action reading", ink, it.press)
                 }
-                if (context is FrameActivity) BarIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
+                if (context is FrameActivity) LineIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
                 else TerminalWindowButton(target, state, ink)
-                if (context !is FrameActivity && attached && !closing) BarIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
+                if (context !is FrameActivity && attached && !closing) LineIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
             }
         }
         if (finding) {
@@ -947,6 +947,11 @@ private fun TerminalWindowButton(target: TerminalTarget, state: TerminalStream.S
     WindowButton(key, ink)
 }
 
+/** A control of the terminal's top line, as large to the finger as a sheet's (TaskbarButton). */
+@Composable
+private fun LineIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, onClick: () -> Unit) =
+    androidx.compose.material3.IconButton(onClick, Modifier.size(48.dp)) { androidx.compose.material3.Icon(icon, label, Modifier.size(20.dp), tint = tint) }
+
 @Composable
 private fun BarIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, fill: Color? = null, onClick: () -> Unit) {
     Box(
@@ -1118,8 +1123,9 @@ private val AttachIcon by lazy { iconOf("Attach", "M16.5 6v11.5c0 2.21-1.79 4-4 
 /** Outline trash can for closing (killing and removing) a pane, from the line or the copy sheet. */
 private val TrashIcon by lazy { iconOf("ClosePane", "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z") }
 
-/** Material's Open in New: the step out to Emacs, as the desktop's line draws it. */
-internal val OpenIcon by lazy { iconOf("OpenInNew", "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z") }
+/** Out to a window of June's own, on every header that has one; and the step out to Emacs, its E in a disc. */
+internal val WindowIcon by lazy { strokeIcon("Window", "M6 18L18 6M8.5 6H18v9.5") }
+private val EmacsIcon by lazy { strokeIcon("Emacs", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15.2 7.6c-2.6-.9-5.9-.2-5.9 1.8c0 1.8 2.2 2.2 3.9 2.2c-2.3 0-4.9.7-4.9 2.7c0 2.5 4 2.9 7.3 1.9") }
 
 /** Material's Save: the editor's buffer on show, when it has unsaved changes. */
 private val SaveIcon by lazy { iconOf("Save", "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z") }
@@ -1138,8 +1144,8 @@ private val FindIcon by lazy { iconOf("Find", "M15.5 14h-.79l-.28-.27A6.47 6.47 
 private val OlderIcon by lazy { iconOf("Older", "M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z") }
 private val NewerIcon by lazy { iconOf("Newer", "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z") }
 
-/** X icon for closing the copy sheet. */
-private val CloseIcon by lazy { iconOf("Close", "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z") }
+/** June's one ×: a sheet, a window, a preview, the copy sheet and the find bar. */
+internal val CloseIcon by lazy { strokeIcon("Close", "M6 6l12 12M18 6L6 18") }
 
 private class TerminalPickers(val camera: () -> Unit, val photos: () -> Unit, val files: () -> Unit)
 
