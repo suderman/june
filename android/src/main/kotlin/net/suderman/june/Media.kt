@@ -372,7 +372,7 @@ internal fun MediaSheet(
         }
 
         // Media stage.
-        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C)).gallerySwipe(window.set) { by ->
+        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF14151C)).gallerySwipe(window.set, shown.kind == "html") { by ->
             if (shown.kind == "pdf" && window.page + by in 1..pages) window.page += by
             else window.step(by)
         }) {

@@ -2,10 +2,13 @@ package net.suderman.june
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -116,6 +119,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -502,7 +506,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     val ground = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable(ground, null, onClick = close)
-.gallerySwipe(set, step).clipToBounds().then(inset),
+.gallerySwipe(set, shown.kind == "html", step).clipToBounds().then(inset),
     ) {
         Box(Modifier.fillMaxSize().padding(top = 64.dp, bottom = 48.dp, start = 12.dp, end = 12.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
             val inner = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -714,17 +718,33 @@ internal fun PreviewButton(label: String, icon: androidx.compose.ui.graphics.vec
     }
 }
 
+/**
+ * A swipe to the next or last of SET. Over an HTML PAGE it leaves a drag up or down alone: the page is an Android view,
+ * so a swipe that took the finger once it drifted sideways would stop its scroll short and end its glide.
+ */
 @Composable
-internal fun Modifier.gallerySwipe(set: List<Previewing>, step: (Int) -> Unit): Modifier {
+internal fun Modifier.gallerySwipe(set: List<Previewing>, page: Boolean, step: (Int) -> Unit): Modifier {
     val stepNow by androidx.compose.runtime.rememberUpdatedState(step)
-    return pointerInput(set) {
+    return pointerInput(set, page) {
         val swipe = 64.dp.toPx()
-        var dragged = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { dragged = 0f },
-            onDragEnd = { if (dragged <= -swipe) stepNow(1) else if (dragged >= swipe) stepNow(-1) },
-        ) { _, dx -> dragged += dx }
+        awaitEachGesture {
+            val dragged = sidewaysDrag(page)
+            if (dragged <= -swipe) stepNow(1) else if (dragged >= swipe) stepNow(-1)
+        }
     }
+}
+
+/** How far one finger went sideways, taken from whatever is below once it has clearly gone that way; 0 when it did not. */
+internal suspend fun AwaitPointerEventScope.sidewaysDrag(page: Boolean): Float {
+    val down = awaitFirstDown(requireUnconsumed = false)
+    var dragged = 0f
+    var upright = false
+    val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+        val gone = change.position - down.position
+        if (page && abs(gone.y) > abs(gone.x)) upright = true
+        if (!upright) { change.consume(); dragged = over }
+    } ?: return 0f
+    return if (horizontalDrag(start.id) { dragged += it.positionChange().x; it.consume() }) dragged else 0f
 }
 
 /**
