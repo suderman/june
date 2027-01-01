@@ -83,7 +83,7 @@ async function looksLikeText(path: string): Promise<boolean> {
 export function createShowExtension(inbox: string, host: string) {
 	const show = defineTool({
 		name: "show",
-		description: `Show ${user()} something beside your reply, on the desktop and the phone: a file on ${host} (path), a snippet you write (text, with its language and a name if you like), or a web page as it looks (url, drawn by a browser on ${host}, which you see too). A picture shows as a polaroid, anything else as a card; a tap opens it in a preview with the rest of what you showed. Use it when they will want to look at the thing itself rather than read about it: a screenshot, a document, a page of a log, some code. Say in your reply what you showed and why.
+		description: `Show ${user()} something beside your reply, on the desktop and the phone: a file on ${host} (path), a snippet you write (text, with its language and a name if you like), or a web page as it looks (url, drawn by a browser on ${host}, which you see too). A picture shows as a polaroid, anything else as a card; a tap opens it in a preview with the rest of what you showed. Use it when they will want to look at the thing itself rather than read about it: a screenshot, a document, a page of a log, some code. An HTML file (path) is drawn as its page, with what it carries itself: inline styles, and pictures and sound as data: addresses, which they can play there; no scripts and nothing from the network. Say in your reply what you showed and why.
 
 Pictures play as a slideshow while you talk, and again whenever the reply is replayed: each fills the screen for the words about it, with you small in the corner. You direct it with cues in your reply, just before the words they belong to. [[slide:plan.png]] brings up the picture of that name, or [[slide:2]] the second one shown since the message you are answering. [[slide:plan.png zoom 40,10,30,25]] moves in on a part of it and [[slide:plan.png mark 40,10,30,25]] draws a ring round one: left, top, width and height in hundredths of the picture. [[slide:off]] is you again. Nobody sees or hears the cues. With more than one picture, or a detail worth pointing at, talk them through in order: a sentence or two on each, a cue as you turn to the next, and yourself for the opening and the end. Only point at a part you have seen; ask for a look when you have not. Without cues your sentences are shared among the pictures.`,
 		parameters: obj({
@@ -125,6 +125,8 @@ Pictures play as a slideshow while you talk, and again whenever the reply is rep
 				language = args.language?.trim().toLowerCase() || undefined;
 				const name = args.name?.trim() || `snippet.${EXTENSIONS[language ?? ""] ?? language ?? "txt"}`;
 				file = { name: extname(name) ? name : `${name}.txt`, mimeType: "text/plain", data: Buffer.from(text).toString("base64") };
+				// Always named, so a snippet of HTML stays the source June wrote and is not drawn as a page (shown.ts).
+				language ??= extname(file.name).slice(1).toLowerCase() || "txt";
 			}
 			const [saved] = await saveFiles(inbox, `show:${String(api.taskId)}`, [file]);
 			if (saved === undefined) throw new Error("Nothing was saved");

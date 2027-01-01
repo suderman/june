@@ -507,7 +507,7 @@ FloatingWindow {
   }
   Shortcut {
     sequence: "Escape"
-    enabled: !win.normalMode && !masthead.browseOpen && !windowTasks.hasKeys
+    enabled: !win.normalMode && !masthead.browseOpen && !windowTasks.hasKeys && !preview.pageKeys
     onActivated: {
       if (preview.open) preview.close();
       // Typing with her page up: Esc gives it the keys first; a second Esc puts it away.
@@ -516,8 +516,9 @@ FloatingWindow {
       else if (!win.dismissHoveredSheet()) win.enterNormal();
     }
   }
-  Shortcut { sequences: ["Right", "PgDown"]; enabled: preview.paging || preview.stepping; onActivated: preview.next() }
-  Shortcut { sequences: ["Left", "PgUp"]; enabled: preview.paging || preview.stepping; onActivated: preview.previous() }
+  // An HTML file's page scrolls by its own page keys.
+  Shortcut { sequences: preview.kind === "html" ? ["Right"] : ["Right", "PgDown"]; enabled: preview.paging || preview.stepping; onActivated: preview.next() }
+  Shortcut { sequences: preview.kind === "html" ? ["Left"] : ["Left", "PgUp"]; enabled: preview.paging || preview.stepping; onActivated: preview.previous() }
 
   // A mouse's back and forward buttons, anywhere in the window; other buttons pass on.
   Item {

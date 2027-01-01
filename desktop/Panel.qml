@@ -592,7 +592,8 @@ Item {
       function url(file) { return panel.attached && file ? panel.attached + file.id + "/file/" + file.n : ""; }
       function opened(file) {
         const set = files.map(f => ({ kind: f.preview ?? "file", url: url(f), name: f.name }));
-        const at = Math.max(0, files.indexOf(file));
+        // By what it is: a card's file is a copy of the one in the list.
+        const at = Math.max(0, files.findIndex(f => f.id === file.id && f.n === file.n));
         return { kind: set[at].kind, url: set[at].url, name: set[at].name, set: set, at: at };
       }
       width: w

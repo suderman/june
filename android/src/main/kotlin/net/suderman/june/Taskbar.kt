@@ -573,7 +573,7 @@ private fun MediaChipBadge(window: MediaWindow, attachments: Attachments?) {
                 "pdf" -> "P"
                 "video" -> "▶"
                 "audio" -> "♪"
-                "text" -> "≡"
+                "text", "html" -> "≡"
                 else -> "▣"
             },
             color = Color(0xFFE4E8F2),

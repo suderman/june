@@ -270,7 +270,10 @@ internal fun MediaSheet(
     val context = LocalContext.current
     val leave = LocalLeave.current
     val sheetPull = LocalSheetPull.current
-    val shown = window.current
+    var asSource by remember(window.current) { mutableStateOf(false) }
+    var pageless by remember(window.current) { mutableStateOf(false) }
+    val sourced = window.current.kind == "html"
+    val shown = remember(window.current, asSource) { if (sourced && asSource) window.current.copy(kind = "text") else window.current }
     val stepping = window.set.size > 1
 
     val pages by produceState(if (shown.kind == "pdf") -1 else 0, shown, attachments) {
@@ -320,7 +323,8 @@ internal fun MediaSheet(
         "pdf" -> "pdf"
         "video" -> "video"
         "audio" -> "audio"
-        "text" -> "text"
+        "html" -> "page"
+        "text" -> if (sourced) "source" else "text"
         else -> "file"
     }
     val displayTitle = if (shown.kind == "evidence") window.titleOverride.ifEmpty { shown.name } else shown.name
@@ -349,7 +353,8 @@ internal fun MediaSheet(
                         TaskbarButton("Previous page", "‹") { if (window.page > 1) window.page-- }
                         TaskbarButton("Next page", "›") { if (window.page < pages) window.page++ }
                     }
-                    if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(shown)) {
+                    if (sourced && !pageless) TaskbarButton(if (asSource) "Show the page" else "Show its source", if (asSource) "▤" else "‹›") { asSource = !asSource }
+                    if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(window.current)) {
                         val address = attachments?.url(shown.path)
                         window.playing.take()
                         val opened = address != null && runCatching {
@@ -411,6 +416,7 @@ internal fun MediaSheet(
                             Text(words.orEmpty(), style = t.meta.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Style.ink))
                         }
                     }
+                    shown.kind == "html" && attachments != null -> WebPage(shown.path, attachments, { Text("loading…", style = t.meta.copy(color = Color(0xFFD7DBE3))) }) { pageless = true; asSource = true }
                     shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
                         Player(address, shown.kind == "audio", window.playing) {}
                     }

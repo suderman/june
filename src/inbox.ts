@@ -118,6 +118,7 @@ export function describeFiles(files: readonly SavedFile[]): string {
 // What a file's name says it is, for messages saved before their type was kept.
 const TYPES: Record<string, string> = {
 	".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown", ".org": "text/plain", ".csv": "text/csv",
+	".html": "text/html", ".htm": "text/html",
 	".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
 	".webp": "image/webp", ".zip": "application/zip", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".mp3": "audio/mpeg", ".mp4": "video/mp4",

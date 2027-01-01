@@ -50,15 +50,17 @@ Item {
   readonly property bool browsable: !what?.terminalKey && kind !== "evidence" && kind !== "artifact" && (what?.url ?? "") !== ""
   // It plays in one place at a time.
   function toWindow() {
-    const shown = { kind: kind, url: what.url, name: what.name, page: pageNo };
+    const shown = { kind: what.kind ?? "picture", url: what.url, name: what.name, page: pageNo };
     if (what.terminalKey) shown.terminalKey = what.terminalKey;
     if (what.originalUrl) shown.originalUrl = what.originalUrl;
     if (playerLoader.item) { shown.start = playerLoader.item.now(); playerLoader.item.rest(); }
+    pageLoader.item?.hush();
     windowed(Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at }));
   }
   function toBrowser() {
     if (!browsable) return;
     if (playerLoader.item) playerLoader.item.rest();
+    pageLoader.item?.hush();
     external(what.url);
   }
 
@@ -67,7 +69,14 @@ Item {
   property var what: null
   property var evidence: null
   readonly property bool stepping: set.length > 1
-  readonly property string kind: what ? (what.kind ?? "picture") : "picture"
+  // As in Preview.qml: an HTML file's page, or its source as text.
+  readonly property string kind: !what ? "picture" : what.kind === "html" && asSource ? "text" : (what.kind ?? "picture")
+  property bool asSource: false
+  property bool pageless: false
+  readonly property bool sourced: what?.kind === "html"
+  // The item whose Keys work the sheet, for what a page does not use.
+  property Item keysTo: page
+  function flipSource() { if (!sourced || pageless) return; asSource = !asSource; if (asSource) readWords(); }
   readonly property string evidenceSource: evidence?.source ?? ""
   readonly property var evidenceLook: kind === "evidence" ? Evidence.evidenceLook(evidenceSource) : null
   readonly property string title: kind === "evidence"
@@ -75,7 +84,7 @@ Item {
     : (what?.name ?? "Media")
   readonly property string thumbUrl: kind === "picture" ? (what?.url ?? "") : kind === "pdf" && pages > 0 ? (what?.url ?? "") + "/page/1" : ""
   readonly property string kindLabel: kind === "evidence" ? (evidenceSource || "recall")
-    : kind === "picture" ? "image" : kind === "pdf" ? "pdf" : kind === "video" ? "video" : kind === "audio" ? "audio" : kind === "text" ? "text" : "file"
+    : kind === "picture" ? "image" : kind === "pdf" ? "pdf" : kind === "video" ? "video" : kind === "audio" ? "audio" : kind === "html" ? "page" : sourced ? "source" : kind === "text" ? "text" : "file"
 
   property int pages: -1
   property int pageNo: 1
@@ -116,17 +125,22 @@ Item {
   onItemChanged: if (item) loadItem(item)
 
   function look(entry) {
-    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; fit();
+    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; fit();
     if (!entry) return;
     if (kind === "evidence") {
       ask(entry.url, text => { try { evidence = JSON.parse(text); } catch (e) { failed = true; } }, () => { failed = true; });
     } else if (kind === "artifact") { words = entry.text ?? ""; lit = entry.lines ?? null; }
-    else if (kind === "text") {
-      ask(entry.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
-      ask(entry.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
-    } else if (kind === "pdf") {
+    else if (kind === "text") readWords();
+    else if (kind === "pdf") {
       ask(entry.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
     }
+  }
+
+  function readWords() {
+    if (words !== "") return;
+    failed = false;
+    ask(what.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
+    ask(what.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
   }
 
   function step(by) { if (!stepping) return; at = (at + by + set.length) % set.length; look(set[at]); }
@@ -190,6 +204,7 @@ Item {
     case "previewFit": fit(); return true;
     case "previewCopy": if (what?.text) copyText(what.text); return true;
     case "previewExternal": toBrowser(); return true;
+    case "previewSource": flipSource(); return true;
     }
     return false;
   }
@@ -243,6 +258,7 @@ Item {
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "‹"; label: page.paging ? "Previous page" : "Previous item"; onClicked: page.previous() }
         TaskTool { visible: page.paging || page.stepping; width: 28; symbol: "›"; label: page.paging ? "Next page" : "Next item"; onClicked: page.next() }
         TaskTool { visible: page.zoom > 1.01; width: 32; symbol: "1:1"; label: "Fit to window"; onClicked: page.fit() }
+        TaskTool { objectName: "mediaSource"; visible: page.sourced && !page.pageless; width: 28; symbol: page.asSource ? "▤" : "‹›"; label: page.asSource ? "Show the page" : "Show its source"; onClicked: page.flipSource() }
         // As a task's arrow, a window outside June's; held, the browser.
         TaskTool {
           id: popOut
@@ -382,6 +398,20 @@ Item {
           }
         }
 
+        // Put away or under the preview it is unloaded, which ends its sound.
+        Loader {
+          id: pageLoader
+          objectName: "mediaPage"
+          anchors.fill: parent
+          active: page.up && !page.hushed && page.kind === "html" && (page.what?.url ?? "") !== ""
+          source: "WebPage.qml"
+          readonly property bool ready: item?.ready ?? false
+          readonly property bool broken: active && (status === Loader.Error || (item?.broken ?? false))
+          onBrokenChanged: if (broken) Qt.callLater(() => { if (pageLoader.broken) { page.pageless = true; page.asSource = true; page.readWords(); } })
+          onReadyChanged: if (ready && page.keyboardFocused) item.takeKeys()
+          onLoaded: { item.keysTo = Qt.binding(() => page.keysTo); item.url = Qt.binding(() => page.what?.url ? page.what.url + "/html" : ""); item.escaped.connect(() => page.handleKey({ key: "Escape", text: "" })); }
+        }
+
         Column {
           anchors.centerIn: parent
           readonly property bool plays: page.kind === "video" || page.kind === "audio"
@@ -406,7 +436,7 @@ Item {
         objectName: "mediaStatus"
         anchors.centerIn: parent
         readonly property bool loading: (page.kind === "picture" || (page.kind === "pdf" && page.pages > 0)) ? picture.status !== Image.Ready && picture.status !== Image.Error
-          : page.kind === "pdf" ? page.pages < 0 : page.kind === "evidence" ? page.evidence === null && !page.failed : page.kind === "text" && page.words === "" && !page.failed
+          : page.kind === "pdf" ? page.pages < 0 : page.kind === "html" ? !pageLoader.ready : page.kind === "evidence" ? page.evidence === null && !page.failed : page.kind === "text" && page.words === "" && !page.failed
         readonly property bool broken: (page.kind === "picture" || (page.kind === "pdf" && page.pages > 0)) ? picture.status === Image.Error
           : page.kind === "pdf" ? page.pages === 0 : (page.kind === "text" || page.kind === "evidence") && page.failed
         visible: loading || broken
@@ -481,7 +511,8 @@ Item {
       }
       // Leave the player's bottom row to its seek bar.
       Item {
-        visible: !page.zoomable && page.stepping
+        // A page has its own use for a drag: its players' seek bars.
+        visible: !page.zoomable && page.stepping && page.kind !== "html"
         width: parent.width
         height: parent.height - (playerLoader.active ? 56 : 0)
         DragHandler {

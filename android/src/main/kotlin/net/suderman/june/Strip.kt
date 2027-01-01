@@ -331,7 +331,7 @@ internal class Attachments(
     }
 
     suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
-        if (!Regex("^(\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight)?)|media/[\\w.-]+/[^/]+(/pages|/page/\\d{1,5})?|evidence/\\d{1,9}/[^/]+)$").matches(path)) return@withContext null
+        if (!Regex("^(\\d+/(\\d|file/\\d(/pages|/page/\\d{1,5}|/highlight|/html)?)|media/[\\w.-]+/[^/]+(/pages|/page/\\d{1,5})?|evidence/\\d{1,9}/[^/]+)$").matches(path)) return@withContext null
         val address = url(path) ?: return@withContext null
         runCatching {
             client.newCall(okhttp3.Request.Builder().url(address).build()).execute().use { if (it.isSuccessful) it.body.bytes() else null }
@@ -417,7 +417,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
 internal class Pictures(val attachments: Attachments?, val open: (List<Previewing>, Int) -> Unit)
 
 /**
- * What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "video", "audio", "text", "file"), at
+ * What a preview shows: `kind` as Strip.previewKind names it ("picture", "pdf", "video", "audio", "html", "text", "file"), at
  * `path` under the hello's `attached`; or a task's media (board.mjs mediaRefs), at a "media/" path.
  */
 data class Previewing(
@@ -454,8 +454,8 @@ val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
  * INSET keeps what it shows clear of the system bars when it has a window of its own (Media.kt MediaOverlay).
  *
  * A picture or file the user's message brought, over the strip on a dark ground: a picture fitted to the screen, a PDF a
- * page at a time as the daemon renders them (‹ ›), a text file's words, or only the name of any other file. "open in
- * browser" hands its address to the phone's browser; ✕ or a tap on the ground closes it. The desktop client's Preview.qml
+ * page at a time as the daemon renders them (‹ ›), an HTML file's page or its source (WebPage.kt), a text file's words,
+ * or only the name of any other file. "open in browser" hands its address to the phone's browser; ✕ or a tap on the ground closes it. The desktop client's Preview.qml
  * does the same on the desktop.
  */
 @Composable
@@ -463,7 +463,11 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
     var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
-    val shown = set[at]
+    // An HTML file shown as its source is a text file like any other; PAGELESS when its page cannot be drawn here.
+    var asSource by remember(set, at) { mutableStateOf(false) }
+    var pageless by remember(set, at) { mutableStateOf(false) }
+    val sourced = set[at].kind == "html"
+    val shown = remember(set, at, asSource) { if (sourced && asSource) set[at].copy(kind = "text") else set[at] }
     val stepping = set.size > 1
     var page by remember(shown) { mutableStateOf(1) }
     val playing = remember(set, at) { Playing() }
@@ -526,6 +530,9 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 shown.kind == "video" || shown.kind == "audio" -> attachments?.url(shown.path)?.let { address ->
                     Player(address, shown.kind == "audio", playing, close)
                 }
+                shown.kind == "html" && attachments != null -> Box(still.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    WebPage(shown.path, attachments, { Text("loading…", style = noteBody.copy(color = Color.White)) }) { pageless = true; asSource = true }
+                }
                 shown.kind == "evidence" && attachments != null && decisions != null -> EvidenceSheetBody(shown.path, attachments, decisions, full = false)
                 else -> Text(
                     when {
@@ -547,6 +554,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
                 PreviewButton("Previous page", ToolPrevious, enabled = page > 1) { page-- }
                 PreviewButton("Next page", ToolNext, enabled = page < pages) { page++ }
             }
+            if (sourced && !pageless) PreviewButton(if (asSource) "Show the page" else "Show its source", if (asSource) SheetIcon else SourceIcon) { asSource = !asSource }
             // Only looking leaves nothing behind; kept, it goes on as a sheet from the same page or moment.
             if (float != null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("Float on taskbar", FloatIcon) {
                 val kept = MediaWindow(set, at).also { it.page = page; it.playing = playing.take() }
@@ -568,7 +576,7 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
             Box(Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(end = 6.dp)) { PreviewButton("Next item", ToolNext) { step(1) } }
         }
         Text(
-            (if (stepping && shown.kind != "picture") "${at + 1} of ${set.size}  ·  " else "") + shown.name + if (shown.kind == "pdf" && pages > 0) "  ·  page $page of $pages" else "",
+            (if (stepping && shown.kind != "picture") "${at + 1} of ${set.size}  ·  " else "") + shown.name + if (shown.kind == "pdf" && pages > 0) "  ·  page $page of $pages" else if (pageless) "  ·  page unavailable, source shown" else if (asSource) "  ·  source" else "",
             style = noteBody.copy(color = Color.White, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 16.dp, start = 24.dp, end = 24.dp),
         )
@@ -689,6 +697,8 @@ internal fun codeText(lines: JSONArray): AnnotatedString = buildAnnotatedString 
     }
 }
 
+internal val SourceIcon by lazy { strokeIcon("Source", "M8 6l-6 6 6 6M16 6l6 6-6 6") }
+internal val SheetIcon by lazy { strokeIcon("Page", "M5 3h14v18H5z M8.5 8h7 M8.5 12h7 M8.5 16h4") }
 private val FloatIcon by lazy { strokeIcon("Float", "M3 5h18v14H3z M3 9h18 M11 12h7v4h-7z") }
 
 @Composable

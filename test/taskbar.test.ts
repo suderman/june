@@ -21,6 +21,11 @@ test("TaskbarStore persists ordered tasks, media, and Recall evidence with confl
 		assert.equal(changes, 3);
 		assert.equal(store.state().revision, 3);
 
+		// An HTML file floated from a preview is kept, and reaches the other devices, as a page.
+		store.apply({ action: "add", item: { kind: "media", key: "media:att:9/file/0", mediaKind: "html", path: "9/file/0", name: "a.html" } });
+		assert.equal((store.state().items.at(-1) as { mediaKind?: string }).mediaKind, "html");
+		store.apply({ action: "dismiss", key: "media:att:9/file/0" });
+
 		// Reorder keeps concurrently added items that were not named in keys.
 		store.apply({ action: "reorder", keys: ["media:kit:/tmp/a.mp4", "t1"] });
 		assert.deepEqual(store.state().items.map((x) => x.key), ["media:kit:/tmp/a.mp4", "t1", "evidence:42:/tmp/tg.jsonl"]);

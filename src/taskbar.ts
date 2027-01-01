@@ -28,7 +28,7 @@ export type TaskbarEdit =
 const MAX_ITEMS = 100;
 const MAX_SET = 32;
 const SOURCES = new Set(["floor", "desk", "terminal"]);
-const MEDIA_KINDS = new Set(["picture", "pdf", "video", "audio", "text", "file"]);
+const MEDIA_KINDS = new Set(["picture", "pdf", "video", "audio", "text", "html", "file"]);
 const HOST_RE = /^[\w.-]{1,64}$/;
 
 function str(v: unknown, max = 2000): string {

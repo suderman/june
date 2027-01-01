@@ -1,6 +1,7 @@
 // A picture or file the user's message brought, shown over the strip rather than in another app, on a dark ground with
 // its name, "open in browser" to hand it to the desktop's app, and a close. A picture is fitted to the window; a PDF
-// shows a page at a time as the daemon renders them (‹ ›, or the window's arrow keys); a text file shows its words; any
+// shows a page at a time as the daemon renders them (‹ ›, or the window's arrow keys); an HTML file shows its page, or its
+// source (WebPage.qml); a text file shows its words; any
 // other file only its name. Esc (the window's shortcut), the close, or a click on the ground closes it. See "Previewing
 // what a message brought" in docs/interfaces.org.
 import QtQuick
@@ -11,7 +12,7 @@ import "scroll.mjs" as Scroll
 
 Item {
   id: preview
-  // { kind: "picture" | "pdf" | "video" | "audio" | "text" | "file" (Strip.previewKind), url, name }, or null when closed. Opened from a
+  // { kind: "picture" | "pdf" | "video" | "audio" | "html" | "text" | "file" (Strip.previewKind), url, name }, or null when closed. Opened from a
   // message, it also carries `set`, everything the message brought, and `at`, its place there, to step through.
   property var what: null
   property var set: []
@@ -23,7 +24,15 @@ Item {
   readonly property bool open: what !== null
   // A picture not sent yet is here whole, with no address a browser could open.
   readonly property bool unsent: open && String(what.url ?? "").startsWith("data:")
-  readonly property string kind: open ? (what.kind ?? "picture") : ""
+  // An HTML file shown as its source is a text file like any other.
+  readonly property string kind: !open ? "" : what.kind === "html" && asSource ? "text" : (what.kind ?? "picture")
+  property bool asSource: false
+  // Its page could not be drawn here, so there is only the source.
+  property bool pageless: false
+  readonly property bool sourced: open && what.kind === "html"
+  // The page has the keys, Escape among them.
+  readonly property bool pageKeys: pageLoader.item?.focused ?? false
+  function flipSource() { if (!sourced || pageless) return; asSource = !asSource; if (asSource) readWords(); }
   // A PDF's pages: how many (-1 while asking), and the one shown, from 1.
   property int pages: -1
   property int page: 1
@@ -45,7 +54,7 @@ Item {
   readonly property bool floatable: floats && open && !note && (!unsent || !!what.terminalKey) && kind !== "artifact" && (what.url ?? "") !== ""
   function floatIt() {
     if (!floatable) return;
-    const shown = { kind: kind, url: what.url, name: what.name, page: page };
+    const shown = { kind: what.kind ?? "picture", url: what.url, name: what.name, page: page };
     if (what.terminalKey) shown.terminalKey = what.terminalKey;
     if (what.originalUrl) shown.originalUrl = what.originalUrl;
     if (playerLoader.item) shown.start = playerLoader.item.now();
@@ -94,12 +103,17 @@ Item {
     look(item);
   }
   function look(item) {
-    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; fit();
+    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; fit();
     if (kind === "evidence") ask(item.url, text => { try { evidence = JSON.parse(text); } catch (error) { failed = true; } }, () => { failed = true; });
     if (kind === "artifact") { words = item.text; lit = item.lines ?? null; }
-    if (kind === "text") ask(item.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
     if (kind === "pdf") ask(item.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
-    else if (kind === "text") ask(item.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
+    else if (kind === "text") readWords();
+  }
+  function readWords() {
+    if (words !== "") return;
+    failed = false;
+    ask(what.url + "/highlight", text => { lit = JSON.parse(text).lines ?? null; }, () => {});
+    ask(what.url, text => { words = text.length > maxChars ? text.slice(0, maxChars) + "\n…" : text; }, () => { failed = true; });
   }
   function close() { what = null; set = []; at = 0; }
   // The whole picture behind a terminal's small copy has been found: it takes its place, at the zoom it was at.
@@ -143,6 +157,7 @@ Item {
     case "previewFit": fit(); return true;
     case "previewCopy": if (kind === "artifact" && what.text) copyText(what.text); return true;
     case "previewFloat": floatIt(); return true;
+    case "previewSource": flipSource(); return true;
     case "previewExternal": if (kind !== "artifact" && kind !== "evidence" && !unsent && what?.url) { const url = what.url; close(); external(url); } return true;
     }
     return false;
@@ -274,6 +289,23 @@ Item {
       }
     }
 
+    // A click on a page, or beside its words while it loads, is not one on the ground.
+    MouseArea { anchors.fill: pageLoader; visible: pageLoader.active }
+    // An HTML file's page, clear of the arrows at the sides. Unloaded as soon as it is not what shows, which ends its sound.
+    Loader {
+      id: pageLoader
+      objectName: "page"
+      anchors.fill: parent
+      anchors.leftMargin: preview.stepping ? 48 : 0; anchors.rightMargin: anchors.leftMargin
+      active: preview.kind === "html" && (preview.what?.url ?? "") !== ""
+      source: "WebPage.qml"
+      readonly property bool ready: item?.ready ?? false
+      readonly property bool broken: active && (status === Loader.Error || (item?.broken ?? false))
+      onBrokenChanged: if (broken) Qt.callLater(() => { if (pageLoader.broken) { preview.pageless = true; preview.asSource = true; preview.readWords(); } })
+      onReadyChanged: if (ready) item.takeKeys()
+      onLoaded: { item.keysTo = preview; item.url = Qt.binding(() => preview.what?.url ? preview.what.url + "/html" : ""); item.escaped.connect(preview.close); }
+    }
+
     // Any other file: its page, folded at the corner, and that there is nothing to show of it here. A video or a
     // recording falls back to opening in the browser if QtMultimedia is absent.
     Column {
@@ -300,7 +332,7 @@ Item {
     objectName: "status"
     anchors.centerIn: parent
     readonly property bool loading: (preview.kind === "picture" || (preview.kind === "pdf" && preview.pages > 0)) ? picture.status !== Image.Ready && picture.status !== Image.Error
-      : preview.kind === "pdf" ? preview.pages < 0 : preview.kind === "evidence" ? preview.evidence === null && !preview.failed : preview.kind === "text" && preview.words === "" && !preview.failed
+      : preview.kind === "pdf" ? preview.pages < 0 : preview.kind === "html" ? !pageLoader.ready : preview.kind === "evidence" ? preview.evidence === null && !preview.failed : preview.kind === "text" && preview.words === "" && !preview.failed
     readonly property bool broken: (preview.kind === "picture" || (preview.kind === "pdf" && preview.pages > 0)) ? picture.status === Image.Error
       : preview.kind === "pdf" ? preview.pages === 0 : (preview.kind === "text" || preview.kind === "evidence") && preview.failed
     visible: loading || broken
@@ -314,7 +346,7 @@ Item {
     anchors.bottom: parent.bottom; anchors.bottomMargin: 18; anchors.horizontalCenter: parent.horizontalCenter
     width: Math.min(implicitWidth, parent.width - 48)
     elide: Text.ElideMiddle
-    text: preview.open ? (preview.stepping && preview.kind !== "picture" ? (preview.at + 1) + " of " + preview.set.length + "  ·  " : "") + (preview.what.name ?? "") + (preview.kind === "pdf" && preview.pages > 0 ? "  ·  page " + preview.page + " of " + preview.pages : "") : ""
+    text: preview.open ? (preview.stepping && preview.kind !== "picture" ? (preview.at + 1) + " of " + preview.set.length + "  ·  " : "") + (preview.what.name ?? "") + (preview.kind === "pdf" && preview.pages > 0 ? "  ·  page " + preview.page + " of " + preview.pages : "") + (preview.pageless ? "  ·  page unavailable, source shown" : preview.asSource ? "  ·  source" : "") : ""
     font.family: Theme.caption; font.pixelSize: 15; color: "#ffffff"
   }
 
@@ -386,6 +418,7 @@ Item {
     Button { objectName: "previous"; label: "Previous page"; symbol: "‹"; visible: preview.paging; dim: preview.page <= 1; onClicked: preview.previous() }
     Button { objectName: "next"; label: "Next page"; symbol: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy full text"; symbol: copied.running ? "✓" : "⧉"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
+    Button { objectName: "source"; label: preview.asSource ? "Show the page" : "Show its source"; symbol: preview.asSource ? "▤" : "‹›"; visible: preview.sourced && !preview.pageless; onClicked: preview.flipSource() }
     Button { objectName: "float"; label: "Float on taskbar"; symbol: "▣"; visible: preview.floatable; onClicked: preview.floatIt() }
     Button { objectName: "external"; label: "Open in browser"; symbol: "↗"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "Close preview"; symbol: "×"; onClicked: preview.close() }

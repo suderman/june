@@ -9,6 +9,7 @@ import { extname, sep } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Devices } from "./devices.ts";
 import { highlight } from "./highlight.ts";
+import { PAGE_HEADERS, pageOf } from "./page.ts";
 import { pdfPage, pdfPages } from "./inbox.ts";
 import { OrgEditError } from "./org-worker.ts";
 import { FEATURES, type Reply } from "./protocol.ts";
@@ -299,8 +300,8 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 			return;
 		}
 		// A file, or for a PDF its page count (`/pages`) or one page as a picture (`/page/<p>`, from 1), or for code its
-		// highlighted lines (`/highlight`, src/highlight.ts), for a preview.
-		const document = /^\/attached\/([\w-]+)\/(\d{1,12})\/file\/(\d)(?:\/(pages|page\/(\d{1,5})|highlight))?$/.exec(url);
+		// highlighted lines (`/highlight`, src/highlight.ts), or for HTML its page (`/html`, src/page.ts), for a preview.
+		const document = /^\/attached\/([\w-]+)\/(\d{1,12})\/file\/(\d)(?:\/(pages|page\/(\d{1,5})|highlight|html))?$/.exec(url);
 		if (document && (request.method === "GET" || request.method === "HEAD") && options.file !== undefined) {
 			const owner = keys.get(document[1]);
 			if (owner === undefined || !listed(owner)) return notFound();
@@ -314,6 +315,12 @@ export async function startRemote(options: RemoteOptions): Promise<Remote> {
 						const body = JSON.stringify(lit);
 						response.writeHead(200, { "content-type": "application/json", "cache-control": "private, no-cache" });
 						return response.end(request.method === "HEAD" ? undefined : body);
+					}
+					if (document[4] === "html") {
+						if (found?.mimeType !== "text/html") return notFound();
+						const page = pageOf(readFileSync(found.path));
+						response.writeHead(200, { ...PAGE_HEADERS, "content-length": String(page.length) });
+						return response.end(request.method === "HEAD" ? undefined : page);
 					}
 					if (document[4] !== undefined) {
 						if (found === undefined || found.mimeType !== "application/pdf") return notFound();

@@ -386,6 +386,7 @@ Item {
   readonly property string wall: Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + " of a prompt pasted from somewhere else, long enough to wrap.").join("\\n")
   function note(text) { return JSON.stringify({ id: "u", side: "left", elements: [{ kind: "user", id: "u#0", text: text, item: { id: "u", text: text, source: "gui" } }] }); }
   Panel { id: comicView; width: 600; json: root.note(root.wall); onPreview: item => root.previewed = item }
+  Panel { id: shownView; y: 400; width: 600; json: JSON.stringify({ id: "s", side: "right", elements: [] }); onPreview: item => root.previewed = item }
   TestCase {
     name: "Note"
     when: windowShown
@@ -405,6 +406,21 @@ Item {
       comicView.json = root.note("Two lines\\nof words.");
       tryVerify(() => comicView.sizes.length === 1 && comicView.sizes[0].h > 0 && comicView.sizes[0].h < 120);
       verify(!findChild(comicView, "noteShowAll").visible);
+    }
+    // Each of several files June showed opens itself, not the first.
+    function test_shown_files_open_themselves() {
+      const file = (name, id) => ({ id: id, n: 0, name: name, size: "9 B", type: "text/html", preview: "html", expired: false });
+      root.previewed = null;
+      shownView.attached = "https://x.example/attached/k/";
+      shownView.json = JSON.stringify({ id: "s", side: "right", elements: [{ kind: "shown", id: "s1", files: [file("a.html", "s1"), file("b.html", "s2")] }] });
+      const card = (from, name) => { for (const c of from.children) { if (c.file?.name === name && c.chosen) return c; const in_ = card(c, name); if (in_) return in_; } return null; };
+      tryVerify(() => card(shownView, "b.html") !== null);
+      waitForRendering(shownView);
+      const b = card(shownView, "b.html");
+      mouseClick(b, b.width / 2, b.height / 2);
+      tryVerify(() => root.previewed !== null);
+      compare(root.previewed.name, "b.html"); compare(root.previewed.at, 1); compare(root.previewed.kind, "html");
+      compare(root.previewed.url, "https://x.example/attached/k/s2/file/0"); compare(root.previewed.set.length, 2);
     }
   }
 }
@@ -804,6 +820,12 @@ test("Qt's preview shows a picture over the strip, hands it to the desktop on re
 	await mkdir(join(dir, "broken"));
 	await writeFile(join(dir, "broken", "pages"), JSON.stringify({ pages: 0 }));
 	await writeFile(join(dir, "notes.txt"), "buy milk\nwalk Lucy\n");
+	// An HTML file, and a stand-in for the engine that draws its page (WebPage.qml), which needs Quickshell.
+	await writeFile(join(dir, "page.html"), "<p>hello</p>\n");
+	await writeFile(join(dir, "ui", "WebPage.qml"), `
+import QtQuick
+Item { property string url: ""; property Item keysTo: null; property bool ready: false; property bool broken: false; property int asked: 0; property bool focused: false; signal escaped(); function takeKeys() { asked++; } }
+`);
 	await writeFile(join(dir, "tst_preview.qml"), `
 import QtQuick
 import QtTest
@@ -891,6 +913,37 @@ Item {
       verify(findChild(preview, "words").visible);
       compare(findChild(preview, "status").visible, false);
     }
+    function test_page_and_its_source() {
+      const url = String(Qt.resolvedUrl("page.html")), set = [{ kind: "html", url: url, name: "page.html" }, { kind: "text", url: Qt.resolvedUrl("notes.txt"), name: "notes.txt" }, { kind: "html", url: url + "2", name: "page 2.html" }];
+      preview.show({ kind: "html", url: url, name: "page.html", set: set, at: 0 });
+      const loader = findChild(preview, "page"), status = findChild(preview, "status"), source = findChild(preview, "source");
+      tryVerify(() => loader.item !== null);
+      compare(loader.item.url, url + "/html", "the daemon's closed-off page, not the file");
+      compare(loader.item.keysTo, preview); compare(status.text, "loading…"); verify(status.visible);
+      loader.item.ready = true;
+      compare(status.visible, false); compare(loader.item.asked, 1, "the keys scroll it");
+      compare(findChild(preview, "words").visible, false); verify(source.visible); waitForRendering(preview);
+      mouseClick(source, source.width / 2, source.height / 2);
+      compare(preview.kind, "text"); compare(loader.item, null, "its sound ends with it");
+      tryCompare(preview, "words", "<p>hello</p>\\n");
+      verify(preview.run({ action: "previewSource" })); compare(preview.kind, "html");
+      preview.next(); compare(preview.what.name, "notes.txt"); compare(loader.item, null); compare(source.visible, false);
+      preview.next(); compare(preview.kind, "html", "a page again, not its source"); tryVerify(() => loader.item !== null); compare(loader.item.url, url + "2/html");
+      preview.next(); compare(loader.item.url, url + "/html", "from one page straight to another");
+      loader.item.focused = true; verify(preview.pageKeys); loader.item.escaped();
+      compare(preview.open, false, "Escape in the page closes it"); compare(loader.item, null); compare(preview.pageKeys, false);
+    }
+    function test_page_that_cannot_be_drawn_shows_its_source() {
+      preview.floats = true;
+      preview.show({ kind: "html", url: String(Qt.resolvedUrl("page.html")), name: "page.html" });
+      const loader = findChild(preview, "page");
+      tryVerify(() => loader.item !== null);
+      loader.item.broken = true;
+      tryCompare(preview, "words", "<p>hello</p>\\n"); compare(preview.kind, "text");
+      verify(findChild(preview, "words").visible); compare(findChild(preview, "source").visible, false, "there is no page to go back to");
+      preview.floatIt(); compare(root.floated.kind, "html", "kept as what it is, for a device that can draw it");
+      preview.floats = false;
+    }
     function test_steps_through_what_a_message_brought() {
       compare(preview.stepping, false, "a lone picture has nothing to step to");
       compare(findChild(preview, "forward").visible, false);
@@ -947,7 +1000,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 13 passed, 0 failed/);
+	assert.match(output, /Totals: 15 passed, 0 failed/);
 });
 
 test("Qt's June rail counts what she is doing now, and nothing in it runs into WATCHING at any width", { skip: !qml, timeout: 20000 }, async (t) => {

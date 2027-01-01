@@ -648,7 +648,7 @@ export function helpSections(surface, column, sheet) {
 	}
 	// The preview over the window ("preview"), or a sheet of the same on the taskbar or in a window of its own ("media").
 	if (sheet === "preview" || sheet === "media") {
-		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ...(sheet === "preview" ? [["f", "float it, with its own tab"]] : []), ["Space", "play or pause"], ["e / o", "open it in the browser"], ["c", "copy code or a note"], ["q / Esc / Bksp", "close"]] }];
+		return [{ title: "Picture or file", rows: [["h / l", "previous / next"], ["j / k, n / p", "scroll or turn pages"], ["+ / - / 0", "enlarge / smaller / fit (then h j k l move)"], ...(sheet === "preview" ? [["f", "float it, with its own tab"]] : []), ["Space", "play or pause"], ["e / o", "open it in the browser"], ["c", "copy code or a note"], ["s", "a page's source, or the page again"], ["q / Esc / Bksp", "close"]] }];
 	}
 	if (sheet === "create") {
 		return [{ title: "New task", rows: [["RET / Ctrl+RET", "create task"], ["Esc / q", "close"]] }];
@@ -820,6 +820,7 @@ export function dispatchNormalKey(ev, ctx) {
 		if (text === "Z" || (shift && key === "Z")) return { action: "previewBottomTop" };
 		if (text === "c") return { action: "previewCopy" };
 		if (text === "f") return { action: "previewFloat" };
+		if (text === "s") return { action: "previewSource" };
 		if (text === "e" || text === "o") return { action: "previewExternal" };
 		return { action: "noop" };
 	}

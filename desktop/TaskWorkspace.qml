@@ -920,6 +920,7 @@ Item {
           onPutAway: kept => card.media = kept
           onWindowed: item => workspaceRoot.shell.openMediaFrame(workspaceRoot.canonicalMediaKey(item), item)
           keyboardFocused: catcher.activeFocus
+          keysTo: catcher
           onExternal: url => Qt.openUrlExternally(url)
           onCopyText: text => workspaceRoot.copyText(text)
         }
@@ -1129,7 +1130,7 @@ Item {
                 const s = chip.ticket?.page?.evidenceSource ?? "";
                 return s === "email" ? "✉" : s === "calendar" ? "◫" : s === "slack" ? "#" : "◈";
               }
-              return k === "pdf" ? "P" : k === "video" ? "▶" : k === "audio" ? "♪" : k === "text" ? "≡" : "▣";
+              return k === "pdf" ? "P" : k === "video" ? "▶" : k === "audio" ? "♪" : k === "text" || k === "html" ? "≡" : "▣";
             }
           }
         }

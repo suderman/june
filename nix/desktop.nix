@@ -24,6 +24,14 @@
   google-fonts,
   source ? null,
 }: let
+  # Quickshell hands Qt an empty argument list, for which QtWebEngine (WebView.qml) ends the whole process.
+  shell = quickshell.overrideAttrs (old: {
+    postPatch =
+      (old.postPatch or "")
+      + ''
+        substituteInPlace src/launch/launch.cpp --replace-fail "auto qArgC = 0;" "auto qArgC = 1;"
+      '';
+  });
   # The embedded terminal's QML module (terminal.nix): libghostty-vt, built for x86_64 with Zig's own binary.
   terminal = lib.optional stdenv.hostPlatform.isx86_64 (callPackage ./terminal.nix {});
   fonts = google-fonts.override {fonts = ["ShantellSans" "DelaGothicOne" "ZenKakuGothicNew"];};
@@ -64,12 +72,15 @@ in
     name = "june-desktop";
     # busctl reads the desktop's do-not-disturb and colour scheme.
     # ffmpeg reads a recording for June's voice (voice.sh).
-    runtimeInputs = [quickshell systemd nodejs_22 pulseaudio pipewire ffmpeg-headless];
+    runtimeInputs = [shell systemd nodejs_22 pulseaudio pipewire ffmpeg-headless];
     text = ''
       # Only this Qt's modules and plugins: the desktop's Qt settings may name plugins built against another Qt.
-      export QML2_IMPORT_PATH=${lib.concatMapStringsSep ":" (p: "${p}/lib/qt-6/qml") ([qt6.qtwebsockets qt6.qtmultimedia] ++ terminal)}
+      export QML2_IMPORT_PATH=${lib.concatMapStringsSep ":" (p: "${p}/lib/qt-6/qml") ([qt6.qtwebsockets qt6.qtmultimedia qt6.qtwebengine] ++ terminal)}
       # WebP (avatar art) and QtMultimedia FFmpeg/GStreamer plugins (inline video and audio playback).
       export QT_PLUGIN_PATH="${qt6.qtimageformats}/lib/qt-6/plugins:${qt6.qtmultimedia}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+      # HTML files drawn as pages in the previews (WebPage.qml), on the CPU: a document needs no more, and the engine does
+      # not share Quickshell's graphics context. What plays in one is not announced to the desktop as a media player.
+      export JUNE_DESKTOP_PAGES=1 QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --disable-features=HardwareMediaKeyHandling"
       export QT_QUICK_CONTROLS_STYLE=Basic
       # Qt 6.12's QV4::ExecutableCompilationUnit::templateObjectAt caches tagged template objects without a GC write
       # barrier (unfixed on qtdeclarative dev as of 2026-12-11; sibling of QTBUG-134749), so incremental GC can sweep

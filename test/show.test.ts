@@ -26,6 +26,36 @@ test("a show result names its files on lines of their own, and nothing else in i
 	assert.deepEqual(shownFiles(text), [{ name: "fix.nix", mimeType: "text/plain", size: 12, path: "/i/fix.nix", language: "nix" }, { name: "a.png", mimeType: "image/png", size: 3, path: "/i/a.png" }], "a picture block read after it on the same line is no matter");
 });
 
+test("a shown HTML file is a page, also one saved as plain text before; a snippet of HTML stays source", async (t) => {
+	const old = (extra: object) => `[shown ${JSON.stringify({ name: "review.html", mimeType: "text/plain", size: 9, path: "/i/review.html", ...extra })}]`;
+	const type = (text: string) => shownFiles(text)[0]!.mimeType;
+	assert.equal(type(old({})), "text/html");
+	assert.equal(type(old({ name: "REVIEW.HTM" })), "text/html");
+	assert.equal(type(old({ language: "html" })), "text/plain", "she wrote it to be read");
+	assert.equal(type(old({ name: "review.html.txt" })), "text/plain");
+
+	const tmp = await tempDir();
+	t.after(tmp.cleanup);
+	const path = join(tmp.dir, "review.html");
+	await writeFile(path, "<p>hello</p>");
+	const faux = fauxProvider();
+	faux.setResponses([
+		fauxAssistantMessage([fauxToolCall("show", { path })], { stopReason: "toolUse" }),
+		fauxAssistantMessage([fauxToolCall("show", { text: "<p>hello</p>", name: "snippet.html" })], { stopReason: "toolUse" }),
+		fauxAssistantMessage("The page, and how it is written."),
+	]);
+	const daemon = await openTestDaemon({ ...tmp, faux });
+	t.after(() => daemon.close());
+	const view = await attachView(tmp.paths.socket);
+	t.after(() => view.close());
+	await ask(tmp.paths.socket, "show me", "s1", "gui");
+	await until(() => view.items().filter((i) => i.kind === "shown").length === 2);
+	const shown = view.items().filter((i) => i.kind === "shown");
+	assert.deepEqual(panels(view.items()).flatMap((p: any) => p.elements).filter((e: any) => e.kind === "shown").flatMap((e: any) => e.files).map((f: any) => [f.name, f.preview]), [["review.html", "html"], ["snippet.html", "text"]]);
+	const served = await Promise.all(shown.map((i) => inboxFile(daemon.root, join(tmp.paths.state, "inbox"), i.id, 0)));
+	assert.deepEqual(served.map((f) => f!.mimeType), ["text/html", "text/plain"], "the daemon draws the one and not the other");
+});
+
 test("June shows a picture and a snippet beside her reply: the view draws them on her side and the devices can fetch them", async (t) => {
 	const tmp = await tempDir();
 	t.after(tmp.cleanup);

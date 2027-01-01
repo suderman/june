@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import { WebSocket } from "ws";
+import { PAGE_HEADERS } from "../src/page.ts";
 import { loadConfig } from "../src/config.ts";
 import { Client, type Reply } from "../src/protocol.ts";
 import { avatarFile, UNAUTHORIZED, UNSUPPORTED } from "../src/remote.ts";
@@ -340,7 +341,7 @@ test("a paired device opens a file a message brought while the inbox keeps it, s
 	t.after(() => c.ws.terminate());
 	c.send({ op: "hello", requestId: "h", token, protocol: 1 });
 	const base = `http://127.0.0.1:${port}${((await c.reply("h")) as Extract<Reply, { type: "hello" }>).attached}`;
-	const page = "<script>alert(1)</script>";
+	const page = "<script>alert(1)</script><link rel=preconnect href=https://x.example>";
 	c.send({ op: "submit", requestId: "s", text: "notes", files: [{ name: "My notes.pdf", mimeType: "application/pdf", data: Buffer.from("%PDF-1.4 tiny").toString("base64") }, { name: "page.html", mimeType: "text/html", data: Buffer.from(page).toString("base64") }, { name: "two pages.pdf", mimeType: "application/pdf", data: twoPages().toString("base64") }], source: "app", wait: true });
 	await c.reply("s", "settled");
 	c.send({ op: "attach", requestId: "a" });
@@ -362,6 +363,13 @@ test("a paired device opens a file a message brought while the inbox keeps it, s
 	assert.equal((await fetch(`${base}${sent.id}/file/0`, { headers: { range: "bytes=99-" } })).status, 416);
 	const html = await fetch(`${base}${sent.id}/file/1`);
 	assert.equal(html.headers.get("content-security-policy"), "sandbox", "a sent page cannot run script on this origin");
+	// Its page for a preview, closed off from everything, this origin included; only HTML has one.
+	const drawn = await fetch(`${base}${sent.id}/file/1/html`);
+	assert.equal(drawn.status, 200);
+	for (const [name, value] of Object.entries(PAGE_HEADERS)) assert.equal(drawn.headers.get(name), value);
+	assert.doesNotMatch(await drawn.text(), /<link/i);
+	assert.equal((await fetch(`${base}${sent.id}/file/0/html`)).status, 404, "a PDF is not a page");
+	assert.equal((await fetch(`http://127.0.0.1:${port}/attached/not-a-key/${sent.id}/file/1/html`)).status, 404);
 	// Code for a preview, as coloured tokens: the page by its extension, and nothing for a file that is not text.
 	const lit = (await (await fetch(`${base}${sent.id}/file/1/highlight`)).json()) as { language: string; lines: [string, string][][] };
 	assert.equal(lit.language, "html");
