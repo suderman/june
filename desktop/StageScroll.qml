@@ -655,6 +655,35 @@ FocusScope {
     clip: true
 
     ListModel { id: feed }
+    // The radio has no scrollable log. A stroke from either stage moves one lens.
+    // Reject presses that start on a floating sheet or overlay before the handler can take a passive grab.
+    Item {
+      id: stageDrag
+      objectName: "stageDrag"
+      anchors.fill: view
+      containmentMask: QtObject {
+        function contains(point: point) : bool {
+          return point.x >= 0 && point.y >= 0 && point.x < stageDrag.width && point.y < stageDrag.height && !talk.under(stageDrag, point.x, point.y);
+        }
+      }
+      DragHandler {
+        id: stagePull
+        enabled: talk.atFoot && !talk.choosing && talk.channels.length > 0 && !view.snapping
+        target: null
+        xAxis.enabled: false
+        property real distance: 0
+        onActiveChanged: if (active) distance = 0
+        onActiveTranslationChanged: if (active) distance = activeTranslation.y
+        onGrabChanged: (transition, point) => {
+          if (transition !== PointerDevice.UngrabExclusive && transition !== PointerDevice.CancelGrabExclusive) return;
+          const by = distance;
+          distance = 0;
+          if (transition !== PointerDevice.UngrabExclusive || point.state !== EventPoint.Released || !enabled) return;
+          if (by <= -view.resistance) talk.leave();
+          else if (!talk.air && by >= view.resistance) talk.channel("radio");
+        }
+      }
+    }
     Flickable {
       id: view
       objectName: "stageView"
@@ -943,19 +972,16 @@ FocusScope {
     }
 
     // A press is a new gesture whatever still moves. Seen here first, before the view would turn it down.
-    Item { anchors.fill: view; enabled: view.snapping && !talk.atFoot; PointHandler { onActiveChanged: if (active) view.lands() } }
-    // The radio has no scrollable log. A stroke from either stage moves one lens.
-    DragHandler {
-      enabled: talk.atFoot && !talk.choosing && talk.channels.length > 0 && !view.snapping
-      target: null
-      xAxis.enabled: false
-      property real distance: 0
-      onActiveTranslationChanged: if (active) distance = activeTranslation.y
-      onActiveChanged: {
-        if (active) distance = 0;
-        else if (enabled && distance <= -view.resistance) talk.leave();
-        else if (enabled && !talk.air && distance >= view.resistance) talk.channel("radio");
+    Item {
+      id: landPress
+      anchors.fill: view
+      enabled: view.snapping && !talk.atFoot
+      containmentMask: QtObject {
+        function contains(point: point) : bool {
+          return point.x >= 0 && point.y >= 0 && point.x < landPress.width && point.y < landPress.height && !talk.under(landPress, point.x, point.y);
+        }
       }
+      PointHandler { onActiveChanged: if (active) view.lands() }
     }
     ScrubBar {
       id: sweep
@@ -994,31 +1020,43 @@ FocusScope {
       radius: 14 * Math.max(0, Math.min(1, (up - folded) / 60))
       color: Theme.paper
       clip: true
-      // What is done on the sheet stays on it, not on the lines behind.
-      MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
-      DragHandler {
-        id: pull
-        target: null
-        enabled: talk.air === null
-        xAxis.enabled: false
-        // Qt keeps the speed of the last move, even of a hand that has rested since. Only one still moving throws.
-        property real moved: 0
-        onTranslationChanged: {
-          if (!active) return;
-          moved = Date.now();
-          sheet.pulled = translation.y;
-          if (sheet.pulled < 0 && !talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; }
+      // Reject covered presses before the handler can take a passive grab through floating sheets or overlays.
+      Item {
+        id: sheetDrag
+        objectName: "sheetDrag"
+        anchors.fill: parent
+        containmentMask: QtObject {
+          function contains(point: point) : bool {
+            return point.x >= 0 && point.y >= 0 && point.x < sheetDrag.width && point.y < sheetDrag.height && !talk.under(sheetDrag, point.x, point.y);
+          }
         }
-        // It follows the hand, back down as well, until it is let go.
-        onActiveChanged: {
-          if (active) return;
-          const by = sheet.pulled, at = sheet.goal - by, speed = Date.now() - moved > 80 ? 0 : centroid.velocity.y;
-          if (talk.raised) { if (at < sheet.folded + 60 || speed > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
-          // Thrown back down, it stays folded, however far up it was.
-          else if (by < -40 && speed < 900) { if (at >= sheet.least) sheet.size = Math.min(sheet.most, at); talk.fold(); }
-          sheet.pulled = 0;
+        DragHandler {
+          id: pull
+          target: null
+          enabled: talk.air === null
+          xAxis.enabled: false
+          // Qt keeps the speed of the last move, even of a hand that has rested since. Only one still moving throws.
+          property real moved: 0
+          onTranslationChanged: {
+            if (!active) return;
+            moved = Date.now();
+            sheet.pulled = translation.y;
+            if (sheet.pulled < 0 && !talk.holding) { talk.begin(talk.spot, "paused"); talk.raised = false; }
+          }
+          // It follows the hand, back down as well, until it is let go.
+          onGrabChanged: (transition, point) => {
+            if (transition !== PointerDevice.UngrabExclusive && transition !== PointerDevice.CancelGrabExclusive) return;
+            const by = sheet.pulled, at = sheet.goal - by, speed = Date.now() - moved > 80 ? 0 : point.velocity.y;
+            sheet.pulled = 0;
+            if (transition !== PointerDevice.UngrabExclusive || point.state !== EventPoint.Released || !enabled) return;
+            if (talk.raised) { if (at < sheet.folded + 60 || speed > 1400) talk.fold(); else if (by !== 0) sheet.size = Math.max(sheet.least, Math.min(sheet.most, at)); }
+            // Thrown back down, it stays folded, however far up it was.
+            else if (by < -40 && speed < 900) { if (at >= sheet.least) sheet.size = Math.min(sheet.most, at); talk.fold(); }
+          }
         }
       }
+      // What is done on the sheet stays on it, not on the lines behind.
+      MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: wheel => wheel.accepted = true }
       Item { id: sheetPlace; x: 0; y: 0; width: parent.width; height: sheet.stands; transformOrigin: Item.Top; scale: Math.max(1, sheet.up / sheet.stands); opacity: Math.min(1, (sheet.up - sheet.folded) / 60) }
       Grabber { z: 2; visible: sheet.up > sheet.folded + 60; anchors.horizontalCenter: parent.horizontalCenter; y: -8; onClicked: talk.fold() }
     }

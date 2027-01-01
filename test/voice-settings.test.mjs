@@ -283,7 +283,7 @@ Item {
 });
 
 // The slow ones, with real gestures in real time, go on their own.
-const handled = ["test_a_stroke_as_the_list_lands", "test_now_runs_down_to_her", "test_the_keys_pull_the_sheet", "test_a_held_replay"];
+const handled = ["test_a_stroke_as_the_list_lands", "test_now_runs_down_to_her", "test_the_keys_pull_the_sheet", "test_a_held_replay", "test_covered_drags_stay_on_top"];
 for (const [name, mine] of [["the living comic opens on the newest rows with automatic speech off or on", false], ["the living comic follows a hand on its list and its keys", true]]) test(name, { skip: !process.env.JUNE_TEST_QML, timeout: 45000 }, async t => {
 	const dir = await qtFolder(t);
 	// No pilot audio clips in this test.
@@ -606,6 +606,91 @@ Item {
       talk.press();
       verify(!talk.frozen && !talk.stage.held); compare(at().play.id, "m40");
       talk.reachLive(); verify(!talk.frozen);
+    }
+    // Covered presses stay on the floating card above the stage; exposed strokes crossing it still switch pages, and cancellations do not.
+    function test_covered_drags_stay_on_top() {
+      root.automatic = false;
+      loader.active = true;
+      const talk = loader.item;
+      tryCompare(talk, "first", 0);
+      tryVerify(() => talk.report().end > 0 && talk.report().y === talk.report().end);
+      talk.channels = [{ id: "june", name: "Just June", note: "", on: true, lit: true }, { id: "radio", name: "Radio June", note: "", on: false, lit: false }];
+      const card = Qt.createQmlObject(\`
+        import QtQuick
+        Rectangle {
+          x: 200; y: 140; width: 320; height: 420; z: 10
+          property int cancels: 0
+          property int headerCancels: 0
+          property real headerMoved: 0
+          property real moved: 0
+          Item {
+            width: parent.width; height: 40
+            DragHandler {
+              target: null
+              onActiveTranslationChanged: if (active) parent.parent.headerMoved = activeTranslation.y
+              onGrabChanged: (transition, point) => {
+                if (transition === PointerDevice.CancelGrabExclusive) parent.parent.headerCancels++;
+              }
+            }
+          }
+          MouseArea {
+            y: 40; width: parent.width; height: parent.height - 40
+            property real startY: 0
+            onPressed: mouse => startY = mouse.y
+            onPositionChanged: mouse => { if (pressed) parent.moved = mouse.y - startY; }
+            onCanceled: parent.cancels++
+          }
+        }
+      \`, root);
+      const savedUnder = talk.under;
+      talk.under = (item, x, y) => {
+        if (!card.visible) return false;
+        const at = card.mapFromItem(item, x, y);
+        return at.x >= 0 && at.y >= 0 && at.x < card.width && at.y < card.height;
+      };
+      turned.clear();
+      // Covered downward and upward drags on card body do not cancel foreground MouseArea or switch pages.
+      mouseDrag(root, 360, 220, 0, 200, Qt.LeftButton, Qt.NoModifier, 15);
+      compare([turned.count, talk.atFoot, card.cancels], [0, true, 0], "covered down drag stays on card");
+      verify(card.moved > 150, "foreground received full downward drag: " + card.moved);
+      card.moved = 0;
+      mouseDrag(root, 360, 440, 0, -200, Qt.LeftButton, Qt.NoModifier, 15);
+      compare([turned.count, talk.atFoot, card.cancels], [0, true, 0], "covered up drag stays on card");
+      verify(card.moved < -150, "foreground received full upward drag: " + card.moved);
+      // Covered header DragHandler is not cancelled by StageScroll's DragHandler.
+      mouseDrag(root, 360, 160, 0, 200, Qt.LeftButton, Qt.NoModifier, 15);
+      compare([turned.count, talk.atFoot, card.headerCancels], [0, true, 0], "covered header drag stays on card");
+      verify(card.headerMoved > 150, "foreground header DragHandler moved: " + card.headerMoved);
+      // Covered drag over a raised replay sheet does not fold or resize it.
+      talk.begin(40, "paused");
+      tryVerify(() => talk.raised && talk.sheetUp > 200);
+      card.moved = 0;
+      mouseDrag(root, 360, 260, 0, 220, Qt.LeftButton, Qt.NoModifier, 15);
+      compare([talk.raised, card.cancels], [true, 0], "covered drag over raised sheet stays on card");
+      talk.toNow();
+      const view = findChild(talk, "stageView");
+      tryVerify(() => talk.atFoot && !talk.report().band && !view.snapping);
+      // Exposed drag starting outside the card and crossing across it still switches pages on release.
+      turned.clear();
+      mouseDrag(root, 360, 90, 0, 200, Qt.LeftButton, Qt.NoModifier, 15);
+      tryCompare(turned, "count", 1);
+      compare(turned.signalArguments[0][0], "radio");
+      mouseDrag(root, 360, 620, 0, -200, Qt.LeftButton, Qt.NoModifier, 15);
+      tryCompare(talk, "atFoot", false);
+      // Cancellation (grab stolen without release while enabled stays true) must not switch pages.
+      talk.toNow();
+      tryVerify(() => talk.atFoot && !view.snapping);
+      turned.clear();
+      const thief = Qt.createQmlObject("import QtQuick; Item { x: 0; y: 0; width: 120; height: 420; z: 20; property bool stole: false; DragHandler { target: null; dragThreshold: 180; onActiveChanged: if (active) parent.stole = true } }", root);
+      mousePress(root, 50, 100);
+      for (let i = 1; i <= 8; i++) mouseMove(root, 50, 100 + i * 30, 15);
+      verify(thief.stole, "thief stole grab mid-drag");
+      mouseRelease(root, 50, 340);
+      wait(60);
+      compare([turned.count, talk.atFoot], [0, true], "cancelled drag does not switch pages");
+      thief.destroy();
+      talk.under = savedUnder;
+      card.destroy();
     }
     function test_stop_at_newest() {
       loader.active = true;

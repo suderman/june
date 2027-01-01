@@ -106,8 +106,8 @@ Item {
   property var lids: []
   property var tasks: null
   function under(item, x, y) {
-    const over = lid => { if (!lid.visible) return false; const at = lid.mapFromItem(item, x, y); return at.x >= 0 && at.y >= 0 && at.x < lid.width && at.y < lid.height; };
-    return covered || lids.some(over) || (tasks?.cards ?? []).some(over);
+    const over = lid => { if (!lid.visible || !lid.enabled) return false; const at = lid.mapFromItem(item, x, y); return at.x >= 0 && at.y >= 0 && at.x < lid.width && at.y < lid.height; };
+    return covered || Boolean(tasks?.overview) || lids.some(over) || (tasks?.cards ?? []).some(over);
   }
   Connections { target: comic.shell; function onSubmitted() { scroll.item?.effect("send", true); } }
   readonly property var marksArt: shell.poses.length > 0 ? shell.poses[0].faceMarks ?? ({}) : ({})
