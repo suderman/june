@@ -311,15 +311,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val linkScope = androidx.compose.runtime.rememberCoroutineScope()
     // Recall evidence June cited, open over the screen as its source shows it (Evidence.kt), or null.
     var evidenceRef by remember { mutableStateOf<org.json.JSONObject?>(null) }
-    // What is being looked at over the full screen, taskbar and all: media from a message, a task or a terminal, or evidence.
-    var gallery by remember { mutableStateOf<Pair<List<Previewing>, Int>?>(null) }
+    // What is being looked at over the full screen: media from a message, a task or a terminal, or evidence.
+    var gallery by remember { mutableStateOf<MediaWindow?>(null) }
     val links = remember(leave, link) {
         Links.Handler(context, leave, link::openMoment) { url ->
             linkScope.launch {
                 val cited = if (link.evidencePath != null) decisions?.let { d -> runCatching { org.json.JSONArray("[" + d.call("evidence.evidenceOf", url) + "]").optJSONObject(0) }.getOrNull() } else null
                 if (cited != null) {
                     if (boardsShown[0]) {
-                        gallery = listOf(Previewing("evidence", "evidence/${cited.optInt("line")}/${android.net.Uri.encode(cited.optString("path"))}", "Recall")) to 0
+                        gallery = MediaWindow(listOf(Previewing("evidence", "evidence/${cited.optInt("line")}/${android.net.Uri.encode(cited.optString("path"))}", "Recall")))
                     } else {
                         evidenceRef = cited
                     }
@@ -339,9 +339,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     }
                     kind.isNotEmpty() && boardsShown[0] && link.mediaPath != null -> {
                         val name = mediaPath.substringAfterLast('/')
-                        gallery = listOf(Previewing(kind, "media/any/${android.net.Uri.encode(mediaPath)}", name)) to 0
+                        gallery = MediaWindow(listOf(Previewing(kind, "media/any/${android.net.Uri.encode(mediaPath)}", name)))
                     }
-                    // The Editor page is the full screen's; the assistant sheet has no pages to show it on.
+                    // Emacs is on the full screen's Terminal page; the assistant sheet has no pages to show it on.
                     boardsShown[0] && link.editInTerminal(url) -> leave()
                     else -> Links.open(context, url)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } ?: leave()
                 }
@@ -349,7 +349,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
     }
     val served = rememberAttachments(link)
-    gallery?.let { (set, at) -> MediaOverlay(set, at, served, decisions, { taskbar.openMedia(it) }) { gallery = null } }
+    // Where a file is opened from, as the recent files say it.
+    var whereAt by remember { mutableStateOf("") }
+    gallery?.let { window ->
+        val from = remember(window) { taskbar.current?.let { link.task(it.key)?.optString("title") }.orEmpty().ifEmpty { whereAt } }
+        MediaOverlay(window, served, decisions, pop = { openMediaWindow(context, it, taskbar.canonicalMediaKey(it.current)) }, seen = { taskbar.look(it, from) }) { gallery = null }
+    }
     val evidenceStamp = link.pictureStamp
     val evidenceDecisions = decisions
     evidenceRef?.let { ref ->
@@ -470,7 +475,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     LaunchedEffect(juneLens) { if (juneLens == "days" && link.past == null) living.leave() }
     LaunchedEffect(living.reading) { if (!living.reading && StyleChoice.living && link.past == null) juneLens = "" }
     // The full screen's pages, side by side, the desktop's five: the terminal, the floor, the strip (June), the desk and
-    // the editor (Boards.kt). A swipe moves the strip
+    // the open tasks (Boards.kt). A swipe moves the strip
     // aside to show one; the assistant sheet keeps the strip alone. The Terminal page
     // comes first, left of the floor, as its tab does (see "Navigation" under "Embedded terminal" in docs/interfaces.org);
     // FIRST is the floor. The pager keeps its page across Android remaking the screen, and each board its place.
@@ -501,21 +506,21 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The terminal page's compose bar, drawn in the shared bottom capsule.
     val terminalSwipe = rememberBarSwipe()
     val terminalBar = remember(terminalSwipe) { TerminalBar(terminalSwipe) }
-    // June's terminal Emacs, the Editor page: the last, right of the projects board, as its tab is (Link.editorTarget).
-    // It comes once the daemon offers it, so the pages before it keep their places.
-    val editorRel = sections + 1 + DeskPages
-    val editorOn = link.editorReady()
-    val editorSwipe = rememberBarSwipe()
-    val editorBar = remember(editorSwipe) { TerminalBar(editorSwipe) }
+    // The open page (OpenList.kt), the last; its find is in the shared capsule.
+    val openRel = sections + 1 + DeskPages
+    var openQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    // June's terminal Emacs, on the Terminal page in a session's place (Link.editorTarget), and the list beside either.
+    var emacsOn by places.flag("emacs")
+    var terminalList by remember { mutableStateOf(false) }
     // The other pages' bars go between their lenses with a sideways swipe (BarSwipe.kt).
     val floorSwipe = rememberBarSwipe()
     val deskSwipe = rememberBarSwipe()
-    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + editorRel + (if (link.editorReady()) 1 else 0) }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = first + chatPage) { first + openRel + 1 }
     var prevFirst by remember { androidx.compose.runtime.mutableIntStateOf(first) }
     LaunchedEffect(first) {
         val delta = first - prevFirst
         prevFirst = first
-        if (delta != 0) pager.scrollToPage((pager.currentPage + delta).coerceIn(0, first + editorRel - (if (editorOn) 0 else 1)))
+        if (delta != 0) pager.scrollToPage((pager.currentPage + delta).coerceIn(0, first + openRel))
     }
     val board = pager.currentPage - first
     // A scroll to PAGE that ends there: something else scrolling the pager (the keyboard going, which resizes the
@@ -529,7 +534,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     }
     // The board Back returns to from the Terminal page: the last one settled on.
     var lastBoard by remember { androidx.compose.runtime.mutableIntStateOf(first) }
-    LaunchedEffect(pager.settledPage) { if (pager.settledPage >= first && pager.settledPage < first + editorRel) lastBoard = pager.settledPage }
+    LaunchedEffect(pager.settledPage) { if (pager.settledPage >= first) lastBoard = pager.settledPage }
     // q in June's terminal Emacs: back from the Terminal page as Back goes, to the ticket it opened from. Only a q since
     // this screen opened counts. Taken in turn, not restarted: a second leave (the soft keyboard can send q twice)
     // would otherwise cancel the first one's scroll partway and, no longer on the page, go nowhere.
@@ -539,19 +544,22 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         androidx.compose.runtime.snapshotFlow { link.terminalLeft }.collect { n ->
             if (n == left) return@collect
             left = n
-            if (pager.currentPage < firstNow || pager.currentPage == firstNow + editorRel) settleOn(lastBoard)
+            if (pager.currentPage < firstNow) settleOn(lastBoard)
+            emacsOn = false
         }
     }
-    // The Editor tab or a ticket's Emacs link: its page.
-    LaunchedEffect(link.editorWanted, editorOn) {
-        if (!link.editorWanted || !editorOn) return@LaunchedEffect
+    // A link to a file, or Emacs picked from the list: the Terminal page, with it on show.
+    LaunchedEffect(link.editorWanted) {
+        if (!link.editorWanted) return@LaunchedEffect
         taskbar.leavePage()
-        // Cleared only once there: clearing it first changes this effect's key, which cancels the scroll it starts.
-        try { settleOn(first + editorRel) } finally { link.editorWanted = false }
+        emacsOn = true
+        link.editorWanted = false
+        pager.scrollToPage(0)
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
         taskbar.forTerminal()
+        emacsOn = false
         link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
     }
@@ -560,7 +568,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         val home = Moves.home ?: return@LaunchedEffect
         val terminal = TerminalTarget.of(home.key)
         when {
-            home.media != null -> { taskbar.openMedia(home.media); Moves.home = null }
+            home.media != null -> {
+                // Where it was first opened from, still.
+                seenFiles(link.syncedTaskbar).firstOrNull { it.key == taskbar.canonicalMediaKey(home.media.current) }?.let { whereAt = it.from }
+                gallery = home.media
+                Moves.home = null
+            }
             terminal != null -> link.openTerminal(terminal)
             else -> { link.wantBoards(); taskbar.comeBack(home.key, home.view, home.docs) }
         }
@@ -568,7 +581,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val pages = androidx.compose.runtime.rememberCoroutineScope()
     // The place on show, recorded as it changes (Nav.kt): the settled page, the pages' parts, June's day and the
     // terminal's session; a step back or forward goes to its page, day and session, the parts having moved already.
-    val pageNames = remember(editorRel) { mapOf(-1 to "terminal", 0 to "agents", chatPage to "chat", chatPage + 1 to "projects", editorRel to "editor") }
+    val pageNames = remember(openRel) { mapOf(-1 to "terminal", 0 to "agents", chatPage to "chat", chatPage + 1 to "projects", openRel to "open") }
     val firstNav by androidx.compose.runtime.rememberUpdatedState(first)
     LaunchedEffect(places) {
         androidx.compose.runtime.snapshotFlow {
@@ -621,13 +634,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             juneScroll = true
         } else { juneQuery = ""; juneFilter = "" }
         val rel = pageNames.entries.firstOrNull { it.value == t["page"] }?.key ?: return@LaunchedEffect
-        if (first + rel >= 0 && (rel != editorRel || editorOn)) settleOn(first + rel)
+        if (first + rel >= 0) settleOn(first + rel)
     }
     var asked by remember { mutableStateOf("") }
     // A link asked for a view (the agenda widget, a reminder): jump there; a plain tab jump clears itself so tapping it again works.
     LaunchedEffect(link.requested) {
         val r = link.requested ?: return@LaunchedEffect
-        pager.scrollToPage(first + when (r.first) { "agents" -> chatPage - 1; "chat" -> chatPage; else -> chatPage + 1 })
+        pager.scrollToPage(first + when (r.first) { "agents" -> chatPage - 1; "chat" -> chatPage; "open" -> openRel; else -> chatPage + 1 })
         // The agenda widget asks for the agenda.
         if (r.first == "projects") deskLens = ProjectsSections[0]
         // Asked about something from another app (Selection.kt): the end of the Chat lens, where the message shows.
@@ -675,17 +688,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val was = remember { intArrayOf(0, 0, 0) }
     if (!afloat) was[0] = if (!fromSheet && isCompactLandscape(cfg.screenWidthDp, cfg.screenHeightDp)) 1 else 0
     val landscape = was[0] == 1
-    val taskbarSpace by androidx.compose.animation.core.animateDpAsState(
-        if (boards && !landscape && taskbar.tickets.isNotEmpty()) TaskbarGripHeight + (taskbar.draggedHeight ?: if (taskbar.retracted) 0.dp else TaskbarHeight) else 0.dp,
-        androidx.compose.animation.core.tween(if (taskbar.draggedHeight != null) 0 else 120), label = "Taskbar",
-    )
     val ime = androidx.compose.foundation.layout.WindowInsets.ime
     val nav = androidx.compose.foundation.layout.WindowInsets.navigationBars
     // The boards' changes to tasks, steps of the history (Acts.kt); it outlives any one sheet.
     val actsScope = androidx.compose.runtime.rememberCoroutineScope()
     val acts = remember(link, places, ready) { ready?.let { Acts(link, places, it, actsScope) } }
     val openMedia: ((List<Previewing>, Int) -> Unit)? = remember(boards) {
-        if (boards) ({ set, at -> gallery = set to at }) else null
+        if (boards) ({ set, at -> gallery = MediaWindow(set, at) }) else null
     }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalUriHandler provides links,
@@ -698,8 +707,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val chatMenu = remember { mutableStateOf(false) }
     val hMargin = if (landscape) 12.dp else 16.dp
     val railStart = if (boards && landscape) RailWidth else 0.dp
-    val onTabLens: (String, String) -> Unit = { page, lens ->
+    val onTabLens: (String, String) -> Unit = lens@{ page, lens ->
         taskbar.leavePage()
+        if (page == "terminal") {
+            if (lens == "emacs") link.openEditor() else link.terminalWanted = true
+            return@lens
+        }
         val target = when (page) { "agents" -> chatPage - 1; "projects" -> chatPage + 1; else -> chatPage }
         when {
             page == "agents" -> floorLens = lens
@@ -711,7 +724,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }
         if (board != target) pages.launch { pager.animateScrollToPage(first + target) }
     }
-    // A project named on a task's sheet: its page on the desk's projects lens, and the sheet to the taskbar.
+    // A project named on a task's sheet: its page on the desk's projects lens, and the sheet put aside.
     val openProject: (String) -> Unit = { file ->
         taskbar.minimize()
         deskQuery = ""
@@ -721,6 +734,37 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         places.parts["deskProject"] = file
         if (board != chatPage + 1) pages.launch { pager.animateScrollToPage(first + chatPage + 1) }
     }
+    // What is in a window of its own, looked at again as June comes forward and while the list is up.
+    val lifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+    var resumed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed++ }
+        lifecycle?.addObserver(watch)
+        onDispose { lifecycle?.removeObserver(watch) }
+    }
+    val listUp = boards && (taskbar.drawer || board == openRel)
+    var ownWindows by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(resumed, listUp, taskbar.away) {
+        do {
+            ownWindows = ownWindows(context)
+            taskbar.away = ownWindows.filterTo(HashSet()) { !it.startsWith("media:") }
+            if (listUp) kotlinx.coroutines.delay(2_000)
+        } while (listUp)
+    }
+    androidx.compose.runtime.SideEffect {
+        taskbar.front = { key -> frontWindow(context, key) }
+        whereAt = when (board) { -1 -> if (emacsOn) "Emacs" else link.terminal?.let { terminalName(link, it) }.orEmpty().ifEmpty { "terminal" }; chatPage -> "June"; chatPage + 1 -> "desk"; openRel -> "open"; else -> "floor" }
+    }
+    val openFile: (SeenFile) -> Unit = { file ->
+        openQuery = ""
+        taskbar.drawer = false
+        if (!frontWindow(context, file.window)) { gallery = MediaWindow(listOf(file.item)); whereAt = file.from }
+    }
+    val openTicket: (Ticket) -> Unit = { openQuery = ""; taskbar.open(it.key, it.source, "reopen") }
+    val newTask: (() -> Unit)? = if (link.createSupported && linked) ({
+        taskbar.leavePage()
+        pages.launch { settleOn(first + chatPage + 1); deskNew++ }
+    }) else null
     val onTabPage: (Int) -> Unit = { page ->
         taskbar.leavePage()
         if (board == page) {
@@ -747,11 +791,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 TabsRail(
                     board, needs, palette, terminal = board < 0,
                     onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
-                    editor = board == editorRel,
-                    onEditor = { taskbar.leavePage(); link.openEditor() },
-                    ticketCount = taskbar.tickets.size,
-                    taskbarOpen = taskbar.overview,
-                    onTaskbar = { taskbar.overview = !taskbar.overview },
                     onLens = onTabLens,
                     onPage = onTabPage,
                 )
@@ -768,8 +807,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
                     onLens = onTabLens,
                     onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
-                    editor = board == editorRel,
-                    onEditor = { taskbar.leavePage(); link.openEditor() },
                     onPage = onTabPage,
                 )
             }
@@ -777,11 +814,10 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         Column(
             Modifier.fillMaxWidth().layout { measurable, constraints ->
                 val tabPad = if (boards && !landscape) TabsHeight.roundToPx() else 0
-                val pad = maxOf(tabPad, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0)) +
-                    taskbarSpace.roundToPx()
+                val pad = maxOf(tabPad, (ime.getBottom(this) - nav.getBottom(this)).coerceAtLeast(0))
                 val h = (constraints.maxHeight - pad).coerceAtLeast(0)
                 val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
-                layout(placeable.width, placeable.height + taskbarSpace.roundToPx()) { placeable.place(0, taskbarSpace.roundToPx()) }
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             },
         ) {
         // June's masthead, shaped as the floor's and the desk's (Jon's redesign; desktop Masthead.qml): her name, and
@@ -840,8 +876,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         }
                     }
                 }
-            } else Column(Modifier.fillMaxWidth().then(if (boards) Modifier.dragTaskbar(taskbar) else header ?: Modifier)) {
-                if (header != null && (!boards || landscape || taskbar.tickets.isEmpty())) Box(
+            } else Column(Modifier.fillMaxWidth().then(header ?: Modifier)) {
+                if (header != null) Box(
                     Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp).size(width = 36.dp, height = 4.dp)
                         .background(palette.muted.copy(alpha = 0.5f), RoundedCornerShape(50)),
                 )
@@ -1228,9 +1264,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val agentsEnd = (AgentsSections.size - 1).toFloat()
             val chatPos = chatPage.toFloat()
             val projectsStart = projectPages.first.toFloat()
-            // How far the Editor page is in view: the header and the boards' bars give way to it as to the terminal's.
-            val editorPos = if (editorOn) (pos - (editorRel - 1)).coerceIn(0f, 1f) else 0f
-            val headerReveal = minOf(if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f, 1f - editorPos)
+            // How far the open page is in view, the last of them.
+            val openWeight = (pos - (openRel - 1)).coerceIn(0f, 1f)
+            val headerReveal = if (first == 1) (pos + 1f).coerceIn(0f, 1f) else 1f
             // The terminal's compose bar joins the shared capsule while its page is there to hand it over; otherwise the
             // capsule slides off with the boards, as it did.
             // A task's sheet open on a page hands its own bar over in place of the page's (TaskSheet.kt), so the capsule
@@ -1243,21 +1279,19 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val deskSheetBar = coverOf(deskPage).bar
             val terminalBarContent = terminalSheetBar ?: terminalBar.content
             val terminalWeight = if (first == 1 && terminalBarContent != null) (-pos).coerceIn(0f, 1f) else 0f
-            val editorBarContent = editorBar.content
-            val editorWeight = if (editorBarContent != null) editorPos else 0f
             val agentsWeight = minOf(if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - terminalWeight)
             val chatWeight = (1f - kotlin.math.abs(pos - chatPos)).coerceIn(0f, 1f)
-            val projectsWeight = minOf(if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - editorPos)
+            val projectsWeight = minOf(if (pos >= chatPos) (1f - (projectsStart - pos).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - openWeight)
             // A board page's open sheet without a bar of its own (a card, a host) takes its room: the bar slides away
             // under it and the page reaches down to the tab bar, which stays.
             val covered by androidx.compose.animation.core.animateFloatAsState(if (coverOf(pager.currentPage).let { it.open.isNotEmpty() && it.bar == null }) 1f else 0f, label = "cover")
             // The floor's and the desk's fields are in the bar too, so it stays up while typing there.
-            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || editorWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
+            val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || openWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
-            // Back goes back through the places (Nav.kt); with nowhere before, from the terminal or the editor to the board
+            // Back goes back through the places (Nav.kt); with nowhere before, from the terminal to the board
             // last settled on, as it did. An open sheet's own Back (Sheet.kt DetailSheet) steps back the same way.
             androidx.compose.runtime.SideEffect { living.steps = places.canLeave }
-            androidx.activity.compose.BackHandler(enabled = places.canLeave || board < 0 || board == editorRel) {
+            androidx.activity.compose.BackHandler(enabled = places.canLeave || board < 0) {
                 if (!places.leave()) pages.launch { settleOn(lastBoard) }
             }
             // While a sheet is open over the page, no sideways drag leaves it: what a view pager or a task flip inside the
@@ -1272,6 +1306,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     val boardArea = Modifier.fillMaxSize().padding(bottom = if (page == pager.currentPage) full * (1f - covered) else barDp)
                     when (page - first) {
                         -1 -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalPalette provides palette) { Box(Modifier.fillMaxSize()) {
+                            if (emacsOn && link.status is LinkStatus.Linked) {
+                                val target = link.editorTarget
+                                val settled = pager.settledPage == page
+                                // Settled here with no terminal yet: June starts one.
+                                LaunchedEffect(settled, target == null) { if (settled && target == null) link.editInTerminal("") }
+                                if (target != null) androidx.compose.runtime.key(target) {
+                                    TerminalPage(link, target, palette, active = settled, modifier = Modifier.fillMaxSize(), bar = terminalBar, editor = true, heads = terminalHeads, onList = { terminalList = true })
+                                } else NoTerminal("Starting Emacs…", terminalHeads.size) { terminalList = true }
+                                return@Box
+                            }
                             // The terminal asked for, else the last one shown, else the first agent the board lists.
                             val target = link.terminal ?: Terminals.last(context) ?: firstTerminal(link)
                             // One page per terminal: its view and stream belong to that target.
@@ -1282,11 +1326,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             } else if (target != null) androidx.compose.runtime.key(target) {
                                 TerminalPage(
                                     link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar,
-                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") }, decisions = decisions,
+                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") }, decisions = decisions, onList = { terminalList = true },
                                 )
-                            } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
-                                Text("No agent terminals listed yet", color = palette.muted, fontSize = 14.sp)
-                            }
+                            } else NoTerminal("No agent terminals listed yet", terminalHeads.size) { terminalList = true }
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalMotionActive provides (pager.currentPage == page || pager.targetPage == page)) {
                             androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, reset = agentsReset, query = floorQuery, enter = floorEnter, active = pager.currentPage == page || pager.targetPage == page) }
@@ -1301,20 +1343,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                 )
                             }
                         }
-                        editorRel -> {
-                            val target = link.editorTarget
-                            val settled = pager.settledPage == page
-                            // Settled here with no terminal yet (a swipe, or Close pane before): June starts one.
-                            LaunchedEffect(settled, target == null) { if (settled && target == null) link.editInTerminal("") }
-                            if (link.status !is LinkStatus.Linked) {
-                                Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
-                                    Text("Emacs needs a connection", color = palette.muted, fontSize = 14.sp)
-                                }
-                            } else if (target != null) androidx.compose.runtime.key(target) {
-                                TerminalPage(link, target, palette, active = settled, modifier = Modifier.fillMaxSize(), bar = editorBar, editor = true)
-                            } else Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
-                                Text("Starting Emacs…", color = palette.muted, fontSize = 14.sp)
-                            }
+                        openRel -> if (ready != null) androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette, LocalMotionActive provides (pager.currentPage == page)) {
+                            OpenList(link, ready, taskbar, ownWindows, openQuery, boardArea, newTask, openTicket, openFile)
                         }
                         else -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page)) {
                             Box(Modifier.fillMaxSize()) { stripPage(inset); juneSheet() }
@@ -1332,7 +1362,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             .fillMaxWidth()
                             .onSizeChanged { bottomBarPx = it.height }
                             .graphicsLayer {
-                                translationX = if (terminalBarContent != null || editorBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx())
+                                translationX = if (terminalBarContent != null) 0f else (1f - headerReveal) * (size.width + 32.dp.toPx())
                                 translationY = covered * size.height
                                 alpha = 1f - covered
                             }
@@ -1384,18 +1414,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                                             alpha = kotlin.math.sqrt(terminalWeight)
                                         },
                                 )
-                                if (editorWeight > 0.001f) editorBarContent?.invoke(
-                                    Modifier
-                                        .layout { measurable, constraints ->
-                                            val placeable = measurable.measure(constraints)
-                                            val h = (minBarPx + (placeable.height - minBarPx) * editorWeight).roundToInt().coerceAtLeast(minBarPx)
-                                            layout(placeable.width, h) { placeable.place(0, h - placeable.height) }
-                                        }
-                                        .graphicsLayer {
-                                            translationX = (editorRel - pos) * (size.width + 16.dp.toPx())
-                                            alpha = kotlin.math.sqrt(editorWeight)
-                                        },
-                                )
+                                if (openWeight > 0.001f) DeskField(
+                                    openQuery, { openQuery = it }, palette, placeholder = "find a task or file…",
+                                    modifier = Modifier.shrinkTo(minBarPx) { openWeight }.graphicsLayer {
+                                        translationX = (openRel - pos) * (size.width + 16.dp.toPx())
+                                        alpha = kotlin.math.sqrt(openWeight)
+                                    },
+                                ) { openFirst(link, taskbar, openQuery, openTicket, openFile) }
                                 if (chatWeight > 0.001f) {
                                     juneBar(
                                         juneBarSwipe(Modifier
@@ -1458,7 +1483,17 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val child = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
                 layout(constraints.maxWidth, constraints.maxHeight) { child.place(-margin, 0) }
             }) {
-                TaskLayer(link, ready, terminalColours, taskbar, taskbarSpace, landscape = landscape, onProject = openProject)
+                TaskLayer(link, ready, terminalColours, taskbar, onProject = openProject)
+                SideDrawer(taskbar.drawer, { taskbar.drawer = false }) {
+                    var query by remember { mutableStateOf("") }
+                    Column(Modifier.fillMaxSize()) {
+                        OpenList(link, ready, taskbar, ownWindows, query, Modifier.weight(1f).fillMaxWidth(), newTask, openTicket, openFile)
+                        DrawerField(query, { query = it }, "find a task or file…") { openFirst(link, taskbar, query, openTicket, openFile) }
+                    }
+                }
+                SideDrawer(terminalList && board < 0 && taskbar.current == null, { terminalList = false }) {
+                    TerminalList(link, ready, terminalColours, terminalHeads, if (emacsOn) null else link.terminal ?: Terminals.last(context), emacsOn) { terminalList = false }
+                }
             }
         }
     }

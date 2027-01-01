@@ -145,6 +145,11 @@ function scene(panel, laid, pose, width, now, hourOverride, sky, dark) {
 	};
 }
 
+/** The terminal page's list (TerminalList.kt): the sessions QUERY finds among AGENTS, in their groups, and what its head says of them all. */
+export function terminalList(agents, query) {
+	return { groups: terminal.terminalGroups(terminal.matching(agents, query)), tally: terminal.terminalTally(terminal.terminalGroups(agents)) };
+}
+
 /** The strip in the console look: each panel's lines (console.mjs), and whether she is still working in it. */
 /** The id of the panel that shows view item `at` in either look, or "" (strip.mjs panelOf). */
 export function momentPanel(items, at) {

@@ -1044,6 +1044,31 @@ internal fun TaskSheet(
                 Orientation.Vertical,
                 onDragStopped = { v -> sheetPull.release(v) },
             )
+            // In the band of a window of its own; on June's sheet, whose band has ≡, under the title.
+            val banded = context is FrameActivity
+            val projectName: @Composable () -> Unit = {
+            val file = d.optString("projectFile")
+            val go = actions.project?.takeIf { file.isNotEmpty() }
+                // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
+                Text(
+                    if (!banded) project else if (p.console) "┌─ ${project.lowercase()}" else project.uppercase(),
+                    if (go == null) Modifier.padding(start = if (banded) 10.dp else 0.dp, top = if (banded) 0.dp else 8.dp, bottom = if (banded) 0.dp else 10.dp)
+                    else Modifier.then(if (banded) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier).semantics { role = Role.Button }
+                        .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = if (banded) 10.dp else 0.dp, top = if (banded) 16.dp else 8.dp, bottom = if (banded) 16.dp else 10.dp),
+                    style = if (banded) t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)) else t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val shortNumber: @Composable (Boolean) -> Unit = { short ->
+                Text(
+                    if (!banded) "· $number" else if (p.console || short) number else "Nº $number",
+                    Modifier.then(if (banded) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
+                        .clickable {
+                            if (id.isNotEmpty()) copy(context, "ID", id)
+                            else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
+                        }.padding(start = 6.dp, end = 6.dp, top = if (banded) 16.dp else 8.dp, bottom = if (banded) 16.dp else 10.dp),
+                    style = if (banded) t.number.copy(color = p.surfaceMuted) else t.meta.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
+                )
+            }
             FoldingTicket(
                 fold,
                 band = {
@@ -1058,32 +1083,11 @@ internal fun TaskSheet(
                             Row(Modifier.fillMaxWidth().then(taps).screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 // What it is at the left, what can be done with the sheet at the right: out to its own window,
                                 // and closed, its tab or its window, which leaves the task alone.
-                                SlipLabel(
+                                if (context !is FrameActivity) Box(Modifier.weight(1f)) { ListButton(taskbar.tickets.size, "open tasks") { focusManager.clearFocus(); taskbar.drawer = true } }
+                                else SlipLabel(
                                     Modifier.weight(1f),
-                                    name = {
-                                        val file = d.optString("projectFile")
-                                        val go = actions.project?.takeIf { file.isNotEmpty() }
-                                        // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
-                                        Text(
-                                            if (p.console) "┌─ ${project.lowercase()}" else project.uppercase(),
-                                            if (go == null) Modifier.padding(start = 10.dp)
-                                            else Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button }
-                                                .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
-                                            style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    // The short number copies the whole ID, for links and Emacs.
-                                    number = {
-                                        Text(
-                                            if (p.console || wide < 380.dp) number else "Nº $number",
-                                            Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
-                                                .clickable {
-                                                    if (id.isNotEmpty()) copy(context, "ID", id)
-                                                    else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
-                                                }.padding(horizontal = 6.dp, vertical = 16.dp),
-                                            style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
-                                        )
-                                    },
+                                    name = { projectName() },
+                                    number = { shortNumber(wide < 380.dp) },
                                     tags = {
                                         if (tags.isNotEmpty()) Text(tags.joinToString(" ").let { if (p.console) it.lowercase() else it.uppercase() }, style = t.label.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     },
@@ -1165,6 +1169,7 @@ internal fun TaskSheet(
                                     d.optString("title") + if (renamable) "\u00A0\u00A0✎" else "", style = t.title.copy(color = p.surfaceInk),
                                     modifier = if (renamable) Modifier.semantics { role = Role.Button; contentDescription = "Edit the title" }.clickable { renaming = true; title = d.optString("title") } else Modifier,
                                 )
+                                if (!banded) Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f, fill = false)) { projectName() }; shortNumber(false) }
                                 // A calendar entry's own time, its first active timestamp (heading.mjs taskPage when).
                                 val whenLabel = page?.optJSONObject("when")?.optString("label") ?: ""
                                 if (whenLabel.isNotEmpty()) Text((if (p.console) "at " else "◷ ") + whenLabel, style = t.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)

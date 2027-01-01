@@ -8,12 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -186,12 +181,10 @@ private fun Agent.matches(t: TerminalTarget): Boolean =
 /**
  * The terminal page's compose bar, handed to the pager's shared bottom capsule so it morphs in place like the chat's
  * and the boards' bars as the pages swipe, rather than sliding past as a capsule of its own. It outlives each session's
- * page, so a SWIPE on the bar to the next one settles there, and the HEADS stay where they were scrolled.
+ * page, so a SWIPE on the bar to the next one settles there.
  */
 internal class TerminalBar(val swipe: BarSwipe) {
     var content: (@Composable (Modifier) -> Unit)? by mutableStateOf(null)
-    val heads = androidx.compose.foundation.lazy.LazyListState()
-
     companion object {
         /** The shared bar's height with one line: what the terminal keeps clear, so a wrapping draft covers the grid
          * rather than resizing it and making the agent redraw. */
@@ -201,7 +194,7 @@ internal class TerminalBar(val swipe: BarSwipe) {
 
 /**
  * An agent's live terminal over the boards (see "Embedded terminal" in docs/interfaces.org): a line naming it, with
- * a switcher to every agent the board lists, and the terminal itself, drawn by libghostty-vt. Leaving the page, or
+ * ≡ for the list of them all (TerminalList.kt), and the terminal itself, drawn by libghostty-vt. Leaving the page, or
  * the app going to the background, only detaches; the agent keeps running.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -211,7 +204,7 @@ private val putAwayMedia = androidx.compose.runtime.mutableStateMapOf<String, St
 @Composable
 internal fun TerminalPage(
     link: Link, target: TerminalTarget, palette: Style.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false,
-    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null, decisions: Decisions? = null,
+    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null, decisions: Decisions? = null, onList: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val openMedia = LocalOpenMedia.current
@@ -290,7 +283,6 @@ internal fun TerminalPage(
     val replyWorker = workers.firstOrNull { it.matches(target) }?.worker
     val agents = if (context is FrameActivity) emptyList() else workers
     val here = agents.firstOrNull { it.matches(target) }
-    var picking by remember { mutableStateOf(false) }
     // A long press: the terminal's text in a sheet, to select and copy with Android's own handles, or paste.
     var copying by remember(target) { mutableStateOf<String?>(null) }
     // The keyboard goes first, so the sheet has the whole screen for the history.
@@ -457,111 +449,27 @@ internal fun TerminalPage(
     // A pointer target over its whole area, so no tap falls through to the board beneath.
     Box(modifier) {
     Column(Modifier.fillMaxSize().background(termBg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-        // The line, as the desktop's (Jon, 2026-12-10): what is on show at the left, a tap listing the others (the sessions,
-        // or the editor's buffers); at the right, the editor's save and step out to Emacs, or the session's Close pane.
-        val header = if (bar != null && !landscape) Modifier.dragTaskbar(LocalTaskbar.current) else Modifier
-        Row(header.fillMaxWidth().background(barBg).padding(horizontal = 10.dp, vertical = if (landscape) 1.dp else 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The line, as the desktop's (Jon, 2026-12-10): ≡ for the list and what is on show at the left; at the right, the editor's save and step out to Emacs, or the session's Close pane.
+        Row(Modifier.fillMaxWidth().background(barBg).padding(start = if (onList == null) 10.dp else 2.dp, end = 10.dp, top = if (landscape) 1.dp else 3.dp, bottom = if (landscape) 1.dp else 3.dp), verticalAlignment = Alignment.CenterVertically) {
             val buffers = if (editor) (0 until link.editorBuffers.length()).mapNotNull { link.editorBuffers.optJSONObject(it) } else emptyList()
             val shownBuffer = buffers.firstOrNull { it.optBoolean("current") }
-            Box(Modifier.weight(1f)) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(if (palette.console) 0.dp else 8.dp))
-                        .clickable(enabled = if (editor) buffers.isNotEmpty() else agents.isNotEmpty()) { picking = true }
-                        .heightIn(min = 36.dp).padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(8.dp).background(statusColour(here?.status ?: "", state, palette), CircleShape))
-                    Text(
-                        when {
-                            editor && shownBuffer != null -> shownBuffer.optString("name") + if (shownBuffer.optBoolean("modified")) " ●" else ""
-                            editor -> "Emacs · ${target.host}"
-                            here != null -> "${here.name} · ${here.detail} · ${here.status.ifEmpty { "unknown" }}"
-                            state is TerminalStream.State.Attached -> (state as TerminalStream.State.Attached).let { "${it.agent} · ${it.host}/${it.terminal}" }
-                            else -> target.key.removePrefix("herdr:")
-                        },
-                        Modifier.weight(1f, fill = false).padding(start = 8.dp), color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (if (editor) buffers.isNotEmpty() else agents.isNotEmpty()) Text(" ▾", color = muted, fontSize = 12.sp)
-                }
-                if (editor) DropdownMenu(picking, onDismissRequest = { picking = false }) {
-                    var query by remember(picking) { mutableStateOf("") }
-                    if (buffers.size > 6) androidx.compose.material3.OutlinedTextField(
-                        query, { query = it }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(),
-                        placeholder = { Text("filter buffers", fontSize = 13.sp) }, singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
-                    )
-                    val q = query.trim().lowercase()
-                    val found = buffers.filter { q.isEmpty() || (it.optString("name") + " " + it.optString("file")).lowercase().contains(q) }
-                    if (found.isEmpty()) DropdownMenuItem(text = { Text("Nothing matches", color = muted) }, onClick = {}, enabled = false)
-                    for (b in found) DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(b.optString("name") + if (b.optBoolean("modified")) "  ●" else "", fontSize = 14.sp,
-                                    fontWeight = if (b.optBoolean("current")) androidx.compose.ui.text.font.FontWeight.Bold else null)
-                                val file = b.optString("file")
-                                if (file.isNotEmpty()) Text(file, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        },
-                        onClick = { picking = false; if (!b.optBoolean("current")) link.askBuffers(b.optString("name")) },
-                    )
-                }
-                else DropdownMenu(picking, onDismissRequest = { picking = false }) {
-                    if (agents.isEmpty()) DropdownMenuItem(text = { Text("No agents listed yet") }, onClick = { picking = false })
-                    // With dozens of sessions, words narrow the list: a name, harness, folder, status, or task.
-                    var query by remember(picking) { mutableStateOf("") }
-                    if (agents.size > 6) androidx.compose.material3.OutlinedTextField(
-                        query, { query = it }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth(),
-                        placeholder = { Text("find by name, folder or task", fontSize = 13.sp) }, singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
-                    )
-                    val found = agents.filter { it.answers(query) }.sortedByDescending { it.changedAt }
-                    if (agents.isNotEmpty() && found.isEmpty()) DropdownMenuItem(text = { Text("Nothing matches", color = muted) }, onClick = {}, enabled = false)
-                    val now = System.currentTimeMillis()
-                    for (a in found) {
-                        DropdownMenuItem(
-                            text = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(8.dp).background(statusColour(a.status, null, palette), CircleShape))
-                                    Column(Modifier.padding(start = 10.dp)) {
-                                        Text(a.name + if (a.matches(target)) "  ·  shown" else "", fontSize = 14.sp)
-                                        Text(
-                                            listOf(a.detail, listOf(a.status, ago(a.changedAt, now)).filter { it.isNotEmpty() }.joinToString(" "), a.folder, a.worker.optString("title")).filter { it.isNotEmpty() }.joinToString(" · "),
-                                            fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            },
-                            onClick = {
-                                picking = false
-                                link.openTerminal(a.target)
-                            },
-                        )
-                    }
-                }
+            if (onList != null) ListButton(heads.size, "sessions and buffers", ink) { view.hideKeyboard(); onList() }
+            Row(Modifier.weight(1f).heightIn(min = 36.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(statusColour(here?.status ?: "", state, palette), CircleShape))
+                Text(
+                    when {
+                        editor && shownBuffer != null -> shownBuffer.optString("name") + if (shownBuffer.optBoolean("modified")) " ●" else ""
+                        editor -> "Emacs · ${target.host}"
+                        here != null -> "${here.name} · ${here.detail} · ${here.status.ifEmpty { "unknown" }}"
+                        state is TerminalStream.State.Attached -> (state as TerminalStream.State.Attached).let { "${it.agent} · ${it.host}/${it.terminal}" }
+                        else -> target.key.removePrefix("herdr:")
+                    },
+                    Modifier.weight(1f, fill = false).padding(start = 8.dp), color = ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             if (editor) {
                 if (shownBuffer?.optBoolean("modified") == true) LineIcon(SaveIcon, "Save", ink) { link.askBuffers(save = true) }
-                val hosts = link.editorHosts
-                if (hosts.size > 1) {
-                    val activeHost = target.host.ifEmpty { link.editorHost }.ifEmpty { hosts.first() }
-                    Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        for (h in hosts) {
-                            val chosen = h == activeHost
-                            val chipShape = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(12.dp)
-                            Box(
-                                Modifier.clip(chipShape)
-                                    .background(if (chosen) palette.accent.copy(alpha = 0.22f) else pillBg)
-                                    .border(1.dp, if (chosen) palette.accent else rule, chipShape)
-                                    .clickable { if (!chosen) link.switchEditorHost(h) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(h, color = if (chosen) ink else muted, fontSize = 12.sp, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal, maxLines = 1)
-                            }
-                        }
-                    }
-                }
                 // The step out: the buffer on show's file in Android Emacs, else the task it last opened, else Emacs itself.
                 LineIcon(EmacsIcon, "Open in Emacs", ink) {
                     val file = shownBuffer?.optString("file").orEmpty()
@@ -627,18 +535,7 @@ internal fun TerminalPage(
                 kotlinx.coroutines.delay(3_000)
             }
         }
-        // The sessions as clanker heads, latest first; the one on show is lit, and a tap switches to it. Under
-        // them, the shown session's task strip raises its task in a sheet over the terminal (as the desktop's).
-        val shown = heads.indexOfFirst { headIs(it, target) }
-        val strip = bar?.heads ?: androidx.compose.foundation.lazy.rememberLazyListState()
-        // The one on show stays in sight, however it was come to.
-        LaunchedEffect(target, shown) {
-            if (shown < 0) return@LaunchedEffect
-            androidx.compose.runtime.snapshotFlow { strip.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
-            val at = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == shown }
-            if (at == null || at.offset < 0 || at.offset + at.size > strip.layoutInfo.viewportEndOffset) strip.animateScrollToItem(maxOf(0, shown - 1))
-        }
-        if (!editor && !landscape && heads.isNotEmpty() && colours != null) TerminalHeads(link, target, heads, colours, palette, strip)
+        // The shown session's task strip raises its task in a sheet over the terminal (as the desktop's).
         if (!editor && !landscape && onTask != null && shownHead != null && shownTask.isNotEmpty() && link.task(shownTask) != null)
             TerminalTask(shownHead, palette) { view.hideKeyboard(); onTask(shownTask) }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(rule))
@@ -716,6 +613,7 @@ internal fun TerminalPage(
                     }
                 },
                 modifier = mod.barSwipe(swipe, draft.text.isEmpty(), { heads.size > 1 }) { way ->
+                    val shown = heads.indexOfFirst { headIs(it, target) }
                     val from = if (shown < 0 && way > 0) -1 else maxOf(0, shown)
                     link.openTerminal(headTarget(heads[(from + way + heads.size) % heads.size]), asked = false)
                 },
@@ -800,7 +698,7 @@ internal fun TerminalPage(
             }
         }
     }
-    viewing?.let { (set, at) -> MediaOverlay(set, at, media?.attachments) { viewing = null } }
+    viewing?.let { (set, at) -> MediaOverlay(remember(set, at) { MediaWindow(set, at) }, media?.attachments) { viewing = null } }
     if (confirmClose) {
         val busy = here?.status == "working" || here?.worker?.optString("task")?.isNotEmpty() == true
         val label = here?.let { "${it.name} (${it.detail})" } ?: target.key.removePrefix("herdr:")
@@ -855,38 +753,6 @@ internal fun TerminalPage(
             resetZoom = { view.setFontSize(TerminalView.DEFAULT_SP); copying = null },
         )
     }
-    }
-}
-
-/** The session whose tab was last on show: each session has a page of its own, and the heads turn from how they stood on the last one. */
-private var lastTab = ""
-
-/** The sessions as clanker heads, latest first, the TARGET's lit. Pieces of TerminalPage, apart as TerminalFoot is. */
-@Composable
-private fun TerminalHeads(link: Link, target: TerminalTarget, heads: List<JSONObject>, colours: Colours, palette: Style.Palette, strip: androidx.compose.foundation.lazy.LazyListState) {
-    var before by remember { mutableStateOf(lastTab) }
-    // Only as the page opens: a head scrolled back into view later stands as it is.
-    LaunchedEffect(target) { lastTab = target.key; kotlinx.coroutines.delay(700); before = "" }
-    androidx.compose.foundation.lazy.LazyRow(
-        Modifier.fillMaxWidth().background(palette.page).padding(vertical = 4.dp), state = strip,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        items(heads.size, key = { i -> headTarget(heads[i]).key }) { i ->
-            val h = heads[i]
-            val chosen = headIs(h, target)
-            val pill = if (palette.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(17.dp)
-            Row(
-                Modifier.heightIn(min = 36.dp).clip(pill).background(if (chosen) palette.pill else Color.Transparent)
-                    .border(1.dp, if (chosen) palette.rule else Color.Transparent, pill)
-                    .clickable { if (!chosen) link.openTerminal(headTarget(h)) }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                val mark = h.optString("mark")
-                Clanker(h.optString("harness"), colours, 24, mark, if (mark == "?") palette.accent else palette.tone("TODO"), claws = false, mood = h.optString("mood"), chosen = chosen, before = if (before.isEmpty()) chosen else headTarget(h).key == before)
-                Text(h.optString("name"), color = if (chosen) palette.pageInk else palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = if (chosen) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1)
-            }
-        }
     }
 }
 

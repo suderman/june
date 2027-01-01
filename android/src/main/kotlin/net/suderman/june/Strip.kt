@@ -463,36 +463,46 @@ val LocalLeave = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> {
  * does the same on the desktop.
  */
 @Composable
-internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, inset: Modifier = Modifier, decisions: Decisions? = null, float: ((MediaWindow) -> Unit)? = null, close: () -> Unit) {
+internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments?, close: () -> Unit) = Preview(remember(set, start) { MediaWindow(set, start) }, attachments, close = close)
+
+/** WINDOW over the screen; POP gives it a window of its own. */
+@Composable
+internal fun Preview(window: MediaWindow, attachments: Attachments?, inset: Modifier = Modifier, decisions: Decisions? = null, pop: ((MediaWindow) -> Unit)? = null, close: () -> Unit) {
+    val set = window.set
     val context = androidx.compose.ui.platform.LocalContext.current
     val leave = LocalLeave.current
-    var at by remember(set) { mutableStateOf(start.coerceIn(0, set.size - 1)) }
+    val at = window.at
     // An HTML file shown as its source is a text file like any other.
-    val show = rememberPageShow(set[at], attachments, set, at)
+    val show = rememberPageShow(set[at], attachments, set, at, asSource = window.asSource)
     val sourced = set[at].kind == "html"
     val shown = remember(set, at, show.source) { if (sourced && show.source) set[at].copy(kind = "text") else set[at] }
+    androidx.compose.runtime.SideEffect { window.asSource = show.asSource }
     val stepping = set.size > 1
-    var page by remember(shown) { mutableStateOf(1) }
-    val playing = remember(set, at) { Playing() }
+    val page = window.page
+    val playing = window.playing
+    // What is read waits for June's address, as when a window of its own brings a file home, and stays through a dropped connection.
+    val address = attachments?.url(shown.path)
     // A PDF's page count: -1 while asking, 0 when it cannot be read.
-    val pages by produceState(if (shown.kind == "pdf") -1 else 0, shown) {
-        value = if (shown.kind != "pdf") 0 else attachments?.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
+    val pages by androidx.compose.runtime.key(shown) {
+        produceState(if (shown.kind == "pdf") -1 else 0, address) {
+            if (shown.kind == "pdf" && address != null && value < 1) value = attachments.bytes("${shown.path}/pages")?.let { runCatching { JSONObject(String(it)).optInt("pages") }.getOrNull() } ?: 0
+        }
     }
     // The picture shown, a picture file or a PDF's current page: a list while loading, then one bitmap, or none when it
     // cannot be had.
-    val got by produceState<List<ImageBitmap>?>(null, shown, page, pages) {
-        value = null
-        val bytes = when {
-            shown.kind == "picture" -> { shown.inlineImage?.let { value = listOf(it) }; value = listOfNotNull(shown.picture(attachments)); return@produceState }
-            shown.kind == "pdf" && pages > 0 -> attachments?.bytes("${shown.path}/page/$page")
-            else -> return@produceState
+    val got by androidx.compose.runtime.key(shown, page) {
+        produceState<List<ImageBitmap>?>(null, pages, address) {
+            if (!value.isNullOrEmpty()) return@produceState
+            value = when {
+                shown.kind == "picture" && (address != null || shown.path.isEmpty() || shown.inlineImage != null) -> listOfNotNull(shown.inlineImage ?: shown.picture(attachments))
+                shown.kind == "pdf" && pages > 0 && address != null ->
+                    listOfNotNull(attachments.bytes("${shown.path}/page/$page")?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() })
+                else -> value
+            }
         }
-        value = listOfNotNull(bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() })
     }
     val picture = got?.firstOrNull()
     // Code's highlighted lines from the daemon (src/highlight.ts), drawn on the tool card's dark ground; null for words.
-    // Words wait for June's address, and what was read stays through a dropped connection.
-    val address = attachments?.url(shown.path)
     val lit by androidx.compose.runtime.key(shown) {
         produceState<JSONArray?>(shown.lines.takeIf { shown.kind == "artifact" }, address) {
             if (shown.kind == "text" && address != null) value = attachments.bytes("${shown.path}/highlight")?.let { runCatching { JSONObject(String(it)).optJSONArray("lines") }.getOrNull() } ?: value
@@ -505,8 +515,8 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
     }
     // A swipe, or ‹ › at the sides: a PDF's pages first, then on to the next thing the message brought, wrapping round.
     val step = { by: Int ->
-        if (shown.kind == "pdf" && page + by in 1..pages) page += by
-        else if (stepping) at = (at + by + set.size) % set.size
+        if (shown.kind == "pdf" && page + by in 1..pages) window.page += by
+        else window.step(by)
     }
     val ground = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
@@ -561,15 +571,13 @@ internal fun Preview(set: List<Previewing>, start: Int, attachments: Attachments
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, androidx.compose.ui.Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.kind == "pdf" && pages > 1) {
-                PreviewButton("Previous page", ToolPrevious, enabled = page > 1) { page-- }
-                PreviewButton("Next page", ToolNext, enabled = page < pages) { page++ }
+                PreviewButton("Previous page", ToolPrevious, enabled = page > 1) { window.page-- }
+                PreviewButton("Next page", ToolNext, enabled = page < pages) { window.page++ }
             }
             if (sourced) PreviewButton(show.label, if (show.source) SheetIcon else SourceIcon, onClick = show::flip)
-            // Only looking leaves nothing behind; kept, it goes on as a sheet from the same page or moment.
-            if (float != null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("Float on taskbar", FloatIcon) {
-                val kept = MediaWindow(set, at).also { it.page = page; it.playing = playing.take() }
+            if (pop != null && shown.inlineImage == null && shown.kind != "artifact" && shown.path.isNotEmpty()) PreviewButton("Move to its own window", WindowIcon) {
+                pop(window.moved())
                 close()
-                float(kept)
             }
             if (shown.kind == "artifact") CopyArtifact(shown.text.orEmpty())
             else if (shown.inlineImage == null && shown.kind != "evidence") PreviewButton("Open in browser", GlobeIcon) {
@@ -710,12 +718,11 @@ internal val SourceIcon by lazy { strokeIcon("Source", "M8 6l-6 6 6 6M16 6l6 6-6
 /** "Open in browser", everywhere; the arrow is for a window of June's. The desktop's is TaskTool.qml's globe. */
 private val GlobeIcon by lazy { strokeIcon("Globe", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c3 2.6 4.2 5.6 4.2 9s-1.2 6.4-4.2 9c-3-2.6-4.2-5.6-4.2-9s1.2-6.4 4.2-9") }
 internal val SheetIcon by lazy { strokeIcon("Page", "M5 3h14v18H5z M8.5 8h7 M8.5 12h7 M8.5 16h4") }
-private val FloatIcon by lazy { strokeIcon("Float", "M3 5h18v14H3z M3 9h18 M11 12h7v4h-7z") }
 
 @Composable
 internal fun PreviewButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val primary = icon == FloatIcon || icon == PlayIcon || icon == PauseIcon
+    val primary = icon == WindowIcon || icon == PlayIcon || icon == PauseIcon
     val shape = p.corner(10.dp)
     androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled,
         modifier = Modifier.size(48.dp).background(if (primary) p.chipFill else p.surface, shape)

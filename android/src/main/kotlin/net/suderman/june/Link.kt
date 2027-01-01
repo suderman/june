@@ -391,7 +391,7 @@ class Link(private val context: Context) {
     var headings: Map<String, JSONObject> by mutableStateOf(emptyMap())
         private set
     /**
-     * June's terminal Emacs (src/editor.ts) on the Editor page, the pager's last, as the Terminal page is its first: the
+     * June's terminal Emacs (src/editor.ts) on the Terminal page, in a session's place: the
      * daemon keeps it on its own host, where the Org files she edits are. `editorTarget` is its terminal once the daemon
      * names it, and `editorLink` the task it last opened, for the page's step out to Android Emacs. Without it (agent
      * terminals open outside June, or an older daemon) the Editor tab and a ticket's Emacs link open Android Emacs.
@@ -402,7 +402,7 @@ class Link(private val context: Context) {
         private set
     var editSupported: Boolean by mutableStateOf(false)
         private set
-    /** Set when something shows the Editor page; the conversation turns to it and clears it. */
+    /** Set when something shows Emacs; the conversation turns to it and clears it. */
     var editorWanted by mutableStateOf(false)
     private var editPendingId = ""
     private var editPendingLink = ""
@@ -442,7 +442,7 @@ class Link(private val context: Context) {
         editorBuffers = JSONArray()
         editInTerminal("", host)
     }
-    /** The Editor tab: the page at once when its terminal is known, and the daemon asked to bring it up (again). */
+    /** Emacs: on show at once when its terminal is known, and the daemon asked to bring it up (again). */
     fun openEditor(): Boolean {
         if (!editorReady()) return false
         if (editorTarget != null) editorWanted = true

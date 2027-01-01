@@ -312,8 +312,9 @@ class Nav {
                 else -> null
             }
             val line = when {
+                place["page"] == "terminal" && place["emacs"] == "1" -> "Emacs" to "terminal"
                 place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to join("terminal", if (has("terminalTask")) "task" else "")
-                place["page"] == "editor" -> "Editor" to ""
+                place["page"] == "open" -> "Open" to ""
                 place["juneSheet"] == "settings" -> "Settings" to ""
                 place["juneSheet"] == "1" -> "Plans" to day
                 place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)

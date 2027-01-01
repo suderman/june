@@ -38,7 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Vertical swipes on the assistant sheet. Full-screen page headers control the taskbar. */
+/** Vertical swipes on the assistant sheet. */
 object Swipes {
     /** Which way the finger moves. */
     enum class Direction(val key: String, val label: String) {

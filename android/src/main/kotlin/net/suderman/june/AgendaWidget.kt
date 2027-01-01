@@ -214,7 +214,7 @@ class AgendaWidget : AppWidgetProvider() {
                     PendingIntent.getBroadcast(context, 200 + widget * 10 + idx, switchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
                 )
             }
-            // Bottom shortcuts matching June's tab bar: Terminal, Agents, Chat, Projects, Editor.
+            // Bottom shortcuts matching June's tab bar: Terminal, Agents, Chat, Projects, Open.
             fun openView(code: Int, host: String) = PendingIntent.getActivity(
                 context, code,
                 Intent(context, ConversationActivity::class.java).setAction(Intent.ACTION_VIEW)
@@ -222,12 +222,11 @@ class AgendaWidget : AppWidgetProvider() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            // The outer two open June's Terminal and Editor pages, as her tabs do.
             views.setOnClickPendingIntent(R.id.agenda_tab_terminal, openView(10, "terminal"))
             views.setOnClickPendingIntent(R.id.agenda_tab_agents, openView(11, "agents"))
             views.setOnClickPendingIntent(R.id.agenda_tab_chat, openView(12, "chat"))
             views.setOnClickPendingIntent(R.id.agenda_tab_projects, openView(13, "projects"))
-            views.setOnClickPendingIntent(R.id.agenda_tab_editor, openView(14, "editor"))
+            views.setOnClickPendingIntent(R.id.agenda_tab_open, openView(14, "open"))
             // Each row fills in its own task's link, and its pill the state picker; WidgetTapActivity takes both.
             views.setPendingIntentTemplate(R.id.agenda_list, PendingIntent.getActivity(context, 3,
                 Intent(context, WidgetTapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

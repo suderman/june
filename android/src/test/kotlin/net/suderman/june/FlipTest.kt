@@ -13,14 +13,14 @@ class FlipTest {
         taskbar.open("c", "terminalTask")
         taskbar.move(taskbar.current!!, -1)
         assertTrue(taskbar.cycle(1))
-        assertEquals("b", taskbar.active)
-        assertEquals("deskTask", taskbar.source)
-        assertTrue(taskbar.cycle(1))
         assertEquals("a", taskbar.active)
+        assertEquals("floorTask", taskbar.source)
+        assertTrue(taskbar.cycle(1))
+        assertEquals("b", taskbar.active)
         assertEquals(1, taskbar.direction)
         assertTrue(taskbar.cycle(-1))
         assertEquals(-1, taskbar.direction)
-        assertEquals("b", taskbar.active)
+        assertEquals("a", taskbar.active)
     }
 
     @Test fun shortOrVerticalDragsKeepTheSheetAndHorizontalSwipesKeepTheSplit() {
@@ -48,24 +48,11 @@ class FlipTest {
         taskbar.open("b", "floorTask")
         taskbar.open("c", "terminalTask")
         val preview = taskbar.neighbor(1)
-        assertEquals("a", preview?.key)
-        assertEquals("b", taskbar.neighbor(-1)?.key)
+        assertEquals("down the list, which has the newest on top", "b", preview?.key)
+        assertEquals("a", taskbar.neighbor(-1)?.key)
         assertEquals("c", taskbar.active)
         assertTrue(taskbar.finishSwipe(-90f, 2f, 52f))
         assertSame(preview, taskbar.current)
-    }
-
-    @Test fun stripFollowsTheSheetsWithoutJumpingOnRelease() {
-        fun position(index: Int, shift: Float) = stripPosition(index, 3, shift, 206, 200, 320)
-        assertEquals(0f, position(0, 0f), 0.001f)
-        assertEquals(73f, position(0, -0.5f), 0.001f)
-        assertEquals(146f, position(1, 0f), 0.001f)
-        for (index in 0..2) for (step in listOf(-1, 1)) {
-            val dx = -step * 360f
-            val before = pageShift(dx, 900f)
-            val after = pageShift(dx + step * 900f, 900f)
-            assertEquals(position(index, before), position((index + step + 3) % 3, after), 0.001f)
-        }
     }
 
     @Test fun splitAppliesToExistingNewAndRestoredTickets() {

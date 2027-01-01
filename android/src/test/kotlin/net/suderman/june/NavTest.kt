@@ -105,7 +105,7 @@ class NavTest {
         assertEquals("Desk" to "agenda · +2 days", t(at("projects", "deskDay" to "2")))
         assertEquals("Write docs" to "desk · tasks", t(at("projects", "desk" to "tasks", "deskTask" to "id:b"), deskTask = "Write docs"))
         assertEquals("pax (kit)" to "terminal", t(at("terminal"), terminal = "pax (kit)"))
-        assertEquals("Editor" to "", t(at("editor")))
+        assertEquals("Open" to "", t(at("open")))
     }
 
     @Test fun aSheetsViewGoesWithItsTaskInOneStep() {

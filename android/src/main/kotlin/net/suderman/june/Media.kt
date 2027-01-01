@@ -68,12 +68,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -236,40 +234,34 @@ internal fun rememberAttachments(link: Link): Attachments? {
 }
 
 /**
- * The message preview (Strip.kt Preview) in a window of its own, over the sheet and the taskbar; back closes it. FLOAT,
- * where there is a taskbar, keeps what is on show as a sheet of its own.
+ * The message preview (Strip.kt Preview) in a window of its own, over the sheet; back closes it. POP moves it to an
+ * Android window of its own, and SEEN hears what has been looked at for more than a moment.
  */
 @Composable
-internal fun MediaOverlay(set: List<Previewing>, at: Int, attachments: Attachments?, decisions: Decisions? = null, float: ((MediaWindow) -> Unit)? = null, close: () -> Unit) {
+internal fun MediaOverlay(window: MediaWindow, attachments: Attachments?, decisions: Decisions? = null, pop: ((MediaWindow) -> Unit)? = null, seen: (Previewing) -> Unit = {}, close: () -> Unit) {
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Leave the terminal's keyboard in place behind its pictures. Losing it would resize the PTY.
-        if (set[at].inlineImage != null) {
+        if (window.current.inlineImage != null) {
             val owner = androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider
             androidx.compose.runtime.SideEffect { owner?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) }
         }
-        Preview(set, at, attachments, Modifier.safeDrawingPadding(), decisions, float, close)
+        LaunchedEffect(window, window.at) { delay(1_500); seen(window.current) }
+        Preview(window, attachments, Modifier.safeDrawingPadding(), decisions, pop, close)
     }
 }
 
-/**
- * Media floated from the preview onto the upper taskbar, alongside task sheets: draggable header bar for split-height
- * resizing and minimize/expand, zoomable pictures and PDF pages, native video/audio playback, and set stepping. In a
- * FrameActivity it is that window's whole page.
- */
+/** A file's own window (FrameActivity): its header, zoomable pictures and PDF pages, video and audio, and set stepping. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MediaSheet(
     window: MediaWindow,
     attachments: Attachments?,
-    taskbar: Taskbar,
     decisions: Decisions? = null,
     onDismiss: () -> Unit,
 ) {
     val p = LocalPalette.current
     val t = p.type
     val context = LocalContext.current
-    val leave = LocalLeave.current
-    val sheetPull = LocalSheetPull.current
     val show = rememberPageShow(window.current, attachments, asSource = window.asSource)
     androidx.compose.runtime.SideEffect { window.asSource = show.asSource }
     val sourced = window.current.kind == "html"
@@ -313,15 +305,6 @@ internal fun MediaSheet(
     // A PDF's pages first, then the set.
     val step = { by: Int -> if (shown.kind == "pdf" && window.page + by in 1..pages) window.page += by else window.step(by) }
     val stepName = { by: Int -> if (shown.kind == "pdf" && window.page + by in 1..pages) "page" else "item" }
-    val headerPull = if (sheetPull == null) Modifier else Modifier.draggable(
-        rememberDraggableState { dy -> sheetPull.drag(dy) },
-        Orientation.Vertical,
-        onDragStopped = { v -> sheetPull.release(v) },
-    )
-    val expand: (() -> Unit)? = if (taskbar.top > 0f) ({ taskbar.resize(0f) }) else null
-    val headerTap = if (expand == null) Modifier else Modifier.pointerInput(taskbar) {
-        detectTapGestures(onDoubleTap = { expand() })
-    }
     val kindLabel = when (shown.kind) {
         "evidence" -> window.sourceOverride.ifEmpty { "recall" }
         "picture" -> "image"
@@ -335,10 +318,7 @@ internal fun MediaSheet(
     val displayTitle = if (shown.kind == "evidence") window.titleOverride.ifEmpty { shown.name } else shown.name
 
     Column(Modifier.fillMaxSize()) {
-        // Window band: drag vertically to resize or close, swipe horizontally to switch taskbar items.
-        Column(Modifier.fillMaxWidth().background(p.surface).then(headerPull).then(headerTap)) {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val wide = maxWidth
+        Column(Modifier.fillMaxWidth().background(p.surface)) {
             Row(
                 Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -352,27 +332,9 @@ internal fun MediaSheet(
                         overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
-                // A task's header (TaskSheet.kt): the bar puts the sheet aside, × is last and closes its tab, or its window.
-                if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.size((wide - 144.dp * 2).coerceIn(24.dp, 52.dp), 48.dp), "Minimize")
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    if (sourced) TaskbarButton(show.label, if (show.source) SheetIcon else SourceIcon, show::flip)
-                    if (context is FrameActivity) TaskbarButton("Move back to June", HomeIcon) { context.goHome(GoingHome("", media = window.moved())) }
-                    else if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(window.current), sheetPull) {
-                        window.playing.take()
-                        val opened = address != null && runCatching {
-                            context.startActivity(
-                                android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(address))
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }.isSuccess
-                        if (opened) leave()
-                        else android.widget.Toast.makeText(context, "No browser on this phone opens it", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                    TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
-                        if (context is FrameActivity) onDismiss() else sheetPull?.dismiss?.invoke()
-                    }
-                }
-            }
+                if (sourced) TaskbarButton(show.label, if (show.source) SheetIcon else SourceIcon, show::flip)
+                TaskbarButton("Move back to June", HomeIcon) { (context as? FrameActivity)?.goHome(GoingHome("", media = window.moved())) }
+                TaskbarButton("Close window", CloseIcon, onDismiss)
             }
             Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
         }

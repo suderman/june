@@ -11,7 +11,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -84,30 +83,14 @@ internal fun mediaWindow(packed: String?): MediaWindow? = runCatching {
         .also { it.page = o.optInt("page", 1); it.asSource = o.optBoolean("source"); it.playing = Playing(o.optInt("time"), o.optBoolean("on", true)) }
 }.getOrNull()
 
-/** The arrow in a media sheet's band: a tap moves what WINDOW shows to a window of its own, as a task's does; a hold opens it in the browser. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-internal fun MediaWindowButton(window: MediaWindow, key: String, pull: SheetPull?, browser: () -> Unit) {
-    val context = LocalContext.current
-    if (context is FrameActivity) return
-    val open = open@{
-        val owner = ReadCache.stamp(context)?.session?.key ?: return@open
-        val uri = Uri.Builder().scheme("june-frame").authority("view").appendPath(owner).appendPath(mediaIdentity(key)).build()
-        val plays = window.current.kind == "video" || window.current.kind == "audio"
-        val kept = window.moved()
-        val intent = Intent(context, FrameActivity::class.java).setData(uri).putExtra("media", kept.pack()).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
-        val existing = context.getSystemService(ActivityManager::class.java).appTasks.firstOrNull { task ->
-            runCatching { task.taskInfo?.baseIntent?.data == uri }.getOrDefault(false)
-        }
-        // One already open keeps its place; what plays goes on there from where the sheet had it (onNewIntent).
-        if (plays || existing == null || runCatching { existing.moveToFront() }.isFailure) context.startActivity(intent)
-        pull?.moved?.invoke()
-    }
-    val held = if (window.current.kind == "evidence") null else browser
-    Box(
-        Modifier.size(48.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = "Open in browser", onLongClick = held, onClick = open),
-        contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) { Icon(WindowIcon, "Move to its own window", Modifier.size(20.dp), tint = LocalPalette.current.pageInk) }
+/** WINDOW in an Android window of its own, by KEY (Taskbar canonicalMediaKey); one already open keeps its place, but what plays goes on there from here. */
+internal fun openMediaWindow(context: android.content.Context, window: MediaWindow, key: String) {
+    val owner = ReadCache.stamp(context)?.session?.key ?: return
+    val name = mediaIdentity(key)
+    val uri = Uri.Builder().scheme("june-frame").authority("view").appendPath(owner).appendPath(name).build()
+    val plays = window.current.kind == "video" || window.current.kind == "audio"
+    if (plays || !frontWindow(context, name))
+        context.startActivity(Intent(context, FrameActivity::class.java).setData(uri).putExtra("media", window.pack()).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT))
 }
 
 class FrameActivity : ComponentActivity() {
@@ -197,7 +180,7 @@ class FrameActivity : ComponentActivity() {
                         val ready = decisions
                         val shown = media
                         if (shown != null) {
-                            MediaSheet(shown, rememberAttachments(link), tasks, ready) { finishAndRemoveTask() }
+                            MediaSheet(shown, rememberAttachments(link), ready) { finishAndRemoveTask() }
                         } else if (terminal != null) {
                             TerminalPage(link, terminal, p, true, Modifier.fillMaxSize(), decisions = ready)
                         } else if (ready != null) {

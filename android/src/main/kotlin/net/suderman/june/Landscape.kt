@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Compact phone landscape detection and shared sizing: when a phone rotates sideways (wider than tall, under 600 dp
- * tall), the 5-tab bar and taskbar trigger move to a slim left rail and fixed page headers compact so content owns the
+ * tall), the 5-tab bar moves to a slim left rail and fixed page headers compact so content owns the
  * vertical space. Large tablets in landscape keep the full layout.
  */
 internal fun isCompactLandscape(widthDp: Int, heightDp: Int): Boolean =

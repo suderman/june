@@ -232,7 +232,7 @@ internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: (
         if (w.optString("task").isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule))
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { role = Role.Button }.combinedClickable(onClick = task, onLongClickLabel = "Add to taskbar", onLongClick = { taskbar.addMinimized(w.optString("task"), "floorTask") }).padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { role = Role.Button }.combinedClickable(onClick = task, onLongClickLabel = "Keep in open", onLongClick = { taskbar.addMinimized(w.optString("task"), "floorTask") }).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StateKey(w.optString("state"), 18.dp, working = w.optString("status") == "working")

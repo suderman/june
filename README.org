@@ -25,7 +25,7 @@ On Android, the Studio and Radio pictures stretch under your thumb. Let go after
 
 On the desktop, the tasks you have opened stay on the *open* page until you close them, listed at the left with the chosen one beside them, its session next to its outline. Move one to a window of its own with ↗, and its row brings that window forward.
 
-On Android they are tabs on a taskbar. Drag the grip under it, or any page header, up to hide the tabs and down to bring them back. Pull a sheet up flush against the tabs to cover the taskbar grip. Pull the sheet down to uncover it. Tap the bar in a sheet's header to put it aside, and *×* to close its tab. Neither stops the agent. Dragging the header to the bottom edge also closes the tab. In a media preview, choose *Float on taskbar*, or *Keep it open* on the desktop, to keep the gallery while you work. Swipe across the picture to change files.
+On Android the same list is the page at the right, and a task you choose opens as a sheet over the page you are on. Tap the bar in its header to put it aside, or ≡ to slide the list over it. Neither that nor *×*, which takes the task off the list, stops the agent. A file opens in a preview over the window, and ↗ there moves it to a window of its own while you work.
 
 The phone has the same lenses. In Chat history, the green triangle and time show where Play will start. Long-press a message there to answer it, copy it or replay from it.
 

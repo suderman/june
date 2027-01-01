@@ -320,9 +320,9 @@ class TerminalStream(
 
     /** q in June's terminal Emacs (june-leave in org/links/june-links.el): the Terminal page goes back to the board. */
     var onLeave: (() -> Unit)? = null
-    /** Media opened in June's terminal Emacs (june-preview in org/links/june-links.el): open a media window in the taskbar. */
+    /** Media opened in June's terminal Emacs (june-preview in org/links/june-links.el): show it in the preview. */
     var onPreview: ((path: String, host: String) -> Unit)? = null
-    /** Recall evidence opened in June's terminal Emacs: open an evidence window in the taskbar. */
+    /** Recall evidence opened in June's terminal Emacs: show it in the preview. */
     var onEvidence: ((line: Int, path: String) -> Unit)? = null
     // Private OSC 6973 scanner; the feeder thread's alone.
     private val oscScanner = OscScanner()

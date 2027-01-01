@@ -103,7 +103,7 @@ private enum class Tab(val label: String, val page: Int?) {
     Agents("floor", AgentsSections.size - 1),
     Chat("june", AgentsSections.size),
     Projects("desk", AgentsSections.size + 1),
-    Editor("editor", null),
+    Open("open", AgentsSections.size + 1 + DeskPages),
 }
 
 private fun named(step: String, note: String) = if (note.isEmpty()) step else "$step, $note"
@@ -121,7 +121,7 @@ val TabsHeight = 58.dp
  */
 @Composable
 fun Tabs(
-    page: Int, needs: Int, palette: Style.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null, editor: Boolean = false, onEditor: (() -> Boolean)? = null,
+    page: Int, needs: Int, palette: Style.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null,
     canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {},
     /** What a step back (-1) or forward (1) undoes or makes again (Nav.crossing), said over the bar while it is armed; "" for nothing. */
     note: (Int) -> String = { "" },
@@ -231,7 +231,7 @@ fun Tabs(
         HistoryList(listed, menu, palette, onDismiss = { listed = 0 }, onJump = { listed = 0; onJump(it) })
     Row(Modifier.fillMaxSize().graphicsLayer { translationX = shift }, verticalAlignment = Alignment.CenterVertically) {
         for (tab in Tab.entries) {
-            val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
+            val on = if (terminal) tab == Tab.Terminal else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
                 (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
             Box(
                 Modifier.weight(1f).height(52.dp)
@@ -244,14 +244,12 @@ fun Tabs(
                         }) else null,
                     ) {
                         tab.page?.let(onPage)
-                        // Terminal opens June's own terminal page; Editor her terminal Emacs, on her host.
                         if (tab == Tab.Terminal) onTerminal?.invoke()
-                        else if (tab == Tab.Editor) onEditor?.invoke()
                     }
                     .semantics {
                         contentDescription = tab.label
-                        role = if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) Role.Tab else Role.Button
-                        if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) selected = on
+                        role = Role.Tab
+                        selected = on
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -260,7 +258,7 @@ fun Tabs(
                 TabLenses[tab]?.let { lenses ->
                     LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, onDismiss = { lensTab = null }) { lens ->
                         lensTab = null
-                        onLens?.invoke(when (tab) { Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
+                        onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                     }
                 }
                 if (tab == Tab.Agents && needs > 0) Text(
@@ -275,14 +273,12 @@ fun Tabs(
 }
 
 /**
- * Slim vertical left rail for compact phone landscape: holds the optional taskbar drawer trigger at the top and all
- * five pages stacked vertically so landscape reclaims both the top taskbar strip and bottom tab bar.
+ * Slim vertical left rail for compact phone landscape: all five pages stacked vertically, so landscape reclaims
+ * the bottom tab bar.
  */
 @Composable
 fun TabsRail(
     page: Int, needs: Int, palette: Style.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null,
-    editor: Boolean = false, onEditor: (() -> Unit)? = null,
-    ticketCount: Int = 0, taskbarOpen: Boolean = false, onTaskbar: (() -> Unit)? = null,
     onLens: ((String, String) -> Unit)? = null,
     onPage: (Int) -> Unit,
 ) {
@@ -293,30 +289,8 @@ fun TabsRail(
             Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (ticketCount > 0 && onTaskbar != null) {
-                val shape = RoundedCornerShape(if (palette.console) 0.dp else 10.dp)
-                Box(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).height(38.dp)
-                        .clip(shape)
-                        .background(if (taskbarOpen) palette.accent.copy(alpha = 0.22f) else palette.surface, shape)
-                        .border(1.dp, if (taskbarOpen) palette.accent else palette.rule, shape)
-                        .clickable(onClickLabel = if (taskbarOpen) "Collapse open tasks" else "Open tasks", onClick = onTaskbar)
-                        .semantics { contentDescription = "Open tasks ($ticketCount)" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "≡$ticketCount",
-                        style = palette.type.meta.copy(
-                            color = if (taskbarOpen) palette.accent else palette.surfaceInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-            }
             for (tab in Tab.entries) {
-                val on = if (terminal) tab == Tab.Terminal else if (editor) tab == Tab.Editor else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
+                val on = if (terminal) tab == Tab.Terminal else tab.page == page || (tab == Tab.Agents && page in AgentsSections.indices) ||
                     (tab == Tab.Projects && page in Tab.Projects.page!! until Tab.Projects.page + DeskPages)
                 Box(
                     Modifier.fillMaxWidth().weight(1f)
@@ -330,12 +304,11 @@ fun TabsRail(
                         ) {
                             tab.page?.let(onPage)
                             if (tab == Tab.Terminal) onTerminal?.invoke()
-                            else if (tab == Tab.Editor) onEditor?.invoke()
                         }
                         .semantics {
                             contentDescription = tab.label
-                            role = if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) Role.Tab else Role.Button
-                            if (tab.page != null || tab == Tab.Terminal || tab == Tab.Editor) selected = on
+                            role = Role.Tab
+                            selected = on
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -344,7 +317,7 @@ fun TabsRail(
                     TabLenses[tab]?.let { lenses ->
                         LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, onDismiss = { lensTab = null }) { lens ->
                             lensTab = null
-                            onLens?.invoke(when (tab) { Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
+                            onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                         }
                     }
                     if (tab == Tab.Agents && needs > 0) Text(
@@ -405,12 +378,13 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Styl
 
 /**
  * Each page's lenses, listed by a long press on its tab (Jon, 2026-12-11), as the desktop's NavBar lenses: another way
- * to the floor's and desk's lenses, and to June's chat, search (the calendar and search), plans and settings.
+ * to the floor's and desk's lenses, and to June's chat, search (the calendar and search), plans and settings, and to Emacs.
  */
 // Lazy: Tab's entries read AgentsSections, declared further down this file, so naming them while the file's statics
 // are first set up found it still null and the app crashed on start (2026-12-11).
 private val TabLenses by lazy {
     mapOf(
+        Tab.Terminal to listOf("sessions" to "sessions", "emacs" to "emacs"),
         Tab.Agents to listOf("activity" to "activity", "crew" to "crew", "capacity" to "capacity"),
         Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "plans", "settings" to "settings"),
         Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
@@ -542,7 +516,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, o
             stroke(mark, 7.85f, 9.6f, 16.15f, 14.4f)
             stroke(mark, 7.85f, 14.4f, 16.15f, 9.6f)
         }
-        Tab.Editor -> glyph(Glyph.Editor, ink, page, on)
+        // A ticket, notched at the sides, with its two lines.
+        Tab.Open -> {
+            val mark = if (on) page else ink
+            val ticket = Path().apply {
+                moveTo(5.5f, 3.5f); lineTo(18.5f, 3.5f); quadraticTo(20.5f, 3.5f, 20.5f, 5.5f); lineTo(20.5f, 8.5f)
+                arcTo(androidx.compose.ui.geometry.Rect(Offset(20.5f, 10.7f), 2.2f), -90f, -180f, false)
+                lineTo(20.5f, 18.5f); quadraticTo(20.5f, 20.5f, 18.5f, 20.5f); lineTo(5.5f, 20.5f); quadraticTo(3.5f, 20.5f, 3.5f, 18.5f); lineTo(3.5f, 12.9f)
+                arcTo(androidx.compose.ui.geometry.Rect(Offset(3.5f, 10.7f), 2.2f), 90f, -180f, false)
+                lineTo(3.5f, 5.5f); quadraticTo(3.5f, 3.5f, 5.5f, 3.5f); close()
+            }
+            if (on) drawPath(ticket, ink)
+            drawPath(ticket, ink, style = line)
+            stroke(mark, 8.5f, 10.7f, 15.5f, 10.7f)
+            stroke(mark, 8.5f, 15f, 13f, 15f)
+        }
     }
 }
 
@@ -684,7 +672,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             }
         }
     }
-    viewing?.let { (set, at) -> media?.let { MediaOverlay(set, at, it.attachments) { viewing = null } } }
+    viewing?.let { (set, at) -> media?.let { MediaOverlay(remember(set, at) { MediaWindow(set, at) }, it.attachments) { viewing = null } } }
     // The reply being written belongs to the page, not to the board's copy of the task, so it outlasts a trip to another
     // app, a reconnect, and Android ending the process meanwhile.
     var reply by rememberSaveable(PageSlots.of(key)) { mutableStateOf("") }
@@ -763,7 +751,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
             open = { open.openUri(it) },
             editor = { if (!link.editInTerminal(it)) open.openUri(it) },
             watch = { on -> if (acts != null) acts.watch(k, on) else link.watchTask(k, on) },
-            // The next review or question in needs you, as the floor shows it, opens over this one, kept on the taskbar.
+            // The next review or question in needs you, as the floor shows it, opens over this one and joins the open list.
             nextNeed = {
                 val agents = link.agents
                 if (agents != null) scope.launch {
@@ -778,7 +766,7 @@ internal fun TaskPage(link: Link, decisions: Decisions, colours: Colours, key: S
                 }
             },
             snooze = if (link.snoozeSupported) { until -> if (acts != null) acts.edit(k, JSONObject().put("action", "snooze").put("until", until)) else { link.snoozeTask(k, until); Unit } } else null,
-            // Done & next: DONE, then the next task on the taskbar, or with none the sheet goes;
+            // Done & next: DONE, then the next open task, or with none the sheet goes;
             // DoneFlash says what closed, with undo.
             done = { undo, title ->
                 change(k, JSONObject().put("action", "state").put("state", "DONE"), undo)
@@ -1025,7 +1013,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().dragTaskbar(taskbar).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk))
                         val summary = v?.optString("summary") ?: ""
@@ -1533,7 +1521,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
             }
         } else {
-            Row(Modifier.fillMaxWidth().dragTaskbar(taskbar).padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
                     Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
                     val s = v?.optJSONObject("summary")

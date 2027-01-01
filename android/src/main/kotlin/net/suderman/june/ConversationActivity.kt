@@ -158,7 +158,7 @@ class ConversationActivity : ComponentActivity() {
             })
     }
 
-    // The widget or a reminder opened June over herself: june://task?key=KEY, june://projects, june://editor.
+    // The widget or a reminder opened June over herself: june://task?key=KEY, june://projects, june://open.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -180,7 +180,8 @@ class ConversationActivity : ComponentActivity() {
                 // With none to name, the Terminal page itself, as its tab opens it: it finds one to show.
                 else { link.terminalWanted = true; link.wantBoards() }
             }
-            // June's terminal Emacs, the Editor page (the widget's Editor icon).
+            "open" -> { link.requested = "open" to ""; link.wantBoards() }
+            // June's terminal Emacs, on the Terminal page.
             "editor" -> link.wantEditor()
             "agents" -> { link.requested = "agents" to ""; link.wantBoards() }
             "chat", "conversation" -> link.requested = "chat" to data.getQueryParameter("sent").orEmpty()

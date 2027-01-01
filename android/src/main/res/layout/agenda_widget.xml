@@ -261,13 +261,13 @@
             android:src="@drawable/ic_tab_projects" />
 
         <ImageView
-            android:id="@+id/agenda_tab_editor"
+            android:id="@+id/agenda_tab_open"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:contentDescription="Editor"
+            android:contentDescription="Open"
             android:padding="11dp"
             android:scaleType="centerInside"
-            android:src="@drawable/ic_tab_editor" />
+            android:src="@drawable/ic_tab_open" />
     </LinearLayout>
 </LinearLayout>
