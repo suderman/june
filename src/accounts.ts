@@ -43,7 +43,7 @@ type Harness = {
 };
 
 // Each Pi account folder uses its own ChatGPT login under openai-codex.
-const PI_SETTINGS: NonNullable<Harness["settings"]> = {
+export const PI_SETTINGS: NonNullable<Harness["settings"]> = {
 	file: "settings.json",
 	adapt: (shared) => ({
 		...shared,

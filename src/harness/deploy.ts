@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { accountsConfig, PI_SETTINGS, places, slots } from "../accounts.ts";
 import { pretrustRoots } from "../claude-state.ts";
 import {
 	checkDestination,
@@ -127,29 +128,38 @@ const copyPrompts = (c: Context, specific: string, target: string) => {
 
 const PI_FILES = ["AGENTS.md", "keybindings.json", "models.json", "pi-fff.json", "settings-extensions.json"];
 
+// Numbered Pi homes keep private settings files. Only the standard home feeds them.
+function piSettings(c: Context, dest: string) {
+	const declared = readObject(src(c, "pi", "settings.json"));
+	const targets = [{ file: join(dest, "settings.json"), declared, account: false }];
+	const config = src(c, "june", "config.json");
+	if (resolve(dest) !== join(c.home, ".pi/agent") || !existsSync(config)) return targets;
+	const adapted = PI_SETTINGS.adapt(declared) as JsonObject;
+	for (const slot of slots(accountsConfig(readObject(config).accounts), places(c.home))) {
+		if (slot.harness !== "pi" || !slot.dir || !isDir(slot.dir) || isLink(slot.dir)) continue;
+		targets.push({ file: join(slot.dir, PI_SETTINGS.file), declared: adapted, account: true });
+	}
+	return targets;
+}
+
 const pi: Adapter = {
 	check(c, dest) {
 		checkDestination(dest, c.home, c.data, ["extensions", "prompts", "themes"]);
 		requireFiles(c, "pi", [...PI_FILES, "settings.json", "mcp.json"]);
 		sharedPrompts(prompts(c), src(c, "pi", "prompts"));
-		readObject(src(c, "pi", "settings.json"));
 		declaredMcp(src(c, "pi", "mcp.json"));
-		if (existsSync(join(dest, "settings.json"))) {
-			try {
-				readObject(join(dest, "settings.json"));
-			} catch {
-				throw new Error("Pi settings must be JSON objects");
-			}
+		for (const { file } of piSettings(c, dest)) {
+			if (existsSync(file)) readObject(file);
 		}
 	},
 	apply(c, dest) {
 		mkdirSync(dest, { recursive: true });
-		const target = join(dest, "settings.json");
-		const existing = existsSync(target) ? readObject(target) : {};
-		// Retire pi-subagents settings without dropping other keys Pi owns.
-		delete existing.subagents;
-		const settings = sortKeys(merge(existing, readObject(src(c, "pi", "settings.json"))));
-		writeIfChanged(target, json2(settings), 0o644, false);
+		for (const { file, declared, account } of piSettings(c, dest)) {
+			const existing = existsSync(file) ? readObject(file) : {};
+			// Retire pi-subagents settings without dropping other keys Pi owns.
+			delete existing.subagents;
+			writeIfChanged(file, json2(sortKeys(merge(existing, declared))), account ? 0o600 : 0o644, account);
+		}
 		for (const file of PI_FILES) copyFile(src(c, "pi", file), join(dest, file));
 		writeIfChanged(join(dest, "mcp.json"), json2(declaredMcp(src(c, "pi", "mcp.json")).declared), 0o644, false);
 		// Native MCP replaced the adapter and its caches; Pi manages context without pi-dcp.
@@ -161,7 +171,9 @@ const pi: Adapter = {
 		const target = join(dest, "mcp.json");
 		if (isLink(target) || !same(readObject(target), declaredMcp(src(c, "pi", "mcp.json")).declared)) throw new Error(`pi: deployment mismatch: ${target}`);
 		verifyPrompts(c, "pi", join(dest, "prompts"));
-		if (!contains(readObject(join(dest, "settings.json")), readObject(src(c, "pi", "settings.json")))) throw new Error("pi: runtime config does not contain declared settings");
+		for (const { file, declared } of piSettings(c, dest)) {
+			if (!contains(readObject(file), declared)) throw new Error(`pi: ${file} does not contain declared settings`);
+		}
 		verifyPlain("pi", src(c, "pi"), dest, [...PI_FILES, ...["extensions", "prompts", "themes"].flatMap((d) => filesUnder(src(c, "pi"), d))]);
 	},
 };

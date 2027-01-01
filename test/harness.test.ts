@@ -196,6 +196,36 @@ test("managed entries changed outside apply are refused, and only unchanged ones
 	assert.deepEqual(Object.keys(json(join(home, ".gemini/config/mcp_config.json")).mcpServers), [], "and in agy");
 });
 
+test("Pi apply refreshes configured account settings without replacing private state", async (t) => {
+	const { home, data, env, c } = await fixture(t);
+	const root = join(home, ".local/state/june/accounts");
+	const file = (n: number) => join(root, "pi" + n, "settings.json");
+	env.AGENTS_HARNESSES = "pi";
+	env.PI_CODING_AGENT_DIR = dirname(file(1));
+	write(join(data, "june/config.json"), { accounts: { pi: 3 } });
+	write(join(data, "pi/settings.json"), { defaultModel: "new", enabledModels: ["other/new:high"] });
+	write(file(1), { defaultModel: "old", runtimeOnly: true });
+	write(file(2), { defaultModel: "old" });
+	write(file(4), { retired: true });
+	apply(c);
+	for (const n of [1, 2]) {
+		assert.equal(json(file(n)).defaultModel, "new");
+		assert.deepEqual(json(file(n)).enabledModels, ["openai-codex/new:high"]);
+		assert.equal(statSync(file(n)).mode & 0o777, 0o600);
+	}
+	assert.equal(json(file(1)).runtimeOnly, true);
+	assert.deepEqual(json(file(4)), { retired: true });
+	assert.deepEqual(readdirSync(root).sort(), ["pi1", "pi2", "pi4"]);
+	write(file(1), { defaultModel: "local" });
+	assert.equal(doctor(c), true, "doctor reports account drift");
+	write(file(2), "{");
+	assert.throws(() => apply(c), /invalid JSON.*pi2/);
+	assert.equal(json(file(1)).defaultModel, "local", "preflight checks all accounts before writing");
+	env.PI_CODING_AGENT_DIR = join(home, "custom");
+	apply(c);
+	assert.equal(json(file(1)).defaultModel, "local");
+});
+
 test("a harness variable pointing into June's account folders deploys to the home they link to", async (t) => {
 	const { home, c } = await fixture(t);
 	const accounts = join(home, ".local/state/june/accounts");
