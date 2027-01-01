@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -139,11 +138,6 @@ class FrameActivity : ComponentActivity() {
         val key = intent.data?.lastPathSegment.orEmpty()
         val terminal = TerminalTarget.of(key)
         describe(key, terminal != null)
-        // A terminal stays out of screenshots, casts and Recents. A task or media window can be captured, as June's main one can.
-        if (terminal != null) {
-            setRecentsScreenshotEnabled(false)
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
         if (key.startsWith("media:")) {
             // Android remade it: where it was, but not playing by itself.
             media = mediaWindow(savedInstanceState?.getString("media"))?.also { it.playing.on = false } ?: mediaWindow(intent.getStringExtra("media"))
