@@ -134,18 +134,21 @@ class FrameActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setRecentsScreenshotEnabled(false)
         for (part in listOf("deskDocs", "deskView")) savedInstanceState?.getString(part)?.let { nav.parts[part] = it }
         link = Link(this)
         val key = intent.data?.lastPathSegment.orEmpty()
         val terminal = TerminalTarget.of(key)
         describe(key, terminal != null)
+        // A terminal stays out of screenshots, casts and Recents. A task or media window can be captured, as June's main one can.
+        if (terminal != null) {
+            setRecentsScreenshotEnabled(false)
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         if (key.startsWith("media:")) {
             // Android remade it: where it was, but not playing by itself.
             media = mediaWindow(savedInstanceState?.getString("media"))?.also { it.playing.on = false } ?: mediaWindow(intent.getStringExtra("media"))
             if (media == null) return finishAndRemoveTask()
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             val p = pagePalette()
             SideEffect { androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !p.dark }
