@@ -233,6 +233,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
         /** Jon starts to speak: whatever June is saying or about to, on any screen or none, is dropped. */
         internal fun quiet() {
+            Speaking.stopAnnouncements()
             Workshop.give()
             Recital.giveWay()
             listeners.toList().forEach { if (it.busy) it.quietForRecording() }
@@ -249,7 +250,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
 
         /** While this one is set, nothing else of June speaks (HandsFree.kt). */
         internal var only: Speech? = null
-            set(value) { field = value; Workshop.floor() }
+            set(value) { field = value; if (value != null) Speaking.stopAnnouncements(); Workshop.floor() }
 
         /** How to read an answer to words he spoke into his headphones: as he chose for them, and all of it unless he chose the filter. */
         internal fun answering(context: Context): SpeechMode {
@@ -325,7 +326,12 @@ class Speech(context: Context, private val background: Boolean = false, private 
         private set
     /** She is speaking, or about to, until everything asked for or queued is said. */
     var busy = false
-        private set(value) { if (field != value) { field = value; if (!programme) Workshop.floor() } }
+        private set(value) {
+            if (field == value) return
+            field = value
+            if (value && bulletin == null && !programme) Speaking.stopAnnouncements()
+            if (!programme) Workshop.floor()
+        }
     /** Told of a new output, or of null once the one in use has gone, and what it was. */
     internal var onRoute: ((Route?, Route?) -> Unit)? = null
     /** Told once she is no longer busy, and how that came about. */
@@ -365,6 +371,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
     private var pauseTrack: ((Boolean) -> Unit)? = null
     private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
+    private var bulletin: Playback? = null
     private var active = false
     private var route: Route? = null
     private val deferred = DeferredReplies()
@@ -451,8 +458,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
         along = null
         if (!keep) { ahead = null; pocket.cancel() }
         main.removeCallbacksAndMessages(null)
-        track?.let { track = null; runCatching { it.setVolume(0f); it.pause(); it.flush() }; it.release() }
-        focus?.let { manager.abandonAudioFocusRequest(it); focus = null }
+        track?.let { track = null; runCatching { it.setVolume(0f); it.pause(); it.flush() }; runCatching { it.release() } }
+        focus?.let { focus = null; runCatching { manager.abandonAudioFocusRequest(it) } }
+        bulletin = null
     }
 
     fun reset() {
@@ -873,18 +881,65 @@ class Speech(context: Context, private val background: Boolean = false, private 
         send(JSONObject().put("op", "speech").put("mode", "ended").put("ticket", ticket), UUID.randomUUID().toString())
     }
 
+    /** A one-use background speaker. Render and check the floor before taking even transient focus. */
+    internal fun announce(event: Announcement, output: Playback, owner: ReadCache.Stamp) {
+        if (barred || taken || route != output.route || !pocket.free) return
+        bulletin = output
+        busy = true
+        val guard = object : Runnable {
+            override fun run() {
+                if (!busy) return
+                if (barred || Recital.busy || !ReadCache.valid(owner) || playback(context, event) != output) return cancel()
+                main.postDelayed(this, 150)
+            }
+        }
+        main.post(guard)
+        main.postDelayed({ cancel() }, 30_000)
+        fun ready(sound: Sound) {
+            Thread {
+                val valid = runCatching {
+                    val reply = DaemonCall.request(context, JSONObject().put("op", "agents").put("announcements", true), 5000)
+                    reply != null && event in Announcement.read(reply)
+                }.getOrDefault(false)
+                main.post {
+                    if (!busy || !active) return@post
+                    if (!valid || barred || !ReadCache.valid(owner) || playback(context, event) != output) return@post cancel()
+                    state = "audio"
+                    runCatching { play(sound, event.id) }.onFailure { cancel() }
+                }
+            }.start()
+        }
+        if (output.mode == Interruption.Mix || !pocket.installed) {
+            val cue = context.resources.openRawResource(R.raw.attention).use { it.readBytes() }
+            ready(Sound(cue.copyOfRange(44, cue.size), true))
+            return
+        }
+        val sound = Sound(ByteArray(0), false)
+        pocket.speak(event.kind.words, null, { pcm ->
+            when {
+                pcm == null && sound.total > 0 -> { sound.ended = true; ready(sound) }
+                pcm == null || sound.total + pcm.size > 480_000 -> cancel()
+                else -> sound.add(pcm)
+            }
+        }, ::cancel)
+    }
+
     private fun play(sound: Sound, ticket: String) {
         val id = route!!.id
         val device = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).single { it.id == id }
         // The programme has asked for it as a whole.
-        if (!programme) {
+        val announcement = bulletin
+        if (!programme && announcement?.mode != Interruption.Mix) {
+            val gain = if (announcement?.mode == Interruption.Duck) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
             lateinit var requestFocus: AudioFocusRequest
             // From a skip within the line, the sound is hers already.
-            val request = focus?.also { requestFocus = it } ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            val request = focus?.also { requestFocus = it } ?: AudioFocusRequest.Builder(gain)
                 .setAudioAttributes(Route.SOUND).setWillPauseWhenDucked(true)
                 .setOnAudioFocusChangeListener({ change ->
                     // A notification's sound, her own replies' included, only lowers her for its moment.
-                    if (focus === requestFocus) when (change) {
+                    if (focus === requestFocus && announcement != null) {
+                        if (change < 0) cancel()
+                    } else if (focus === requestFocus) when (change) {
                         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> track?.setVolume(0.3f)
                         AudioManager.AUDIOFOCUS_GAIN -> track?.setVolume(1f)
                         else -> if (change < 0) hush()
@@ -900,6 +955,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
             .setTransferMode(AudioTrack.MODE_STREAM).build()
         track = player
         if (programme && low) player.setVolume(0.3f)
+        if (announcement != null) check(player.setVolume(announcement.volume) == AudioTrack.SUCCESS)
         check(player.setPreferredDevice(device))
         player.addOnRoutingChangedListener(AudioRouting.OnRoutingChangedListener {
             if (track === player && state != "paused" && player.routedDevice?.id != id) cancel()
@@ -918,6 +974,9 @@ class Speech(context: Context, private val background: Boolean = false, private 
         val pump = object : Runnable {
             override fun run() {
                 if (track !== player) return
+                runCatching { feed() }.onFailure { cancel() }
+            }
+            private fun feed() {
                 val routed = player.routedDevice
                 if (routed == null && fed == 0 && attempts++ < 40) { main.postDelayed(this, 10); return }
                 if (routed?.id != id || (fed == 0 && route != current())) { cancel(); refresh(); return }
@@ -953,7 +1012,7 @@ class Speech(context: Context, private val background: Boolean = false, private 
                 if (words) Log.i(TAG, "voice: ${sound.total / 48} ms of sound took ${SystemClock.elapsedRealtime() - began} ms")
                 whole = true
                 heard?.invoke()
-                said(ticket)
+                if (announcement != null) { stop(); rest(Ending.Said) } else said(ticket)
             }
         }
         player.setPlaybackPositionUpdateListener(marker, main)

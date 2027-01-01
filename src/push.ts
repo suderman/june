@@ -50,7 +50,9 @@ export function floorSignature(agents: Pick<Agents, "workers" | "needs">): strin
 		.filter((n) => n.kind === "blocked" || n.kind === "asks")
 		.map((n) => (n.kind === "blocked" && n.worker ? `${n.worker.host}/${n.worker.terminal}${asked(n.worker) ? ` ${asked(n.worker)}` : ""}` : `task:${n.task ?? ""}${answers(n.task) > 0 ? ` ${answers(n.task)}` : ""}`))
 		.sort();
-	return JSON.stringify([working, agents.needs.length, alerts]);
+	// A replacement question or review can leave the counts unchanged.
+	const revisions = agents.needs.filter((n) => n.since !== undefined).map((n) => [n.task, n.kind, n.since]).sort();
+	return JSON.stringify([working, agents.needs.length, alerts, ...(revisions.length ? [revisions] : [])]);
 }
 
 export class Pushes {

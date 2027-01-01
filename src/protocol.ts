@@ -111,7 +111,7 @@ export type Request =
 	 * connection, whose view state then carries their revisions; ask again when one changes.
 	 */
 	| { op: "agenda"; requestId: string }
-	| { op: "agents"; requestId: string }
+	| { op: "agents"; requestId: string; announcements?: boolean }
 	/** Mark tasks' reviews seen, by task key, on every device; answered with the agents board. */
 	| { op: "seen"; requestId: string; keys: string[] }
 	/** Snooze a task off needs you until UNTIL (a date the task's SCHEDULED takes, such as 2026-12-19 09:00), or wake it
@@ -266,7 +266,7 @@ export type Reply =
 	| { type: "search"; requestId: string; hits: SearchHit[]; more: boolean }
 	| { type: "hidden"; requestId: string; ranges: [number, number][] }
 	| { type: "agenda"; requestId: string; revision: string; agenda: Agenda }
-	| { type: "agents"; requestId: string; revision: string; agents: Agents }
+	| { type: "agents"; requestId: string; revision: string; agents: Agents; announcements?: Announcement[] }
 	/** An edit made: what org-edit printed, and the task's key afterwards, with `from` when a rename or a new ID changed
 	 * it; `warning` when a reply was saved but did not go on to resume or close the task. */
 	| { type: "task"; requestId: string; key: string; from?: string; text: string; warning?: string }
@@ -454,3 +454,6 @@ export class Client {
 		else this.#socket.end();
 	}
 }
+
+/** A short-lived indication only. The phone supplies fixed words and never reads a task or a prompt aloud. */
+export type Announcement = { id: string; kind: "blocked" | "asks" | "review"; at: number };

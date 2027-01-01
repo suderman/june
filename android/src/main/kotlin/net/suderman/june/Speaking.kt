@@ -50,6 +50,41 @@ class Speaking : Service() {
         private var held: Link? = null
         private val waiting = ArrayDeque<String>()
         private var awake: PowerManager.WakeLock? = null
+        private val announcements = AnnouncementQueue()
+        private var owner: ReadCache.Stamp? = null
+        private var latest = 0L
+
+        /** Same floor push as the existing notifications, which remain available if Android denies audio. */
+        internal fun floor(context: Context, stamp: ReadCache.Stamp, sequence: Long, events: List<Announcement>) {
+            main.post {
+                if (!ReadCache.valid(stamp) || sequence <= latest) return@post
+                latest = sequence
+                if (owner != stamp) stopAnnouncements()
+                owner = stamp
+                val settings = AnnounceSettings.load(context)
+                if (!settings.enabled) return@post stopAnnouncements()
+                val prefs = AnnounceSettings.prefs(context)
+                val now = System.currentTimeMillis()
+                // Keep receipts across an empty snapshot, Stop, reconnect and process death until expiry.
+                val receipts = prefs.getStringSet("receipts", emptySet()).orEmpty().filterTo(mutableSetOf()) {
+                    (it.substringBefore(':').toLongOrNull() ?: 0) > now - 120_000
+                }
+                val seen = receipts.map { it.substringAfter(':') }.toSet()
+                events.filter { it.fresh(now) }.mapTo(receipts) { "${it.at}:${it.id}" }
+                prefs.edit().putStringSet("receipts", receipts).apply()
+                val current = alive?.event
+                if (current != null && current !in events) alive?.dropAnnouncement()
+                if (!Workshop.silent) return@post stopAnnouncements()
+                announcements.offer(events.filter { playback(context, it) != null }, seen, settings, now, localMinute())
+                if (announcements.waiting() && alive == null && !start(context)) announcements.clear()
+                else alive?.next()
+            }
+        }
+
+        internal fun stopAnnouncements() {
+            announcements.clear()
+            alive?.dropAnnouncement()
+        }
 
         fun holds(link: Link) = held === link
 
@@ -103,6 +138,36 @@ class Speaking : Service() {
         }
     }
 
+    private var event: Announcement? = null
+    private var speaker: Speech? = null
+
+    private fun dropAnnouncement() {
+        val voice = speaker ?: return
+        speaker = null
+        event = null
+        voice.onRest = null
+        voice.reset()
+        main.post { if (alive === this) next() }
+    }
+
+    private fun announce(item: Announcement, stamp: ReadCache.Stamp, output: Playback) {
+        val voice = Speech(this, background = true, send = { _, _ -> false })
+        speaker = voice
+        event = item
+        voice.onRest = { ending ->
+            if (ending != Ending.Said) announcements.clear()
+            main.post { if (speaker === voice) dropAnnouncement() }
+        }
+        runCatching {
+            voice.listen(true)
+            voice.announce(item, output, stamp)
+        }.onFailure {
+            Log.w(TAG, "announcement unavailable: ${it.javaClass.simpleName}")
+            dropAnnouncement()
+        }
+        if (!voice.busy) dropAnnouncement()
+    }
+
     private var talk: Talk? = null
     private var started = 0
 
@@ -113,8 +178,8 @@ class Speaking : Service() {
         started = startId
         if (intent?.action == STOP) hush()
         else {
-            startForeground(NOTICE, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            next()
+            runCatching { startForeground(NOTICE, notice(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
+                .onSuccess { next() }.onFailure { hush() }
         }
         return START_NOT_STICKY
     }
@@ -127,15 +192,18 @@ class Speaking : Service() {
         if (alive === this) {
             alive = null
             waiting.clear()
+            announcements.clear()
             held?.let(::drop)
             awake?.release()
         }
         talk?.end()
         talk = null
+        dropAnnouncement()
         super.onDestroy()
     }
 
     private fun hush() {
+        stopAnnouncements()
         waiting.clear()
         held?.let(::drop)
         talk?.end()
@@ -145,7 +213,14 @@ class Speaking : Service() {
 
     /** The next reply once nothing is being said, or the end. */
     private fun next() {
-        if (held != null || talk != null) return
+        if (held != null || talk != null || speaker != null) return
+        while (waiting.isEmpty() && announcements.waiting()) {
+            val candidate = announcements.take() ?: break
+            val stamp = owner ?: continue
+            if (!ReadCache.valid(stamp) || Speech.taken) continue
+            val output = playback(this, candidate) ?: continue
+            return announce(candidate, stamp, output)
+        }
         val item = waiting.removeFirstOrNull()
         if (item == null) {
             stopForeground(STOP_FOREGROUND_REMOVE)

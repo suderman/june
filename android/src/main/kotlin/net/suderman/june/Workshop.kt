@@ -120,6 +120,7 @@ internal object Workshop : Lines {
     /** Hear it here. A screen of hers asks, which Android wants for what then plays without one. */
     fun start(context: Context) {
         if (starting) return
+        Speaking.stopAnnouncements()
         Recital.clear()
         if (now.mine) { if (now.paused) press(); return }
         if (!Pocket(context).installed) { say(context, "This phone has no voice of its own for the radio"); return }

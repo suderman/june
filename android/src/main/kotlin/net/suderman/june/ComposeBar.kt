@@ -743,6 +743,8 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
         else rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { voice.refresh() }
     var open by remember(version, opens) { mutableStateOf(false) }
     val off = voice.state == "unavailable"
+    var announcements by remember { mutableStateOf(false) }
+    if (announcements) AnnouncementDialog { announcements = false }
     val room: @Composable () -> Unit = { Box(Modifier.size(22.dp)) } // Lines the words up with those beside an icon.
     val icons = remember(voice.aloud) { SpeechMode.entries.associateWith { speechIcon(voice.aloud, it) } }
     Box {
@@ -783,6 +785,10 @@ private fun SpeechMenu(link: Link, quiet: Color, automatic: Color) {
             }
             // Above are this output's settings, below those for every output.
             androidx.compose.material3.HorizontalDivider()
+            if (allow != null) androidx.compose.material3.DropdownMenuItem(
+                leadingIcon = room, text = { androidx.compose.material3.Text("Announcements…") },
+                onClick = { open = false; announcements = true },
+            )
             if (Workshop.able) androidx.compose.material3.DropdownMenuItem(
                 leadingIcon = room, text = { androidx.compose.material3.Text("Radio June" + if (Workshop.now.wanted) " ✓" else "") },
                 onClick = { open = false; if (Workshop.now.wanted) Workshop.off() else Workshop.start(context) },

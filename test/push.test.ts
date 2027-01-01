@@ -151,3 +151,27 @@ test("a reply's number goes to phones that speak replies, and to no other, after
 	again.patter("45");
 	assert.equal(sent.length, 3, "and it can stop taking them");
 });
+
+test("only opted-in floor reads get current announcement IDs, and replacing a result triggers a new floor push", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const fake = fakeBoards();
+	const at = Date.now();
+	const result = (since: number) => ({ workers: [], needs: [{ level: 2 as const, kind: "review" as const, task: "hinge", since }],
+		tasks: { hinge: { key: "hinge", file: "projects/shed/shed.org", title: "Gate hinge", agent: "moss", sessions: [], tags: [] } } });
+	assert.notEqual(floorSignature(result(at)), floorSignature(result(at - 1)));
+	fake.floor(result(at));
+	await openTestDaemon({ ...tmp, faux: fauxProvider(), boards: { ...fake.boards, stop() {} } as unknown as import("../src/board.ts").Boards });
+	const client = await Client.open(tmp.paths.socket);
+	t.after(() => client.close());
+	const read = async (announcements?: boolean) => {
+		const reply = await client.request({ op: "agents", requestId: randomUUID(), ...(announcements ? { announcements } : {}) });
+		assert.equal(reply.type, "agents");
+		return reply.announcements;
+	};
+	assert.equal(await read(), undefined);
+	const events = await read(true);
+	assert.equal(events?.length, 1);
+	assert.equal(events?.[0]?.kind, "review");
+	fake.floor({ workers: [], needs: [] });
+	assert.deepEqual(await read(true), []);
+});

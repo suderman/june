@@ -190,6 +190,7 @@ class Recital : Service() {
             if (barred) return "June is listening to you. Try again after"
             val parts = SpokenParts.of(text)
             if (parts.isEmpty()) return "There are no words in that to read"
+            Speaking.stopAnnouncements()
             waiting = Script(parts)
             val started = runCatching { context.startForegroundService(Intent(context, Recital::class.java)) }
             if (started.isSuccess) return null

@@ -1225,3 +1225,29 @@ test("what a label in the notes names a secret for is not read, and what else sp
 	assert.equal(read("* WORK Mend the shed\nThe wifi is maple river.\nThe hinge holds.\nThe code is ready.\n"), "The hinge holds. | The code is ready.");
 	assert.equal(read("* WORK Mend the shed\n- Code:\n- The spring is new.\n- The bolt is oiled.\nIt all holds.\n"), "Code: | The spring is new. | The bolt is oiled. | It all holds.");
 });
+
+test("phone announcements require a fresh, eligible need and yield even to paused Radio", async (t) => {
+	const tmp = await tempDir(); t.after(tmp.cleanup);
+	const s = station(tmp.dir, [], { rules: () => rulesOf("* Off the air\n- =shed2/=\n- =:quiet:=\n") });
+	t.after(() => s.radio.stop());
+	const board = (more: Partial<Task> = {}, since = NOW) => agentsOf({
+		tasks: { door: task("door", more) }, needs: [{ level: 2, kind: "asks", task: "door", since }],
+	});
+	const [event] = s.radio.announcements(board());
+	assert.match(event!.id, /^[a-f0-9]{64}$/);
+	assert.deepEqual(event, { kind: "asks", at: NOW, id: event!.id });
+	assert.deepEqual(s.radio.announcements(board()), [event]);
+	assert.notEqual(s.radio.announcements(board({}, NOW - 1))[0]?.id, event!.id);
+	for (const more of [{ protected: true as const }, { tags: ["private"] }, { tags: ["quiet"] }, { file: "projects/shed2/task.org" }])
+		assert.deepEqual(s.radio.announcements(board(more)), []);
+	for (const time of [NOW + 1, NOW - 120000]) assert.deepEqual(s.radio.announcements(board({}, time)), []);
+	const worker = { host: "kit", terminal: "t1" };
+	const blocked = agentsOf({ tasks: board().tasks, needs: [{ level: 1, kind: "blocked", task: "door", worker }],
+		workers: [{ ...worker, status: "blocked", agent: "codex", cwd: "", changedAt: NOW, ask: { id: "a", text: "secret" } }] });
+	assert.equal(s.radio.announcements(blocked)[0]?.kind, "blocked");
+	const desk = s.join("desk");
+	desk.do("on");
+	assert.deepEqual(s.radio.announcements(board()), []);
+	desk.do("pause");
+	assert.deepEqual(s.radio.announcements(board()), []);
+});

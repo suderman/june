@@ -131,7 +131,14 @@ object FloorNotice {
 
     /** A push said the floor moved: read the agents board in the background and show it. Blocks. */
     fun fetch(context: Context) {
-        val reply = DaemonCall.request(context, JSONObject().put("op", "agents")) ?: return
+        val sequence = android.os.SystemClock.elapsedRealtimeNanos()
+        val stamp = ReadCache.stamp(context) ?: return
+        val enabled = AnnounceSettings.load(context).enabled
+        val request = JSONObject().put("op", "agents")
+        if (enabled) request.put("announcements", true)
+        val reply = DaemonCall.request(context, request) ?: return
+        if (!ReadCache.valid(stamp)) return
+        if (enabled) Speaking.floor(context.applicationContext, stamp, sequence, Announcement.read(reply))
         reply.optJSONObject("agents")?.let { update(context, it) }
     }
 }

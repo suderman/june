@@ -8,14 +8,14 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { defineExtension, type Extension, LiveDoc, section } from "@earendil-works/pi-durable";
 import type { Agenda, Agents, Task, Worker } from "./board.ts";
-import type { Reply, Request } from "./protocol.ts";
+import type { Announcement, Reply, Request } from "./protocol.ts";
 import type { Missed } from "./catchup.ts";
 import type { Then } from "./throwback.ts";
 import { boxesOf, type Card, type Bump, bumpOf, type CardKind, cap, crawl, deeper, Desk, doing, further, type Headline, type Job, jobOf, onAir, type Show, ago, urgency, welcome } from "./radio-desk.ts";
 import { headlines as comingUp, type Lives, lifeMore, lifeOf, nextUp, reminders } from "./radio-life.ts";
 import { approval, reportsOf } from "./radio-notes.ts";
 import { followUp, type Lead, RadioReview, type Receipt, remember, validLead } from "./radio-followup.ts";
-import { STRICT, type Rules } from "./radio-rules.ts";
+import { STRICT, telling, type Rules } from "./radio-rules.ts";
 import { type Ask, type Said, Writer } from "./radio-script.ts";
 import type { Waiting } from "./recall.ts";
 import type { Logger } from "./runtime.ts";
@@ -119,6 +119,22 @@ export type RadioSources = {
 };
 type RadioReply = Extract<Reply, { type: "radio" }>;
 type Listener = { send(reply: Reply): void; device: string };
+
+/** The same exclusions as the desk. Without a dated event and an eligible task, stay quiet. */
+function announcements(agents: Agents, rules: Rules, now: number, history: readonly RadioItem[]): Announcement[] {
+	const out: Announcement[] = [];
+	for (const { kind, task, since, worker } of agents.needs) {
+		const job = task && agents.tasks[task];
+		if (!job || !onAir(job, rules) || telling(job.title, rules)) continue;
+		const source = worker && agents.workers.find((w) => w.host === worker.host && w.terminal === worker.terminal);
+		const at = kind === "blocked" ? source?.changedAt : since;
+		if (!at || at > now || now - at >= 120_000) continue;
+		if (history.some((line) => line.radio.task === task && (line.at ?? 0) >= at && ["question", "finish", "recap"].includes(line.radio.kind))) continue;
+		const id = createHash("sha256").update(JSON.stringify([task, kind, at, worker?.host, worker?.terminal, source?.ask?.id])).digest("hex");
+		out.push({ id, kind, at });
+	}
+	return out;
+}
 
 /** Everything one station needs: FILE keeps its history and what was told. */
 export function createRadio({ sources, ask, file, log, now = Date.now, random = Math.random, everyMs = 20_000, rules }: { /** What RADIO.org says, as it stands. */ rules?: () => Rules; sources: RadioSources; ask?: Ask; file: string; log: Pick<Logger, "info" | "warn">; now?: () => number; random?: () => number; everyMs?: number }) {
@@ -687,6 +703,10 @@ export function createRadio({ sources, ask, file, log, now = Date.now, random = 
 	}
 
 	return {
+		/** Radio owns the floor even while paused. */
+		announcements(agents: Agents) {
+			return on ? [] : announcements(agents, rules?.() ?? STRICT, now(), history);
+		},
 		/** A connection's side of it. DEVICE names it for the others. */
 		session(send: (reply: Reply) => void, name: string) {
 			const me: Listener = { send, device: name };

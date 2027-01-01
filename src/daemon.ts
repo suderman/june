@@ -891,8 +891,9 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 				return send({ type: "agenda", requestId: request.requestId, revision, agenda: value });
 			}
 			case "agents": {
-				const { revision, value } = await boards().agents();
-				return send({ type: "agents", requestId: request.requestId, revision, agents: value });
+				const announce = request.announcements === true;
+				const { revision, value } = await boards().agents(announce ? 0 : undefined);
+				return send({ type: "agents", requestId: request.requestId, revision, agents: value, ...(announce ? { announcements: scope.radio.announcements(value) } : {}) });
 			}
 			case "seen": {
 				if (!Array.isArray(request.keys) || !request.keys.every((k) => typeof k === "string")) throw new Error("seen needs keys, a list of task keys");
