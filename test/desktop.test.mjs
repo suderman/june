@@ -1762,9 +1762,9 @@ test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, S
 	assert.deepEqual(dispatchNormalKey({ text: "n" }, { ...win, previewOpen: true }), { action: "previewPage", delta: 1 });
 	assert.deepEqual(dispatchNormalKey({ text: "p" }, { ...win, previewOpen: true }), { action: "previewPage", delta: -1 });
 	assert.deepEqual(dispatchNormalKey({ text: "c" }, { ...win, previewOpen: true }), { action: "previewCopy" });
-	assert.deepEqual(dispatchNormalKey({ text: "f" }, { ...win, previewOpen: true }), { action: "previewFloat" });
+	assert.deepEqual(dispatchNormalKey({ text: "f" }, { ...win, previewOpen: true }), { action: "previewWindow" });
 	assert.deepEqual(dispatchNormalKey({ text: "s" }, { ...win, previewOpen: true }), { action: "previewSource" });
-	// Only the preview over the window can still be floated; a sheet or a window of the same already is.
+	// Only the preview over the window can go to one of its own; that one already is.
 	const rows = (sheet) => helpSections("window", "chat", sheet)[0].rows.map((r) => r[0]);
 	assert.deepEqual(rows("preview").filter((k) => !rows("media").includes(k)), ["f"]);
 	assert.equal(dispatchNormalKey({ text: "n", ctrl: true }, win), null, "Ctrl+N passes through to window shortcut");
@@ -2181,6 +2181,27 @@ test("the terminal's heads follow the latest-first picker and keep the floor's m
 	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["LOOK", "Pick a name"]);
 	assert.deepEqual([heads[2].harness, heads[2].taskTitle], ["other", ""]);
 	assert.deepEqual(floorAgents(terminalAgents(board), null).map((a) => a.target.terminal), order);
+});
+
+test("recent files are named, found and headed by the day, and open from where the daemon serves them", async () => {
+	const { fileRef, fileKey, fileItem, matchingFiles, seenDay } = await import("../desktop/files.mjs");
+	const kit = { kind: "pdf", url: "https://june.test/media/k/kit/%2Ftmp%2Fseat%20plan.pdf", name: "seat plan.pdf" };
+	assert.deepEqual(fileRef(kit), { kind: "media", key: "media:kit:/tmp/seat plan.pdf", mediaKind: "pdf", host: "kit", path: "/tmp/seat plan.pdf", name: "seat plan.pdf" });
+	assert.deepEqual(fileRef({ url: "https://june.test/attached/k/42/file/0", name: "" }), { kind: "media", key: "media:att:42/file/0", mediaKind: "picture", path: "42/file/0", name: "42/file/0" });
+	assert.equal(fileRef({ kind: "evidence", url: "https://june.test/evidence/k/7/chat%2Fa.jsonl" }).key, "evidence:7:chat/a.jsonl");
+	assert.deepEqual([null, { url: "data:image/png;base64,AA" }, { url: "https://example.test/a.png" }, { ...kit, terminalKey: "t1" }].map(fileRef), [null, null, null, null], "nothing of a picture only this device has");
+	assert.deepEqual([fileKey(kit), fileKey({ url: "x", terminalKey: "t1" }), fileKey({ url: "data:x" })], ["media:kit:/tmp/seat plan.pdf", "terminal:t1", "media:data:x"]);
+
+	const files = [
+		{ key: "a", kind: "pdf", host: "kit", path: "/tmp/seat plan.pdf", name: "seat plan.pdf", from: "Draw the hall" },
+		{ key: "b", kind: "picture", path: "42/file/0", name: "kite.jpg" },
+	];
+	assert.deepEqual(fileItem(files[0], "https://june.test/media/k/", "https://june.test/attached/k/"), { ...kit, from: "Draw the hall" });
+	assert.equal(fileItem(files[1], "", "https://june.test/attached/k/").url, "https://june.test/attached/k/42/file/0");
+	assert.deepEqual([fileItem(files[0], "", "").url, fileItem(files[1], "", "").url], ["", ""]);
+	assert.deepEqual([matchingFiles(files, "HALL seat").map((f) => f.key), matchingFiles(files, "kite").map((f) => f.key), matchingFiles(files, " ").length, matchingFiles(undefined, "x")], [["a"], ["b"], 2, []]);
+	const at = (day, hour) => new Date(2027, 0, day, hour).getTime();
+	assert.deepEqual([seenDay(at(8, 1), at(8, 9)), seenDay(at(7, 23), at(8, 0)), seenDay(at(4, 12), at(8, 9))], ["today", "yesterday", "monday"]);
 });
 
 test("the terminal page's list goes by what each session needs, and its head counts them", async () => {

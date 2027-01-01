@@ -5,7 +5,6 @@
 // gallery are kept below the tasks.
 import QtQuick
 import "board.mjs" as Board
-import "evidence.mjs" as Evidence
 
 Item {
   id: workspaceRoot
@@ -17,7 +16,6 @@ Item {
   property bool commandPending: false
   // The preview is over everything here, and whether it is playing something.
   property bool covered: false
-  property bool hushed: false
   signal edited(var action)
   signal copyText(string text)
   signal releaseKeys()
@@ -25,7 +23,7 @@ Item {
   // + in the list's head: a new task, which the desk makes.
   signal created()
   property bool canCreate: false
-  // Media to look at, from a task or a terminal, which adds nothing to the list; floatMedia keeps it here.
+  // Something to look at, from a task, a terminal or the recent files.
   signal looked(var item)
   signal unhandled(var event)
   // To the page beside this one in the navbar's order.
@@ -43,10 +41,10 @@ Item {
   readonly property bool motion: Qt.styleHints.accessibility.motionPreference !== 1
   // In the daemon's order, the oldest first.
   readonly property var listed: cards.filter(c => c.kept)
-  // As the list shows them: the newest first, the files after the tasks.
-  readonly property var rows: listed.filter(c => !c.isMedia).reverse().concat(listed.filter(c => c.isMedia).reverse())
-  readonly property int count: listed.filter(c => !c.isMedia).length
-  readonly property var finished: listed.filter(c => !c.isMedia && !c.away && c.taskState === "DONE")
+  // As the list shows them: the newest first.
+  readonly property var rows: listed.slice().reverse()
+  readonly property int count: listed.length
+  readonly property var finished: listed.filter(c => !c.away && c.taskState === "DONE")
   onRowsChanged: arrange()
   ListModel { id: chips }
   // Moved rather than remade, so a row being dragged keeps its grab.
@@ -54,7 +52,7 @@ Item {
     for (let i = 0; i < rows.length; i++) {
       let at = i;
       while (at < chips.count && chips.get(at).ticket !== rows[i]) at++;
-      if (at === chips.count) chips.insert(i, { ticket: rows[i], kind: rows[i].isMedia ? "file" : "task" });
+      if (at === chips.count) chips.insert(i, { ticket: rows[i] });
       else if (at !== i) chips.move(at, i, 1);
     }
     if (chips.count > rows.length) chips.remove(rows.length, chips.count - rows.length);
@@ -63,13 +61,13 @@ Item {
   onActiveChanged: if (!active) unloadWarm(true)
   function evictCard(c) {
     if (!c || !c.warm) return;
-    if (!c.isMedia && c.page) { c.savedView = c.view; c.savedTrail = c.trail; c.savedFolded = Boolean(c.page.folded); }
+    if (c.page) { c.savedView = c.view; c.savedTrail = c.trail; c.savedFolded = Boolean(c.page.folded); }
     c.warm = false;
   }
   function unloadWarm(all) {
     const idle = cards.filter(c => c.warm && (all || !c.visible));
     if (all) { idle.forEach(evictCard); return; }
-    idle.filter(c => c.isMedia || c.away).forEach(evictCard);
+    idle.filter(c => c.away).forEach(evictCard);
     idle.filter(c => c.warm).sort((a, b) => b.lastShownSeq - a.lastShownSeq).slice(maxWarm).forEach(evictCard);
   }
 
@@ -77,8 +75,7 @@ Item {
   property bool syncing: false
   property int appliedSyncRev: -1
   // Kept on this desktop: whether the list is folded away, the task on show, and the list itself for a June out of reach.
-  // Media windows hold session-scoped URLs and are synced via the daemon rather than local file storage.
-  readonly property string savedTasks: JSON.stringify({ hidden: listHidden, at: current?.key ?? "", tasks: listed.filter(c => !c.isMedia).map(c => [c.key, c.source]) })
+  readonly property string savedTasks: JSON.stringify({ hidden: listHidden, at: current?.key ?? "", tasks: listed.map(c => [c.key, c.source]) })
   onSavedTasksChanged: if (taskbarFile) saveSoon.restart()
   Timer {
     id: saveSoon
@@ -98,113 +95,32 @@ Item {
     target: workspaceRoot.shell
     ignoreUnknownSignals: true
     function onSyncedTaskbarChanged() { workspaceRoot.applySynced(workspaceRoot.shell.syncedTaskbar); }
-    function onMediaChanged() { workspaceRoot.refreshSyncedMedia(); }
-    function onEvidenceChanged() { workspaceRoot.refreshSyncedMedia(); }
-    function onAttachedChanged() { workspaceRoot.refreshSyncedMedia(); }
   }
   function pushTaskbar(edit) {
     if (syncing || !edit || (edit.action === "add" && !edit.item)) return;
     if (typeof shell?.sendTaskbar === "function") shell.sendTaskbar(edit);
   }
-  function parseMediaItem(item) {
-    if (!item || item.terminalKey) return null;
-    const url = String(item.url ?? "");
-    const kind = String(item.kind ?? "picture");
-    const name = String(item.name ?? "");
-    const ev = /\/evidence\/[^/]+\/(\d{1,9})\/([^/?#]+)/.exec(url);
-    if (kind === "evidence" && ev) {
-      let p = ev[2];
-      try { p = decodeURIComponent(p); } catch (e) {}
-      const line = Number(ev[1]);
-      return { kind: "evidence", key: "evidence:" + line + ":" + p, line, path: p, name: name || "Recall" };
-    }
-    const md = /\/media\/[^/]+\/([\w.-]{1,64})\/([^/?#]+)/.exec(url);
-    if (md) {
-      let p = md[2];
-      try { p = decodeURIComponent(p); } catch (e) {}
-      return { kind: "media", key: "media:" + md[1] + ":" + p, mediaKind: kind, host: md[1], path: p, name: name || p.slice(p.lastIndexOf("/") + 1) };
-    }
-    const att = /\/attached\/[^/]+\/(\d+(?:\/file)?\/\d+)/.exec(url);
-    if (att) {
-      return { kind: "media", key: "media:att:" + att[1], mediaKind: kind, host: "", path: att[1], name: name || att[1] };
-    }
-    return null;
-  }
-  function canonicalMediaKey(item) {
-    if (item?.terminalKey) return "terminal:" + item.terminalKey;
-    const parsed = parseMediaItem(item);
-    return parsed ? parsed.key : "media:" + (item?.url || item?.name || ("m" + (++serial)));
-  }
-  function syncEntryFor(c) {
-    if (!c) return null;
-    if (!c.isMedia) return { kind: "task", key: c.key, source: ["floor", "desk", "terminal"].includes(c.source) ? c.source : "desk" };
-    const parsed = parseMediaItem(c.media);
-    if (!parsed) return null;
-    if (parsed.kind === "media" && c.media?.set?.length > 1) {
-      const set = [];
-      for (const s of c.media.set) {
-        const ps = parseMediaItem(s);
-        if (ps && ps.kind === "media") {
-          const ref = { kind: ps.mediaKind, path: ps.path, name: ps.name };
-          if (ps.host) ref.host = ps.host;
-          set.push(ref);
-        }
-      }
-      if (set.length > 1) {
-        parsed.set = set;
-        parsed.at = Math.max(0, Math.min(set.length - 1, Number(c.media.at) || 0));
-      }
-    }
-    return parsed;
-  }
-  function materializeSyncedMedia(entry) {
-    if (!entry) return null;
-    if (entry.kind === "evidence") {
-      const url = shell?.evidence ? Evidence.evidenceUrl(shell.evidence, { line: entry.line, path: entry.path }) : "";
-      return { kind: "evidence", url, name: entry.name || "Recall", syncedEntry: entry };
-    }
-    if (entry.kind === "media") {
-      const urlFor = r => r.host ? Board.mediaUrl(shell?.media ?? "", r.host, r.path) : (shell?.attached ? shell.attached + r.path : "");
-      const url = urlFor(entry);
-      const item = { kind: entry.mediaKind, url, name: entry.name || "", syncedEntry: entry };
-      if (Array.isArray(entry.set) && entry.set.length > 1) {
-        item.set = entry.set.map(r => ({ kind: r.kind, url: urlFor(r), name: r.name || "" }));
-        item.at = Math.max(0, Math.min(item.set.length - 1, Number(entry.at) || 0));
-      }
-      return item;
-    }
-    return null;
-  }
-  function refreshSyncedMedia() {
-    for (const c of cards) {
-      if (c.isMedia && c.media?.syncedEntry && !c.media.url) {
-        const rebuilt = materializeSyncedMedia(c.media.syncedEntry);
-        if (rebuilt && rebuilt.url) c.media = rebuilt;
-      }
-    }
-  }
+  // What the daemon keeps for C, a task here.
+  function syncEntryFor(c) { return { kind: "task", key: c.key, source: ["floor", "desk", "terminal"].includes(c.source) ? c.source : "desk" }; }
   function applySynced(tb) {
     if (!tb || !Array.isArray(tb.items) || tb.revision === appliedSyncRev) return;
+    // The files on a phone's taskbar are recent files here.
+    const items = tb.items.filter(x => x.kind === "task");
     if (tb.revision === 0 && tb.items.length === 0 && listed.length > 0) {
       appliedSyncRev = 0;
-      for (const c of listed) {
-        const entry = syncEntryFor(c);
-        if (entry) pushTaskbar({ action: "add", item: entry });
-      }
+      for (const c of listed) pushTaskbar({ action: "add", item: syncEntryFor(c) });
       return;
     }
     appliedSyncRev = tb.revision;
     syncing = true;
     try {
-      const wanted = new Set(tb.items.map(x => x.key));
-      for (const c of listed) if (!wanted.has(c.key) && !c.media?.terminalKey) dismiss(c);
-      for (const entry of tb.items) {
+      const wanted = new Set(items.map(x => x.key));
+      for (const c of listed) if (!wanted.has(c.key)) dismiss(c);
+      for (const entry of items) {
         const c = cards.find(x => x.key === entry.key);
-        if (c) { c.kept = true; continue; }
-        const item = entry.kind === "task" ? null : materializeSyncedMedia(entry);
-        if (entry.kind === "task" || item) createCard(entry.key, item ? "media" : entry.source || "desk", item);
+        if (c) c.kept = true; else createCard(entry.key, entry.source || "desk");
       }
-      const order = tb.items.map(x => cards.find(c => c.key === x.key)).filter(Boolean);
+      const order = items.map(x => cards.find(c => c.key === x.key)).filter(Boolean);
       cards = order.concat(cards.filter(c => !order.includes(c)));
     } finally {
       syncing = false;
@@ -235,12 +151,12 @@ Item {
       pushTaskbar({ action: "move", oldKey, newKey: notice.key });
     }
   }
-  function createCard(key, source, media = null, kept = true) {
-    const c = factory.createObject(main, { key, source, media, kept });
+  function createCard(key, source, kept = true) {
+    const c = factory.createObject(main, { key, source, kept });
     if (c) cards = cards.concat([c]);
     return c;
   }
-  function find(key) { return cards.find(c => !c.isMedia && (c.key === key || c.page?.detail?.key === key || c.taskEntry?.key === key)); }
+  function find(key) { return cards.find(c => c.key === key || c.page?.detail?.key === key || c.taskEntry?.key === key); }
   // Held on a board's row: onto the list without going there.
   function addMinimized(key, source) {
     const real = Board.findTask(tasks, key)?.key;
@@ -255,7 +171,7 @@ Item {
   function open(key, source, preview = false) {
     if (!key) return null;
     const real = Board.findTask(tasks, key)?.key ?? key;
-    const c = find(real) ?? createCard(real, source, null, !preview);
+    const c = find(real) ?? createCard(real, source, !preview);
     if (!c) return null;
     if (preview) { peek = c; return c; }
     c.kept = true;
@@ -264,12 +180,6 @@ Item {
     pushTaskbar({ action: "add", item: syncEntryFor(c) });
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
-  }
-  /** A task or a file (ITEM) back from a window of its own. */
-  function comeBack(key, item, view, trail, place) {
-    if (!item) { restore(key, view, trail, place?.source); return; }
-    const c = cards.find(x => x.isMedia && x.key === key);
-    if (c) { c.media = item; raise(c); } else floatMedia(item);
   }
   /** Task KEY on show at VIEW, reading DOCS, as back and forward and a window's ↙ ask. */
   function restore(key, view, docs, source) {
@@ -283,17 +193,8 @@ Item {
   signal sharpened(string key, string url, string name)
   function sharpen(key, url, name) {
     sharpened(key, url, name);
-    for (const c of cards) if (c.media?.terminalKey === key || c.media?.set?.some(e => e.terminalKey === key)) c.media = Board.sharpened(c.media, key, url, name);
-  }
-  function floatMedia(item) {
-    if (!item) return null;
-    const key = canonicalMediaKey(item);
-    let c = cards.find(x => x.isMedia && x.key === key);
-    if (c) c.media = item; else c = createCard(key, "media", item);
-    if (!c) return null;
-    raise(c);
-    pushTaskbar({ action: "add", item: syncEntryFor(c) });
-    return c;
+    const frame = shell.frames?.["terminal:" + key];
+    if (frame?.media) frame.media = Board.sharpened(frame.media, key, url, name);
   }
   // C on show, with the keys. STEP is the way it lies in the list, for the slide.
   function raise(c, step = 0) {
@@ -314,8 +215,7 @@ Item {
   }
   function showWindow(c) { shell.focusFrame(shell.frames[c.key]); }
   function bringBack(c) {
-    const frame = shell.frames[c.key];
-    if (frame.media) frame.page.toWindow(); else shell.dockFrame(frame);
+    shell.dockFrame(shell.frames[c.key]);
   }
   function revealCurrent() {
     const at = rows.indexOf(current);
@@ -343,7 +243,7 @@ Item {
     if (was) current = rows[at + 1] ?? rows[at - 1] ?? null;
     if (peek === c) peek = null;
     drop(c);
-    if (!c.media?.terminalKey) pushTaskbar({ action: "dismiss", key: c.key });
+    pushTaskbar({ action: "dismiss", key: c.key });
     if (was && up) focusKeys();
   }
   function dismissFinished() { for (const c of finished) dismiss(c); }
@@ -353,7 +253,7 @@ Item {
     if (at < 0) return null;
     for (let i = 1; i < rows.length; ++i) {
       const c = rows[(at + delta * i + rows.length) % rows.length];
-      if (!c.isMedia && !c.away && c.taskEntry) return c;
+      if (!c.away && c.taskEntry) return c;
     }
     return null;
   }
@@ -363,15 +263,15 @@ Item {
     const next = rows[at < 0 ? 0 : (at + delta + rows.length) % rows.length];
     if (next !== current) raise(next, delta);
   }
-  // C to where TARGET, a row of the same kind, is now.
+  // C to where TARGET, another row, is now.
   function reorder(c, target) {
     following = false;
-    if (!target || target === c || !listed.includes(c) || c.isMedia !== target.isMedia) return;
-    const kind = rows.filter(x => x.isMedia === c.isMedia), to = kind.indexOf(target);
-    kind.splice(kind.indexOf(c), 1);
-    kind.splice(to, 0, c);
-    cards = cards.map(x => x.kept && x.isMedia === c.isMedia ? kind.pop() : x);
-    pushTaskbar({ action: "reorder", keys: listed.filter(x => !x.media?.terminalKey).map(x => x.key) });
+    if (!target || target === c || !listed.includes(c)) return;
+    const all = rows.slice(), to = all.indexOf(target);
+    all.splice(all.indexOf(c), 1);
+    all.splice(to, 0, c);
+    cards = cards.map(x => x.kept ? all.pop() : x);
+    pushTaskbar({ action: "reorder", keys: listed.map(x => x.key) });
   }
   function openProject(file) { projectOpened(file); }
 
@@ -519,29 +419,35 @@ Item {
     ListView {
       id: list
       objectName: "openRows"
-      anchors { top: tally.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: finder.top; bottomMargin: 8; leftMargin: 12; rightMargin: 12 }
+      anchors { top: tally.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: recent.top; bottomMargin: 8; leftMargin: 12; rightMargin: 12 }
       clip: true
       boundsBehavior: Flickable.StopAtBounds
       model: chips
       onContentHeightChanged: if (workspaceRoot.following) Qt.callLater(workspaceRoot.revealCurrent)
       onMovementStarted: workspaceRoot.following = false
       displaced: Transition { enabled: workspaceRoot.motion; NumberAnimation { properties: "y"; duration: 110; easing.type: Easing.OutCubic } }
-      section.property: "kind"
-      section.delegate: Item {
-        required property string section
-        width: list.width
-        height: section === "file" && workspaceRoot.count < workspaceRoot.rows.length ? 34 : 0
-        Words { visible: parent.height > 0; x: 8; anchors.verticalCenter: parent.verticalCenter; role: "section"; color: Theme.muted; text: Theme.consoleStyle ? "files" : "FILES" }
-      }
       delegate: OpenRow { work: workspaceRoot; query: finder.text }
+    }
+    RecentFiles {
+      id: recent
+      objectName: "openRecent"
+      work: workspaceRoot
+      query: finder.text
+      anchors { left: parent.left; right: parent.right; bottom: finder.top; leftMargin: 12; rightMargin: 12; bottomMargin: 8 }
+      height: implicitHeight
+      // Opened up, they leave the tasks a few rows, or as many as the words looked for left of them.
+      room: finder.y - tally.y - tally.height - 24 - (finder.text.trim() === "" ? 160 : Math.min(160, finder.hits.length * 58))
     }
     FindField {
       id: finder
       objectName: "openFind"
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 9 }
-      placeholder: "find a task…"
+      placeholder: "find a task or file…"
       readonly property var hits: text.trim() === "" ? [] : workspaceRoot.rows.filter(c => c.matches(text))
-      onAccepted: if (hits.length) { const c = hits[0]; text = ""; workspaceRoot.pick(c); }
+      onAccepted: {
+        const c = hits[0], file = text.trim() === "" ? undefined : recent.found[0];
+        if (c) { text = ""; workspaceRoot.pick(c); } else if (file) { text = ""; workspaceRoot.focusKeys(); recent.pick(file); }
+      }
       onDown: accepted(false)
       onEscaped: { if (text !== "") text = ""; else workspaceRoot.focusKeys(); }
     }
@@ -553,10 +459,8 @@ Item {
       id: card
       required property string key
       required property string source
-      property var media: null
       // On the list, rather than only held up to look at.
       property bool kept: true
-      readonly property bool isMedia: media !== null
       // In a window of its own.
       readonly property bool away: (workspaceRoot.shell.frames ?? {})[key] !== undefined
       property bool warm: false
@@ -564,13 +468,10 @@ Item {
       property string savedView: ""
       property string savedTrail: ""
       property bool savedFolded: false
-      readonly property var taskEntry: isMedia ? null : Board.findTask(workspaceRoot.tasks, key)
-      readonly property var selection: media?.set?.[media.at] ?? media
-      readonly property string taskTitle: isMedia ? (page?.title ?? selection?.name ?? "") : (page?.detail?.title ?? taskEntry?.title ?? key)
-      readonly property string taskState: isMedia ? "" : (Board.applyEntry(taskEntry, workspaceRoot.shell?.pendingEdits?.[key], "")?.state ?? taskEntry?.state ?? "")
-      readonly property string taskDayLabel: isMedia || !taskEntry ? "" : Board.stampShort(taskEntry.scheduled || taskEntry.deadline || taskEntry.timestamp || "")
-      readonly property string mediaKind: isMedia ? (page?.kind ?? selection?.kind ?? "picture") : ""
-      readonly property string mediaThumb: isMedia ? (page ? (page.thumbUrl ?? "") : (mediaKind === "picture" ? (selection?.url ?? "") : "")) : ""
+      readonly property var taskEntry: Board.findTask(workspaceRoot.tasks, key)
+      readonly property string taskTitle: page?.detail?.title ?? taskEntry?.title ?? key
+      readonly property string taskState: Board.applyEntry(taskEntry, workspaceRoot.shell?.pendingEdits?.[key], "")?.state ?? taskEntry?.state ?? ""
+      readonly property string taskDayLabel: !taskEntry ? "" : Board.stampShort(taskEntry.scheduled || taskEntry.deadline || taskEntry.timestamp || "")
       function matches(words) { const all = (taskTitle + " " + (taskEntry?.project ?? "")).toLowerCase(); return words.toLowerCase().split(/\s+/).every(w => all.includes(w)); }
 
       anchors.fill: parent
@@ -578,7 +479,7 @@ Item {
       property alias page: bodyLoader.item
       // Where it is wide enough, a task's session and its outline stand side by side; a task with neither session nor
       // entries has nothing to put beside its outline.
-      readonly property bool paired: !isMedia && width >= 1100 && (page?.detail ?? null) !== null && ((page.detail.threads ?? []).length > 0 || (page.detail.dialog ?? []).length > 0)
+      readonly property bool paired: width >= 1100 && (page?.detail ?? null) !== null && ((page.detail.threads ?? []).length > 0 || (page.detail.dialog ?? []).length > 0)
       // The half with the keys.
       property string half: "dialog"
       readonly property real split: Math.round(width * 0.57)
@@ -603,10 +504,7 @@ Item {
       function aside(delta) { workspaceRoot.aside(delta); }
       function dismissed() { workspaceRoot.dismiss(card); }
       // Out to a window of its own. Its row stays, and brings that window forward.
-      function popOut(item) {
-        if (item) { media = item; workspaceRoot.shell.openMediaFrame(key, item, { source: source }); }
-        else workspaceRoot.shell.openFrame(page.detail.key, view, { trail: trail, place: { source: source } });
-      }
+      function popOut() { workspaceRoot.shell.openFrame(page.detail.key, view, { trail: trail, place: { source: source } }); }
       function flip(delta) {
         const next = delta < 0 ? previousTask : nextTask, done = keyed?.doneFlash;
         if (!next) { page?.bump?.(delta); return; }
@@ -640,9 +538,9 @@ Item {
         id: bodyLoader
         anchors.fill: parent
         active: workspaceRoot.active && (card.visible || card.warm)
-        sourceComponent: card.isMedia ? mediaBody : taskBody
+        sourceComponent: taskBody
         onLoaded: {
-          if (card.isMedia || !item) return;
+          if (!item) return;
           if (card.savedView !== "") item.view = card.savedView;
           if (card.savedTrail !== "") item.trail = card.savedTrail;
           if (card.savedFolded) item.folded = true;
@@ -661,21 +559,6 @@ Item {
       Rectangle { visible: card.paired; x: card.split; y: outline.y - 42; width: 1; height: card.height - y; color: Theme.rule }
       Component { id: taskBody; OpenTask { sheet: card; work: workspaceRoot; beside: card.paired ? outline.item : null } }
       Component { id: outlineBody; OpenTask { sheet: card; work: workspaceRoot; outlineHalf: true; beside: card.page } }
-      Component {
-        id: mediaBody
-        MediaSheet {
-          sheet: card
-          item: card.media
-          linked: workspaceRoot.shell.linked !== false
-          hushed: workspaceRoot.hushed
-          onPutAway: kept => card.media = kept
-          onWindowed: item => card.popOut(item)
-          keyboardFocused: catcher.activeFocus
-          keysTo: catcher
-          onExternal: url => Qt.openUrlExternally(url)
-          onCopyText: text => workspaceRoot.copyText(text)
-        }
-      }
     }
   }
 }

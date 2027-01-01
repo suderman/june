@@ -57,19 +57,22 @@ Item {
   // Asks the window to open the url with the desktop's app.
   signal external(string url)
   signal copyText(string text)
-  // The second step, where there is an open page to keep things on (FLOATS): what is on show goes on there, from the same page or moment. Only looking leaves nothing behind (Jon, 2026-12-30).
-  property bool floats: false
-  signal floated(var item)
-  readonly property bool floatable: floats && open && !note && (!unsent || !!what.terminalKey) && kind !== "artifact" && (what.url ?? "") !== ""
-  function floatIt() {
-    if (!floatable) return;
-    const shown = { kind: what.kind ?? "picture", url: what.url, name: what.name, page: page };
+  // ↗, where there are windows (WINDOWS): what is on show goes on in one of its own, from the same page or moment.
+  property bool windows: false
+  signal windowed(var item)
+  // ITEM has been on show long enough to have been looked at: the daemon keeps it among the recent files.
+  signal seen(var item)
+  Timer { id: looking; interval: 1500; onTriggered: if (preview.open) preview.seen(preview.what) }
+  readonly property bool movable: windows && open && !note && (!unsent || !!what.terminalKey) && kind !== "artifact" && (what.url ?? "") !== ""
+  function toWindow() {
+    if (!movable) return;
+    const shown = { kind: what.kind ?? "picture", url: what.url, name: what.name, page: page, asSource: asSource };
     if (what.terminalKey) shown.terminalKey = what.terminalKey;
     if (what.originalUrl) shown.originalUrl = what.originalUrl;
     if (playerLoader.item) shown.start = playerLoader.item.now();
     const item = Object.assign({}, shown, { set: set.map((s, i) => i === at ? shown : Object.assign({}, s)), at: at });
     close();
-    floated(item);
+    windowed(item);
   }
   // Space plays or pauses what plays, and the arrows wind it when there is nothing to step to. EV as keys.mjs has it.
   function playKey(ev) {
@@ -110,9 +113,10 @@ Item {
   function show(item) {
     set = item.set ?? [item]; at = item.at ?? 0;
     look(item);
+    page = item.page ?? 1;
   }
   function look(item) {
-    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; sourceOnly = false; fit();
+    what = item; pages = -1; page = 1; words = ""; failed = false; lit = null; evidence = null; asSource = item.asSource === true; pageless = false; sourceOnly = false; fit(); looking.restart();
     if (kind === "evidence") ask(item.url, text => { try { evidence = JSON.parse(text); } catch (error) { failed = true; } }, () => { failed = true; });
     if (kind === "artifact") { words = item.text; lit = item.lines ?? null; }
     if (kind === "pdf") ask(item.url + "/pages", text => { pages = Number(JSON.parse(text).pages) || 0; }, () => { pages = 0; });
@@ -165,7 +169,7 @@ Item {
     case "previewPan": zoomBy(1, 0, 0, res.x * stage.width * 0.2, res.y * stage.height * 0.2); return true;
     case "previewFit": fit(); return true;
     case "previewCopy": if (kind === "artifact" && what.text) copyText(what.text); return true;
-    case "previewFloat": floatIt(); return true;
+    case "previewWindow": toWindow(); return true;
     case "previewSource": flipSource(); return true;
     case "previewExternal": if (kind !== "artifact" && kind !== "evidence" && !unsent && what?.url) { const url = what.url; close(); external(url); } return true;
     }
@@ -428,7 +432,7 @@ Item {
     Button { objectName: "next"; label: "Next page"; symbol: "›"; visible: preview.paging; dim: preview.page >= preview.pages; onClicked: preview.next() }
     Button { objectName: "copy"; label: copied.running ? "Copied" : "Copy full text"; symbol: copied.running ? "✓" : "⧉"; visible: preview.kind === "artifact"; onClicked: { preview.copyText(preview.what.text); copied.restart(); } }
     Button { objectName: "source"; label: preview.asPage ? "Show its source" : preview.pageless ? "Try the page again" : "Show the page"; symbol: preview.asPage ? "‹›" : "▤"; visible: preview.sourced && !preview.sourceOnly; onClicked: preview.flipSource() }
-    Button { objectName: "float"; label: "Keep it open"; symbol: "▣"; visible: preview.floatable; onClicked: preview.floatIt() }
+    Button { objectName: "popOut"; label: "Move to its own window"; symbol: "↗"; visible: preview.movable; onClicked: preview.toWindow() }
     Button { objectName: "external"; label: "Open in browser"; symbol: "globe"; visible: preview.kind !== "artifact" && preview.kind !== "evidence" && !preview.unsent; onClicked: preview.external(preview.what.url) }
     Button { objectName: "close"; label: "Close preview"; symbol: "×"; onClicked: preview.close() }
   }

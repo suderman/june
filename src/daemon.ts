@@ -1167,8 +1167,8 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 			case "taskbar": {
 				if (!scope.taskbar) throw new Error("Taskbar sync is not available here");
 				if (!request.edit || typeof request.edit.action !== "string") throw new Error("taskbar needs an edit");
-				const next = scope.taskbar.apply(request.edit);
-				return send({ type: "taskbar", requestId: request.requestId, taskbar: next });
+				scope.taskbar.apply(request.edit);
+				return send({ type: "taskbar", requestId: request.requestId, taskbar: scope.taskbar.state(scope.hidden.matcher()) });
 			}
 			case "june": {
 				if (!scope.page) throw new Error("June's page is not available here");
@@ -1443,7 +1443,7 @@ export async function attachView(
 		const folded = foldView(today(hidden ? { ...value, items: value.items.filter((item) => !(item.entry && hidden(Number((item.entry as { id?: unknown }).id)))) } : value), { detail });
 		const sky = options.sky?.sky();
 		const boards = options.boards?.revisions();
-		const taskbar = options.taskbar?.state();
+		const taskbar = options.taskbar?.state(hidden);
 		const state: ViewState = { ...folded.state, ...(sky ? { sky } : {}), ...(options.follows ? { following: options.follows.following(), ...(options.follows.following() > 0 ? { follows: options.follows.follows() } : {}) } : {}), ...(boards && (boards.agenda || boards.agents) ? { boards } : {}), ...(taskbar ? { taskbar } : {}), ...(options.hidden?.revision ? { hidden: options.hidden.revision() } : {}) };
 		const activity = activityOf(state);
 		return { ...folded, state: activity ? { ...state, activity } : state };

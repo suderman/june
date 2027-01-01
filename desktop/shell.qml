@@ -74,12 +74,12 @@ ShellRoot {
     if (frame) keepFrame(identity, frame);
     refreshHyprWindow();
   }
-  // Media from its sheet (MediaSheet.qml), by the open page's key for it. One already open is brought forward; what plays
-  // goes on there from where the sheet had it.
-  function openMediaFrame(key, item, place = null) {
+  // A file from the gallery (MediaSheet.qml), by KEY (files.mjs fileKey). One already open is brought forward; what plays
+  // goes on there from where the gallery had it.
+  function openMediaFrame(key, item) {
     const existing = frames[key];
-    if (existing) { if (item.start) existing.media = item; existing.place = place; focusFrame(existing); return; }
-    const frame = frameComponent.createObject(root, { shell: root, identity: key, media: item, serial: ++frameSerial, place });
+    if (existing) { if (item.start) existing.media = item; focusFrame(existing); return; }
+    const frame = frameComponent.createObject(root, { shell: root, identity: key, media: item, serial: ++frameSerial });
     if (frame) keepFrame(key, frame);
     refreshHyprWindow();
   }
@@ -601,6 +601,8 @@ ShellRoot {
     if (!linked || features === null || features.indexOf("taskbar") < 0 || !edit) return;
     send({ op: "taskbar", requestId: rid(), edit: edit });
   }
+  // A file looked at here, REF as files.mjs fileRef names it, joins the recent files every device shows.
+  function sendLook(ref, from) { if (ref?.kind === "media" && features !== null && features.indexOf("recent-files") >= 0) sendTaskbar({ action: "look", item: ref, from: from }); }
   Timer {
     interval: root.windowEditorOpen ? 3000 : 15000; repeat: true; triggeredOnStart: true
     running: root.linked && (root.windowEditorOpen || root.windowTerminalOpen) && root.windowShown

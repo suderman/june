@@ -1,5 +1,4 @@
-// A row of the open page's list (TaskWorkspace.qml): a task's state key, title, project and who has it, or a file's
-// picture and name. It says when the task asks something and when it is in a window of its own (↗), and offers × under the
+// A row of the open page's list (TaskWorkspace.qml): a task's state key, title, project and who has it. It says when the task asks something and when it is in a window of its own (↗), and offers × under the
 // pointer or while it is the one on show. Dragged up or down, it moves in the list.
 import QtQuick
 import "board.mjs" as Board
@@ -12,17 +11,16 @@ Item {
   readonly property var list: ListView.view
   property string query: ""
   objectName: "openRow"
-  readonly property bool isMedia: ticket?.isMedia ?? false
   readonly property bool chosen: work.onShow === ticket
   readonly property bool keyed: chosen && work.hasKeys
   readonly property bool found: query.trim() === "" || (ticket?.matches(query.trim()) ?? false)
   readonly property var task: ticket?.taskEntry ?? null
-  readonly property bool asks: !isMedia && task?.asked !== undefined && task?.asked !== null
+  readonly property bool asks: task?.asked !== undefined && task?.asked !== null
   readonly property string title: ticket?.taskTitle ?? ""
   // Tasks of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
-  readonly property string day: isMedia || title === "" || work.listed.filter(c => !c.isMedia && c.taskTitle === title).length < 2 ? ""
+  readonly property string day: title === "" || work.listed.filter(c => c.taskTitle === title).length < 2 ? ""
     : (ticket?.taskDayLabel ?? "").split(" · ")[0].replace(/ \d{1,2}:\d{2}(–\d{1,2}:\d{2})?$/, "")
-  readonly property string who: isMedia ? "" : Board.assignedAgents(task).map(a => (work.shell.clankerCards ?? []).find(c => c.slug === a)?.name ?? a).join(", ")
+  readonly property string who: Board.assignedAgents(task).map(a => (work.shell.clankerCards ?? []).find(c => c.slug === a)?.name ?? a).join(", ")
   width: list?.width ?? 0
   height: found ? Math.max(38, words.implicitHeight) + 17 : 0
   visible: found
@@ -56,34 +54,7 @@ Item {
     border.width: row.keyed || row.held ? 2 : row.chosen ? 1 : 0
     border.color: Theme.accent
   }
-  StateKey { visible: !row.isMedia; x: 9; y: 9; orgState: row.ticket?.taskState ?? ""; working: (row.work.shell.agentsBoard?.workers ?? []).some(w => w.taskKey === row.ticket?.key && w.status === "working") }
-  Rectangle {
-    visible: row.isMedia
-    x: 9; y: 9
-    width: 22; height: 22; radius: 4
-    color: row.ticket?.mediaKind === "evidence" ? (row.ticket?.page?.evidenceLook?.mine ?? "#2a6f4e") : "#1b1e2b"
-    border.width: 1; border.color: Theme.rule
-    clip: true
-    Image {
-      id: thumb
-      anchors.fill: parent; anchors.margins: 1
-      visible: status === Image.Ready
-      fillMode: Image.PreserveAspectCrop
-      asynchronous: true
-      sourceSize.width: 48; sourceSize.height: 48
-      source: row.isMedia ? (row.ticket?.mediaThumb ?? "") : ""
-    }
-    Text {
-      visible: thumb.status !== Image.Ready
-      anchors.centerIn: parent
-      color: row.ticket?.mediaKind === "evidence" ? (row.ticket?.page?.evidenceLook?.mineInk ?? "#ffffff") : "#e4e8f2"
-      font.pixelSize: 11; font.bold: true
-      text: {
-        const k = row.ticket?.mediaKind ?? "", s = row.ticket?.page?.evidenceSource ?? "";
-        return k === "evidence" ? ({ email: "✉", calendar: "◫", slack: "#" })[s] ?? "◈" : ({ pdf: "P", video: "▶", audio: "♪", text: "≡", html: "≡" })[k] ?? "▣";
-      }
-    }
-  }
+  StateKey { x: 9; y: 9; orgState: row.ticket?.taskState ?? ""; working: (row.work.shell.agentsBoard?.workers ?? []).some(w => w.taskKey === row.ticket?.key && w.status === "working") }
   Column {
     id: words
     x: 42
@@ -103,7 +74,7 @@ Item {
       color: Theme.muted
       elide: Text.ElideRight
       textFormat: Text.PlainText
-      text: row.isMedia ? row.ticket?.mediaKind ?? "" : [row.task?.project ?? "", row.who].filter(Boolean).join(" · ")
+      text: [row.task?.project ?? "", row.who].filter(Boolean).join(" · ")
     }
   }
   Words {

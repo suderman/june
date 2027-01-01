@@ -170,7 +170,7 @@ export type Request =
 	| { op: "edit"; requestId: string; link: string; host?: string }
 	/** The buffers of June's terminal Emacs frame on HOST (src/editor.ts buffers), first showing SWITCH or saving the one on show. */
 	| { op: "buffers"; requestId: string; host?: string; switch?: string; save?: boolean; command?: string }
-	/** Synced upper-taskbar edit (add, dismiss, reorder, move; src/taskbar.ts). */
+	/** Synced upper-taskbar edit (add, dismiss, reorder, move) or a file looked at (look, forget; src/taskbar.ts). */
 	| { op: "taskbar"; requestId: string; edit: TaskbarEdit }
 	/** Devices allowed on the WebSocket: Unix socket only. `add` answers with the new token, once. */
 	| { op: "device"; requestId: string; action: "add" | "list" | "revoke"; name?: string }
@@ -206,9 +206,9 @@ export type SearchHit = { id: number; at: number; date: string; kind: "user" | "
  * (that request: the recording June speaks with), `cast` (its `give` and `take`: the user's and the clankers' voices, and
  * the speech request's `cast`), `radio` (that request: Radio June), `radio-more` (its `more`), `read` (the speech request's
  * `read`), `suggest` (that request), `suggest-session` (that
- * request for an agent's session).
+ * request for an agent's session), `recent-files` (the taskbar edits `look` and `forget`, and its `files`).
  */
-export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more", "read", "suggest", "suggest-session"] as const;
+export const FEATURES = ["speech", "written", "capture", "hidden", "unauthorized", "june-page", "heading", "edit", "find", "buffers", "archive", "trash", "answer", "image-sources", "thread", "activity", "document", "settle", "snooze", "editor-hosts", "taskbar", "create", "voice", "away", "cast", "lines", "notice", "radio", "radio-more", "read", "suggest", "suggest-session", "recent-files"] as const;
 
 export type ChosenVoice = { id: string; name: string; at: number; seconds: number };
 

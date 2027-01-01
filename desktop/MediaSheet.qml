@@ -1,5 +1,5 @@
-// A file kept on the open page (TaskWorkspace.qml: images, PDFs, video, audio, text), floated from the preview; or, with no
-// SHEET, the whole of a window of its own (FrameWindow.qml). It has a task's header (↗ or ↙, then ×) and Preview.qml's zoom/pan/coast and PDF paging mechanics.
+// A file in a window of its own (FrameWindow.qml: images, PDFs, video, audio, text), from the gallery. It has a task's header
+// (↙, then ×) and Preview.qml's zoom/pan/coast and PDF paging mechanics.
 import QtQuick
 import QtQuick.Controls
 import "Code.mjs" as Code
@@ -9,42 +9,13 @@ import "scroll.mjs" as Scroll
 
 Item {
   id: page
-  property var sheet: null
   property var item: null
   property bool keyboardFocused: false
-  // Interface expected by TaskWorkspace alongside TaskDetail.
-  readonly property bool replyFocused: false
-  readonly property bool changeShown: false
-  readonly property bool statePick: false
-  readonly property bool assignPick: false
-  readonly property string helpSheet: "media"
-  readonly property var detail: null
-  readonly property var org: null
-  readonly property string orgState: ""
-  property bool folded: false
-  property string view: ""
-  property string trail: ""
-
   signal external(string url)
   signal copyText(string text)
-  // What is on show, to go on in a window of its own, or from there back in June; and that window closed.
+  // What is on show, to go on back in June; and the window closed.
   signal windowed(var item)
   signal back()
-  // Something louder is over it: the preview is playing.
-  property bool hushed: false
-  readonly property bool up: visible
-  // Put away, this page is unloaded: KEPT is ITEM as it was left, the one selected, its page and where it was playing.
-  signal putAway(var kept)
-  property bool keepsPlayer: false
-  function settle() {
-    const player = playerLoader.item, start = player ? player.now() : null;
-    if (player) player.active = up && !hushed;
-    if (!up && keepsPlayer && what) putAway(Object.assign({}, item, { at: at, page: pageNo, set: set.map((s, i) => i === at ? Object.assign({}, s, { start: start, asSource: asSource }) : s) }));
-    keepsPlayer = up;
-  }
-  onUpChanged: settle()
-  onHushedChanged: settle()
-  Component.onCompleted: settle()
   readonly property bool browsable: !what?.terminalKey && kind !== "evidence" && kind !== "artifact" && (what?.url ?? "") !== ""
   // It plays in one place at a time.
   function toWindow() {
@@ -81,7 +52,7 @@ Item {
     if (pageless && !sourceOnly) pageless = false;
     else if (kind === "text" && failed) readWords();
   }
-  // The item whose Keys work the sheet, for what a page does not use.
+  // The item whose Keys work the window, for what a page does not use.
   property Item keysTo: page
   function flipSource() { if (!sourced || sourceOnly) return; if (pageless) { pageless = false; asSource = false; return; } asSource = !asSource; if (asSource) readWords(); }
   readonly property string evidenceSource: evidence?.source ?? ""
@@ -191,9 +162,7 @@ Item {
     if (!res) return false;
     switch (res.action) {
     case "closePreview":
-      if (ev.key === "Escape" && sheet) sheet.leave();
-      else if (sheet) sheet.dismissed();
-      else back();
+      back();
       return true;
     case "previewPrev":
       if ((kind === "video" || kind === "audio") && playerLoader.item) playerLoader.item.seekBy(-5000);
@@ -238,9 +207,8 @@ Item {
       width: parent.width
       height: 36
       Rectangle { anchors.fill: parent; color: Theme.surface }
-      DragHandler { target: null; enabled: page.sheet === null; onActiveChanged: if (active) page.Window.window.startSystemMove() }
+      DragHandler { target: null; onActiveChanged: if (active) page.Window.window.startSystemMove() }
       Band {
-        lead: page.sheet?.lead ?? 0
         height: parent.height
         label: page.kindLabel + " · " + page.title
         count: page.paging ? page.pageNo + "/" + page.pages
@@ -256,18 +224,8 @@ Item {
           label: page.asPage ? "Show its source" : page.pageless ? "Try the page again" : "Show the page"
           onClicked: page.flipSource()
         }
-        // As a task's arrow, a window outside June's; held, the browser.
-        TaskTool {
-          objectName: "mediaPopOut"
-          visible: page.sheet !== null && (page.what?.url ?? "") !== ""
-          symbol: "↗"
-          label: "Move to its own window" + (page.browsable ? "; hold for the browser" : "")
-          onClicked: page.toWindow()
-          onPressAndHold: mouse => { if (page.browsable) page.toBrowser(); else mouse.accepted = false; }
-        }
-        TaskTool { objectName: "mediaDock"; visible: page.sheet === null; symbol: "↙"; label: "Move back to June"; onClicked: page.toWindow() }
-        // Off the list, or its window closed (Jon, 2027-01-01: every sheet has it, last).
-        TaskTool { objectName: "mediaClose"; label: page.sheet ? "Take it off the list" : "Close window"; symbol: "×"; onClicked: page.sheet ? page.sheet.dismissed() : page.back() }
+        TaskTool { objectName: "mediaDock"; symbol: "↙"; label: "Move back to June"; onClicked: page.toWindow() }
+        TaskTool { objectName: "mediaClose"; label: "Close window"; symbol: "×"; onClicked: page.back() }
       }
     }
 
@@ -367,11 +325,11 @@ Item {
           id: playerLoader
           objectName: "mediaPlayer"
           anchors.fill: parent
-          active: page.keepsPlayer && (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
+          active: (page.kind === "video" || page.kind === "audio") && (page.what?.url ?? "") !== ""
           source: "VideoPlayer.qml"
           onLoaded: {
             item.audioOnly = Qt.binding(() => page.kind === "audio");
-            item.active = page.up && !page.hushed;
+            item.active = Qt.binding(() => page.visible);
             item.entry = Qt.binding(() => page.kind === "video" || page.kind === "audio" ? page.what : null);
             item.external.connect(url => page.external(url));
           }
@@ -382,7 +340,7 @@ Item {
           id: pageLoader
           objectName: "mediaPage"
           anchors.fill: parent
-          active: page.up && !page.hushed && page.kind === "html" && (page.what?.url ?? "") !== "" && (page.linked || ready)
+          active: page.visible && page.kind === "html" && (page.what?.url ?? "") !== "" && (page.linked || ready)
           source: "WebPage.qml"
           readonly property bool ready: item?.ready ?? false
           readonly property bool broken: active && (status === Loader.Error || (item?.broken ?? false))

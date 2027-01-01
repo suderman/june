@@ -799,7 +799,7 @@ function solidPng(r, g, b) {
 	return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", zlib.deflateSync(Buffer.concat([row, row, row, row]))), chunk("IEND", Buffer.alloc(0))]);
 }
 
-test("Qt's preview shows a picture over the strip, hands it to the desktop on request, and closes from its button or the ground", { skip: !qml, timeout: 15000 }, async (t) => {
+test("Qt's preview shows a picture over the strip, hands it to the desktop on request, and closes from its button or the ground", { skip: !qml, timeout: 30000 }, async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "june-preview-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui"));
@@ -834,8 +834,9 @@ Item {
   id: root
   width: 600; height: 400
   property string external: ""
-  property var floated: null
-  Preview { id: preview; anchors.fill: parent; onExternal: url => root.external = url; onFloated: item => root.floated = item }
+  property var moved: null
+  Preview { id: preview; anchors.fill: parent; onExternal: url => root.external = url; onWindowed: item => root.moved = item; onSeen: item => root.seen = root.seen.concat([item.name]) }
+  property var seen: []
   TestCase {
     name: "Preview"
     when: windowShown
@@ -934,15 +935,15 @@ Item {
       compare(preview.open, false, "Escape in the page closes it"); compare(loader.item, null); compare(preview.pageKeys, false);
     }
     function test_page_that_cannot_be_drawn_shows_its_source() {
-      preview.floats = true;
+      preview.windows = true;
       preview.show({ kind: "html", url: String(Qt.resolvedUrl("page.html")), name: "page.html" });
       const loader = findChild(preview, "page");
       tryVerify(() => loader.item !== null);
       loader.item.engineless = true; loader.item.broken = true;
       tryCompare(preview, "words", "<p>hello</p>\\n"); compare(preview.kind, "text");
       verify(findChild(preview, "words").visible); compare(findChild(preview, "source").visible, false, "there is no page to go back to");
-      preview.floatIt(); compare(root.floated.kind, "html", "kept as what it is, for a device that can draw it");
-      preview.floats = false;
+      preview.toWindow(); compare(root.moved.kind, "html", "kept as what it is, for a device that can draw it");
+      preview.windows = false;
     }
     // A page that failed says so over its source and is tried again, by hand or when June is back; one drawn stays.
     function test_page_waits_for_june_and_recovers() {
@@ -985,22 +986,31 @@ Item {
       preview.previous(); compare(preview.kind, "text");
       preview.close(); compare(preview.stepping, false);
     }
-    function test_float_is_a_second_step() {
+    // A file is looked at once it has been on show a moment: one passed over in a set is not, nor one shut at once.
+    function test_looked_at() {
+      const set = ["one", "two", "three"].map(name => ({ url: Qt.resolvedUrl("picture.png"), name }));
+      preview.close(); root.seen = []; preview.show(Object.assign({}, set[0], { set, at: 0 })); wait(300); preview.step(1); wait(300); preview.step(1); compare(root.seen, []);
+      tryCompare(root, "seen", ["three"], 2500); wait(1700); compare(root.seen, ["three"]);
+      preview.show(set[1]); wait(200); preview.close(); wait(1700); compare(root.seen, ["three"]);
+    }
+    function test_a_window_of_its_own() {
       const doc = { kind: "pdf", url: Qt.resolvedUrl("doc"), name: "two pages.pdf", set: [{ kind: "picture", url: Qt.resolvedUrl("picture.png"), name: "picture" }, { kind: "pdf", url: Qt.resolvedUrl("doc"), name: "two pages.pdf" }], at: 1 };
       preview.show(doc);
-      const button = findChild(preview, "float");
-      compare(button.visible, false, "nowhere to keep it without a taskbar");
-      verify(preview.run({ action: "previewFloat" })); compare(preview.open, true); compare(root.floated, null);
-      preview.floats = true;
+      const button = findChild(preview, "popOut");
+      compare(button.visible, false, "no windows to have one of");
+      root.moved = null; verify(preview.run({ action: "previewWindow" })); compare(preview.open, true); compare(root.moved, null);
+      preview.windows = true;
       tryCompare(preview, "pages", 2);
       preview.next();
       tryCompare(button, "visible", true); waitForRendering(preview);
       mouseClick(button, button.width / 2, button.height / 2);
       compare(preview.open, false, "it goes on elsewhere, not in two places");
-      compare(root.floated.kind, "pdf"); compare(root.floated.page, 2); compare(root.floated.at, 1); compare(root.floated.set.length, 2);
+      compare(root.moved.kind, "pdf"); compare(root.moved.page, 2); compare(root.moved.at, 1); compare(root.moved.set.length, 2);
+      // Back from there, it is at the page it was left on.
+      preview.show(root.moved); tryCompare(preview, "pages", 2); compare(preview.page, 2); compare(preview.at, 1); preview.close();
       // June's own words, an artifact, are not a file to keep.
       preview.show({ kind: "artifact", text: "words", name: "a note" }); compare(button.visible, false);
-      preview.close(); preview.floats = false;
+      preview.close(); preview.windows = false;
     }
     function test_other_file() {
       preview.show({ kind: "file", url: Qt.resolvedUrl("archive.zip"), name: "archive.zip" });
@@ -1019,7 +1029,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 16 passed, 0 failed/);
+	assert.match(output, /Totals: 17 passed, 0 failed/);
 });
 
 test("Qt's June rail counts what she is doing now, and nothing in it runs into WATCHING at any width", { skip: !qml, timeout: 20000 }, async (t) => {
@@ -1906,9 +1916,6 @@ Item {
  property var moved: null
  function out(key, frame) { const next = Object.assign({}, frames); next[key] = Object.assign({identity: key}, frame); frames = next }
  function openFrame(key, view, going) { framed = framed.concat([key]); moved = going; out(key, {}) }
- property var mediaFramed: []
- property var mediaMoved: null
- function openMediaFrame(key, item, place) { mediaFramed = mediaFramed.concat([key+" "+item.name]); mediaMoved = [item, place]; out(key, {media: true}) }
  function focusFrame(frame) { fronted = fronted.concat([frame.identity]) }
  function dockFrame(frame) { docked = docked.concat([frame.identity]) }
  property bool windowTasksOpen: false
@@ -1944,7 +1951,7 @@ Item {
  TestCase {
   name: "Open"; when: windowShown
   property alias w: root.w
-  function init() { root.width=1450; root.stored=""; root.windowTasksOpen=false; root.frames=({}); root.syncedTaskbar=null; for (const x of ["framed","fronted","docked","mediaFramed","projects","edits","opened","sentTaskbar"]) root[x]=[]; root.w=restart.createObject(root) }
+  function init() { root.width=1450; root.stored=""; root.windowTasksOpen=false; root.frames=({}); root.syncedTaskbar=null; for (const x of ["framed","fronted","docked","projects","edits","opened","sentTaskbar"]) root[x]=[]; root.w=restart.createObject(root) }
   function cleanup() { root.syncedTaskbar=null; root.agentsBoard=null; root.w.destroy(); wait(20) }
   function rows() { const list=findChild(w,"openRows"), out=[]; for (let i=0;i<list.count;i++) { const r=list.itemAtIndex(i); if (r?.visible) out.push(r) } return out }
   function titles() { return rows().map(r => r.title) }
@@ -2029,7 +2036,7 @@ test("The open page lists the tasks kept open, shows one, and brings its window 
     mouseClick(rowOf("Buy stamps"),80,20); wait(50); compare(root.fronted,[loose,loose],"its row does as the button"); keyClick(Qt.Key_Return); compare(root.fronted.length,3,"and Return")
     compare(w.neighbor(other,1),null,"done & next passes it by")
     mouseClick(findChild(w,"openBringBack")); compare(root.docked,[loose])
-    w.comeBack(loose,null,"task","",root.moved.place); root.frames=({}); wait(150)
+    w.restore(loose,"task","",root.moved.place.source); root.frames=({}); wait(150)
     verify(c.visible && !note.visible); compare(c.view,"task"); compare(mark("Buy stamps"),""); compare(w.listed.length,2)
     // Its window closed instead leaves the task on the list, to be read here.
     c.popOut(); wait(20); verify(!c.visible); root.frames=({}); wait(100); verify(c.visible && c.keysHere)
@@ -2157,12 +2164,12 @@ test("A task on the open page keeps its place, its words and its halves, and fil
     w.open("b","floor"); wait(100); w.raise(a); wait(300); compare(sc.contentY,place); verify(a.page.folded); compare(reply.text,"Keep this draft")
     a.turn("dialog"); wait(300); verify(a.page.folded); for (const y of [reply.height/2,3,reply.height-3]) { a.focusKeys(); mouseClick(reply,120,y); verify(reply.fieldFocused,"at "+y) }
   }
-  // next and done & next step through the tasks here, files passed over, with the button under the pointer all along.
+  // next and done & next step through the tasks here, with the button under the pointer all along.
   function test_flipping() {
-    root.width=1000; for (const k of ["c","b","a"]) w.open(k,"desk"); w.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"}); w.raise(w.find("a")); wait(200)
+    root.width=1000; for (const k of ["c","b","a"]) w.open(k,"desk"); w.raise(w.find("a")); wait(200)
     const a=w.current, next=findChild(a,"deskTool_next"), p=next.mapToItem(root,17,17); verify(next.visible); compare(findChild(a,"taskDetailDeskBar").nextTitle,"Check the release")
     for (const key of ["b","c","a"]) { mouseClick(root,p.x,p.y); wait(150); compare(w.current.key,key) }
-    compare(w.listed.length,4); mouseClick(findChild(a,"deskTool_previous")); wait(50); compare(w.current.key,"c"); verify(w.current.keysHere)
+    mouseClick(findChild(a,"deskTool_previous")); wait(50); compare(w.current.key,"c"); verify(w.current.keysHere)
     w.raise(a); a.page.doneFlash={key:"a"}; a.flip(1); wait(50); compare(w.current.key,"b"); verify(!w.find("a"),"done, it leaves the list")
   }
   // Its first time on show, the page leaves the keys to the task, not its reply.
@@ -2184,29 +2191,30 @@ test("A task on the open page keeps its place, its words and its halves, and fil
     for (const old of [[["a","desk"],["b","floor"]],{split:.4,tasks:[["a","desk",{x:3}],["b","floor"],["",1],7]}]) { root.stored=JSON.stringify(old); const from=restart.createObject(root); compare(from.listed.map(c => c.key),["a","b"]); from.destroy() }
     root.taskNotice=({})
   }
-  // Files floated from the gallery are kept under the tasks. Looking at one adds nothing; its arrow and × are a task's.
-  function test_files() {
-    const task=w.open("a","desk"), looked=[]; w.looked.connect(item => looked.push(item.name)); root.sentTaskbar=[]
-    const files=["one","two"].map(name => ({name,kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2F"+name}))
-    w.openMedia(files[0]); compare(looked.join(),"one"); compare(w.cards.length,1); compare(root.sentTaskbar.length,0)
-    let m=w.floatMedia(Object.assign({},files[0],{set:files,at:0})); wait(200); verify(m.isMedia && m.visible); compare(w.current,m); compare(w.count,1); compare(w.rows.map(c => c.key),["a","media:bot:/tmp/one"])
-    mouseDrag(m.page,250,200,-135,0,Qt.LeftButton); compare(m.page.title,"two"); w.raise(task); tryVerify(() => !m.page); compare(m.taskTitle,"two"); w.raise(m); wait(200); compare(m.page.title,"two")
-    const doc=w.floatMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"}); doc.page.pages=3; doc.page.pageNo=2; w.raise(m); tryVerify(() => !doc.page); w.raise(doc); tryVerify(() => doc.page!==null); compare(doc.page.pageNo,2)
-    compare(w.floatMedia(files[0]),m); compare(w.cards.length,3); wait(200)
-    const went=[]; m.page.windowed.connect(item => went.push("window "+item.name)); m.page.external.connect(url => went.push("browser"))
-    const arrow=findChild(m.page,"mediaPopOut"); mousePress(arrow); wait(900); mouseRelease(arrow); compare(went.join(),"browser","held, it is the browser's"); mouseClick(arrow); compare(went.join(),"browser,window one")
-    compare(root.mediaFramed.join(),"media:bot:/tmp/one one"); verify(m.away && !m.visible); compare(w.listed.length,3)
-    w.comeBack(m.key,Object.assign({},root.mediaMoved[0],{name:"one"}),"","",null); root.frames=({}); wait(100); compare(w.current,m); verify(m.visible); compare(w.cards.length,3)
-    compare(JSON.parse(w.savedTasks).tasks,[["a","desk"]],"files are the daemon's to keep"); wait(200); mouseClick(findChild(m.page,"mediaClose")); wait(50); compare(w.cards.length,2)
-    keyClick(Qt.Key_Escape); verify(!w.up)
+  // The files looked at lately, under the tasks: the last three, all of them by day, or those found. None joins the tasks.
+  function test_recentFiles() {
+    const now=Date.now(), day=86400000, file=(name,days,from) => ({key:"media:bot:/tmp/"+name,kind:name.endsWith("png")?"picture":"pdf",host:"bot",path:"/tmp/"+name,name,at:now-days*day,from}), looked=[]; w.looked.connect(item => looked.push(item))
+    const recent=findChild(w,"openRecent"), list=findChild(w,"openRows"), find=findChild(w,"openFind"), rows=() => { const l=findChild(w,"recentRows"); return [...Array(l.count).keys()].map(i => l.itemAtIndex(i)) }
+    w.open("a","desk"); w.open("b","desk"); wait(50); verify(!recent.visible); compare(recent.height,0)
+    root.syncedTaskbar={revision:1,items:["a","b"].map(key => ({kind:"task",key,source:"desk"})),files:[file("one.png",0,"Draw the hall"),file("two.pdf",0,"June"),file("three.pdf",1),file("four.pdf",1),file("five.pdf",3)]}; wait(50)
+    compare(w.cards.length,2); verify(recent.visible); compare(rows().map(r => r.name),["one.png","two.pdf","three.pdf"]); verify(rows().every(r => !r.dayStarts)); verify(list.y+list.height<=recent.y && recent.y+recent.height<=find.y)
+    mouseClick(rows()[0],60,20); compare(looked.length,1); compare(looked[0].url,"https://example.test/media/k/bot/%2Ftmp%2Fone.png"); compare(looked[0].from,"Draw the hall"); compare(w.cards.length,2); compare(w.current.key,"b")
+    mouseClick(findChild(w,"recentAll")); wait(50); compare(rows().length,5); compare(rows().map(r => r.dayStarts),[true,false,true,false,true]); compare(rows()[2].day,"yesterday"); verify(/^(sun|mon|tues|wednes|thurs|fri|satur)day$/.test(rows()[4].day),rows()[4].day); verify(list.height>=150,"the tasks keep their place"); mouseClick(findChild(w,"recentAll")); wait(50); compare(rows().length,3)
+    mouseMove(rows()[1],60,30); const off=findChild(rows()[1],"recentForget"); tryVerify(() => off.visible); root.sentTaskbar=[]; mouseClick(off); compare(root.sentTaskbar,[{action:"forget",key:"media:bot:/tmp/two.pdf"}]); compare(looked.length,1)
+    // One in a window of its own is brought forward, not opened twice.
+    root.frames={"media:bot:/tmp/one.png":{media:true}}; wait(20); verify(findChild(rows()[0],"recentAway") !== null); mouseClick(rows()[0],60,20); compare(looked.length,1); compare(root.fronted.length,1); root.frames=({})
+    // The find field looks among both; Return opens a task first, and a file when no task matches.
+    w.startFind(); find.text="five"; wait(50); compare(rows().map(r => r.name),["five.pdf"]); keyClick(Qt.Key_Return); compare(looked.length,2); compare(looked[1].name,"five.pdf"); compare(find.text,""); verify(w.current.keysHere)
+    w.startFind(); find.text="nothing of the kind"; wait(50); verify(!recent.visible); keyClick(Qt.Key_Return); compare(looked.length,2); keyClick(Qt.Key_Escape); verify(recent.visible)
+    for (const t of ["a","b"]) w.dismiss(w.find(t)); wait(50); verify(recent.visible,"with no task open they are still there")
   }
   // The list is the daemon's, shared with the phone: what comes takes no focus, and what goes there goes here.
   function test_sync() {
     const ev={kind:"evidence",key:"evidence:7:telegram/chat.jsonl",line:7,path:"telegram/chat.jsonl",name:"Alex"}
     root.syncedTaskbar={revision:1,items:[{kind:"task",key:"a",source:"desk"},{kind:"media",key:"media:bot:/tmp/a.png",mediaKind:"picture",host:"bot",path:"/tmp/a.png",name:"a.png"},ev]}
-    tryVerify(() => w.cards.length===3); verify(!w.up && !w.current); verify(w.cards[1].media.url.includes("/media/k/bot/") && w.cards[2].media.url.includes("/evidence/k/7/")); compare(root.sentTaskbar.length,0)
+    tryVerify(() => w.cards.length===1,500,"the files on a phone's taskbar are no tasks"); verify(!w.up && !w.current); compare(root.sentTaskbar.length,0)
     w.open("b","floor"); verify(root.sentTaskbar.some(e => e.action==="add" && e.item.key==="b"))
-    root.syncedTaskbar={revision:2,items:[ev,{kind:"task",key:"b",source:"floor"}]}; wait(50); compare(w.cards.map(c => c.key),[ev.key,"b"]); compare(w.current.key,"b"); compare(w.rows.map(c => c.key),["b",ev.key])
+    root.syncedTaskbar={revision:2,items:[ev,{kind:"task",key:"b",source:"floor"}]}; wait(50); compare(w.cards.map(c => c.key),["b"]); compare(w.current.key,"b")
     root.syncedTaskbar={revision:3,items:[ev,{kind:"task",key:"b",source:"floor"},{kind:"task",key:"c",source:"desk"}]}; wait(50); compare(w.current.key,"b","one added on the phone comes to the top and is not shown"); compare(titles()[0],"Third task")
   }
   // Three tasks besides the one shown stay loaded, and an older one comes back as it was; hidden, none is.

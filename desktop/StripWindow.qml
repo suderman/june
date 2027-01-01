@@ -11,6 +11,7 @@ import "board.mjs" as Board
 import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
 import "history.mjs" as Hist
+import "files.mjs" as Files
 
 FloatingWindow {
   id: win
@@ -137,10 +138,11 @@ FloatingWindow {
     focusColumn = "chat";
     composer.focusInput();
   }
-  /** From a window of its own (shell.qml dockFrame): a task or file on the open page, and a session's unsent words. */
+  /** From a window of its own (shell.qml dockFrame): a task on the open page, a file in the gallery, and a session's unsent words. */
   function comeBack(key, item, view, trail, place) {
     if (preview.open) preview.close();
-    windowTasks.comeBack(key, item, view, trail, place);
+    if (item) { showMedia(item); return; }
+    windowTasks.restore(key, view, trail, place?.source);
     windowTasks.current?.page?.rereadDraft?.();
   }
   /** Before its session shows on the terminal page. */
@@ -1089,7 +1091,6 @@ FloatingWindow {
     active: win.visible
     visible: shown
     covered: preview.open
-    hushed: preview.open && (preview.kind === "video" || preview.kind === "audio")
     onLooked: item => win.showMedia(item)
     onSharpened: (key, url, name) => preview.sharpen(key, url, name)
     commandPending: win.leader || win.helpOpen || win.hints.length > 0
@@ -1178,8 +1179,13 @@ FloatingWindow {
   TerminalList { id: terminalList; shell: win.shell; terminals: windowTerminal; emacs: windowEditor }
 
   // Something to look at over this window, from COLUMN: a task's or a terminal's media, or as the shell opens it (Recall
-  // evidence from a link clicked here). Kept from there, it goes on the open page.
-  function showMedia(item) { preview.show(item); }
+  // evidence from a link clicked here). Looked at, a file joins the recent ones, with the task or page it was opened from.
+  function showMedia(item) { preview.from = item.from || here(); preview.show(item); }
+  function here() {
+    if (windowTasks.up) return windowTasks.current?.taskTitle ?? "";
+    if (win.shell.windowTerminalOpen) return windowTerminal.current?.taskTitle || windowTerminal.current?.name || "terminal";
+    return ({ agents: "floor", chat: "June", projects: "desk" })[win.activeColumn] ?? "";
+  }
   function pickFiles() { windowPicker.open(); }
   /** A picture, file or piece of code June or the user sent, larger. */
   function lookAt(item) { showMedia(item); }
@@ -1204,11 +1210,13 @@ FloatingWindow {
     id: preview
     objectName: "gallery"
     anchors.fill: parent
-    floats: true
+    windows: true
     linked: win.shell.linked
     // Words selected in it have the keys themselves; what they do not use still works it.
     Keys.onPressed: event => win.handleNormalKey(event)
-    onFloated: item => windowTasks.floatMedia(item)
+    onWindowed: item => win.shell.openMediaFrame(Files.fileKey(item), item)
+    property string from: ""
+    onSeen: item => win.shell.sendLook(Files.fileRef(item), preview.from)
     onOpenChanged: {
       if (open) { win.keysToPreview(); return; }
       const from = win.keysFrom;
