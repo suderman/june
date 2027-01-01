@@ -29,7 +29,7 @@ Item {
 
   signal external(string url)
   signal copyText(string text)
-  // What is on show, to go on in a window of its own; and that window closed.
+  // What is on show, to go on in a window of its own, or from there back in June; and that window closed.
   signal windowed(var item)
   signal back()
   // Something louder is over it: the preview is playing.
@@ -41,7 +41,7 @@ Item {
   function settle() {
     const player = playerLoader.item, start = player ? player.now() : null;
     if (player) player.active = up && !hushed;
-    if (!up && keepsPlayer && what) putAway(Object.assign({}, item, { at: at, page: pageNo, set: set.map((s, i) => i === at ? Object.assign({}, s, { start: start }) : s) }));
+    if (!up && keepsPlayer && what) putAway(Object.assign({}, item, { at: at, page: pageNo, set: set.map((s, i) => i === at ? Object.assign({}, s, { start: start, asSource: asSource }) : s) }));
     keepsPlayer = up;
   }
   onUpChanged: settle()
@@ -50,7 +50,7 @@ Item {
   readonly property bool browsable: !what?.terminalKey && kind !== "evidence" && kind !== "artifact" && (what?.url ?? "") !== ""
   // It plays in one place at a time.
   function toWindow() {
-    const shown = { kind: what.kind ?? "picture", url: what.url, name: what.name, page: pageNo };
+    const shown = { kind: what.kind ?? "picture", url: what.url, name: what.name, page: pageNo, asSource: asSource };
     if (what.terminalKey) shown.terminalKey = what.terminalKey;
     if (what.originalUrl) shown.originalUrl = what.originalUrl;
     if (playerLoader.item) { shown.start = playerLoader.item.now(); playerLoader.item.rest(); }
@@ -134,7 +134,7 @@ Item {
   onItemChanged: if (item) loadItem(item)
 
   function look(entry) {
-    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; asSource = false; pageless = false; sourceOnly = false; fit();
+    what = entry; pages = -1; pageNo = 1; words = ""; failed = false; lit = null; evidence = null; asSource = entry?.asSource === true; pageless = false; sourceOnly = false; fit();
     if (!entry) return;
     if (kind === "evidence") {
       ask(entry.url, text => { try { evidence = JSON.parse(text); } catch (e) { failed = true; } }, () => { failed = true; });
@@ -281,10 +281,11 @@ Item {
           objectName: "mediaPopOut"
           visible: page.sheet !== null && (page.what?.url ?? "") !== ""
           symbol: "↗"
-          label: "Open in new window or switch to it" + (page.browsable ? "; hold for the browser" : "")
+          label: "Move to its own window" + (page.browsable ? "; hold for the browser" : "")
           onClicked: page.toWindow()
           onPressAndHold: mouse => { if (page.browsable) page.toBrowser(); else mouse.accepted = false; }
         }
+        TaskTool { objectName: "mediaDock"; visible: page.sheet === null; symbol: "↙"; label: "Move back to June"; onClicked: page.toWindow() }
         // Closes the view and its tab, or its window (Jon, 2027-01-01: every sheet has it, last).
         TaskTool { objectName: "mediaClose"; label: page.sheet ? "Close" : "Close window"; symbol: "×"; onClicked: page.sheet ? page.sheet.dismissed() : page.back() }
         // Clear of the corner a floating sheet is resized by (TaskWorkspace.qml).

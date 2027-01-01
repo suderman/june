@@ -86,7 +86,7 @@ internal val LocalSheetGate = androidx.compose.runtime.staticCompositionLocalOf<
  * finger, RELEASE lets go at a velocity (far or fast enough puts it away, else it springs back), DISMISS puts it away.
  * CLOSING says as it changes whether letting go here would close it.
  */
-internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit, val dismiss: () -> Unit, val cancel: () -> Unit = {}, val closing: (Boolean) -> Unit = {})
+internal class SheetPull(val drag: (Float) -> Unit, val release: (Float) -> Unit, val dismiss: () -> Unit, val cancel: () -> Unit = {}, val closing: (Boolean) -> Unit = {}, val moved: () -> Unit = {})
 
 internal val LocalSheetPull = androidx.compose.runtime.staticCompositionLocalOf<SheetPull?> { null }
 

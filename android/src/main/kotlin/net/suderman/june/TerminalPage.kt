@@ -222,6 +222,8 @@ internal fun TerminalPage(
     // The keyboard goes first: its closing otherwise cuts the pager's scroll back short of the board.
     LaunchedEffect(stream) { stream.onLeave = { view.hideKeyboard(); view.clearFocus(); link.leaveTerminal() } }
     var grid by remember(target) { mutableIntStateOf(0) }
+    // What is written in its own window and not sent, which goes along to June.
+    var unsent by remember(target) { mutableStateOf("") }
     var zoomingSp by remember(target) { mutableStateOf<Float?>(null) }
     // Scrolled back into what was said, where the ready answers would only be in the way (Jon, 2026-12-29).
     var back by remember(target) { mutableStateOf(false) }
@@ -583,7 +585,10 @@ internal fun TerminalPage(
                     LineIcon(when (action) { "Pause" -> PauseIcon; "Stop" -> StopSquareIcon; else -> PlayIcon },
                         if (action == "Play") "Read the last reply aloud" else "$action reading", ink, it.press)
                 }
-                if (context is FrameActivity) LineIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
+                if (context is FrameActivity) {
+                    LineIcon(HomeIcon, "Show in June", ink) { context.goHome(GoingHome(context.key, words = unsent)) }
+                    LineIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
+                }
                 else TerminalWindowButton(target, state, ink)
                 if (context !is FrameActivity && attached && !closing) LineIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
             }
@@ -664,6 +669,16 @@ internal fun TerminalPage(
         } else remember(target) {
             val saved = Terminals.drafts[target.key] ?: ""
             mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(saved, androidx.compose.ui.text.TextRange(saved.length)))
+        }
+        if (context is FrameActivity) LaunchedEffect(draft.text) { unsent = draft.text }
+        // Words begun in this session's own window come first.
+        else LaunchedEffect(Moves.home) {
+            val home = Moves.home?.takeIf { it.key == target.key } ?: return@LaunchedEffect
+            Moves.home = null
+            if (home.words.isBlank()) return@LaunchedEffect
+            val words = if (draft.text.isBlank()) home.words else home.words + "\n\n" + draft.text
+            draft = androidx.compose.ui.text.input.TextFieldValue(words, androidx.compose.ui.text.TextRange(words.length))
+            Terminals.drafts[target.key] = words
         }
         // Track gallery images quick-attached during this turn so repeated taps attach 1st, 2nd, 3rd newest.
         val recentAttached = remember(target) { mutableSetOf<Long>() }
@@ -1125,6 +1140,7 @@ private val TrashIcon by lazy { iconOf("ClosePane", "M6 19c0 1.1.9 2 2 2h8c1.1 0
 
 /** Out to a window of June's own, on every header that has one; and the step out to Emacs, its E in a disc. */
 internal val WindowIcon by lazy { strokeIcon("Window", "M6 18L18 6M8.5 6H18v9.5") }
+internal val HomeIcon by lazy { strokeIcon("Home", "M18 6L6 18M6 8.5V18h9.5") }
 private val EmacsIcon by lazy { strokeIcon("Emacs", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15.2 7.6c-2.6-.9-5.9-.2-5.9 1.8c0 1.8 2.2 2.2 3.9 2.2c-2.3 0-4.9.7-4.9 2.7c0 2.5 4 2.9 7.3 1.9") }
 
 /** Material's Save: the editor's buffer on show, when it has unsaved changes. */

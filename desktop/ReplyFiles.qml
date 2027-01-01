@@ -24,6 +24,13 @@ QtObject {
     replyReader.command = Attach.pasteCommand(shell.attachScript);
     replyReader.running = true;
   }
+  /** KEY's files go to TO, ahead of any it has there, as the task moves between June and a window of its own. */
+  function give(key, to) {
+    const files = byKey[key] ?? [];
+    if (files.length === 0) return;
+    to.set(key, files.concat(to.byKey[key] ?? []));
+    set(key, []);
+  }
   function remove(key, index) { set(key, (byKey[key] ?? []).filter((_, i) => i !== index)); }
   function got(key, text) {
     const read = Attach.parse(text);

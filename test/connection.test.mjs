@@ -1895,9 +1895,11 @@ Item {
  property var taskNotice: ({})
  property var framed: []
  property var projects: []
- function openFrame(key, view) { framed = framed.concat([key]) }
+ property var moved: null
+ function openFrame(key, view, going) { framed = framed.concat([key]); moved = going }
  property var mediaFramed: []
- function openMediaFrame(key, item) { mediaFramed = mediaFramed.concat([key+" "+item.name]) }
+ property var mediaMoved: null
+ function openMediaFrame(key, item, place) { mediaFramed = mediaFramed.concat([key+" "+item.name]); mediaMoved = [item, place] }
  property var edits: []
  function editTask(key, change) { edits = edits.concat([change]); return true }
  property var opened: []
@@ -1973,7 +1975,8 @@ Item {
           for (const tool of [out,shut]) compare([tool.width,tool.height],[36,34]);
           mouseClick(out,out.width-2,6); // below the sheet's top edge, which resizes it
           compare(root.framed,[loose]);
-          verify(c.visible);
+          verify(!w.cards.includes(c),"it moves: its sheet and tab are closed");
+          wait(200); continue;
         } else {
           verify(link.visible && at(link)+link.width<=at(number)+1,"the project keeps off the number");
           mouseDrag(link,12,15,0,40,Qt.LeftButton); wait(50);
@@ -1994,6 +1997,29 @@ Item {
     verify(floor.visible && !floor.minimized);
     w.dismiss(floor); wait(200);
     root.width=1450; root.stored=""; root.sentTaskbar=[];
+  }
+  // ↗ takes a sheet and its tab away, and it comes back where it was, at its view, with the words written meanwhile.
+  function test_outAndBack() {
+    root.stored=""; root.width=1450
+    const loose="id:4f2a9c00-1111-4222-8333-444455556666", boards=root.agendaBoard
+    root.agendaBoard=({tasks:{b:{key:"b",state:"WORK",title:"Check the release",file:"b.org",path:[]},[loose]:{key:loose,id:loose.slice(3),state:"TODO",title:"Buy stamps",file:"todo.org",path:[]}}})
+    const mw=restart.createObject(root)
+    const other=mw.open("b","desk"), c=mw.open(loose,"floor"); wait(200)
+    mouseDrag(findChild(c,"taskHandle"),110,15,200,0,Qt.LeftButton); wait(250)
+    const was=[c.x,c.y,c.width,c.height]; c.page.view="dialog"; root.sentTaskbar=[]
+    c.popOut(); wait(250)
+    compare(mw.cards,[other]); compare(root.moved.place.source,"floor")
+    compare(root.sentTaskbar.map(e => e.action),["dismiss"])
+    mw.comeBack(loose,null,"dialog","",root.moved.place); wait(200)
+    const d=mw.current; compare(d.key,loose); verify(d!==c && d.visible)
+    compare([d.x,d.y,d.width,d.height],was); compare(d.page.view,"dialog"); compare(mw.listed.length,2)
+    const words=({ loaded: true, kept: "", get: k => words.kept, set: (k,t) => { words.kept=t } })
+    d.page.keeper=words; findChild(d,"taskDetailReply").text="mine"; compare(words.kept,"mine")
+    words.kept="from the window"; d.page.rereadDraft(); compare(findChild(d,"taskDetailReply").text,"from the window")
+    // One open here already stays where it is.
+    d.posX=300; const at=d.x; mw.comeBack(loose,null,"task","",root.moved.place); wait(50)
+    compare(mw.current,d); compare(d.x,at); compare(d.page.view,"task"); compare(mw.listed.length,2)
+    mw.destroy(); wait(200); root.agendaBoard=boards
   }
   // Minimize keeps the tab, its place and its draft; close takes that tab away alone. Neither edits a task.
   function test_minimizeAndClose() {
@@ -2720,7 +2746,7 @@ Item {
     compare(JSON.stringify(looked),JSON.stringify([["shot.png","desk"],["shot.png","desk"],["shot.png","desk"]]))
     compare(mw.cards.length,1)
     compare(root.sentTaskbar.length,0)
-    const m1=mw.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"})
+    let m1=mw.floatMedia({kind:"picture",url:"https://example.test/media/k/bot/%2Ftmp%2Fshot.png",name:"shot.png"})
     verify(m1!==null && m1.isMedia)
     compare(mw.cards.length,2)
     compare(mw.current,m1)
@@ -2737,9 +2763,16 @@ Item {
     wait(160)
     mouseClick(arrow)
     compare(went.join(),"window shot.png")
-    mousePress(arrow); wait(900); mouseRelease(arrow)
-    compare(went.join(),"window shot.png,browser")
     compare(root.mediaFramed.join(),"media:bot:/tmp/shot.png shot.png")
+    compare(mw.cards.length,1)
+    wait(200)
+    m1=mw.comeBack("",root.mediaMoved[0],"","",root.mediaMoved[1]) ?? mw.current
+    m1.page.windowed.connect(item => went.push("window "+item.name)); m1.page.external.connect(url => went.push("browser"))
+    wait(500)
+    const held=findChild(m1.page,"mediaPopOut")
+    mousePress(held); wait(900); mouseRelease(held)
+    compare(went.join(),"window shot.png,browser")
+    compare(mw.cards.length,2)
     const m2=mw.floatMedia({kind:"pdf",url:"https://example.test/media/k/bot/%2Ftmp%2Fdoc.pdf",name:"doc.pdf"})
     compare(mw.cards.length,3)
     compare(mw.current,m2)
@@ -2871,7 +2904,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 19 passed, 0 failed/);
+	assert.match(output, /Totals: 20 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

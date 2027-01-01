@@ -283,7 +283,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (pairing == null) Taskbar(places) else {
             val prefs = context.getSharedPreferences("task-shelf", android.content.Context.MODE_PRIVATE)
             val owner = OutboxSteps.pairingHash(pairing.url, pairing.token)
-            Taskbar(places, prefs.getString(owner, null).orEmpty(), sendSync = { edit -> link.sendTaskbar(edit) }) { saved ->
+            Taskbar(places, prefs.getString(owner, null).orEmpty(), sendSync = { edit -> link.sendTaskbar(edit, returning = Moves.home != null) }) { saved ->
                 prefs.edit().putString(owner, saved).apply()
             }
         }
@@ -554,6 +554,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         taskbar.forTerminal()
         link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
+    }
+    // A window of its own gives back what it showed (FrameActivity.goHome). Its unsent words wait for the page to take them.
+    if (!fromSheet) LaunchedEffect(Moves.home) {
+        val home = Moves.home ?: return@LaunchedEffect
+        val terminal = TerminalTarget.of(home.key)
+        when {
+            home.media != null -> { taskbar.openMedia(home.media); Moves.home = null }
+            terminal != null -> link.openTerminal(terminal)
+            else -> { link.wantBoards(); taskbar.comeBack(home.key, home.view, home.docs) }
+        }
     }
     val pages = androidx.compose.runtime.rememberCoroutineScope()
     // The place on show, recorded as it changes (Nav.kt): the settled page, the pages' parts, June's day and the

@@ -77,8 +77,8 @@ internal class PageShow {
 }
 
 @Composable
-internal fun rememberPageShow(item: Previewing, attachments: Attachments?, vararg keys: Any?): PageShow {
-    val show = remember(item, *keys) { PageShow() }
+internal fun rememberPageShow(item: Previewing, attachments: Attachments?, vararg keys: Any?, asSource: Boolean = false): PageShow {
+    val show = remember(item, *keys) { PageShow().also { it.asSource = asSource } }
     val address = if (item.kind == "html") attachments?.url("${item.path}/html") else null
     LaunchedEffect(show, address) { if (address != null) show.pageless = false }
     return show

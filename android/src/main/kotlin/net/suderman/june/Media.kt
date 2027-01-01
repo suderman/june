@@ -270,7 +270,8 @@ internal fun MediaSheet(
     val context = LocalContext.current
     val leave = LocalLeave.current
     val sheetPull = LocalSheetPull.current
-    val show = rememberPageShow(window.current, attachments)
+    val show = rememberPageShow(window.current, attachments, asSource = window.asSource)
+    androidx.compose.runtime.SideEffect { window.asSource = show.asSource }
     val sourced = window.current.kind == "html"
     val shown = remember(window.current, show.source) { if (sourced && show.source) window.current.copy(kind = "text") else window.current }
     val stepping = window.set.size > 1
@@ -355,7 +356,8 @@ internal fun MediaSheet(
                 if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.size((wide - 144.dp * 2).coerceIn(24.dp, 52.dp), 48.dp), "Minimize")
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (sourced) TaskbarButton(show.label, if (show.source) SheetIcon else SourceIcon, show::flip)
-                    if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(window.current)) {
+                    if (context is FrameActivity) TaskbarButton("Move back to June", HomeIcon) { context.goHome(GoingHome("", media = window.moved())) }
+                    else if (shown.inlineImage == null && shown.path.isNotEmpty()) MediaWindowButton(window, taskbar.canonicalMediaKey(window.current), sheetPull) {
                         window.playing.take()
                         val opened = address != null && runCatching {
                             context.startActivity(

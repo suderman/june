@@ -57,23 +57,43 @@ ShellRoot {
     if (focusedFrame === frame) focusedFrame = null;
     frame.destroy();
   }
-  function openFrame(key, view = "task") {
+  // MOVED, from a sheet that goes there ({ trail, place }): its unsent reply and files go along. Without it, a link.
+  function openFrame(key, view = "task", moved = null) {
     const identity = Desktop.frameIdentity(key);
     if (!identity) return;
+    if (moved) { replyKeeper.move(identity, "window|" + identity); replyAttach.give(identity, frameAttach); }
     const existing = frames[identity];
-    if (existing) { focusFrame(existing); return; }
-    const frame = frameComponent.createObject(root, { shell: root, identity, serial: ++frameSerial, firstView: view });
+    if (existing) {
+      if (moved) { existing.place = moved.place; existing.page?.rereadDraft(); }
+      focusFrame(existing);
+      return;
+    }
+    const frame = frameComponent.createObject(root, { shell: root, identity, serial: ++frameSerial, firstView: view, firstTrail: moved?.trail ?? "", place: moved?.place ?? null });
     if (frame) frames[identity] = frame;
     refreshHyprWindow();
   }
   // Media from its sheet (MediaSheet.qml), by the taskbar's own key for it. One already open is brought forward; what plays
   // goes on there from where the sheet had it.
-  function openMediaFrame(key, item) {
+  function openMediaFrame(key, item, place = null) {
     const existing = frames[key];
-    if (existing) { if (item.start) existing.media = item; focusFrame(existing); return; }
-    const frame = frameComponent.createObject(root, { shell: root, identity: key, media: item, serial: ++frameSerial });
+    if (existing) { if (item.start) existing.media = item; existing.place = place; focusFrame(existing); return; }
+    const frame = frameComponent.createObject(root, { shell: root, identity: key, media: item, serial: ++frameSerial, place });
     if (frame) frames[key] = frame;
     refreshHyprWindow();
+  }
+  // The way back (Jon, 2027-01-01): June comes forward with what FRAME showed, a file's ITEM as it was left, and it closes.
+  function dockFrame(frame, item) {
+    const key = frame.identity, page = frame.page;
+    toWindow();
+    pageOpen = false;
+    if (item || frame.task) {
+      if (!item) { replyKeeper.move("window|" + key, key); frameAttach.give(key, replyAttach); }
+      stripWindow.comeBack(key, item, page.view, page.trail, frame.place);
+    } else {
+      stripWindow.takeDraft(key, page.drafts[page.pane?.target ?? ""] ?? "");
+      visitSession("", "", key, true);
+    }
+    frame.visible = false;
   }
   function focusFrame(existing) {
     const tl = Hyprland.toplevels.values.find(t => t.lastIpcObject?.pid === Quickshell.processId && t.title === existing.title);

@@ -9,6 +9,10 @@ FloatingWindow {
   required property string identity
   required property int serial
   property string firstView: "task"
+  property string firstTrail: ""
+  // Where its sheet was in June, for the way back (TaskWorkspace.qml comeBack); null when no sheet was moved here.
+  property var place: null
+  readonly property var page: view.item
   // What it shows when it is media ({ kind, url, name, page, start }), not a task or a terminal.
   property var media: null
   readonly property bool task: identity.startsWith("id:")
@@ -38,6 +42,7 @@ FloatingWindow {
   }
 
   Loader {
+    id: view
     anchors.fill: parent
     focus: true
     sourceComponent: frame.media ? mediaView : frame.task ? sheetView : terminalView
@@ -58,7 +63,7 @@ FloatingWindow {
       today: threads.agendaBoard?.today ?? ""
       // TaskDetail restores its draft on the first detail change, after the keeper binds.
       property bool ready: false
-      Component.onCompleted: Qt.callLater(() => ready = true)
+      Component.onCompleted: Qt.callLater(() => { ready = true; if (frame.firstTrail !== "") trail = frame.firstTrail; })
       detail: !ready ? null : Board.taskPage(threads.allTasks, frame.identity, threads.pendingEdits, user, today, Date.now(), threads.agentsBoard?.workers)
       heading: threads.headings[frame.identity] ?? null
       notice: threads.taskNotice.key === frame.identity ? threads.taskNotice.text : ""
@@ -71,6 +76,7 @@ FloatingWindow {
       onCopyText: text => Quickshell.clipboardText = text
       onOpen: link => frame.shell.frameLink(link)
       onRestoreFocus: forceActiveFocus()
+      onDock: frame.shell.dockFrame(frame)
       onBack: frame.visible = false
     }
   }
@@ -84,6 +90,7 @@ FloatingWindow {
       keyboardFocused: activeFocus
       Keys.onPressed: event => { if (handleKey(frame.shell.keyEv(event))) event.accepted = true; }
       onExternal: url => Qt.openUrlExternally(url)
+      onWindowed: item => frame.shell.dockFrame(frame, item)
       onCopyText: text => Quickshell.clipboardText = text
       onBack: frame.visible = false
     }
@@ -101,6 +108,7 @@ FloatingWindow {
       onZoom: step => shell.zoomTerminal(step)
       onOpenLink: link => shell.frameLink(link)
       onExternal: (host, terminal, link) => shell.openHerdr(host, terminal, link)
+      onDock: shell.dockFrame(frame)
       onClose: frame.visible = false
       onUnavailable: frame.visible = false
       Component.onCompleted: {

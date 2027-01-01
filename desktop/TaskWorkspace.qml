@@ -379,6 +379,16 @@ Item {
     if ((shell.agentsView?.needs ?? []).some(n => n.task === real && n.kind !== "blocked")) shell.markSeen(real);
     return c;
   }
+  /** A task or a file (ITEM) back from a window of its own, at the PLACE its sheet had (card.place) unless one is open here. */
+  function comeBack(key, item, view, trail, place) {
+    const before = cards;
+    if (item) floatMedia(item, place?.column); else restore(place?.source ?? "desk", key, view, trail);
+    const c = current;
+    if (!c || before.includes(c) || !place) return;
+    if (place.bounds) { c.custom = true; [c.posX, c.posY, c.span, c.tall] = place.bounds; }
+    c.dock = place.dock;
+    c.maximized = place.maximized;
+  }
   function openMedia(item, column = "chat") { if (item) looked(item, column); }
   // A terminal's small copy KEY has its whole picture at URL: wherever it is open shows that.
   signal sharpened(string key, string url, string name)
@@ -741,6 +751,13 @@ Item {
       function dropMove() { closes = false; if (!wide) workspaceRoot.split = originalInset; }
       // Up to full height with its ticket open.
       function stretch() { previousFold = false; if (lowered) toggleSize(); }
+      readonly property var place: ({ source: source, column: column, bounds: custom ? [posX, posY, span, tall] : null, dock: dock, maximized: maximized })
+      // Out to a window of its own: it moves, so nothing stays here (Jon, 2027-01-01).
+      function popOut(item) {
+        if (item) workspaceRoot.shell.openMediaFrame(workspaceRoot.canonicalMediaKey(item), item, place);
+        else workspaceRoot.shell.openFrame(page.detail.key, page.view, { trail: page.trail, place: place });
+        dismissed();
+      }
       function dismissed() { shield.over(card, workspaceRoot.dismiss); }
       function openProject(file) { workspaceRoot.openProject(file); }
       function flip(delta) {
@@ -919,7 +936,7 @@ Item {
           linked: workspaceRoot.shell.linked !== false
           hushed: workspaceRoot.hushed
           onPutAway: kept => card.media = kept
-          onWindowed: item => workspaceRoot.shell.openMediaFrame(workspaceRoot.canonicalMediaKey(item), item)
+          onWindowed: item => card.popOut(item)
           keyboardFocused: catcher.activeFocus
           keysTo: catcher
           onExternal: url => Qt.openUrlExternally(url)

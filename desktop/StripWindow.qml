@@ -137,6 +137,14 @@ FloatingWindow {
     focusColumn = "chat";
     composer.focusInput();
   }
+  /** From a window of its own (shell.qml dockFrame): a task or file as a sheet, and a session's unsent words. */
+  function comeBack(key, item, view, trail, place) {
+    if (preview.open) preview.close();
+    windowTasks.comeBack(key, item, view, trail, place);
+    windowTasks.current?.page?.rereadDraft?.();
+  }
+  /** Before its session shows on the terminal page, which the sheets over it make way for. */
+  function takeDraft(key, words) { windowTasks.makeWay(); windowTerminal.takeDraft(key, words); }
   function focusComposer(flash) {
     enterInsert();
     if (flash) composer.flash();

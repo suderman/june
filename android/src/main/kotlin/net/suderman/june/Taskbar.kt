@@ -70,6 +70,8 @@ internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
     val current get() = set[at.coerceIn(0, (set.size - 1).coerceAtLeast(0))]
     var page by mutableIntStateOf(1)
     var playing by mutableStateOf(Playing())
+    /** An HTML file shown as its source, by choice. */
+    var asSource = false
     var titleOverride by mutableStateOf("")
     var sourceOverride by mutableStateOf("")
 
@@ -78,6 +80,7 @@ internal class MediaWindow(val set: List<Previewing>, start: Int = 0) {
         at = (at + by + set.size) % set.size
         page = 1
         playing = Playing()
+        asSource = false
         titleOverride = ""
         sourceOverride = ""
     }
@@ -433,6 +436,17 @@ internal class Taskbar(
         if (ticket.view.isNotEmpty()) nav.parts[part + "View"] = ticket.view
         if (ticket.docs.isNotEmpty()) nav.parts[part + "Docs"] = ticket.docs
         syncEntryFor(ticket)?.let { pushSync(JSONObject().put("action", "add").put("item", it)) }
+    }
+
+    /** Task KEY back from a window of its own, turned to VIEW and the documents DOCS it was reading. */
+    fun comeBack(key: String, view: String, docs: String) {
+        LastViews[key] = view
+        if (key == active) detach()
+        val ticket = include(key, tickets.find { it.key == key }?.source ?: "deskTask", "reopen")
+        ticket.from = "reopen"
+        ticket.view = view
+        ticket.docs = docs
+        open(key, ticket.source)
     }
 
     /** WINDOW, floated from the preview: a sheet with its tab on the taskbar. */
@@ -979,6 +993,10 @@ internal fun TaskLayer(link: Link, decisions: Decisions, colours: Colours, taskb
                     }, cancel = { rest {} }, closing = {
                         if (it && !closing) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         closing = it
+                    }, moved = {
+                        // At once: another window is coming up, and an animation would only end on the way back.
+                        saved.removeState(PageSlots.of(ticket.key))
+                        taskbar.dismiss(ticket)
                     })
                 }
                 val offset = with(density) { (if (dragging) position.coerceAtMost(lowest) else resting).toDp() }

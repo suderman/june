@@ -484,7 +484,10 @@ class Link(private val context: Context) {
         private set
     var syncedTaskbar: JSONObject? by mutableStateOf(null)
         private set
-    fun sendTaskbar(edit: JSONObject) {
+    /** The tab a separate window gave back while June's own link was still coming up: sent once it is, before her older list applies. */
+    private var tabOnLink: JSONObject? = null
+    fun sendTaskbar(edit: JSONObject, returning: Boolean = false) {
+        if (returning && status !is LinkStatus.Linked) { tabOnLink = edit; return }
         if (!taskbarSupported || status !is LinkStatus.Linked) return
         send(JSONObject().put("op", "taskbar").put("edit", edit), requestId())
     }
@@ -1265,7 +1268,7 @@ class Link(private val context: Context) {
                             items = if (rows != null) parseItems(rows) else applyChanges(items, reply.optJSONArray("changes") ?: JSONArray())
                             rawState?.let {
                                 state = ViewState.from(it)
-                                it.optJSONObject("taskbar")?.let { tb ->
+                                if (tabOnLink == null || !taskbarSupported) it.optJSONObject("taskbar")?.let { tb ->
                                     if (tb.optInt("revision", -1) != syncedTaskbar?.optInt("revision", -2)) syncedTaskbar = tb
                                 }
                             }
@@ -1276,6 +1279,7 @@ class Link(private val context: Context) {
                                 links++
                                 Workshop.ready(this@Link)
                                 voice.linked()
+                                tabOnLink?.let { tabOnLink = null; sendTaskbar(it) }
                                 terminalOnLink?.let { (target, asked) -> terminalOnLink = null; openTerminal(target, asked) }
                                 if (editorOnLink) {
                                     editorOnLink = false

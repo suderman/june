@@ -224,6 +224,8 @@ Item {
     stream.stop();
     if (live && target !== "") stream.start(false, asked === true || takeAsked());
   }
+  // Words put in DRAFTS for the session on show, from its own window.
+  function rereadDraft() { compose.text = drafts?.[target] ?? ""; }
   onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; if (finding) closeFind(); typing = false; }
   onLiveChanged: restart()
   onColorsChanged: restart()

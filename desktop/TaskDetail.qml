@@ -27,6 +27,8 @@ Item {
   property var undo: null
   property string today: ""
   signal back()
+  // From a window of its own back to a sheet in June.
+  signal dock()
   signal open(string link)
   function openMedia(item) {
     if (page.sheet && typeof page.sheet.openMedia === "function") page.sheet.openMedia(item);
@@ -845,6 +847,8 @@ Item {
   function keptDraft(key) { return keeper ? keeper.get(key) : (drafts[key] ?? ""); }
   // The words typed are kept as they change, under the task the page shows.
   function keepReply() { if (detail !== null && (detail.key ?? "") === lastDetailKey) keepDraft(lastDetailKey, reply.text); }
+  // The keeper's words for this task changed under the page: a reply came along from the sheet or window it was begun in.
+  function rereadDraft() { if (detail !== null && (detail.key ?? "") === lastDetailKey) reply.text = keptDraft(lastDetailKey); }
   // Opened before the saved replies loaded, as at start: the page's empty reply takes what was saved for its task.
   Connections {
     target: page.keeper
@@ -1432,14 +1436,22 @@ Item {
           middle: page.sheet ? grip.width : 0
           radius: ticket.corner
           // The left half's end: the grip, or without one the buttons.
-          readonly property real wordsEnd: (page.sheet ? middleX : width - dismiss.width - 4) - 6
+          readonly property real wordsEnd: (page.sheet ? middleX : width - dismiss.width * 2 - 4) - 6
           TaskTool {
             objectName: "taskPopOut"
             anchors.verticalCenter: parent.verticalCenter
-            label: "Open in new window or switch to it"
+            label: "Move to its own window"
             symbol: "↗"
             visible: page.sheet !== null && Desktop.frameIdentity(page.detail?.key) !== ""
-            onClicked: page.threads.openFrame(page.detail.key, page.view)
+            onClicked: page.sheet.popOut()
+          }
+          TaskTool {
+            objectName: "taskDock"
+            anchors.verticalCenter: parent.verticalCenter
+            label: "Move back to June"
+            symbol: "↙"
+            visible: page.sheet === null
+            onClicked: page.dock()
           }
           // Its tab closed, or its window. The task itself is left alone.
           TaskTool {

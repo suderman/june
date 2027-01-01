@@ -84,6 +84,12 @@ Item {
   function chooseBuffer(b) { choosingBuffer = false; if (b && !b.current) buffer(b.name, false); }
   // What is written in each terminal's compose bar and not yet sent, by target, while June runs.
   property var drafts: ({})
+  /** WORDS begun for session KEY in its own window, ahead of any begun here. */
+  function takeDraft(key, words) {
+    if (words.trim() === "") return;
+    drafts[key] = (drafts[key] ?? "").trim() === "" ? words : words + "\n\n" + drafts[key];
+    if (pane?.target === key) pane.rereadDraft();
+  }
   // Folders (file: URLs) whose newest image the compose bar's picture button attaches.
   property var imageDirs: []
   // The grid's font size, kept by the shell; ZOOM asks it for a step (0: back to the default).
@@ -179,6 +185,8 @@ Item {
   readonly property string targetKey: target ? JSON.stringify({ host: target.host ?? "", terminal: target.terminal ?? "", link: target.link ?? "" }) : ""
 
   signal close()
+  // From a window of its own back to June's terminal page.
+  signal dock()
   signal external(string host, string terminal, string link)
   signal unavailable()
 
@@ -452,6 +460,7 @@ Item {
           visible: !overlay.pinned && !overlay.editor && !!overlay.shell && identity !== ""
           onClicked: overlay.shell.openFrame(identity)
         }
+        LineButton { objectName: "terminalDock"; label: "Show in June"; symbol: "↙"; visible: overlay.pinned; onClicked: overlay.dock() }
         LineButton { objectName: "terminalClose"; label: overlay.pinned ? "Close window" : "Close"; symbol: "×"; visible: overlay.pinned || !overlay.docked; onClicked: overlay.close() }
         // Closing the pane, at the far end (Jon, 2026-12-10): the phone's trash can; never on the editor, whose frame q
         // closes.
@@ -881,7 +890,7 @@ Item {
     ToolTip.delay: 400
     ToolTip.text: label
     Text { id: text; visible: !button.iconic; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: "CommitMono"; font.pixelSize: 13 }
-    Text { visible: button.symbol !== ""; anchors.centerIn: parent; text: button.symbol; color: button.ink; font.pixelSize: button.symbol === "↗" ? 15 : 19 }
+    Text { visible: button.symbol !== ""; anchors.centerIn: parent; text: button.symbol; color: button.ink; font.pixelSize: "↗↙".includes(button.symbol) ? 15 : 19 }
     // The icon drawn on a 16-unit square.
     Shape {
       visible: button.icon !== ""

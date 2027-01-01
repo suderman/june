@@ -798,6 +798,15 @@ internal fun TaskSheet(
             sending = null
         } else if (replySaved(notice)) sending = null
     }
+    // Words and files begun in the sheet or the window this came from, ahead of any here.
+    val inWindow = context is FrameActivity
+    LaunchedEffect(key, foreground, if (inWindow) Moves.out[key] else Moves.home) {
+        val moved = if (inWindow) Moves.out.remove(key) else Moves.home?.takeIf { it.key == key && foreground }?.also { Moves.home = null }
+        if (moved == null) return@LaunchedEffect
+        val (words, files) = putBack(moved.words, moved.files, reply, pending.toList()) { a, b -> a === b }
+        if (words != reply) onReply(words)
+        if (files != pending.toList()) { pending.clear(); pending.addAll(files) }
+    }
     // Resume and close go only from the state this page shows; the daemon checks it before it saves anything.
     val guarded: (JSONObject) -> JSONObject = { it.put("expect", state.ifEmpty { "NONE" }) }
     val replyChange: (Boolean) -> JSONObject = { resume ->
@@ -1082,7 +1091,15 @@ internal fun TaskSheet(
                                 // The bar puts the sheet aside (Jon, 2027-01-01); a window of its own has none.
                                 if (context !is FrameActivity) Grabber({ taskbar.minimize() }, Modifier.size(52.dp, 48.dp), "Minimize")
                                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                                    WindowButton(key, view = view)
+                                    if (context is FrameActivity) TaskbarButton("Move back to June", HomeIcon) {
+                                        context.goHome(GoingHome(key, view, reading?.trail.orEmpty(), reply, pending.toList()))
+                                    }
+                                    // The sheet moves: its unsent reply and files go along, and nothing stays here (Jon, 2027-01-01).
+                                    else WindowButton(key, view = view, docs = reading?.trail.orEmpty(), pull = sheetPull) {
+                                        Moves.out[key] = GoingHome(key, words = reply, files = pending.toList())
+                                        onReply("")
+                                        pending.clear()
+                                    }
                                     TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
                                         if (context is FrameActivity) context.finishAndRemoveTask() else sheetPull?.dismiss?.invoke()
                                     }

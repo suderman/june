@@ -15,7 +15,7 @@ MouseArea {
   ToolTip.delay: 500
   ToolTip.text: label
   Rectangle { anchors.fill: parent; radius: 6; color: parent.containsMouse ? Theme.rule : "transparent" }
-  Text { anchors.centerIn: parent; color: Theme.surfaceInk; text: parent.symbol === "globe" ? "" : parent.symbol; font.pixelSize: parent.symbol === "↗" ? 15 : 19 }
+  Text { anchors.centerIn: parent; color: Theme.surfaceInk; text: parent.symbol === "globe" ? "" : parent.symbol; font.pixelSize: "↗↙".includes(parent.symbol) ? 15 : 19 }
   Loader {
     anchors.centerIn: parent
     active: parent.symbol === "globe"
