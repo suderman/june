@@ -17,6 +17,8 @@ Popup {
   property Component top: null
   readonly property var over: crown.item
   readonly property bool raised: over !== null && over.at >= 0
+  // What stands before a row whose entry is PICTURED (NavBar.qml), which finds its entry as its loader's.
+  property Component art: null
   // Its rows are made the first time it is asked for: every compose bar has one.
   property bool wanted: false
   onAboutToShow: wanted = true
@@ -76,14 +78,25 @@ Popup {
           color: Theme.pageInk
           opacity: row.ListView.isCurrentItem && !menu.raised ? 0.1 : 0
         }
+        Rectangle { visible: row.modelData.ruled ?? false; x: 10; width: parent.width - 20; height: 1; color: Theme.rule }
+        Loader {
+          id: art
+          readonly property var entry: row.modelData
+          x: 10
+          width: active ? 28 : 0
+          height: parent.height
+          active: menu.art !== null && entry.pictured === true
+          sourceComponent: menu.art
+        }
         Column {
           anchors.verticalCenter: parent.verticalCenter
-          x: 10
-          width: parent.width - 20
+          x: 10 + (art.active ? art.width + 8 : 0)
+          width: parent.width - x - 10
           Words {
             width: parent.width
             role: "button"
             text: row.modelData.title
+            textFormat: Text.PlainText
             color: Theme.pageInk
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -93,6 +106,7 @@ Popup {
             width: parent.width
             role: "meta"
             text: row.modelData.detail
+            textFormat: Text.PlainText
             color: Theme.muted
             elide: Text.ElideRight
             maximumLineCount: 1

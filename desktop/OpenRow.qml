@@ -20,7 +20,7 @@ Item {
   // Tasks of the same title (a calendar entry's days) tell themselves apart by the day (Jon, 2026-12-15).
   readonly property string day: title === "" || work.listed.filter(c => c.taskTitle === title).length < 2 ? ""
     : (ticket?.taskDayLabel ?? "").split(" · ")[0].replace(/ \d{1,2}:\d{2}(–\d{1,2}:\d{2})?$/, "")
-  readonly property string who: Board.assignedAgents(task).map(a => (work.shell.clankerCards ?? []).find(c => c.slug === a)?.name ?? a).join(", ")
+  readonly property string who: work.whoHas(task)
   width: list?.width ?? 0
   height: found ? Math.max(38, words.implicitHeight) + 17 : 0
   visible: found

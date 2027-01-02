@@ -10,7 +10,7 @@
 // (HistoryMenu.qml), the places that way, to jump straight to one. The phone has no arrows: its bar rocks instead.
 // The same on the floor, June or the desk lists that page's lenses, another way to them (Jon, 2026-12-11): the floor's
 // activity, crew and capacity; June's chat, search (the calendar and search), her plans and settings; the desk's agenda, tasks and
-// projects; the terminal's, June's Emacs. A choice goes to the page there (LENS).
+// projects; the terminal's, June's Emacs and a few sessions, and the tasks page's newest. A choice goes to the page there (LENS).
 import QtQuick
 import QtQuick.Controls
 
@@ -45,11 +45,16 @@ Item {
   // A page's lens from its list: ("agents", "clankers"), ("chat", "search"), ("projects", "tasks").
   signal lens(string page, string lens)
   readonly property var lenses: ({
-    terminal: [["terminal", "terminals"], ["editor", "emacs"]],
+    terminal: [["terminal", "sessions"], ["editor", "emacs"]],
     agents: [["capacity", "capacity"], ["activity", "activity"], ["clankers", "clankers"]],
     chat: [["chat", "chat"], ["search", "search"], ["page", "plans"], ["settings", "settings"]],
     projects: [["projects", "projects"], ["agenda", "agenda"], ["tasks", "states"]],
   })
+  // What the outer two pages list over that when held (Jon, 2027-01-02; the phone's TabLists.kt): ROWSOF a page gives its
+  // few sessions or tasks, the first nearest the bar, as { title, detail, state or agent, ... }, and ROW is the one chosen.
+  property var rowsOf: page => []
+  property var rows: []
+  signal row(string page, var entry)
   // The look (desktop.mjs SCHEMES) that June's list offers over her pages, "" for none (LookMenu.qml).
   property string scheme: ""
   signal appear(string scheme)
@@ -72,16 +77,18 @@ Item {
   // B and F: the same lists from the keyboard.
   function openHistory(dir, at) { openMenu(at, dir < 0 ? "back" : "forward"); }
   function openLenses(item, page) {
-    const list = lenses[page];
-    if (!list) return false;
+    const list = lenses[page] ?? [];
+    rows = rowsOf(page);
+    if (list.length + rows.length === 0) return false;
     menuPage = page;
     historyMenu.parent = item;
     historyMenu.alignRight = false;
     // The page's own lens at the foot, nearest the bar, and the others above it (Jon, 2026-12-11).
     historyMenu.startAt = -1;
     historyMenu.top = page === "chat" && scheme !== "" ? lookMenu : null;
-    historyMenu.menuWidth = historyMenu.top ? 236 : 180;
-    historyMenu.entries = list.map((l, i) => ({ index: i, title: l[1], detail: "" })).reverse();
+    historyMenu.menuWidth = historyMenu.top ? 236 : rows.length > 0 ? 340 : 180;
+    historyMenu.entries = rows.map((r, i) => Object.assign({ index: list.length + i, pictured: true }, r)).reverse()
+      .concat(list.map((l, i) => ({ index: i, title: l[1], detail: "", ruled: rows.length > 0 && i === list.length - 1 })).reverse());
     historyMenu.open();
     return true;
   }
@@ -90,17 +97,41 @@ Item {
     if (entry.nav) openMenu(item, entry.nav);
     else openLenses(item, entry.page ?? entry.kind);
   }
-  HistoryMenu { id: historyMenu; onChosen: i => { if (bar.menuPage !== "") bar.lens(bar.menuPage, bar.lenses[bar.menuPage][i][0]); else bar.jump(i); } }
+  // A task's state, or a session's clanker.
+  Component {
+    id: rowArt
+    Item {
+      id: pictured
+      readonly property var entry: parent?.entry ?? ({})
+      StateKey { visible: pictured.entry.state !== undefined; anchors.verticalCenter: parent.verticalCenter; orgState: pictured.entry.state ?? "" }
+      Clanker {
+        visible: pictured.entry.agent !== undefined && !Theme.consoleStyle
+        anchors.verticalCenter: parent.verticalCenter
+        size: 26; claws: false
+        harness: pictured.entry.agent?.harness ?? "other"
+        mood: pictured.entry.agent?.mood ?? "rest"
+        mark: pictured.entry.agent?.mark ?? ""
+        markColor: pictured.entry.agent?.mark === "?" ? Theme.accent : Theme.consoleStyle ? Theme.consoleFail : Theme.tone("TODO")
+      }
+    }
+  }
+  HistoryMenu { id: historyMenu; art: rowArt; onChosen: i => {
+    const list = bar.lenses[bar.menuPage] ?? [];
+    if (bar.menuPage === "") bar.jump(i);
+    else if (i < list.length) bar.lens(bar.menuPage, list[i][0]);
+    else bar.row(bar.menuPage, bar.rows[i - list.length]);
+  } }
+  function listed(kind) { return Boolean(lenses[kind]) || (kind === "open" && openCount > 0); }
 
   implicitHeight: 48
   height: 48
 
   readonly property var items: [
-    { kind: "terminal", tip: "Terminal (Alt+1) · hold or right-click for Emacs", app: "terminal" },
+    { kind: "terminal", tip: "Terminal (Alt+1) · hold or right-click for its sessions and Emacs", app: "terminal" },
     { kind: "agents", tip: "Floor (Alt+2) · hold or right-click for its lenses", page: "agents" },
     { kind: "chat", tip: "June (Alt+3) · hold or right-click for chat, search, plans, settings", page: "chat" },
     { kind: "projects", tip: "Desk (Alt+4) · hold or right-click for its lenses", page: "projects" },
-    { kind: "open", tip: "Tasks (Alt+5)", app: "open" },
+    { kind: "open", tip: "Tasks (Alt+5) · hold or right-click for the newest", app: "open" },
   ]
 
   Rectangle {
@@ -203,7 +234,7 @@ Item {
               cursorShape: pill.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
               acceptedButtons: Qt.LeftButton | Qt.RightButton
               onClicked: mouse => { if (mouse?.button === Qt.RightButton) bar.hold(pill, pill.item); else bar.pick(pill.item); }
-              onPressAndHold: mouse => { if (pill.arrow || bar.lenses[pill.modelData]) bar.hold(pill, pill.item); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
+              onPressAndHold: mouse => { if (pill.arrow || bar.listed(pill.modelData)) bar.hold(pill, pill.item); else if (mouse.button === Qt.LeftButton) bar.pick(pill.item); }
             }
             ToolTip.visible: pillHover.containsMouse
             ToolTip.delay: 500
@@ -297,7 +328,7 @@ Item {
       cursorShape: slot.usable ? Qt.PointingHandCursor : Qt.ArrowCursor
       acceptedButtons: Qt.LeftButton | Qt.RightButton
       onClicked: mouse => { if (mouse?.button === Qt.RightButton) bar.hold(slot, slot.modelData); else bar.pick(slot.modelData); }
-      onPressAndHold: mouse => { if (slot.modelData.nav || bar.lenses[slot.modelData.kind]) bar.hold(slot, slot.modelData); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
+      onPressAndHold: mouse => { if (slot.modelData.nav || bar.listed(slot.modelData.kind)) bar.hold(slot, slot.modelData); else if (mouse.button === Qt.LeftButton) bar.pick(slot.modelData); }
     }
 
     ToolTip.visible: hover.containsMouse

@@ -252,6 +252,12 @@ Item {
     reveal();
     focusKeys();
   }
+  // Who has TASK: its clankers' names.
+  function whoHas(task) { return Board.assignedAgents(task).map(a => (shell.clankerCards ?? []).find(c => c.slug === a)?.name ?? a).join(", "); }
+  // The newest few that are not done, for the tasks icon held in the bar (NavBar rowsOf).
+  function newest() {
+    return rows.filter(c => c.taskState !== "DONE").slice(0, 6).map(c => ({ card: c, title: c.taskTitle, state: c.taskState, detail: [c.taskEntry?.project ?? "", whoHas(c.taskEntry)].filter(Boolean).join(" · ") }));
+  }
   // Its row pressed: the task, or the window it is in.
   function pick(c) {
     raise(c);

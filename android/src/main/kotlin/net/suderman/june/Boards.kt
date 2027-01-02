@@ -124,7 +124,7 @@ val TabsHeight = 58.dp
  * never arms. A tap on a page is a tap as before; TalkBack has the steps and lists as actions on the bar.
  */
 @Composable
-fun Tabs(
+internal fun Tabs(
     page: Int, needs: Int, palette: Style.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null,
     canBack: Boolean = false, canForward: Boolean = false, onBack: () -> Unit = {}, onForward: () -> Unit = {},
     /** What a step back (-1) or forward (1) undoes or makes again (Nav.crossing), said over the bar while it is armed; "" for nothing. */
@@ -132,6 +132,8 @@ fun Tabs(
     menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {},
     /** A page's lens from its long-press list (TabLenses): ("agents", "clankers"), ("chat", "search"), ("projects", "tasks"). */
     onLens: ((String, String) -> Unit)? = null,
+    /** The few sessions and tasks the outer tabs list ([rememberTabRows]), by the tab's label. */
+    rows: Map<String, List<TabRow>> = emptyMap(),
     onPage: (Int) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -242,7 +244,7 @@ fun Tabs(
                     .combinedClickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = androidx.compose.material3.ripple(bounded = false, radius = 26.dp),
-                        onLongClick = if (onLens != null && tab in TabLenses) ({
+                        onLongClick = if (onLens != null && (tab in TabLenses || !rows[tab.label].isNullOrEmpty())) ({
                             haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                             lensTab = tab
                         }) else null,
@@ -259,8 +261,8 @@ fun Tabs(
             ) {
                 val ink = if (on) palette.pageInk else palette.muted
                 Canvas(Modifier.size(26.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(tab, on, ink, palette.page) } }
-                TabLenses[tab]?.let { lenses ->
-                    LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, onDismiss = { lensTab = null }) { lens ->
+                (TabLenses[tab] ?: rows[tab.label]?.let { emptyList() })?.let { lenses ->
+                    LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, rows[tab.label].orEmpty(), onDismiss = { lensTab = null }) { lens ->
                         lensTab = null
                         onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                     }
@@ -285,9 +287,10 @@ private fun NeedsBadge(needs: Int, palette: Style.Palette, modifier: Modifier) =
  * the bottom tab bar.
  */
 @Composable
-fun TabsRail(
+internal fun TabsRail(
     page: Int, needs: Int, palette: Style.Palette, terminal: Boolean = false, onTerminal: (() -> Unit)? = null,
     onLens: ((String, String) -> Unit)? = null,
+    rows: Map<String, List<TabRow>> = emptyMap(),
     onPage: (Int) -> Unit,
 ) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -305,7 +308,7 @@ fun TabsRail(
                         .combinedClickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
-                            onLongClick = if (onLens != null && tab in TabLenses) ({
+                            onLongClick = if (onLens != null && (tab in TabLenses || !rows[tab.label].isNullOrEmpty())) ({
                                 haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 lensTab = tab
                             }) else null,
@@ -322,8 +325,8 @@ fun TabsRail(
                 ) {
                     val ink = if (on) palette.pageInk else palette.muted
                     Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = Offset.Zero) { tabIcon(tab, on, ink, palette.page) } }
-                    TabLenses[tab]?.let { lenses ->
-                        LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, onDismiss = { lensTab = null }) { lens ->
+                    (TabLenses[tab] ?: rows[tab.label]?.let { emptyList() })?.let { lenses ->
+                        LensList(lensTab == tab, lenses, tab == Tab.Chat, palette, rows[tab.label].orEmpty(), onDismiss = { lensTab = null }) { lens ->
                             lensTab = null
                             onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                         }
@@ -368,7 +371,7 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Styl
             val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
             Column(
                 Modifier.widthIn(min = 180.dp, max = 300.dp).heightIn(max = 440.dp)
-                    .shadow(8.dp, shape).background(palette.page, shape).clip(shape)
+                    .shadow(8.dp, shape).background(palette.page, shape).border(1.dp, palette.rule, shape).clip(shape)
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 6.dp),
             ) {
                 for (e in list) Column(Modifier.fillMaxWidth().clickable { onJump(e.index) }.padding(horizontal = 18.dp, vertical = 10.dp)) {
@@ -413,9 +416,9 @@ private fun Looks(palette: Style.Palette) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(palette.rule))
 }
 
-/** A tab's lenses, over the tab, and with LOOKS the look over them; put away, it fades at once rather than sinking. */
+/** A tab's lenses, over the tab, under its ROWS, and with LOOKS the look over them; put away, it fades at once rather than sinking. */
 @Composable
-private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, looks: Boolean, palette: Style.Palette, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, looks: Boolean, palette: Style.Palette, rows: List<TabRow>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val shown = remember { androidx.compose.animation.core.MutableTransitionState(false) }
     shown.targetState = open
     if (!shown.currentState && !shown.targetState) return
@@ -433,7 +436,17 @@ private fun LensList(open: Boolean, lenses: List<Pair<String, String>>, looks: B
             exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90)),
         ) {
             val shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
-            Column(Modifier.width(if (looks) 248.dp else 168.dp).shadow(8.dp, shape).background(palette.page, shape).clip(shape).padding(vertical = 6.dp)) {
+            // Opened at its foot, which a phone on its side may have to scroll up from.
+            val scroll = androidx.compose.foundation.rememberScrollState(Int.MAX_VALUE)
+            Column(
+                Modifier.width(if (rows.isNotEmpty()) 288.dp else if (looks) 248.dp else 168.dp).heightIn(max = 480.dp).shadow(8.dp, shape).background(palette.page, shape)
+                    .border(1.dp, palette.rule, shape).clip(shape).verticalScroll(scroll).padding(vertical = 6.dp),
+            ) {
+                // The first of them nearest the bar, as the places back and forward are.
+                if (rows.isNotEmpty()) androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) {
+                    for (row in rows.asReversed()) TabListRow(row, onDismiss)
+                    if (lenses.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(palette.rule))
+                }
                 if (looks) androidx.compose.runtime.CompositionLocalProvider(LocalPalette provides palette) { Looks(palette) }
                 // The page's own lens at the foot, nearest the bar, and the others above it (Jon, 2026-12-11).
                 for ((key, name) in lenses.asReversed()) Text(

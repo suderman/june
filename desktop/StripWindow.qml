@@ -12,6 +12,7 @@ import "hints.mjs" as Hints
 import "keys.mjs" as KeyNav
 import "history.mjs" as Hist
 import "files.mjs" as Files
+import "terminal.mjs" as Terms
 
 FloatingWindow {
   id: win
@@ -452,6 +453,12 @@ FloatingWindow {
     else if (lens === "chat") { win.shell.pageOpen = false; masthead.toChat(); }
     else if (lens === "search") { win.shell.pageOpen = false; masthead.openBrowse(); }
     else { win.shell.pageTab = lens === "settings" ? "settings" : "now"; win.shell.pageOpen = true; }
+  }
+  // The few sessions or tasks a held icon lists (NavBar rowsOf), and the one chosen.
+  function rowsOf(page) { return page === "terminal" ? Terms.fewSessions(windowTerminal.agents, Date.now()) : page === "open" ? windowTasks.newest() : []; }
+  function openRow(page, entry) {
+    if (page === "open") windowTasks.pick(entry.card);
+    else win.shell.visitSession(entry.agent.target.host, entry.agent.target.terminal, entry.agent.target.link, true);
   }
   // A project's own page, on the desk's projects lens.
   function openProject(file) {
@@ -947,6 +954,8 @@ FloatingWindow {
       forwardMenu: windowHistory.forwardMenu
       onJump: i => windowHistory.jump(i)
       onLens: (page, lens) => win.openLens(page, lens)
+      rowsOf: page => win.rowsOf(page)
+      onRow: (page, entry) => win.openRow(page, entry)
       scheme: win.shell.scheme
       onAppear: to => win.shell.scheme = to
       onConsoled: win.shell.flipLook()
@@ -1091,6 +1100,8 @@ FloatingWindow {
     forwardMenu: windowHistory.forwardMenu
     onJump: i => windowHistory.jump(i)
     onLens: (page, lens) => win.openLens(page, lens)
+    rowsOf: page => win.rowsOf(page)
+    onRow: (page, entry) => win.openRow(page, entry)
     scheme: win.shell.scheme
     onAppear: to => win.shell.scheme = to
     onConsoled: win.shell.flipLook()

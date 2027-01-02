@@ -103,12 +103,7 @@ internal fun OpenList(
 ) {
     val p = LocalPalette.current
     val attachments = rememberAttachments(link)
-    val who by produceState(emptyMap<String, String>(), link.agenda, link.agents, taskbar.tickets.map { it.key }) {
-        val names = link.agents?.optJSONArray("roster").objects().associate { it.optString("slug") to it.optString("name") }
-        value = taskbar.tickets.toList().mapNotNull { link.task(it.key)?.let { task -> it.key to task } }.associate { (key, task) ->
-            key to (decisions.callOrNull("board.assignedAgents", task)?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }.strings().joinToString(", ") { names[it]?.ifEmpty { null } ?: it })
-        }
-    }
+    val who = rememberWho(link, decisions, taskbar)
     val q = query.trim()
     val files = seenFiles(link.syncedTaskbar)
     val foundTasks = openFound(link, taskbar, q, who)

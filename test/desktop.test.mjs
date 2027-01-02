@@ -2223,13 +2223,19 @@ test("recent files are named, found and headed by the day, and open from where t
 });
 
 test("the terminal page's list goes by what each session needs, and its head counts them", async () => {
-	const { terminalGroups, inGroups, terminalTally, matching, matchingBuffers, fewBuffers } = await import("../desktop/terminal.mjs");
+	const { terminalGroups, inGroups, terminalTally, matching, matchingBuffers, fewBuffers, fewSessions } = await import("../desktop/terminal.mjs");
 	const agents = [
 		{ name: "Pi", mood: "rest", mark: "" }, { name: "Pax", mood: "work", mark: "" }, { name: "Fuss", mood: "alert", mark: "?" },
 		{ name: "Neon", mood: "work", mark: "" }, { name: "Biggs", mood: "rest", mark: "!" },
 	];
 	assert.deepEqual(terminalGroups(agents).map((g) => [g.title, g.agents.map((a) => a.name)]), [["Needs you", ["Fuss", "Biggs"]], ["At work", ["Pax", "Neon"]], ["Resting", ["Pi"]]], "one marked ! needs the user wherever the floor has it");
 	assert.deepEqual(inGroups(agents).map((a) => a.name), ["Fuss", "Biggs", "Pax", "Neon", "Pi"], "the order [ and ] and the digits take");
+	// The few that the terminal's icon lists when held: the same order, and what each is on and how it stands.
+	const now = 10 * 3600_000;
+	assert.deepEqual(fewSessions([{ ...agents[0], title: "π - jon", changedAt: now - 3 * 3600_000 }, { ...agents[1], taskTitle: "Show the quota", title: "x", changedAt: now - 300_000 }, { ...agents[2], folder: "june" }, agents[4]], now, 4).map((f) => [f.title, f.detail, f.agent.name === f.title]),
+		[["Fuss", "june · asks", true], ["Biggs", "no task · stuck", true], ["Pax", "Show the quota · 5m", true], ["Pi", "π - jon · 3h", true]]);
+	assert.equal(fewSessions(agents, now, 2).length, 2);
+	assert.deepEqual(fewSessions([], now), []);
 	assert.equal(terminalTally(terminalGroups(agents)), "2 need you, 2 at work");
 	assert.equal(terminalTally(terminalGroups([agents[2]])), "1 needs you");
 	assert.equal(terminalTally(terminalGroups([agents[0]])), "1 resting");

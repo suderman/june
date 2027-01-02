@@ -110,6 +110,18 @@ export function terminalGroups(agents) {
 /** AGENTS in that order. */
 export const inGroups = (agents) => [].concat(...terminalGroups(agents).map((g) => g.agents));
 
+/**
+ * The few of AGENTS that the terminal's icon lists when held (NavBar.qml, the phone's TabLists.kt): the first COUNT in the
+ * list's order, with a TITLE and a DETAIL of what each is on and how it stands.
+ */
+export function fewSessions(agents, now, count = 5) {
+	return inGroups(agents).slice(0, count).map((agent) => ({
+		agent,
+		title: agent.name,
+		detail: [agent.taskTitle || agent.title || agent.folder || "no task", agent.mark === "?" ? "asks" : agent.mark ? "stuck" : ago(agent.changedAt, now)].filter(Boolean).join(" · "),
+	}));
+}
+
 /** What the list's head says of GROUPS: "1 needs you, 3 at work", or how many rest when that is all. */
 export function terminalTally(groups) {
 	const live = groups.filter((g) => g.mood !== "rest");

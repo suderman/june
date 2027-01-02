@@ -791,6 +791,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             in projectPages -> if (deskQuery.isNotEmpty()) deskQuery = "" else deskLens = turned(2, ProjectsSections, deskLens, way)
         }
     }
+    val tabRows = rememberTabRows(link, ready, terminalColours, terminalHeads, taskbar, onSession = { taskbar.leavePage(); terminalList = false; link.openTerminal(it) }, onTask = openTicket)
     val onTabPage: (Int) -> Unit = { page ->
         val listed = taskbar.drawer
         taskbar.leavePage()
@@ -819,7 +820,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 TabsRail(
                     board, needs, palette, terminal = board < 0,
                     onTerminal = { if (first == 1) onTabPage(-1) },
-                    onLens = onTabLens,
+                    onLens = onTabLens, rows = tabRows,
                     onPage = onTabPage,
                 )
             }
@@ -833,7 +834,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     board, needs, palette, terminal = board < 0,
                     canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() }, note = { places.crossing(it) },
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
-                    onLens = onTabLens,
+                    onLens = onTabLens, rows = tabRows,
                     onTerminal = { if (first == 1) onTabPage(-1) },
                     onPage = onTabPage,
                 )
