@@ -1676,7 +1676,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 				key: `blocked|${n.worker?.host}|${n.worker?.terminal}`, task: n.task ?? "", level: 1, kind: n.kind, label: "NEEDS PERMISSION", tag: "ALLOW?", mark: "!",
 				title: task?.title ?? w?.title ?? w?.cwd ?? "an agent", line: w?.line ?? (w?.tail?.length ? w.tail[w.tail.length - 1].trim() : undefined) ?? w?.title ?? "", harness: harnessOf(w?.agent),
 				name: card ? card.name : String(w?.agent ?? ""), state: task?.state ?? "",
-				where: `${n.worker?.host} · ${n.worker?.terminal}`, action: "Open in Herdr", link: w?.herdrLink ?? null,
+				where: `${n.worker?.host} · ${n.worker?.terminal}`, action: "Open terminal", link: w?.herdrLink ?? null,
 			};
 			// Claude Code's permission prompt is answered here (src/answer.ts), and says what it asks to do.
 			if (w?.dialog?.app === "claude-code" && w.dialog.kind === "permission")
@@ -1696,7 +1696,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 			line: n.kind === "asks" ? lastWord(task, user) : (task?.headline?.text ?? ""),
 			harness: harnessOf(taskAgent(task)),
 			where: `${task?.host ?? w?.host ?? ""}${task?.host || w?.host ? " · " : ""}${task?.state ?? ""}`,
-			action: "Open in Emacs", link: taskLink(task),
+			action: "Open task", link: taskLink(task),
 		};
 	});
 	const blocked = new Set(needs.filter((n) => n.kind === "blocked").map((n) => n.key));

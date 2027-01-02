@@ -917,7 +917,7 @@ Item {
           readonly property bool session: String(card.need.link ?? "").startsWith("herdr:")
           anchors.right: parent.right
           visible: (card.need.link ?? "") !== ""
-          text: session ? "Open terminal" : "Open task"
+          text: card.need.action ?? ""
           kind: card.urgent && !parent.answering ? "primary" : "secondary"
           small: true
           onClicked: session ? board.open(card.need.link) : board.show(card.need.task, card.need.link)

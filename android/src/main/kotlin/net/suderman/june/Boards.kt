@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -264,12 +265,20 @@ fun Tabs(
                         onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                     }
                 }
-                if (tab == Tab.Agents) Badge("$needs", palette.accent, androidx.compose.foundation.shape.CircleShape, androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page), Modifier.padding(start = 26.dp, bottom = 22.dp))
+                if (tab == Tab.Agents) NeedsBadge(needs, palette, Modifier.padding(start = 28.dp, bottom = 20.dp))
             }
         }
     }
     }
 }
+
+/** What needs the user, on the floor's icon: as tall as it is wide with one digit, on the icon's corner and not over its face. */
+@Composable
+private fun NeedsBadge(needs: Int, palette: Style.Palette, modifier: Modifier) = Badge(
+    "$needs", palette.accent, androidx.compose.foundation.shape.CircleShape,
+    androidx.compose.ui.text.TextStyle(fontFamily = Style.caption, fontSize = 10.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = palette.page, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+    modifier, Modifier.widthIn(min = 15.dp).padding(horizontal = 4.dp),
+)
 
 /**
  * Slim vertical left rail for compact phone landscape: all five pages stacked vertically, so landscape reclaims
@@ -319,7 +328,7 @@ fun TabsRail(
                             onLens?.invoke(when (tab) { Tab.Terminal -> "terminal"; Tab.Agents -> "agents"; Tab.Projects -> "projects"; else -> "chat" }, lens)
                         }
                     }
-                    if (tab == Tab.Agents) Badge("$needs", palette.accent, androidx.compose.foundation.shape.CircleShape, androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = palette.page), Modifier.padding(start = 24.dp, bottom = 20.dp), Modifier.padding(horizontal = 4.dp))
+                    if (tab == Tab.Agents) NeedsBadge(needs, palette, Modifier.padding(start = 26.dp, bottom = 18.dp))
                 }
             }
         }
@@ -1012,8 +1021,14 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
             }
             AgentsWaiting(link, v)
             if (!landscape && v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active, patrol = patrol) }
-            LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
-            LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // From edge to edge, as the desk's, or the cards' shadows are cut off at the margin.
+            LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).layout { page, limits ->
+                val spare = BoardMargin.roundToPx()
+                val wide = limits.maxWidth + 2 * spare
+                val placed = page.measure(limits.copy(minWidth = wide, maxWidth = wide))
+                layout(limits.maxWidth, placed.height) { placed.place(-spare, 0) }
+            }) { shown, layer ->
+            LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
                 if (landscape && v != null && colours != null && !searching) item(key = "rail") {
                     FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active, patrol = patrol)
@@ -1924,7 +1939,7 @@ private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
                                 val round = RoundedCornerShape(if (p.console) 0.dp else 8.dp)
                                 Badge(
                                     n, p.page, round, p.type.label.copy(letterSpacing = 0.sp, fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = p.page, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                                    Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-7).dp),
+                                    Modifier.align(Alignment.TopStart).offset(x = 19.dp, y = (-7).dp),
                                     Modifier.padding(1.5.dp).background(p.pageInk, round).widthIn(min = 13.dp).padding(horizontal = 4.dp),
                                 )
                             }

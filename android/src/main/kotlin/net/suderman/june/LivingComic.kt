@@ -1997,7 +1997,7 @@ private fun Page(
         }
         deck(Modifier.align(Alignment.BottomCenter).then(if (here) Modifier else pull))
         // Not over the picture a hand is drawing up, whose words are there.
-        if (up <= DeckHeight.value + 2) now(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp + bleed, bottom = DeckHeight + 10.dp))
+        if (up <= DeckHeight.value + 2) now(Modifier.align(Alignment.BottomEnd).padding(end = bleed, bottom = DeckHeight + 10.dp))
     }
 }
 
@@ -2061,7 +2061,7 @@ private fun Entering(turn: Int?, who: String, moving: Boolean, done: () -> Unit,
 private fun Key(label: String, strong: Boolean, palette: Style.Palette, modifier: Modifier = Modifier, news: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(6.dp)
     Text(
-        label, modifier.clip(shape).background(if (news) palette.accent else if (strong) palette.pageInk else palette.surface).border(1.5.dp, palette.line, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 11.dp, vertical = 7.dp),
+        label, modifier.clip(shape).background(if (news) palette.accent else if (strong) palette.pageInk else palette.surface).border(1.5.dp, palette.line, shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 9.dp, vertical = 7.dp),
         style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (news) Color.White else if (strong) palette.page else palette.surfaceInk), maxLines = 1,
     )
 }

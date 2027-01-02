@@ -199,12 +199,7 @@ internal fun PadRow(
             }
         }
         if (trail.isNotEmpty()) Text(trail, style = t.number.copy(color = if (overdue) p.accent else p.surfaceMuted), maxLines = 1)
-        if (action.isNotEmpty() && onAction != null) Text(
-            action,
-            Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 8.dp)).border(1.dp, p.line, RoundedCornerShape(if (p.console) 0.dp else 8.dp))
-                .clickable(onClick = onAction).padding(horizontal = 10.dp, vertical = 10.dp),
-            style = t.meta.copy(color = p.pageInk), maxLines = 1,
-        )
+        if (action.isNotEmpty() && onAction != null) PressTab(action, onAction, small = true)
         if (stamp.isNotEmpty() && !stateKey) Stamp(stamp, p.tone(stamp))
     }
     }

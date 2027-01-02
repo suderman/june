@@ -493,7 +493,7 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
     val left = lensEdge(widths, position, 0)
     val width = lensEdge(widths, position, 1) - left
     val radius = if (p.console) 0.dp else 17.dp
-    Row(Modifier.clip(shape).border(1.5.dp, p.rule.takeIf { !p.console && p.neon } ?: p.line, shape).drawBehind {
+    Row(Modifier.clip(shape).border(1.dp, if (p.console) p.line else p.rule, shape).drawBehind {
         drawRoundRect(fill, Offset(left, 0f), Size(width, size.height), CornerRadius(radius.toPx()))
     }) {
         labels.forEachIndexed { i, word ->

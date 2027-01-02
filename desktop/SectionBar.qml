@@ -11,7 +11,7 @@ Rectangle {
 
   // The showing section; none is filled while the board shows something else (the desk's find results).
   readonly property int at: sections.findIndex(s => s.id === current)
-  readonly property real cell: (width - 8) / Math.max(1, sections.length)
+  readonly property real cell: width / Math.max(1, sections.length)
   // The names' one size, as a share of the button size: smaller, for all of them alike, when one would not fit its
   // cell (a narrow window, large text). Each cell says how much of its name fits (ROOMS, by index).
   property var rooms: []
@@ -29,17 +29,16 @@ Rectangle {
   // The fill under the showing section, sliding when it changes.
   Rectangle {
     visible: bar.at >= 0
-    x: 4 + Math.max(0, bar.at) * bar.cell
-    y: 4
+    // As tall as the bar, as the phone's is (Floor.kt LensSwitch), and in neon the same lavender.
+    x: Math.max(0, bar.at) * bar.cell
     width: bar.cell
-    height: bar.height - 8
+    height: bar.height
     radius: Theme.consoleStyle ? 0 : height / 2
-    color: Theme.pageInk
+    color: Theme.neon ? Theme.chipFill : Theme.pageInk
     Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
   }
 
   Row {
-    x: 4; y: 4
     Repeater {
       model: bar.sections
       delegate: Item {
@@ -54,7 +53,7 @@ Rectangle {
         Component.onDestruction: { const r = bar.rooms.slice(); r[index] = 0; bar.rooms = r; }
         Words { id: probe; visible: false; role: "button"; text: name.text }
         width: bar.cell
-        height: bar.height - 8
+        height: bar.height
         Row {
           anchors.centerIn: parent
           spacing: 4
@@ -64,7 +63,7 @@ Rectangle {
             role: "button"
             font.pixelSize: Math.round(spec.size * bar.fit)
             text: Theme.consoleStyle && cellItem.on ? "[" + cellItem.modelData.label + "]" : cellItem.modelData.label
-            color: cellItem.on ? Theme.paper : (hover.hovered ? Theme.pageInk : Theme.muted)
+            color: cellItem.on ? (Theme.neon ? Theme.chipInk : Theme.paper) : (hover.hovered ? Theme.pageInk : Theme.muted)
           }
           // What needs the user, after the name, as the tab bar counts it.
           Badge {

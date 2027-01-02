@@ -156,10 +156,10 @@ Item {
             Rectangle {
               anchors.fill: parent
               radius: Theme.consoleStyle ? 0 : 12
-              color: pill.on ? Qt.tint(Theme.paper, Qt.alpha(Theme.here, 0.12))
+              color: pill.on ? Theme.chipFill
                              : Qt.alpha(Theme.pageInk, pillHover.containsMouse && pill.usable ? 0.06 : 0)
-              border.width: pill.on ? 2 : 0
-              border.color: Theme.here
+              border.width: pill.on ? 1 : 0
+              border.color: Theme.chipLine
             }
             Row {
               id: pillRow

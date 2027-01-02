@@ -224,7 +224,8 @@ internal fun ComposeBar(
     val pillBg = palette.pill
     val action = palette.action
     val actionInk = if (palette.dark) palette.page else Color.White
-    val fieldStyle = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 20.sp)
+    // What the user writes is in the comic's lettering, as the desktop's boxes have it.
+    val fieldStyle = palette.type.lettering.copy(color = ink, fontSize = 15.sp, lineHeight = 20.sp)
 
     Column(
         modifier
@@ -408,7 +409,7 @@ private fun Offers(offers: List<String>, palette: Style.Palette, ink: Color, act
                     onClick = { send(words) }, onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); edit(words) },
                 )
                 .padding(horizontal = 14.dp, vertical = 11.dp),
-        ) { BasicText(words, style = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 20.sp), maxLines = 4, overflow = TextOverflow.Ellipsis) }
+        ) { BasicText(words, style = palette.type.lettering.copy(color = ink, fontSize = 15.sp, lineHeight = 20.sp), maxLines = 4, overflow = TextOverflow.Ellipsis) }
     }
 }
 

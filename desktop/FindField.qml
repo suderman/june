@@ -15,6 +15,8 @@ Rectangle {
   property bool takesUp: false
   // Keys of the board's own at the far right, while there are no words.
   property alias tools: toolRow.data
+  // Room kept at the far right, words or not, for a button of the board's own.
+  property real tail: 0
   // Pressed by hand, rather than given the keys.
   signal pressed()
   readonly property bool focused: input.activeFocus
@@ -43,7 +45,7 @@ Rectangle {
   }
   TextField {
     id: input
-    anchors { left: glass.right; leftMargin: 6; right: clear.visible ? clear.left : toolRow.visible ? toolRow.left : parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+    anchors { left: glass.right; leftMargin: 6; right: clear.visible ? clear.left : toolRow.visible ? toolRow.left : parent.right; rightMargin: 10 + (clear.visible || toolRow.visible ? 0 : field.tail); verticalCenter: parent.verticalCenter }
     placeholderText: field.placeholder
     placeholderTextColor: Theme.surfaceMuted
     color: Theme.surfaceInk
@@ -67,12 +69,12 @@ Rectangle {
     id: toolRow
     visible: input.text === "" && children.length > 0
     spacing: 4
-    anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+    anchors { right: parent.right; rightMargin: 7 + field.tail; verticalCenter: parent.verticalCenter }
   }
   Words {
     id: clear
     visible: input.text !== ""
-    anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+    anchors { right: parent.right; rightMargin: 14 + field.tail; verticalCenter: parent.verticalCenter }
     role: "button"
     text: "×"
     color: clearHover.hovered ? Theme.surfaceInk : Theme.surfaceMuted

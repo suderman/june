@@ -467,7 +467,7 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
                 } else {
                     flushRun()
                     if (ch == 0x20) continue
-                    val text = String(bytes, pos, len, Charsets.UTF_8)
+                    val text = String(bytes, pos, len, Charsets.UTF_8).let { PLAIN[it] ?: it }
                     paint.color = fg
                     paint.typeface = faces.of(style and 1 != 0)
                     paint.textSkewX = if (style and 2 != 0) -0.2f else 0f
@@ -878,6 +878,9 @@ class TerminalView(context: Context, initialSp: Float = DEFAULT_SP, colors: Term
         const val MAX_SP = 22f
     }
 }
+
+/** The media triangles agents print (Claude Code's ⏵⏵), which neither the terminal's face nor Android's has, as the face's plain ones. */
+private val PLAIN = mapOf("\u23F4" to "\u25C0", "\u23F5" to "\u25B6", "\u23F6" to "\u25B2", "\u23F7" to "\u25BC")
 
 /** The terminal's faces: CommitMono Nerd Font Mono from the APK's assets (android/default.nix), else the system's monospace. */
 private class Faces(val regular: Typeface, val bold: Typeface) {

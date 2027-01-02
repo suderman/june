@@ -244,7 +244,7 @@ Item {
             note: buffer?.modified ? "●" : ""
             loud: true
             onPicked: side.pickBuffer(buffer)
-            Pencil { ink: file.chosen ? Theme.pageInk : Theme.muted }
+            Page { ink: file.chosen ? Theme.pageInk : Theme.muted }
           }
         }
         More { objectName: "terminalMoreBuffers"; others: side.hasEmacs ? side.found.length - side.buffers.length : 0; onPicked: side.allBuffers = true }
@@ -256,7 +256,7 @@ Item {
           detail: side.host === "" ? "open it" : "open it on " + side.host
           chosen: side.emacsOn
           onPicked: side.pickHost(side.host)
-          Pencil { ink: Theme.muted }
+          Page { ink: Theme.muted }
         }
       }
     }
@@ -369,14 +369,15 @@ Item {
     Words { x: 44; anchors.verticalCenter: parent.verticalCenter; role: "meta"; font.weight: Font.Bold; color: moreArea.containsMouse ? Theme.pageInk : Theme.muted; text: more.others + " more" }
     MouseArea { id: moreArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: "Show " + more.others + " more"; Accessible.onPressAction: clicked(null); onClicked: more.picked() }
   }
-  component Pencil: Shape {
-    id: pencil
+  // A buffer is a page, as in the phone's list (Strip.kt SheetIcon).
+  component Page: Shape {
+    id: sheet
     property color ink
     x: 9; y: 13
     width: 24; height: 24
-    scale: 18 / 24
+    scale: 20 / 24
     preferredRendererType: Shape.CurveRenderer
-    ShapePath { strokeColor: "transparent"; fillColor: pencil.ink; PathSvg { path: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" } }
+    ShapePath { strokeColor: sheet.ink; strokeWidth: 2; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin; fillColor: "transparent"; PathSvg { path: "M5 3h14v18H5z M8.5 8h7 M8.5 12h7 M8.5 16h4" } }
   }
   component ListRow: Item {
     id: row

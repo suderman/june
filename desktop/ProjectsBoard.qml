@@ -582,12 +582,13 @@ Item {
 
   // Find or capture, at the bottom where the compose bar is in the chat: words find tasks in every lens, DONE too
   // (the daemon's find); Enter opens the first, or captures the words as a TODO when nothing was found; Ctrl+Enter
-  // captures them anyway; Escape clears and lets go. Beside it sits `+` to create a task by hand.
+  // captures them anyway; Escape clears and lets go. In it sits `+`, as on the phone, to create a task by hand.
   FindField {
     id: field
     enabled: !board.sheetOpen
     // Under an open sheet it takes no clicks: the sheet's own view tabs sit over it.
-    anchors { left: parent.left; right: newTaskBtn.visible ? newTaskBtn.left : parent.right; rightMargin: newTaskBtn.visible ? 8 : 4; bottom: parent.bottom }
+    anchors { left: parent.left; right: parent.right; rightMargin: 4; bottom: parent.bottom }
+    tail: newTaskBtn.visible ? newTaskBtn.width + 4 : 0
     placeholder: "find or capture…"
     onAccepted: ctrl => {
       // As the floor's find (Jon, 2026-12-11): one task found opens; several hand the keys to them, the first marked, to
@@ -607,18 +608,18 @@ Item {
     objectName: "deskNewTaskButton"
     visible: board.canCreate
     enabled: !board.sheetOpen
-    anchors { right: parent.right; rightMargin: 4; bottom: parent.bottom }
-    width: Theme.barHeight
-    height: Theme.barHeight
+    anchors { right: field.right; rightMargin: (Theme.barHeight - height) / 2; verticalCenter: field.verticalCenter }
+    width: 38
+    height: 38
     radius: Theme.consoleStyle ? 0 : height / 2
-    color: newTaskHover.hovered ? Theme.here : Theme.surface
+    color: newTaskHover.hovered ? Theme.here : Theme.chipFill
     border.color: newTaskHover.hovered ? Theme.here : Theme.rule
     border.width: 1
     Words {
       anchors.centerIn: parent
       role: "title"
       text: "+"
-      color: newTaskHover.hovered ? Theme.paper : Theme.surfaceInk
+      color: newTaskHover.hovered ? Theme.paper : Theme.pageInk
     }
     HoverHandler { id: newTaskHover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: board.openCreate() }
