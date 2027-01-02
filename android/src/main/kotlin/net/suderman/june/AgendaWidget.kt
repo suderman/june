@@ -204,7 +204,7 @@ class AgendaWidget : AppWidgetProvider() {
                 if (stateKey != null) views.setImageViewResource(chipId, (if (active) PRESSED else KEYS)[stateKey] ?: KEYS.getValue(""))
                 else {
                     views.setInt(R.id.agenda_chip_label, "setBackgroundResource", if (active) R.drawable.agenda_chip_on else R.drawable.agenda_chip_off)
-                    views.setColorStateList(R.id.agenda_chip_label, "setTextColor", if (active) R.color.agenda_paper else R.color.agenda_muted)
+                    views.setColorStateList(R.id.agenda_chip_label, "setTextColor", if (active) R.color.agenda_chip_ink else R.color.agenda_muted)
                 }
                 val switchIntent = Intent(context, AgendaWidget::class.java).setAction(SWITCH)
                     .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget)

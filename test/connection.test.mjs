@@ -1566,7 +1566,7 @@ Item {
         const fleet = root.shown(board, "fleetHost", []);
         compare(fleet.length, 9);
         const states = root.shown(board, "presence", []);
-        compare(states[8].text, "last seen 18 d ago");
+        compare(states[8].text, "last seen 18 days ago");
         for (const line of fleet.concat(states)) verify(!line.truncated && line.paintedWidth <= line.width + 1, line.text);
         board.scrollBy(fleet[0].mapToItem(board, 0, 0).y - 220);
         wait(100);
@@ -2286,7 +2286,7 @@ test("A task on the open page keeps its place, its words and its halves, and fil
     root.threads={[p.thread.key]:{type:"thread",items:items.concat([{kind:"you",text:"one more",at},{kind:"said",text:"done",final:true,at}]),earlier:false}}; wait(400)
     compare(p.threadFold.left,43); compare(p.threadFold.to,56)
     for (let i=0;p.threadFold.left>0 && i<9;i++) { p.openMiddle(); wait(420) }
-    compare(rows(),62); verify(!shown()); compare(fold().text,"fold the middle again")
+    compare(rows(),62); verify(!shown()); compare(fold().text,"Fold the middle again")
     p.settleScroll(); view.contentY=Math.max(0,view.contentY+y(fold())-120); wait(80)
     const held=y(fold()); let off=0
     mouseClick(fold()); for (let i=0;i<9;i++) { wait(30); const f=fold() ?? shown(); if (f) off=Math.max(off,Math.abs(y(f)-held)) }

@@ -1115,7 +1115,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                 if (v != null && colours != null && !searching && shown == "clankers") {
                     val clankers = crew?.optJSONArray("clankers").objects()
                     item {
-                        SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ new", build, small = true) }
+                        SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ New", build, small = true) }
                     }
                     if (clankers.isEmpty()) item { Text("No clankers yet.", style = p.type.lettering.copy(color = p.muted)) }
                     else item(key = "grid") { ClankerGrid(clankers, colours) { c -> openClanker(c.optString("slug")) } }
@@ -1177,12 +1177,12 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (amend) BackLink("card", { clankerEditing = false }, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
                             if (!clankerEditing && card != null && linked) {
-                                PressTab("clone", { clone(card.optString("slug")) }, small = true)
+                                PressTab("Clone", { clone(card.optString("slug")) }, small = true)
                                 // A clanker at work is visited, in its terminal; an idle one is started somewhere first.
                                 val at = card.optString("terminal")
-                                if (at.contains('/')) PressTab("open terminal", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
-                                else PressTab("start", { link.startNotice = ""; clankerStarting = true }, small = true, enabled = card.optJSONArray("problems").strings().isEmpty())
-                                PressTab("edit card", { clankerEditing = true }, small = true)
+                                if (at.contains('/')) PressTab("Open terminal", { link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }, small = true)
+                                else PressTab("Start", { link.startNotice = ""; clankerStarting = true }, small = true, enabled = card.optJSONArray("problems").strings().isEmpty())
+                                PressTab("Edit card", { clankerEditing = true }, small = true)
                             }
                         }
                     }
@@ -1261,7 +1261,7 @@ private fun StartPicker(link: Link, what: String, places: List<String>, onBack: 
         item {
             Row(Modifier.fillMaxWidth().inked(lift = 2.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RuledField(typed, { typed = it }, "Another folder", Modifier.weight(1f), placeholder = "~/src/…", onDone = { if (typed.isNotBlank()) pick(typed) }, mono = true)
-                PressTab("go", { pick(typed) }, small = true, enabled = typed.isNotBlank() && !link.startBusy)
+                PressTab("Go", { pick(typed) }, small = true, enabled = typed.isNotBlank() && !link.startBusy)
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -1390,7 +1390,7 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
                                 Text(x.optString("energyText").ifEmpty { "unknown" } + if (account.isNotEmpty()) " · $account" else "", style = p.type.meta.copy(color = p.surfaceMuted), maxLines = 6, overflow = TextOverflow.Ellipsis)
                             }
                             // A raw session of it here: not a clanker, the harness as typed in a new terminal.
-                            PressTab("start", { onStart(x.optString("harness")) }, small = true, enabled = linked)
+                            PressTab("Start", { onStart(x.optString("harness")) }, small = true, enabled = linked)
                         }
                     }
                 }

@@ -62,7 +62,7 @@ Item {
       width: parent.width - 4
       spacing: 10
 
-      PressTab { text: (Theme.consoleStyle ? "< " : "‹  ") + "back"; kind: "quiet"; small: true; onClicked: picker.back() }
+      PressTab { text: (Theme.consoleStyle ? "< " : "‹  ") + "Back"; kind: "quiet"; small: true; onClicked: picker.back() }
       Column {
         width: parent.width
         Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; text: "start " + picker.what; color: Theme.pageInk }
@@ -110,7 +110,7 @@ Item {
         PressTab {
           id: go
           anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
-          text: "go"; small: true
+          text: "Go"; small: true
           enabled: typed.text.trim() !== "" && !picker.notice.busy
           onClicked: picker.pick(typed.text)
         }

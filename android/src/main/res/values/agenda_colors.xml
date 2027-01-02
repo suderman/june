@@ -6,6 +6,9 @@
     <color name="agenda_muted">#66636C</color>
     <color name="agenda_accent">#BF3A27</color>
     <color name="agenda_rule">#D9D2C3</color>
+    <!-- The chosen view, as the app's chosen lens (Style.kt): ink on paper, lavender on neon. -->
+    <color name="agenda_chip">#1B1A1F</color>
+    <color name="agenda_chip_ink">#F6F1E7</color>
     <!-- The state keys (StateKey.kt): face, edge and shadow, and each state's symbol. -->
     <color name="agenda_key_face">#FFFCF5</color>
     <color name="agenda_key_edge">#1B1A1F</color>

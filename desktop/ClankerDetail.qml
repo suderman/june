@@ -141,7 +141,7 @@ Item {
         PressTab {
           id: backLink
           visible: page.editing && !page.creating
-          text: (Theme.consoleStyle ? "< " : "‹  ") + "card"
+          text: (Theme.consoleStyle ? "< " : "‹  ") + "Card"
           kind: "quiet"; small: true
           onClicked: {
             if (page.editing && !page.creating) { page.editing = false; page.confirmingDelete = false; }
@@ -154,7 +154,7 @@ Item {
           visible: !page.editing && page.card !== null
           anchors.right: editLink.left; anchors.rightMargin: 8
           readonly property string at: page.card?.terminal ?? ""
-          text: at.indexOf("/") > 0 ? "open terminal" : "start"
+          text: at.indexOf("/") > 0 ? "Open terminal" : "Start"
           small: true
           enabled: at.indexOf("/") > 0 || (page.card?.problems ?? []).length === 0
           onClicked: at.indexOf("/") > 0 ? page.visit(at) : page.start()
@@ -162,14 +162,14 @@ Item {
         PressTab {
           visible: !page.editing && page.card !== null
           anchors.right: editLink.left; anchors.rightMargin: 8 + (startTab.visible ? startTab.width + 8 : 0)
-          text: "clone"; small: true
+          text: "Clone"; small: true
           onClicked: page.clone(page.card.slug)
         }
         PressTab {
           id: editLink
           visible: !page.editing && page.card !== null
           anchors.right: parent.right
-          text: "edit card"; small: true
+          text: "Edit card"; small: true
           onClicked: { page.loadForm(page.card); page.editing = true; }
         }
       }

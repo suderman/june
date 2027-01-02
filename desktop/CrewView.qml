@@ -58,7 +58,7 @@ Column {
   SectionRule {
     visible: crew.lens === "clankers"
     text: "CLANKERS · " + (crew.view.clankers ?? []).length
-    PressTab { text: "+ new"; small: true; onClicked: crew.build() }
+    PressTab { text: "+ New"; small: true; onClicked: crew.build() }
   }
   Words {
     visible: crew.lens === "clankers" && (crew.view.clankers ?? []).length === 0

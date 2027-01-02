@@ -331,9 +331,9 @@ private fun IdentityFile(link: Link, p: Style.Palette, file: JSONObject) {
                 style = p.type.meta.copy(color = if (notice.isNotEmpty() && notice != "saved") p.accent else p.muted), modifier = Modifier.weight(1f),
             )
             if (editable) {
-                Text(if (editing) "cancel" else "edit", style = p.type.meta.copy(color = p.muted, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                Text(if (editing) "Cancel" else "Edit", style = p.type.meta.copy(color = p.muted, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     modifier = Modifier.clickable { if (editing) draft = file.optString("text"); editing = !editing }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp))
-                if (editing) Text("save", style = p.type.meta.copy(color = p.link, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                if (editing) Text("Save", style = p.type.meta.copy(color = p.link, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     modifier = Modifier.clickable { link.saveIdentity(draft); editing = false }.padding(start = 14.dp, top = 6.dp, bottom = 6.dp))
             }
         }

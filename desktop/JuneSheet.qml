@@ -464,7 +464,7 @@ Sheet {
         spacing: 14
         visible: sheet.fileInfo.editable && !sheet.file.truncated && !sheet.file.busy
         Text {
-          text: sheet.editing ? "cancel" : "edit"
+          text: sheet.editing ? "Cancel" : "Edit"
           font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
           color: Theme.muted
           MouseArea {
@@ -474,7 +474,7 @@ Sheet {
         }
         Text {
           visible: sheet.editing
-          text: "save"
+          text: "Save"
           font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
           color: Theme.link
           MouseArea {

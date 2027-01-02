@@ -145,11 +145,11 @@ export function isTarget(agent, target) {
 	return Boolean(target.terminal) && agent.target.host === target.host && agent.target.terminal === target.terminal;
 }
 
-/** How long ago, briefly: "now", "5m", "3h", "2d"; "" when unknown. */
+/** How long ago, briefly: "now", "5 min", "3 h", "2 d" as the boards say it; "" when unknown. */
 export function ago(changedAt, now) {
 	if (!(changedAt > 0)) return "";
 	const s = Math.max(0, Math.floor((now - changedAt) / 1000));
-	return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+	return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`;
 }
 
 /**

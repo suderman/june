@@ -49,9 +49,9 @@ fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Style.Palette)
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(status + attached, color = if (failed) palette.fail else palette.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    if (failed) Action("retry", palette) { Delivery.retry(context, e.id) }
+                    if (failed) Action("Retry", palette) { Delivery.retry(context, e.id) }
                     if (failed || e.state == QueuedEntry.QUEUED) {
-                        Action("edit", palette) {
+                        Action("Edit", palette) {
                             // A capture stays in the outbox while its words are in the + box: Add replaces it, Cancel keeps it.
                             if (e.kind == "capture") context.startActivity(
                                 Intent(context, QuickAddActivity::class.java).putExtra("text", e.text).putExtra("replace", e.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -63,7 +63,7 @@ fun Pending(entries: List<QueuedEntry>, paused: Boolean, palette: Style.Palette)
                                 Outbox.flush()
                             }
                         }
-                        Action("delete", palette) { Delivery.take(context, e.id) { _, _ -> } }
+                        Action("Delete", palette) { Delivery.take(context, e.id) { _, _ -> } }
                     }
                 }
             }

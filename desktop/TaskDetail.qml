@@ -1659,7 +1659,7 @@ Item {
                   : page.orgState === "WORK" ? "Running. Moving it does not stop the agent."
                   : "Choose AUTO to pick an agent in Assigned."
               }
-              PressTab { id: keysCancel; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "cancel"; kind: "quiet"; small: true; onClicked: page.stateKeys = false }
+              PressTab { id: keysCancel; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "Cancel"; kind: "quiet"; small: true; onClicked: page.stateKeys = false }
             }
           }
           Column {
@@ -1922,7 +1922,7 @@ Item {
                      page.orgState === "WORK" ? "working" : page.orgState === "AUTO" ? "queued" : ""].filter(x => x !== "").join(" · ")
               }
             }
-            PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
+            PressTab { id: assignDone; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "Done"; kind: "secondary"; small: true; onClicked: page.assignOpen = false }
           }
           Words { visible: page.assignable; role: "label"; text: Theme.consoleStyle ? "assign to:" : "ASSIGN TO"; color: Theme.surfaceMuted }
           // The roster as the crew draws it (Jon, 2026-12-14), the one it names picked.
@@ -2126,7 +2126,7 @@ Item {
           anchors.centerIn: parent
           role: "label"
           font.pixelSize: 12; font.letterSpacing: 0
-          text: page.watched ? "watching" : "watch"
+          text: page.watched ? "Watching" : "Watch"
           color: watchKey.ink
         }
         MouseArea { id: watchHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleWatch() }
@@ -2169,7 +2169,7 @@ Item {
         id: undoLink
         visible: !page.busy && page.undo !== null
         anchors.right: parent.right
-        text: "undo"; kind: "quiet"; small: true
+        text: "Undo"; kind: "quiet"; small: true
         onClicked: page.send(page.undo)
       }
     }
@@ -2229,7 +2229,7 @@ Item {
       PressTab {
         objectName: "taskDetailRetry"
         visible: page.view !== "dialog" && !page.reading && page.org === null && (page.heading?.error ?? "") !== ""
-        text: "try again"; kind: "quiet"; small: true
+        text: "Try again"; kind: "quiet"; small: true
         onClicked: page.retryHeading()
         StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "retry" }
       }
@@ -2285,7 +2285,7 @@ Item {
         }
         PressTab {
           visible: page.docReply?.error !== undefined
-          text: "try again"; kind: "quiet"; small: true
+          text: "Try again"; kind: "quiet"; small: true
           onClicked: page.fetchDoc()
           StopMark { anchors.fill: parent; shown: page.keyboardFocused && page.activeItemKey === "retry" }
         }
@@ -2642,7 +2642,7 @@ Item {
           PressTab { small: true; kind: "quiet"; text: "‹"; enabled: page.threadIndex < page.threadList.length - 1; onClicked: page.stepRun(-1); Accessible.name: "Older session" }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: (page.threadList.length - page.threadIndex) + "/" + page.threadList.length; color: Theme.pageInk }
           PressTab { small: true; kind: "quiet"; text: "›"; enabled: page.threadIndex > 0; onClicked: page.stepRun(1); Accessible.name: "Newer session" }
-          PressTab { objectName: "taskDetailRunsToggle"; small: true; kind: "secondary"; text: page.runsOpen ? "sessions ▴" : "sessions ▾"; onClicked: page.runsOpen = !page.runsOpen }
+          PressTab { objectName: "taskDetailRunsToggle"; small: true; kind: "secondary"; text: page.runsOpen ? "Sessions ▴" : "Sessions ▾"; onClicked: page.runsOpen = !page.runsOpen }
         }
       }
       // Every run, newest first: one picked shows its thread.
@@ -2766,7 +2766,7 @@ Item {
                   visible: page.middleOpened > 0
                   anchors.verticalCenter: parent.verticalCenter
                   small: true; kind: "quiet"
-                  text: page.threadFold.left > 0 ? "fold" : "fold the middle again"
+                  text: page.threadFold.left > 0 ? "Fold" : "Fold the middle again"
                   onClicked: page.closeMiddle()
                   StopMark { anchors.fill: parent; anchors.margins: -3; shown: row.onMiddle && page.threadFold.left === 0 }
                 }
@@ -2892,7 +2892,7 @@ Item {
                     visible: row.index === 0 && row.you && (inner.clamped || page.promptOpen)
                     anchors.right: parent.right
                     small: true; kind: "quiet"
-                    text: page.promptOpen ? "clamp the prompt" : "whole prompt · " + page.threadFold.words + " words"
+                    text: page.promptOpen ? "Clamp the prompt" : "Whole prompt · " + page.threadFold.words + " words"
                     onClicked: page.promptOpen = !page.promptOpen
                   }
                   Row {
@@ -2911,7 +2911,7 @@ Item {
                       visible: page.lastQuote !== ""
                       anchors.verticalCenter: parent.verticalCenter
                       small: true; kind: "secondary"
-                      text: page.quoteCopied ? "copied" : "copy quote"
+                      text: page.quoteCopied ? "Copied" : "Copy quote"
                       onClicked: page.copyReply(true)
                     }
                   }

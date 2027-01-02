@@ -125,7 +125,7 @@ Item {
             PressTab {
               id: startTab
               anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-              text: "start"; small: true
+              text: "Start"; small: true
               onClicked: page.start(harnessRow.modelData.harness)
             }
             Clanker { id: harnessArt; x: 12; anchors.verticalCenter: parent.verticalCenter; harness: harnessRow.modelData.clanker; size: 26; claws: false }

@@ -418,7 +418,7 @@ private fun WatchKey(on: Boolean, enabled: Boolean, wide: androidx.compose.ui.un
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
-                if (on) "watching" else "watch", style = p.type.label.copy(color = ink, letterSpacing = 0.sp), maxLines = 1, softWrap = false,
+                if (on) "Watching" else "Watch", style = p.type.label.copy(color = ink, letterSpacing = 0.sp), maxLines = 1, softWrap = false,
                 autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.5.sp),
             )
         }
@@ -1118,7 +1118,7 @@ internal fun TaskSheet(
                                     },
                                     Modifier.weight(1f), style = t.meta.copy(color = p.surfaceMuted),
                                 )
-                                PressTab("cancel", { editor = "" }, kind = Press.Quiet, small = true)
+                                PressTab("Cancel", { editor = "" }, kind = Press.Quiet, small = true)
                             }
                         } else Column(Modifier.weight(1f).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val path = d.optString("path")
@@ -1169,7 +1169,7 @@ internal fun TaskSheet(
                                         style = t.meta.copy(color = p.surfaceMuted),
                                     )
                                 }
-                                PressTab("done", { editor = ""; handoff = null }, small = true)
+                                PressTab("Done", { editor = ""; handoff = null }, small = true)
                             }
                             AssignSheet(
                                 d, agentName, host, assignable, clankers, agents, hosts, defaultHost, colours, handoff,
@@ -1240,7 +1240,7 @@ internal fun TaskSheet(
                     else -> "changed elsewhere; showing the newest"
                 }
                 Text(text, Modifier.weight(1f, fill = false), style = t.meta.copy(color = if (busy || text == "saved" || text.startsWith("changed")) p.muted else p.accent, fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!busy && text == "saved" && canUndo) Text("undo", style = t.button.copy(color = p.pageInk, textDecoration = TextDecoration.Underline), modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = actions.undo).padding(horizontal = 8.dp, vertical = 14.dp))
+                if (!busy && text == "saved" && canUndo) Text("Undo", style = t.button.copy(color = p.pageInk, textDecoration = TextDecoration.Underline), modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = actions.undo).padding(horizontal = 8.dp, vertical = 14.dp))
             }
 
             // It folds only while the view has more below to show (Jon, 2026-12-14: no folding for nothing).
@@ -1839,7 +1839,7 @@ private fun DialogView(page: JSONObject?, d: JSONObject, list: LazyListState, co
                         if (foldLeft > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.rule.copy(alpha = 0.6f)))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (foldLeft > 0) PressTab(fold?.optString("label").orEmpty(), ::openMiddle, small = true)
-                            if (foldAt > foldFrom) PressTab(if (foldLeft > 0) "fold" else "fold the middle again", ::closeMiddle, kind = Press.Quiet, small = true)
+                            if (foldAt > foldFrom) PressTab(if (foldLeft > 0) "Fold" else "Fold the middle again", ::closeMiddle, kind = Press.Quiet, small = true)
                         }
                     }
                 }
@@ -2000,7 +2000,7 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
                 Text("‹", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Older session" }.clickable(enabled = at < sv.all.size - 1) { sv.pick(at + 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at < sv.all.size - 1) p.pageInk else p.muted.copy(alpha = 0.5f)))
                 Text("${sv.all.size - at}/${sv.all.size}", style = p.type.number.copy(color = p.pageInk))
                 Text("›", Modifier.size(40.dp).semantics { role = Role.Button; contentDescription = "Newer session" }.clickable(enabled = at > 0) { sv.pick(at - 1) }.wrapContentSize(), style = p.type.row.copy(color = if (at > 0) p.pageInk else p.muted.copy(alpha = 0.5f)))
-                PressTab(if (runsOpen) "sessions ▴" else "sessions ▾", { runsOpen = !runsOpen }, small = true)
+                PressTab(if (runsOpen) "Sessions ▴" else "Sessions ▾", { runsOpen = !runsOpen }, small = true)
             }
         }
         if (runsOpen) sv.all.forEachIndexed { i, t ->
@@ -2100,7 +2100,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
         }
         MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 6.dp))
         if (clamp < 0 || clamped) Text(
-            if (clamped) "whole prompt · $clamp words" else "clamp the prompt",
+            if (clamped) "Whole prompt · $clamp words" else "Clamp the prompt",
             Modifier.heightIn(min = 40.dp).semantics { role = Role.Button }.clickable(onClick = onPrompt).padding(horizontal = 4.dp, vertical = 10.dp),
             style = p.type.button.copy(color = p.noteInk, textDecoration = TextDecoration.Underline),
         )

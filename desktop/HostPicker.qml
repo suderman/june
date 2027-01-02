@@ -51,7 +51,7 @@ Item {
       width: parent.width - 4
       spacing: 10
 
-      PressTab { text: (Theme.consoleStyle ? "< " : "‹  ") + "back"; kind: "quiet"; small: true; onClicked: picker.back() }
+      PressTab { text: (Theme.consoleStyle ? "< " : "‹  ") + "Back"; kind: "quiet"; small: true; onClicked: picker.back() }
       Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; text: "start " + picker.what; color: Theme.pageInk }
       SectionRule { text: "ON" }
       Words { visible: picker.hosts.length === 0; role: "lettering"; text: "No hosts reported yet."; color: Theme.muted }

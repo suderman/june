@@ -104,6 +104,11 @@ export function taskLink(task) {
 	return task?.file ? `file:~/org/${task.file}::${task.line}` : null;
 }
 
+/** An agent's name to show where its card is not at hand: a clanker's or a harness's id ("fern", "claude") with its capital. */
+export function agentName(id) {
+	return String(id ?? "").replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
 /** Org's agenda prefix for an entry ("Sched. 3x:", "In 7 d.:") as plain words. */
 export function entryMeta(entry, task) {
 	const extra = String(entry.extra ?? "");
@@ -115,7 +120,7 @@ export function entryMeta(entry, task) {
 	else if ((n = /\((\d+)\/(\d+)\)/.exec(extra))) when = `day ${n[1]} of ${n[2]}`;
 	else if (entry.type === "deadline") when = "due";
 	else if (entry.type === "scheduled") when = "scheduled";
-	const who = task?.state === "AUTO" && task.agent ? `${task.agent} on ${task.host ?? "?"}` : "";
+	const who = task?.state === "AUTO" && task.agent ? `${agentName(task.agent)} on ${task.host ?? "?"}` : "";
 	return [when, who, task?.project ?? ""].filter((s) => s !== "").join(" · ");
 }
 
@@ -321,12 +326,12 @@ export function deskView(agenda, opts) {
 				rows = rows.map((r) => {
 					const t = agenda.tasks[r.task];
 					const dep = t?.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
-					return Object.assign(r, { meta: [t?.project ?? "", `${t?.agent ?? "?"} on ${t?.host ?? "?"}`, dep].filter((x) => x !== "").join(" · "), lead: dep ? "" : startOf(t?.scheduled, agenda.today) || "now" });
+					return Object.assign(r, { meta: [t?.project ?? "", `${agentName(t?.agent ?? "?")} on ${t?.host ?? "?"}`, dep].filter((x) => x !== "").join(" · "), lead: dep ? "" : startOf(t?.scheduled, agenda.today) || "now" });
 				});
 			} else if (state === "DONE") {
 				// The last done first, with how long ago.
 				const at = (r) => stampMs(agenda.tasks[r.task]?.closed);
-				rows = rows.sort((a, b) => (at(b) || 0) - (at(a) || 0)).map((r) => Object.assign(r, { meta: agenda.tasks[r.task]?.project ?? "", overdue: false, lead: Number.isFinite(at(r)) ? `${since(at(r), now)} ago` : "" }));
+				rows = rows.sort((a, b) => (at(b) || 0) - (at(a) || 0)).map((r) => Object.assign(r, { meta: agenda.tasks[r.task]?.project ?? "", overdue: false, lead: agoWords(at(r), now) }));
 			}
 			return { state, keyword, title, word, rows };
 		});
@@ -335,7 +340,7 @@ export function deskView(agenda, opts) {
 			const id = picked === "TRASH" ? "trash" : "archived";
 			const tasks = Array.isArray(o.archived) && (o.shelf ?? "archive") === (picked === "TRASH" ? "trash" : "archive") ? o.archived : null;
 			const rows = (tasks ?? []).map((t) => ({ key: `${id}|${t.file}|${t.line}`, task: "", state: t.state ?? "", showKey: true, title: t.title,
-				meta: t.project ?? "", lead: `${since(t.archivedAt, now)} ago`, link: `file:~/org/${t.file}::${t.line}`, restore: { file: t.file, heading: t.heading } }));
+				meta: t.project ?? "", lead: agoWords(t.archivedAt, now), link: `file:~/org/${t.file}::${t.line}`, restore: { file: t.file, heading: t.heading } }));
 			out.sections = [{ id, label: tasks ? `${picked} · ${rows.length}` : picked, alert: false, more: tasks ? "close" : "looking…", pick: `key:${picked}`, rows }];
 		} else if (query === "") {
 			out.sections = lists.filter((l) => l.rows.length > 0 && (picked === "" || l.state === picked)).map((l) => {
@@ -383,12 +388,12 @@ export function deskView(agenda, opts) {
 					let lead = "";
 					if (state === "AUTO") {
 						const dep = t.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
-						meta = [`${t.agent ?? "?"} on ${t.host ?? "?"}`, dep].concat(t.path ?? []).filter((x) => x !== "").join(" · ");
+						meta = [`${agentName(t.agent ?? "?")} on ${t.host ?? "?"}`, dep].concat(t.path ?? []).filter((x) => x !== "").join(" · ");
 						lead = dep ? "" : startOf(t.scheduled, agenda.today) || "now";
 					} else if (state === "DONE") {
 						const at = stampMs(t.closed);
 						meta = (t.path ?? []).join(" · ");
-						lead = Number.isFinite(at) ? `${since(at, now)} ago` : "";
+						lead = agoWords(at, now);
 					}
 					const overdue = state !== "DONE" && (t.deadline && pickerStart(t.deadline, agenda.today).date < agenda.today) === true;
 					return marked({ key: t.key, task: t.key, state: keyword, showKey: true, title: t.title, time: "", meta, lead, overdue, link: taskLink(t) });
@@ -1675,7 +1680,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 			const need = {
 				key: `blocked|${n.worker?.host}|${n.worker?.terminal}`, task: n.task ?? "", level: 1, kind: n.kind, label: "NEEDS PERMISSION", tag: "ALLOW?", mark: "!",
 				title: task?.title ?? w?.title ?? w?.cwd ?? "an agent", line: w?.line ?? (w?.tail?.length ? w.tail[w.tail.length - 1].trim() : undefined) ?? w?.title ?? "", harness: harnessOf(w?.agent),
-				name: card ? card.name : String(w?.agent ?? ""), state: task?.state ?? "",
+				name: card ? card.name : agentName(w?.agent), state: task?.state ?? "",
 				where: `${n.worker?.host} · ${n.worker?.terminal}`, action: "Open terminal", link: w?.herdrLink ?? null,
 			};
 			// Claude Code's permission prompt is answered here (src/answer.ts), and says what it asks to do.
@@ -1691,7 +1696,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 		return {
 			key: `${n.kind}|${n.task}`, task: n.task, level: n.level, kind: n.kind,
 			label: n.kind === "asks" ? "ASKS YOU" : "READY FOR YOUR REVIEW", tag: n.kind === "asks" ? "ASKS" : "REVIEW", mark: "?",
-			name: card ? card.name : String(taskAgent(task) ?? ""), state: task?.state ?? "",
+			name: card ? card.name : agentName(taskAgent(task)), state: task?.state ?? "",
 			title: task?.title ?? n.task,
 			line: n.kind === "asks" ? lastWord(task, user) : (task?.headline?.text ?? ""),
 			harness: harnessOf(taskAgent(task)),
@@ -1729,7 +1734,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 	const queued = agents.queued.map((key) => {
 		const t = tasks[key];
 		const dep = t.dependency && t.dependency.kind !== "ready" ? `waits on ${t.dependency.reason ?? "a task"}` : "";
-		return { key, task: key, title: t.title, who: `${t.agent ?? "?"} on ${t.host ?? "?"}`, when: dep || startOf(t.scheduled, today) || "now", link: taskLink(t) };
+		return { key, task: key, title: t.title, who: `${agentName(t.agent ?? "?")} on ${t.host ?? "?"}`, when: dep || startOf(t.scheduled, today) || "now", link: taskLink(t) };
 	});
 	const reviewing = agents.reviewing.map((key) => {
 		const t = tasks[key];
@@ -1738,7 +1743,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 	const recent = agents.recent.map((key) => {
 		const t = tasks[key];
 		const card = rv.cards.find((c) => c.slug === taskAgent(t));
-		return { key, task: key, title: t.title, state: t.state, harness: harnessOf(taskAgent(t)), name: card ? card.name : String(taskAgent(t) ?? ""), line: t.headline?.text ?? "", when: t.headline?.at ? since(t.headline.at, now) : "", link: taskLink(t) };
+		return { key, task: key, title: t.title, state: t.state, harness: harnessOf(taskAgent(t)), name: card ? card.name : agentName(taskAgent(t)), line: t.headline?.text ?? "", when: t.headline?.at ? since(t.headline.at, now) : "", link: taskLink(t) };
 	});
 	const hosts = agents.hosts.filter((h) => h.ok).map((h) => h.host);
 	const down = agents.hosts.filter((h) => !h.ok).map((h) => h.host);
@@ -1748,7 +1753,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 	const head = (x, mood) => {
 		const at = String(x.key).replace(/^blocked\|/, "").split("|");
 		const address = at.length === 2 && x.key.indexOf("|id:") < 0 ? { host: at[0], terminal: at[1] } : { host: "", terminal: "" };
-		return Object.assign({ key: x.key, name: x.name || x.agent || "", harness: x.harness, mood, mark: x.mark ?? "", task: x.task ?? "", link: x.link ?? "" }, address);
+		return Object.assign({ key: x.key, name: x.name || agentName(x.agent), harness: x.harness, mood, mark: x.mark ?? "", task: x.task ?? "", link: x.link ?? "" }, address);
 	};
 	const rail = {
 		move: needs.slice(0, 3).map((n) => head(n, "alert")),
@@ -1959,12 +1964,12 @@ export function fleetView(sample, now, linked) {
 	const at = sample.at;
 	const valid = Number.isFinite(at) && at > 0 && at <= now + 60000;
 	const fresh = linked && valid && now - at < 180000;
-	const age = !valid ? "unknown" : now - at < 60000 ? "now" : since(at, now) + " ago";
+	const age = !valid ? "unknown" : now - at < 60000 ? "now" : agoWords(at, now);
 	const rows = sample.hosts.map(h => {
 		const online = fresh && h.online === true;
 		const seen = Number.isFinite(h.seenAt) && h.seenAt > 0 && h.seenAt <= at;
 		const presence = !fresh || typeof h.online !== "boolean" ? "unknown" : online ? "online"
-			: seen ? "last seen " + since(h.seenAt, now) + " ago" : "offline";
+			: seen ? "last seen " + agoWords(h.seenAt, now) : "offline";
 		const s = h.uptime;
 		const uptime = !fresh || !Number.isFinite(s) || s < 0 ? "—" : s < 60 ? "<1 min"
 			: s < 3600 ? Math.floor(s / 60) + " min" : s < 86400 ? Math.floor(s / 3600) + " h " + Math.floor(s / 60) % 60 + " m"
@@ -1982,7 +1987,7 @@ export function serviceRows(rows, now, linked) {
 		const valid = Number.isFinite(r.at) && r.at > 0 && r.at <= now + 60000;
 		const stale = valid && (!Number.isFinite(r.until) || now >= r.until);
 		const status = linked && valid && !stale && order.includes(r.status) ? r.status : "unknown";
-		const age = !valid ? "" : now - r.at < 60000 ? "now" : since(r.at, now) + " ago";
+		const age = !valid ? "" : now - r.at < 60000 ? "now" : agoWords(r.at, now);
 		const detail = !linked ? "Offline · no live status" : stale ? "Stale · " + (r.detail || "No recent check") : r.detail || "No observation";
 		return { name: r.name, status, age, detail, rank: order.indexOf(status), index };
 	}).sort((a, b) => a.rank - b.rank || a.index - b.index);
@@ -2272,7 +2277,7 @@ export function taskDetail(task, user, today, now, pending, workers) {
 	const agent = agents[0] ?? "";
 	const threads = taskThreads(workers, task);
 	const facts = [];
-	if (agent) facts.push(task.host ? `${agents.join(" or ")} on ${task.host}` : agents.join(" or "));
+	if (agent) facts.push(task.host ? `${agents.map(agentName).join(" or ")} on ${task.host}` : agents.map(agentName).join(" or "));
 	if (task.scheduled) facts.push(`scheduled ${startOf(task.scheduled, today)}`);
 	if (task.deadline) facts.push(`due ${startOf(task.deadline, today)}`);
 	if (task.dependency && task.dependency.kind !== "ready") facts.push(`waits on ${task.dependency.reason ?? "a task"}`);

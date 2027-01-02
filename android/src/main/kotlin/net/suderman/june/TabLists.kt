@@ -50,7 +50,7 @@ internal fun rememberTabRows(
 @Composable
 internal fun rememberWho(link: Link, decisions: Decisions, taskbar: Taskbar): Map<String, String> {
     val who by produceState(emptyMap<String, String>(), link.agenda, link.agents, taskbar.tickets.map { it.key }) {
-        val names = link.agents?.optJSONArray("roster").objects().associate { it.optString("slug") to it.optString("name") }
+        val names = link.agents?.optJSONArray("roster").objects().mapNotNull { it.optJSONObject("card") }.associate { it.optString("slug") to it.optString("name") }
         value = taskbar.tickets.toList().mapNotNull { link.task(it.key)?.let { task -> it.key to task } }.associate { (key, task) ->
             key to (decisions.callOrNull("board.assignedAgents", task)?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }.strings().joinToString(", ") { names[it]?.ifEmpty { null } ?: it })
         }

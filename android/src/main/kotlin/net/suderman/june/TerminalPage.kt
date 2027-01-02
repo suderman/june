@@ -94,15 +94,15 @@ internal data class Agent(val target: TerminalTarget, val name: String, val deta
  * waiting for a reply says it too, and it is no reason to sink a live session below old runs. */
 private val statusRank = mapOf("working" to 0, "blocked" to 1)
 
-/** How long ago, briefly: "now", "5m", "3h", "2d"; "" when unknown. */
+/** How long ago, briefly: "now", "5 min", "3 h", "2 d" as the boards say it; "" when unknown. */
 internal fun ago(changedAt: Long, now: Long): String {
     if (changedAt <= 0L) return ""
     val s = ((now - changedAt) / 1000).coerceAtLeast(0)
     return when {
         s < 60 -> "now"
-        s < 3600 -> "${s / 60}m"
-        s < 86_400 -> "${s / 3600}h"
-        else -> "${s / 86_400}d"
+        s < 3600 -> "${s / 60} min"
+        s < 86_400 -> "${s / 3600} h"
+        else -> "${s / 86_400} d"
     }
 }
 
@@ -825,7 +825,7 @@ private fun TerminalStopped(s: TerminalStream.State, target: TerminalTarget, pal
         )
         // A session that has ended starts again here. Termux is left for when June cannot.
         if (s is TerminalStream.State.Closed) Text(
-            if (target.link.isNotEmpty()) "reopen" else "try again", Modifier.clickable(onClick = again).padding(6.dp), color = palette.action, fontSize = 14.sp,
+            if (target.link.isNotEmpty()) "Reopen" else "Try again", Modifier.clickable(onClick = again).padding(6.dp), color = palette.action, fontSize = 14.sp,
         )
         if (s is TerminalStream.State.Closed && target.link.isNotEmpty()) Text(
             "open in Termux", Modifier.clickable { Links.termux(context, target.link) }.padding(6.dp), color = palette.action, fontSize = 14.sp,

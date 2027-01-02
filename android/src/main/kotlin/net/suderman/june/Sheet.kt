@@ -248,7 +248,7 @@ internal fun DoneFlash(link: Link, shown: String) {
         ) {
             Text("Done: " + flash.optString("title"), Modifier.weight(1f, fill = false), style = p.type.button.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (undo != null) Text(
-                "undo",
+                "Undo",
                 Modifier.heightIn(min = 48.dp).semantics { role = Role.Button }.clickable { link.doneFlash = null; acts?.edit(flash.optString("key"), undo) ?: link.editTask(flash.optString("key"), undo) }.padding(horizontal = 12.dp, vertical = 14.dp),
                 style = p.type.button.copy(color = p.surfaceInk, textDecoration = TextDecoration.Underline),
             )

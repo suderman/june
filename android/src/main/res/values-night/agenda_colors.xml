@@ -5,6 +5,8 @@
     <color name="agenda_muted">#A8A0C8</color>
     <color name="agenda_accent">#FF4FA3</color>
     <color name="agenda_rule">#3A3258</color>
+    <color name="agenda_chip">#2B214D</color>
+    <color name="agenda_chip_ink">#DECFFF</color>
     <!-- The state keys (StateKey.kt): face, edge and shadow, and each state's symbol. -->
     <color name="agenda_key_face">#2C2836</color>
     <color name="agenda_key_edge">#3D3849</color>

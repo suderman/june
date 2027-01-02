@@ -89,7 +89,7 @@ test("the desk's agenda reads as overdue, then a section for every day of the we
 	// The week rail: a cell a day, today's marked, a dot per entry by state; picking a day starts the list there.
 	assert.deepEqual(v.rail.map((c) => [c.id, c.top, c.big, c.on, c.today, c.dots]), [["day:0", "SAT", "21", true, true, ["AUTO", ""]], ["day:1", "SUN", "22", false, false, ["TODO", ""]], ["day:2", "MON", "23", false, false, []]]);
 	assert.deepEqual(deskView(agenda, { day: 2 }).sections.map((s) => s.id), ["overdue", "day|2026-11-23"]);
-	assert.equal(v.sections[1].rows[0].meta, "scheduled · pi on kit · Demo", "an AUTO task says who runs it and where");
+	assert.equal(v.sections[1].rows[0].meta, "scheduled · Pi on kit · Demo", "an AUTO task says who runs it and where");
 	assert.deepEqual(v.sections[2].rows.map((r) => [r.allDay, r.meta]), [[true, "due · Demo"], [true, "day 2 of 5 · Demo"]]);
 	assert.deepEqual(v.sections[1].rows.map((r) => [r.allDay, r.time]), [[undefined, "04:30"], [undefined, "10:00"]]);
 	const mixed = deskView({ ...agenda, days: [{ date: "2026-11-21", entries: [{ task: "c", type: "timestamp", time: "10:30" }, { task: "e", type: "block", extra: "(2/5):" }] }] });
@@ -241,7 +241,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	]);
 	assert.deepEqual(v.working.map((w) => [w.title, w.harness]), [["Build it", "claude"]]);
 	assert.deepEqual(v.idle.map((w) => [w.title, w.link]), [["org", null]], "a blocked worker is a need, not idle; a bare terminal names its directory");
-	assert.deepEqual(v.queued.map((q) => [q.title, q.who, q.when]), [["Steady", "pi on kit", "today 23:30"]]);
+	assert.deepEqual(v.queued.map((q) => [q.title, q.who, q.when]), [["Steady", "Pi on kit", "today 23:30"]]);
 	assert.deepEqual(v.recent.map((r) => [r.title, r.when]), [["Report", "2 h"]]);
 	assert.equal(v.summary, "1 at work · 3 need you · cog out of reach");
 	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "WORK"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
@@ -418,7 +418,7 @@ test("a task's page names who works it, what it waits on, and draws its Dialog b
 		dialog: [{ who: "Dispatcher", at: "[2026-11-18 Wed 14:02]", text: "started claude on cog" }, { who: "Agent", at: "[2026-11-18 Wed 15:40]", text: "Kit or cog?" }, { who: "June", at: "[2026-11-18 Wed 15:41]", text: "It's yours." }, { who: "Alex", at: "[2026-11-19 Thu]", text: "Thinking." }],
 	});
 	const d = taskDetail(t, "Alex", "2026-11-21");
-	assert.equal(d.facts, "claude on cog · scheduled tomorrow 09:00 · agent review");
+	assert.equal(d.facts, "Claude on cog · scheduled tomorrow 09:00 · agent review");
 	assert.equal(d.herdr, "herdr:cog/claude:b@t2");
 	assert.equal(d.emacs, "file:~/org/projects/demo/demo.org::7");
 	assert.equal(d.path, "Parent");
@@ -563,8 +563,8 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	assert.deepEqual(v.sections.map((s) => [s.label, s.rows.length, s.more, s.pick]), [["TO DO · 9", 3, "all 9 ›", "key:TODO"], ["QUEUED · 2", 2, "", ""], ["IN PROGRESS · 1", 1, "", ""], ["DONE THIS WEEK · 2", 2, "", ""]], "empty states are left out, the rest in Jon's order");
 	assert.deepEqual(v.rail.map((c) => [c.id, c.state, c.word, c.big]), [["key:NONE", "", "note", "0"], ["key:TODO", "TODO", "todo", "9"], ["key:AUTO", "AUTO", "auto", "2"], ["key:WORK", "WORK", "work", "1"], ["key:LOOK", "LOOK", "look", "0"], ["key:HOLD", "HOLD", "hold", "0"], ["key:DONE", "DONE", "done", "2"]]);
 	assert.equal(v.queued, 2);
-	assert.deepEqual(v.sections[1].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · pi on bot", "tomorrow 04:30"], ["waiting", "Old · claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
-	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 d ago"]], "done: the last first, with how long ago");
+	assert.deepEqual(v.sections[1].rows.map((r) => [r.key, r.meta, r.lead]), [["queued", "Old · Pi on bot", "tomorrow 04:30"], ["waiting", "Old · Claude on kit · waits on the floor", ""]], "queued: who, and when or what it waits on");
+	assert.deepEqual(v.sections[3].rows.map((r) => [r.key, r.meta, r.lead]), [["done2", "Uptime", "2 h ago"], ["done1", "Old", "2 days ago"]], "done: the last first, with how long ago");
 	assert.deepEqual(v.sections[0].rows.map((r) => r.key), ["new", "dated", "old0"], "a file just changed comes first, in its own order");
 	assert.equal(v.sections[0].rows[0].meta, "Uptime", "a task without dates says only its project");
 	assert.equal(v.sections[0].rows[1].meta, "Uptime · due yesterday · scheduled Mon 09:00");
@@ -584,7 +584,7 @@ test("the desk's open lens lists tasks by state, dated or not, newest-touched pr
 	const archived = [{ file: "projects/site/archive.org", line: 2, heading: "id:a1", state: "DONE", title: "Ship the page", from: "projects/site/site.org", category: "site", project: "Site", archivedAt: now - 3 * 86400000 }];
 	const shown = deskView(agenda, { lens: "tasks", archive: true, state: "ARCHIVED", archived, now }).sections;
 	assert.deepEqual(shown.map((s) => [s.label, s.more, s.pick]), [["ARCHIVED · 1", "close", "key:ARCHIVED"]]);
-	assert.deepEqual(shown[0].rows[0], { key: "archived|projects/site/archive.org|2", task: "", state: "DONE", showKey: true, title: "Ship the page", meta: "Site", lead: "3 d ago",
+	assert.deepEqual(shown[0].rows[0], { key: "archived|projects/site/archive.org|2", task: "", state: "DONE", showKey: true, title: "Ship the page", meta: "Site", lead: "3 days ago",
 		link: "file:~/org/projects/site/archive.org::2", restore: { file: "projects/site/archive.org", heading: "id:a1" } }, "it opens in Emacs and restores by how org-edit names it");
 	// Where it has a trash, TRASH follows ARCHIVED; picked, the deleted tasks, never the archived list still held.
 	assert.deepEqual(deskView(agenda, { lens: "tasks", archive: true, trash: true, now }).sections.slice(-2).map((s) => [s.id, s.label, s.pick]), [["archived", "ARCHIVED", "key:ARCHIVED"], ["trash", "TRASH", "key:TRASH"]]);
@@ -789,7 +789,7 @@ test("agentsView names a worker by its clanker from terminal match or rosterAgen
 	);
 	const recent = agentsView(agents, 40, "2026-11-25", "Alex");
 	assert.deepEqual(recent.idle.map(w => w.terminal), ["t5", "t9", "t4", "t3"]);
-	assert.deepEqual(recent.rail.rest.map(h => [h.name, h.harness]), [["pi", "pi"], ["Rivet", "codex"], ["claude", "claude"]]);
+	assert.deepEqual(recent.rail.rest.map(h => [h.name, h.harness]), [["Pi", "pi"], ["Rivet", "codex"], ["Claude", "claude"]]);
 });
 
 test("roster host choices use board data and an empty board leaves the host unnamed", () => {
@@ -815,7 +815,7 @@ test("a page names the clanker a task names, not the harness its session ran, an
 	const now = new Date(2026, 11, 4, 21, 0).getTime();
 	const d = taskDetail(t, "Alex", "2026-12-04", now);
 	assert.deepEqual([d.agent, d.agents, d.harness], ["pax", ["pax"], "claude"], "the harness still colours its notes");
-	assert.equal(d.facts, "pax on kit");
+	assert.equal(d.facts, "Pax on kit");
 	assert.equal(d.askedAgo, "5 days ago");
 	assert.equal(d.ask, "0", "a clanker's signed question leads the page");
 	const fallback = taskDetail(task("id:f", { state: "TODO", agent: "bolt pi", host: "kit" }), "Alex", "2026-12-04", now);

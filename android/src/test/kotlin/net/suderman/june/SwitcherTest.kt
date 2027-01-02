@@ -28,9 +28,9 @@ class SwitcherTest {
     @Test fun `ages read briefly`() {
         assertEquals("", ago(0, 100_000))
         assertEquals("now", ago(100_000, 130_000))
-        assertEquals("5m", ago(0 + 1, 300_001))
-        assertEquals("3h", ago(1, 3 * 3_600_000L + 1))
-        assertEquals("2d", ago(1, 2 * 86_400_000L + 1))
+        assertEquals("5 min", ago(0 + 1, 300_001))
+        assertEquals("3 h", ago(1, 3 * 3_600_000L + 1))
+        assertEquals("2 d", ago(1, 2 * 86_400_000L + 1))
     }
 
     @Test fun `every word must match a name, folder, status or task`() {

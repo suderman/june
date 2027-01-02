@@ -2138,7 +2138,7 @@ test("the terminal switcher lists the board's agents as the phone does: working,
 	assert.ok(isTarget(agents[3], { host: "kit", terminal: "t8" }));
 	assert.ok(!isTarget(agents[3], { host: "cog", terminal: "t8" }));
 	assert.equal(ago(0, 10_000), "");
-	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5m", "2h", "2d"]);
+	assert.deepEqual([ago(5_000, 30_000), ago(0.5, 300_001), ago(1, 7_200_001), ago(1, 172_800_001)], ["now", "5 min", "2 h", "2 d"]);
 });
 
 test("juneOscReader parses leave and preview OSC 6973 commands across chunk splits", async () => {
@@ -2233,7 +2233,7 @@ test("the terminal page's list goes by what each session needs, and its head cou
 	// The few that the terminal's icon lists when held: the same order, and what each is on and how it stands.
 	const now = 10 * 3600_000;
 	assert.deepEqual(fewSessions([{ ...agents[0], title: "π - jon", changedAt: now - 3 * 3600_000 }, { ...agents[1], taskTitle: "Show the quota", title: "x", changedAt: now - 300_000 }, { ...agents[2], folder: "june" }, agents[4]], now, 4).map((f) => [f.title, f.detail, f.agent.name === f.title]),
-		[["Fuss", "june · asks", true], ["Biggs", "no task · stuck", true], ["Pax", "Show the quota · 5m", true], ["Pi", "π - jon · 3h", true]]);
+		[["Fuss", "june · asks", true], ["Biggs", "no task · stuck", true], ["Pax", "Show the quota · 5 min", true], ["Pi", "π - jon · 3 h", true]]);
 	assert.equal(fewSessions(agents, now, 2).length, 2);
 	assert.deepEqual(fewSessions([], now), []);
 	assert.equal(terminalTally(terminalGroups(agents)), "2 need you, 2 at work");
