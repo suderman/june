@@ -143,15 +143,6 @@ Item {
   property var tasks: ({})
   property var workspace: null
   signal open(string link)
-  // Return to the default subsection (activity) and close any open sheet.
-  function resetHome() {
-    mode = "activity";
-    clankerSlug = "";
-    clankerNew = false;
-    hostKey = "";
-    accountPick = null;
-  }
-
   // Whether a sheet is open, so Esc has something to put away.
   readonly property bool sheetOpen: clankerSlug !== "" || clankerNew || hostKey !== "" || accountPick !== null
   readonly property string activeSheet: (clankerSlug !== "" || clankerNew) ? (clankerStarting ? "start" : "roster") : hostKey !== "" ? (startingHarness !== "" ? "start" : "host") : accountPick !== null ? (accountHost !== "" ? "start" : "starthost") : ""

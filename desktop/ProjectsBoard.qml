@@ -235,17 +235,9 @@ Item {
     return false;
   }
 
-  // Return to the default lens (agenda, today) and close any open detail.
   // The head's own height, and the height the window gives all three heads so their rails line up (StripWindow).
   readonly property real headNatural: Math.max(lenses.height, names.implicitHeight)
   property real headBand: 0
-  function resetHome() {
-    creatingTask = false;
-    mode = "agenda";
-    day = 0;
-    pickProject = "";
-  }
-
   // The page of the project in FILE, from anywhere, whatever the desk was finding or picking.
   function showProject(file) {
     creatingTask = false;

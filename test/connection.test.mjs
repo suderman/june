@@ -1253,6 +1253,24 @@ Item {
       compare(fake.calls, ["day 2026-11-17", "today"]);
       compare(masthead.onDays, false, "Studio is live");
     }
+    // Her icon pressed again (StripWindow pageAgain): studio, radio, chat and round, or only the two without a radio.
+    function test_her_icon_turns_the_lens() {
+      let asked = 0;
+      const radio = () => asked++;
+      masthead.radioWanted.connect(radio);
+      masthead.turnLens();
+      compare(masthead.onDays, true, "no radio: chat");
+      masthead.turnLens();
+      compare(masthead.onDays, false, "studio");
+      masthead.radioAble = true;
+      masthead.turnLens();
+      compare(asked, 1, "the radio next");
+      masthead.pickLens("days");
+      masthead.turnLens();
+      compare(masthead.onDays, false, "from chat round to studio");
+      masthead.radioAble = false;
+      masthead.radioWanted.disconnect(radio);
+    }
     function opened() { return fake.calls.filter(c => c.indexOf("day ") === 0); }
     function test_cycle_tabs_separately_from_dates() {
       masthead.cycleSection();
@@ -1426,7 +1444,7 @@ Item {
 	t.after(() => child.kill());
 	const [code] = await closed;
 	assert.equal(code, 0, output);
-	assert.match(output, /Totals: 13 passed, 0 failed/);
+	assert.match(output, /Totals: 14 passed, 0 failed/);
 	assert.doesNotMatch(output, /TypeError|ReferenceError|Binding loop/);
 });
 

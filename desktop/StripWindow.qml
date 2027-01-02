@@ -429,16 +429,17 @@ FloatingWindow {
     return (name === "agents" ? activeAgentsBoard() : activeProjectsBoard()).sheetOpen;
   }
   // A page's icon pressed where that page already shows: a sheet up on it goes away, as June's list's chat puts her page
-  // away (Jon, 2026-12-11: the click was otherwise pointless); with none, the page goes home as before.
+  // away (Jon, 2026-12-11: the click was otherwise pointless), then words being looked for; with neither, the page turns to
+  // its next lens, round and round the way the phone's tabs do (Jon, 2027-01-01; Conversation.kt turnLens).
   function pageAgain(name) {
     if (name === "chat") {
       if (win.sheetOn("chat")) { masthead.closeBrowse(); win.shell.pageOpen = false; }
-      else masthead.toChat();
+      else masthead.turnLens();
       return;
     }
     const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
     if (board.sheetOpen) { while (board.dismissSheet()) {} }
-    else board.resetHome();
+    else if (!board.clearFind()) board.cycleSection(name === "agents" ? -1 : 1);
   }
   // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
   function openLens(page, lens) {
@@ -458,7 +459,14 @@ FloatingWindow {
     activeProjectsBoard().showProject(file);
     win.enterNormal();
   }
-  function launchPage(app) { if (app === "terminal") win.shell.openTerminal(true); else if (app === "open") win.shell.openTasks(); else win.shell.openApp(app); }
+  // The terminal's and the open page's icons: the page, or its list out and away when it shows already, as ≡ does.
+  function launchPage(app) {
+    if (app === "terminal" && (win.shell.windowTerminalOpen || win.shell.windowEditorOpen)) terminalList.flip();
+    else if (app === "terminal") win.shell.openTerminal(true);
+    else if (app === "open" && win.shell.windowTasksOpen) { if (windowTasks.current) windowTasks.flipList(); }
+    else if (app === "open") win.shell.openTasks();
+    else win.shell.openApp(app);
+  }
   function showPage(name) {
     masthead.closeBrowse();
     win.shell.toBoards();

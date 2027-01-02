@@ -6,6 +6,7 @@
 // the floor's badge on the navbar, not a pill here.
 import QtQuick
 import QtQuick.Controls
+import "keys.mjs" as KeyNav
 import "strip.mjs" as Strip
 
 Item {
@@ -71,6 +72,11 @@ Item {
   }
   // Between June live and what was said either bracket takes the other one.
   function cycleSection(delta) { if (daysShown) pickLens(radio ? (delta < 0 ? "chat" : "days") : onDays ? "chat" : "days"); }
+  // Her icon pressed again: studio, radio, chat and round (StripWindow pageAgain).
+  function turnLens() {
+    if (daysShown) pickLens(KeyNav.cycleSection(radioAble ? ["days", "chat", "radio"] : ["days", "chat"], radio ? "radio" : onDays ? "days" : "chat", 1), true);
+    else toChat();
+  }
   signal saveReading()
   signal resumeReading()
   function pickLens(id, button = false) {
