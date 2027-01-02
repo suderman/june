@@ -1697,7 +1697,8 @@ test("desktop tab names normalize strip to chat and companion app launchers resp
 	assert.equal(normalizeTab("agents"), "agents");
 	assert.equal(normalizeTab("projects"), "projects");
 	assert.equal(normalizeTab("other"), null);
-	assert.deepEqual(PAGES, ["terminal", "floor", "june", "desk", "open"]);
+	assert.deepEqual(PAGES, ["terminal", "floor", "june", "desk", "tasks"]);
+	assert.equal(normalizePage("open"), "open", "its older name");
 	assert.deepEqual(PAGES.map(normalizePage), ["terminal", "agents", "chat", "projects", "open"], "the five pages by the names the user sees");
 	const term = appLaunchCommand("terminal");
 	assert.equal(term[0], "sh");

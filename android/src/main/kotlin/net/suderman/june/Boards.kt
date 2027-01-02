@@ -106,7 +106,7 @@ private enum class Tab(val label: String, val page: Int?) {
     Agents("floor", AgentsSections.size - 1),
     Chat("june", AgentsSections.size),
     Projects("desk", AgentsSections.size + 1),
-    Open("open", AgentsSections.size + 1 + DeskPages),
+    Open("tasks", AgentsSections.size + 1 + DeskPages),
 }
 
 private fun named(step: String, note: String) = if (note.isEmpty()) step else "$step, $note"
@@ -382,7 +382,7 @@ private val TabLenses by lazy {
         Tab.Terminal to listOf("sessions" to "sessions", "emacs" to "emacs"),
         Tab.Agents to listOf("activity" to "activity", "crew" to "crew", "capacity" to "capacity"),
         Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "plans", "settings" to "settings"),
-        Tab.Projects to listOf("agenda" to "agenda", "tasks" to "tasks", "projects" to "projects"),
+        Tab.Projects to listOf("agenda" to "agenda", "tasks" to "states", "projects" to "projects"),
     )
 }
 
@@ -1400,7 +1400,7 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
 val ProjectsSections = listOf("agenda", "tasks", "projects")
 /** The pager pages the desk takes. */
 const val DeskPages = 1
-val ProjectsLabels = listOf("agenda", "tasks", "projects")
+val ProjectsLabels = listOf("agenda", "states", "projects")
 
 /**
  * The desk (the projects tab, Jon's redesign of 2026-12-09), as desktop/ProjectsBoard.qml draws it from board.mjs

@@ -108,7 +108,7 @@ test("the documents a task reads are part of the place, each level a step, and n
 	assert.equal(trailBack(one), "");
 	assert.deepEqual([trailOf("").docs, trailOf("{").docs], [[], []]);
 	const place = describe(at("open", { openTask: "id:abc", openView: "task", openDocs: two }), { openTask: "Redesign it" });
-	assert.deepEqual([place.title, place.detail], ["Redesign it", "open · reading Fix it"]);
+	assert.deepEqual([place.title, place.detail], ["Redesign it", "tasks · reading Fix it"]);
 	assert.equal(same(place, { ...place, openDocs: one }), false);
 });
 
@@ -141,9 +141,9 @@ test("a place is titled by what it shows most closely", () => {
 	assert.deepEqual(t(at("agents", { floor: "capacity" })), ["Floor", "capacity"]);
 	assert.deepEqual(t(at("agents", { floor: "crew", floorSheet: "clanker:pax" })), ["pax", "floor · clanker"]);
 	assert.deepEqual(t(at("agents", { floorSheet: "host:kit" })), ["kit", "floor · host"]);
-	assert.deepEqual(t(at("open", { openTask: "id:a" }), { openTask: "Fix the build" }), ["Fix the build", "open"]);
-	assert.deepEqual(t(at("open")), ["Open tasks", ""]);
-	assert.deepEqual(t(at("projects", { desk: "tasks", deskState: "WORK" })), ["Desk", "tasks · WORK"]);
+	assert.deepEqual(t(at("open", { openTask: "id:a" }), { openTask: "Fix the build" }), ["Fix the build", "tasks"]);
+	assert.deepEqual(t(at("open")), ["Tasks", ""]);
+	assert.deepEqual(t(at("projects", { desk: "tasks", deskState: "WORK" })), ["Desk", "states · WORK"]);
 	assert.deepEqual(t(at("projects", { deskDay: "2" })), ["Desk", "agenda · +2 days"]);
 	assert.deepEqual(t(at("terminal", { terminal: "{}" }), { terminal: "pax (kit)" }), ["pax (kit)", "terminal"]);
 	assert.deepEqual(t(at("editor")), ["Editor", ""]);
@@ -154,8 +154,8 @@ test("a place is titled by what it shows most closely", () => {
 
 test("an open task's tab is part of the place, and its menu line says which", () => {
 	assert.equal(same(at("open", { openTask: "id:a", openView: "task" }), at("open", { openTask: "id:a", openView: "dialog" })), false);
-	assert.equal(describe(at("open", { openTask: "id:a", openView: "dialog" }), { openTask: "Fix it" }).detail, "open · session");
-	assert.equal(describe(at("open", { openTask: "id:a", openView: "task" })).detail, "open");
+	assert.equal(describe(at("open", { openTask: "id:a", openView: "dialog" }), { openTask: "Fix it" }).detail, "tasks · session");
+	assert.equal(describe(at("open", { openTask: "id:a", openView: "task" })).detail, "tasks");
 });
 
 test("June's search is one place, its words and marked hit carried along, and back from a hit returns to it", () => {

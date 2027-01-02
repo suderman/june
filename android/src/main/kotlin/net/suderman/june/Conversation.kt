@@ -755,7 +755,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     androidx.compose.runtime.SideEffect {
         taskbar.front = { key -> frontWindow(context, key) }
         taskbar.turn = { if (pager.targetPage != first + openRel) pages.launch { settleOn(first + openRel) } }
-        whereAt = when (board) { -1 -> if (emacsOn) "Emacs" else link.terminal?.let { terminalName(link, it) }.orEmpty().ifEmpty { "terminal" }; chatPage -> "June"; chatPage + 1 -> "desk"; openRel -> taskbar.current?.let { link.task(it.key)?.optString("title") }.orEmpty().ifEmpty { "open" }; else -> "floor" }
+        whereAt = when (board) { -1 -> if (emacsOn) "Emacs" else link.terminal?.let { terminalName(link, it) }.orEmpty().ifEmpty { "terminal" }; chatPage -> "June"; chatPage + 1 -> "desk"; openRel -> taskbar.current?.let { link.task(it.key)?.optString("title") }.orEmpty().ifEmpty { "tasks" }; else -> "floor" }
     }
     val openFile: (SeenFile) -> Unit = { file ->
         openQuery = ""

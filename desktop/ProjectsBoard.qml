@@ -30,7 +30,7 @@ Item {
   Component.onCompleted: syncDeskAgents()
   property string host: ""
   property real generatedAt: 0
-  // The lens: agenda, tasks (named so since it shows DONE too; it was "open") or projects; and each lens's pick on its rail.
+  // The lens: agenda, tasks (shown as "states", Jon, 2027-01-01, which left "tasks" to the open page) or projects; and each lens's pick on its rail.
   property string mode: "agenda"
   property int day: 0
   property string pickState: ""
@@ -298,7 +298,7 @@ Item {
         // The console brackets the lens showing, and needs the room for "[projects]".
         width: Theme.consoleStyle ? 264 : 216
         height: 32
-        sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "tasks" }, { id: "projects", label: "projects" }]
+        sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "states" }, { id: "projects", label: "projects" }]
         current: board.query.trim() !== "" ? "" : board.mode
         onPicked: id => { field.text = ""; if (id === board.mode) board.resetLens(); else board.setSection(id); }
       }

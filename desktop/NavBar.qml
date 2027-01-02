@@ -48,7 +48,7 @@ Item {
     terminal: [["terminal", "terminals"], ["editor", "emacs"]],
     agents: [["activity", "activity"], ["crew", "crew"], ["capacity", "capacity"]],
     chat: [["chat", "chat"], ["search", "search"], ["page", "plans"], ["settings", "settings"]],
-    projects: [["agenda", "agenda"], ["tasks", "tasks"], ["projects", "projects"]],
+    projects: [["agenda", "agenda"], ["tasks", "states"], ["projects", "projects"]],
   })
   // The look (desktop.mjs SCHEMES) that June's list offers over her pages, "" for none (LookMenu.qml).
   property string scheme: ""
@@ -100,7 +100,7 @@ Item {
     { kind: "agents", tip: "Floor (Alt+2) · hold or right-click for its lenses", page: "agents" },
     { kind: "chat", tip: "June (Alt+3) · hold or right-click for chat, search, plans, settings", page: "chat" },
     { kind: "projects", tip: "Desk (Alt+4) · hold or right-click for its lenses", page: "projects" },
-    { kind: "open", tip: "Open tasks (Alt+5)", app: "open" },
+    { kind: "open", tip: "Tasks (Alt+5)", app: "open" },
   ]
 
   Rectangle {
@@ -124,7 +124,7 @@ Item {
     else if (item.page) bar.chooseTab(item.page);
     else if (item.app) bar.launch(item.app);
   }
-  readonly property var labels: ({ terminal: "terminal", agents: "floor", chat: "june", projects: "desk", open: "open" })
+  readonly property var labels: ({ terminal: "terminal", agents: "floor", chat: "june", projects: "desk", open: "tasks" })
   function itemOf(kind) { return arrows[kind] ?? items.find(i => i.kind === kind); }
   function isSelected(kind) {
     if (tasksOn) return kind === "open";

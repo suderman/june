@@ -284,7 +284,7 @@ class Nav {
             val floorLens = place["floor"] ?: "activity"
             val d = place["deskDay"]?.toIntOrNull() ?: 0
             val days = if (d == 0) "" else (if (d > 0) "+$d" else "$d") + if (kotlin.math.abs(d) == 1) " day" else " days"
-            val deskLens = join(place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
+            val deskLens = join(if (place["desk"] == "tasks") "states" else place["desk"] ?: "agenda", days, place["deskState"], place["deskArea"])
             fun viewName(v: String?) = when (v) { "dialog" -> "session"; "properties" -> "properties"; else -> "" }
             val floorSheet = when {
                 has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"
@@ -296,7 +296,7 @@ class Nav {
             val line = when {
                 place["page"] == "terminal" && place["emacs"] == "1" -> "Emacs" to "terminal"
                 place["page"] == "terminal" -> terminal.ifEmpty { "Terminal" } to "terminal"
-                place["page"] == "open" -> if (has(OPEN)) task.ifEmpty { "Task" } to join("open", viewName(place[OPEN + "View"]), Trail.reading(place[OPEN + "Docs"])) else "Open" to ""
+                place["page"] == "open" -> if (has(OPEN)) task.ifEmpty { "Task" } to join("tasks", viewName(place[OPEN + "View"]), Trail.reading(place[OPEN + "Docs"])) else "Tasks" to ""
                 place["juneSheet"] == "settings" -> "Settings" to ""
                 place["juneSheet"] == "1" -> "Plans" to day
                 place["juneSearch"] == "1" -> "“${place["juneQuery"] ?: ""}”" to join("search", day)

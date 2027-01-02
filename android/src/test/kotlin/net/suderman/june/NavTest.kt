@@ -111,11 +111,11 @@ class NavTest {
         assertEquals("Floor" to "crew", t(at("agents", "floor" to "crew")))
         assertEquals("Floor" to "capacity", t(at("agents", "floor" to "capacity")))
         assertEquals("pax" to "floor · clanker", t(at("agents", "floorClanker" to "pax")))
-        assertEquals("Desk" to "tasks · WORK", t(at("projects", "desk" to "tasks", "deskState" to "WORK")))
+        assertEquals("Desk" to "states · WORK", t(at("projects", "desk" to "tasks", "deskState" to "WORK")))
         assertEquals("Desk" to "agenda · +2 days", t(at("projects", "deskDay" to "2")))
-        assertEquals("Write docs" to "open", t(at("open", "openTask" to "id:b"), task = "Write docs"))
+        assertEquals("Write docs" to "tasks", t(at("open", "openTask" to "id:b"), task = "Write docs"))
         assertEquals("pax (kit)" to "terminal", t(at("terminal"), terminal = "pax (kit)"))
-        assertEquals("Open" to "", t(at("open")))
+        assertEquals("Tasks" to "", t(at("open")))
     }
 
     @Test fun aSheetsViewGoesWithItsTaskInOneStep() {
@@ -128,7 +128,7 @@ class NavTest {
         n.parts["openTaskView"] = "properties"
         task = "id:b"
         assertEquals("properties", n.parts["openTaskView"])
-        assertEquals("Fix it" to "open · session", Nav.describe(at("open", "openTask" to "id:a", "openTaskView" to "dialog"), task = "Fix it").let { it["title"] to it["detail"] })
+        assertEquals("Fix it" to "tasks · session", Nav.describe(at("open", "openTask" to "id:a", "openTaskView" to "dialog"), task = "Fix it").let { it["title"] to it["detail"] })
     }
 
     @Test fun theDocumentsASheetReadsAreStepsOfTheirOwn() {
@@ -150,7 +150,7 @@ class NavTest {
         var task by n.part("openTask")
         task = "id:b"
         assertEquals(null, n.parts["openTaskDocs"])
-        assertEquals("Fix it" to "open · reading review.org", Nav.describe(sheet + ("openTaskDocs" to one), task = "Fix it").let { it["title"] to it["detail"] })
+        assertEquals("Fix it" to "tasks · reading review.org", Nav.describe(sheet + ("openTaskDocs" to one), task = "Fix it").let { it["title"] to it["detail"] })
     }
 
     @Test fun junesSearchIsOnePlaceAndBackFromAHitReturnsToIt() {

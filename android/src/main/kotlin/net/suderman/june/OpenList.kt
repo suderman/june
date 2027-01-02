@@ -119,7 +119,7 @@ internal fun OpenList(
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(start = BoardMargin, end = 8.dp, top = if (LocalLandscape.current) 2.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text((if (p.console) "$ " else "") + "open", style = p.type.masthead.copy(color = p.pageInk))
+                Text((if (p.console) "$ " else "") + "tasks", style = p.type.masthead.copy(color = p.pageInk))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val n = taskbar.tickets.size
                     Text("$n task${if (n == 1) "" else "s"}" + if (done.isEmpty()) "" else ", ${done.size} done", style = p.type.meta.copy(color = p.muted))

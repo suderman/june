@@ -1273,8 +1273,8 @@ ShellRoot {
     function light(hour: string): void { const h = Number(hour); root.lightHour = hour === "now" || isNaN(h) ? -1 : h; }
     // The strip in an ordinary window, for the launcher.
     function window(): void { root.windowShown = true; }
-    // The window on one of its five pages: terminal, floor, june, desk or open, or June's Emacs by editor (or the older chat, strip, agents and
-    // projects).
+    // The window on one of its five pages: terminal, floor, june, desk or tasks, or June's Emacs by editor (or the older open, chat, strip,
+    // agents and projects).
     function tab(name: string): void {
       const p = Desktop.normalizePage(name);
       root.windowShown = true;

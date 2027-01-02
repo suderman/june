@@ -198,10 +198,10 @@ function join(...parts) {
 	return parts.filter((p) => p !== undefined && p !== null && p !== "").join(" · ");
 }
 
-// The desk's lens and pick: "tasks", "agenda · +2 days", "projects · waiting · home".
+// The desk's lens and pick: "states" (the tasks lens), "agenda · +2 days", "projects · waiting · home".
 function deskLens(p) {
 	const d = Number(p.deskDay || 0);
-	return join(p.desk || "agenda", d ? (d > 0 ? `+${d}` : `${d}`) + (Math.abs(d) === 1 ? " day" : " days") : "", p.deskState, p.deskArea);
+	return join(p.desk === "tasks" ? "states" : p.desk || "agenda", d ? (d > 0 ? `+${d}` : `${d}`) + (Math.abs(d) === 1 ? " day" : " days") : "", p.deskState, p.deskArea);
 }
 
 /**
@@ -225,7 +225,7 @@ export function describe(place, names = {}) {
 		: { title: "June", detail: join(day || "today", p.moment ? "a moment" : "") };
 	let line;
 	if (p.page === "terminal") line = { title: names.terminal || "Terminal", detail: "terminal" };
-	else if (p.page === "open") line = p.openTask ? { title: names.openTask || "Task", detail: join("open", viewName(p.openView), reading(p.openDocs)) } : { title: "Open tasks", detail: "" };
+	else if (p.page === "open") line = p.openTask ? { title: names.openTask || "Task", detail: join("tasks", viewName(p.openView), reading(p.openDocs)) } : { title: "Tasks", detail: "" };
 	else if (p.page === "editor") line = { title: "Editor", detail: "" };
 	else if (p.juneSheet) line = { title: p.juneSheet === "settings" ? "Settings" : "Plans", detail: p.juneSheet === "settings" ? "" : day };
 	else if (p.page === "agents") line = floorSheet ?? floor;
