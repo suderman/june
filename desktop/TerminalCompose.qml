@@ -69,6 +69,15 @@ Rectangle {
     input.cursorPosition = input.length;
     input.forceActiveFocus();
   }
+  // The session's last reply, to copy or hear (ReplyButton.qml); "" without one. VERB is what its reading does next.
+  property string reply: ""
+  property string replyVerb: ""
+  property bool replyCopied: false
+  signal copyReply()
+  signal hearReply()
+  onReplyChanged: replyCopied = false
+  onCopyReply: { replyCopied = true; copiedTimer.restart(); }
+  Timer { id: copiedTimer; interval: 1500; onTriggered: bar.replyCopied = false }
   // The microphone (Hearing.qml), where this computer can recognise speech: while it records for this bar, the bar is its.
   property var ear: null
   readonly property bool speaking: ear !== null && ear.owner === bar && ear.stage !== ""
@@ -214,7 +223,7 @@ Rectangle {
     id: scroll
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     anchors.left: plus.right; anchors.leftMargin: 6
-    anchors.right: pencil.visible ? pencil.left : sendButton.left; anchors.rightMargin: 6
+    anchors.right: replyButton.visible ? replyButton.left : pencil.visible ? pencil.left : sendButton.left; anchors.rightMargin: 6
     anchors.top: parent.top; anchors.topMargin: bar.suggestTray + (bar.full ? 13 : 0); anchors.bottom: parent.bottom; anchors.bottomMargin: bar.full ? 13 : 0
     TextArea {
       id: input
@@ -267,6 +276,18 @@ Rectangle {
     }
   }
 
+  ReplyButton {
+    id: replyButton
+    objectName: "terminalReply"
+    visible: bar.reply !== "" && input.text === "" && !bar.speaking
+    verb: bar.replyVerb
+    copied: bar.replyCopied
+    ink: Theme.surfaceMuted
+    anchors.right: pencil.visible ? pencil.left : sendButton.left; anchors.rightMargin: 2
+    anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 34) / 2
+    onCopy: bar.copyReply()
+    onHear: bar.hearReply()
+  }
   // What to say next (Prompts.qml).
   PromptPencil {
     id: pencil

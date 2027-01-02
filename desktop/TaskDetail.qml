@@ -2897,23 +2897,22 @@ Item {
                   }
                   Row {
                     visible: row.index === page.lastFinalIndex
+                    // Its glyph stands under the words' edge.
+                    x: -7
                     spacing: 6
-                    PressTab {
-                      small: true; kind: "secondary"
-                      text: page.replyCopied ? "copied" : "copy"
-                      onClicked: page.copyReply()
+                    ReplyButton {
+                      objectName: "replyButton"
+                      verb: page.replyVerb
+                      copied: page.replyCopied
+                      onCopy: page.copyReply()
+                      onHear: page.hearReply()
                     }
                     PressTab {
                       visible: page.lastQuote !== ""
+                      anchors.verticalCenter: parent.verticalCenter
                       small: true; kind: "secondary"
                       text: page.quoteCopied ? "copied" : "copy quote"
                       onClicked: page.copyReply(true)
-                    }
-                    PressTab {
-                      visible: page.replyReads
-                      small: true; kind: "secondary"
-                      text: ({ play: "read aloud", stop: "stop", pause: "pause", resume: "resume" })[page.replyVerb] ?? ""
-                      onClicked: page.hearReply()
                     }
                   }
                   Words {

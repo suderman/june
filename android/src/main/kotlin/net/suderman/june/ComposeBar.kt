@@ -145,6 +145,10 @@ object RecentGallery {
  * PROMPTS puts a pencil beside the microphone while the field is empty, and what it brings (Prompts.kt) in the offers' place;
  * ON_PROMPT asks. ON_SEEK puts a magnifier before it, for June's search in this bar's place.
  *
+ * With UNFOLDED, for a bar that stands over what it answers (the terminal's), nothing suggested is drawn until the pencil,
+ * which wears how many wait, is pressed; ✕ folds them behind it again rather than losing them (Jon, 2027-01-02).
+ * REPLY is drawn before the pencil while the field is empty: what can be done with the last words said.
+ *
  * With DICTATING and an empty field, the microphone has Send's place, and the page puts Send beside what is attached
  * (SendArrow; Jon, 2026-12-28). A recording takes the whole bar.
  *
@@ -171,6 +175,8 @@ internal fun ComposeBar(
     offers: List<String> = emptyList(),
     prompts: Prompts? = null,
     onPrompt: () -> Unit = {},
+    unfolded: androidx.compose.runtime.MutableState<Boolean>? = null,
+    reply: (@Composable () -> Unit)? = null,
     onSeek: (() -> Unit)? = null,
     turn: String = "",
     speech: Link? = null,
@@ -187,7 +193,11 @@ internal fun ComposeBar(
     @Suppress("NAME_SHADOWING") val offers = prompted.ifEmpty { offers }
     // Sent or put away: all that was suggested is done with, prepared and asked for alike.
     val settle = { putAway = first; prompts?.drop(); Unit }
-    val offered = onSendSuggestion != null && (prompted.isNotEmpty() || first.isNotEmpty() && first != putAway) && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
+    val waiting = onSendSuggestion != null && (prompted.isNotEmpty() || first.isNotEmpty() && first != putAway) && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
+    val offered = waiting && unfolded?.value != false
+    val putOff = { if (unfolded != null) unfolded.value = false else settle() }
+    // Those just asked for are shown as they come.
+    if (unfolded != null) androidx.compose.runtime.LaunchedEffect(prompted) { if (prompted.isNotEmpty()) unfolded.value = true }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
@@ -238,7 +248,7 @@ internal fun ComposeBar(
     androidx.compose.animation.AnimatedVisibility(
         offered && offers.isNotEmpty(), enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.fadeOut(),
-    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { settle(); onSendSuggestion?.invoke(it) }, edit, settle) }
+    ) { Offers(offers.ifEmpty { stood }, palette, ink, action, { settle(); onSendSuggestion?.invoke(it) }, edit, putOff) }
     if (offered && offers.isEmpty()) Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -257,7 +267,7 @@ internal fun ComposeBar(
             contentAlignment = Alignment.Center,
         ) { Icon(UpArrowIcon, "Send the suggestion", Modifier.size(20.dp), tint = actionInk) }
         Box(
-            Modifier.size(SLOT).clickable(onClickLabel = "Put the suggestion away", role = Role.Button) { putAway = suggestion },
+            Modifier.size(SLOT).clickable(onClickLabel = "Put the suggestion away", role = Role.Button, onClick = putOff),
             contentAlignment = Alignment.Center,
         ) { BasicText("✕", style = TextStyle(color = muted, fontSize = 14.sp)) }
     }
@@ -327,7 +337,10 @@ internal fun ComposeBar(
             Modifier.size(SLOT).clickable(onClickLabel = "Search what you and June said", role = Role.Button, onClick = onSeek),
             contentAlignment = Alignment.Center,
         ) { Icon(SeekIcon, "Search what you and June said", Modifier.size(20.dp), tint = muted) }
-        if (prompts != null && onSendSuggestion != null && value.text.isEmpty()) PromptPencil(prompts.asking, muted, action, onPrompt)
+        if (value.text.isEmpty()) reply?.invoke()
+        val folded = waiting && !offered
+        if (onSendSuggestion != null && value.text.isEmpty() && (prompts != null || folded))
+            PromptPencil(prompts?.asking == true, muted, action, if (!folded) 0 else maxOf(1, offers.size)) { if (folded) unfolded?.value = true else onPrompt() }
         if (microphone) Box(
             Modifier
                 .size(SLOT)
@@ -347,9 +360,10 @@ internal fun ComposeBar(
     }
 }
 
-/** The pencil that brings suggestions of what to say, writing while they are thought of. */
+/** The pencil that brings suggestions of what to say, writing while they are thought of, with how many are WAITING folded behind it. */
 @Composable
-private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, onClick: () -> Unit) {
+private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, waiting: Int, onClick: () -> Unit) {
+    val does = if (waiting == 0) "Suggest what to say" else if (waiting == 1) "Show the suggestion" else "Show $waiting suggestions"
     val hand = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(asking) {
         if (asking) while (true) {
@@ -358,12 +372,13 @@ private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, onClick: ()
         } else hand.snapTo(0f)
     }
     Box(
-        Modifier.size(SLOT).clickable(enabled = !asking, onClickLabel = "Suggest what to say", role = Role.Button, onClick = onClick),
+        Modifier.size(SLOT).clickable(enabled = !asking, onClickLabel = does, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(PencilIcon, if (asking) "Thinking of something to say" else "Suggest what to say", Modifier.size(20.dp).graphicsLayer {
+        Icon(PencilIcon, if (asking) "Thinking of something to say" else does, Modifier.size(20.dp).graphicsLayer {
             if (asking) { translationX = (hand.value * 6 - 3).dp.toPx(); rotationZ = kotlin.math.sin(hand.value * 18f) * 9f }
-        }, tint = if (asking) busy else quiet)
+        }, tint = if (asking || waiting > 0) busy else quiet)
+        if (waiting > 0 && !asking) BasicText("$waiting", Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 4.dp), style = TextStyle(color = busy, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
     }
 }
 

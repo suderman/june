@@ -2027,7 +2027,6 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
 @Composable
 private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harness: String, colours: Colours, clamp: Int = 0, onPrompt: () -> Unit = {}, copyText: String = "", session: String = "") {
     val p = LocalPalette.current
-    val context = LocalContext.current
     val kind = row.optString("kind")
     val text = row.optString("text")
     val ago = row.optString("ago")
@@ -2073,12 +2072,8 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
                 QuotableSelection { ThreadWords(text, p.type.body.copy(color = p.pageInk), linkInk, mono, Modifier.fillMaxWidth()) }
                 MediaThumbs(row.optJSONArray("media").objects(), Modifier.padding(top = 2.dp))
             }
-            if (copyText.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PressTab("copy", { copy(context, "last reply", copyText) }, small = true)
-                aloud(LocalReader.current, session, copyText, harness, if (who == harness) "" else who)?.let {
-                    PressTab(if (it.gesture.action == "Play") "read aloud" else it.gesture.action.lowercase(), it.press, small = true)
-                }
-            }
+            // Its glyph stands under the words' edge.
+            if (copyText.isNotEmpty()) Box(Modifier.offset(x = (-10).dp)) { LastReply(LocalReader.current, session, copyText, harness, if (who == harness) "" else who, p.muted, p.action) }
         }
         return
     }

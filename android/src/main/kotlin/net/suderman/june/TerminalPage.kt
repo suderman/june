@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -444,7 +445,11 @@ internal fun TerminalPage(
     var findText by remember(target) { mutableStateOf("") }
     var found by remember(target) { mutableStateOf(0 to -1) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    LaunchedEffect(view) { view.onTap = { focus.clearFocus(true); stream.focus(true) } }
+    // What is suggested waits behind the compose bar's pencil, since the bar stands over the agent's words; a tap on the
+    // terminal, or scrolling it back, folds it there again.
+    val unfolded = remember(target) { mutableStateOf(false) }
+    LaunchedEffect(view) { view.onTap = { unfolded.value = false; focus.clearFocus(true); stream.focus(true) } }
+    LaunchedEffect(back) { if (back) unfolded.value = false }
     val landscape = LocalLandscape.current
     val shownHead = if (!editor) heads.firstOrNull { headIs(it, target) } else null
     val shownTask = shownHead?.optString("task").orEmpty()
@@ -479,21 +484,8 @@ internal fun TerminalPage(
                     (if (target.isNotEmpty()) Links.open(context, target) else Links.launch(context, "org.gnu.emacs"))?.let { note = it }
                 }
             } else {
-                // What the session said when its latest turn ended (the daemon reads it from its session file), whole
-                // and without tool calls, onto the clipboard: easier on a phone than selecting it from the screen.
                 if (landscape && onTask != null && shownTask.isNotEmpty() && link.task(shownTask) != null) {
                     TerminalTaskChip(palette) { view.hideKeyboard(); onTask(shownTask) }
-                }
-                val said = here?.worker?.optJSONObject("said")?.optString("text").orEmpty()
-                if (said.isNotEmpty()) LineIcon(CopyIcon, "Copy the last reply", ink) {
-                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
-                    android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
-                }
-                // And heard, for when he is not looking at the phone.
-                here?.worker?.let { worker -> aloud(link, target.key, said, worker.optString("agent"), worker.optString("rosterAgent")) }?.let {
-                    val action = it.gesture.action
-                    LineIcon(when (action) { "Pause" -> PauseIcon; "Stop" -> StopSquareIcon; else -> PlayIcon },
-                        if (action == "Play") "Read the last reply aloud" else "$action reading", ink, it.press)
                 }
                 if (context is FrameActivity) {
                     LineIcon(HomeIcon, "Show in June", ink) { context.goHome(GoingHome(context.key, words = unsent)) }
@@ -591,8 +583,10 @@ internal fun TerminalPage(
         // What to say to the agent next, when the pencil asks.
         val prompts = remember(target.key) { Prompts(link::suggest) { link.toast("no suggestions just now") } }
         val heard = here?.worker?.let { "${it.optString("session")}|${it.optJSONObject("said")?.optLong("at") ?: 0}" }.orEmpty()
-        LaunchedEffect(prompts, heard) { prompts.about(heard) }
+        LaunchedEffect(prompts, heard) { prompts.about(heard); unfolded.value = false }
         val compose: @Composable (Modifier, Boolean) -> Unit = { mod, framed ->
+            // Read here, where the bar is drawn: drawn elsewhere, in the capsule, it kept what it knew before the terminal attached.
+            val attached = state is TerminalStream.State.Attached
             ComposeBar(
                 value = draft,
                 onValueChange = { draft = it; if (context !is FrameActivity) Terminals.drafts[target.key] = it.text },
@@ -622,10 +616,12 @@ internal fun TerminalPage(
                 framed = framed,
                 onFocusChange = { composing = it },
                 // What the session will likely hear next, while it rests (src/suggest.ts): sent as it is, or edited.
-                suggestion = if (editor || back || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
-                offers = if (editor || back || here?.worker?.optString("status") == "working") emptyList() else here?.worker?.optJSONArray("suggestions").strings(),
-                prompts = prompts.takeIf { !editor && !back && attached && here?.worker != null && link.suggestsSessions && link.status is LinkStatus.Linked },
+                suggestion = if (editor || here?.worker?.optString("status") == "working") "" else here?.worker?.optString("suggestion").orEmpty(),
+                offers = if (editor || here?.worker?.optString("status") == "working") emptyList() else here?.worker?.optJSONArray("suggestions").strings(),
+                prompts = prompts.takeIf { !editor && attached && here?.worker != null && link.suggestsSessions && link.status is LinkStatus.Linked },
                 onPrompt = { here?.worker?.let { w -> prompts.ask(w.optJSONArray("suggestions").strings().ifEmpty { listOf(w.optString("suggestion")).filter { it.isNotEmpty() } }, to = sessionAsk(target.host, target.terminal)) } },
+                unfolded = unfolded,
+                reply = here?.worker?.let { worker -> { LastReply(link, target.key, worker.optJSONObject("said")?.optString("text").orEmpty(), worker.optString("agent"), worker.optString("rosterAgent"), muted, action) } },
                 dictating = dictation?.takeIf { here?.worker != null || it.stage != Dictating.Stage.Idle },
                 onRecord = {
                     here?.worker?.let { to -> dictation?.start { words, done -> ClankerWords.say(context, to.optString("host"), to.optString("terminal"), to.optString("agent"), words) { why -> done(why?.let(::IllegalStateException)) } } }
@@ -749,6 +745,44 @@ internal fun TerminalPage(
             resetZoom = { view.setFontSize(TerminalView.DEFAULT_SP); copying = null },
         )
     }
+    }
+}
+
+/**
+ * What the session said when its latest turn ended (the daemon reads it from its session file), whole and without tool
+ * calls: a tap copies it, easier on a phone than selecting it from the screen, and holding it reads it aloud, or goes on
+ * with what was paused. While it is read, the button pauses it.
+ */
+@Composable
+internal fun LastReply(link: Link?, key: String, said: String, harness: String, clanker: String, quiet: Color, lit: Color) {
+    if (said.isEmpty()) return
+    val context = LocalContext.current
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val voice = aloud(link, key, said, harness, clanker)
+    val going = voice?.gesture?.action?.takeIf { it == "Pause" || it == "Stop" }
+    Box(
+        Modifier.size(SLOT).clip(CircleShape).combinedClickable(
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClickLabel = going?.let { "$it reading" } ?: "Copy the last reply",
+            onLongClickLabel = if (voice != null && going == null) "Read the last reply aloud" else null,
+            onLongClick = if (voice != null && going == null) { {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                voice.press()
+            } } else null,
+            onClick = {
+                if (going != null) voice.press()
+                else {
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("last reply", said))
+                    android.widget.Toast.makeText(context, "Copied the last reply", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.material3.Icon(
+            when (going) { null -> CopyIcon; "Pause" -> PauseIcon; else -> StopSquareIcon },
+            going?.let { "$it reading" } ?: "Copy the last reply", Modifier.size(20.dp), tint = if (going != null) lit else quiet,
+        )
     }
 }
 

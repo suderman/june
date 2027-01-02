@@ -76,6 +76,9 @@ Item {
   property var prompts: null
   Connections { target: pane.prompts; function onFailed() { pane.note = "no suggestions just now"; noteFade.restart(); } }
   property var ear: null
+  property string reply: ""
+  property string replyVerb: ""
+  signal hearReply()
   // The media the session's last reply names (board.mjs saidMedia), as thumbnails over the compose bar until put away;
   // a later reply naming other media brings them back (Jon, 2026-12-19). Where media is read from and on which host,
   // and the terminal's folder, for a relative path Ctrl+clicked on the grid.
@@ -578,6 +581,10 @@ Item {
     suggestions: pane.suggestions
     prompts: pane.prompts
     ear: pane.ear
+    reply: pane.reply
+    replyVerb: pane.replyVerb
+    onCopyReply: Quickshell.clipboardText = pane.reply
+    onHearReply: pane.hearReply()
     onFieldFocusedChanged: if (fieldFocused) pane.wantMessages()
     appKey: event => pane.appKey(event)
     pasteFiles: () => {

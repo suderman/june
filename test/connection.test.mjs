@@ -2595,7 +2595,7 @@ test("Qt recalls earlier replies with Up in an empty reply box and Down back to 
 	const dir = await mkdtemp(join(tmpdir(), "june-recall-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "PromptPencil.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "PromptPencil.qml", "ReplyButton.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);
@@ -2609,7 +2609,9 @@ Item {
   width: 500; height: 200
   property int sends: 0
   Composer { id: bar; width: 480; canAttach: false; history: ["newest", "older\\ntwo lines"]; send: (text) => { root.sends += 1; return true; } }
-  TerminalCompose { id: term; y: 100; width: 480; canSend: true; history: ["to the agent", "before that"]; send: words => { root.sends += 1; return true; } }
+  property int copies: 0
+  property int hears: 0
+  TerminalCompose { id: term; y: 100; width: 480; canSend: true; history: ["to the agent", "before that"]; reply: "Row A fits."; onCopyReply: root.copies += 1; onHearReply: root.hears += 1; send: words => { root.sends += 1; return true; } }
   TestCase {
     name: "Recall"
     when: windowShown
@@ -2636,6 +2638,30 @@ Item {
       bar.history = [];
       keyClick(Qt.Key_Up);
       compare(bar.text, "", "no history, nothing");
+    }
+    function test_last_reply() {
+      const reply = findChild(term, "terminalReply");
+      verify(reply.visible);
+      mouseClick(reply);
+      compare([root.copies, root.hears], [1, 0]);
+      verify(reply.copied);
+      mousePress(reply); wait(1000); mouseRelease(reply);
+      compare([root.copies, root.hears], [2, 0], "nothing here can read it, so a hold is a click");
+      term.replyVerb = "play";
+      mousePress(reply); wait(1000); mouseRelease(reply);
+      compare([root.copies, root.hears], [2, 1], "a hold reads it and copies nothing");
+      mouseClick(reply, 5, 5, Qt.RightButton);
+      compare([root.copies, root.hears], [2, 2]);
+      term.replyVerb = "pause";
+      mouseClick(reply);
+      compare([root.copies, root.hears], [2, 3], "a click while it is read pauses it");
+      term.replyVerb = "resume";
+      mouseClick(reply);
+      compare([root.copies, root.hears], [3, 3], "paused, it copies again");
+      term.focusInput();
+      keyClick(Qt.Key_Up);
+      verify(!reply.visible, "words in the box leave it no room");
+      term.clear();
     }
     function test_terminal_recall() {
       term.focusInput();
@@ -2667,7 +2693,7 @@ test("Qt offers a suggestion over an empty reply box: its arrow or Ctrl+Enter se
 	const dir = await mkdtemp(join(tmpdir(), "june-suggest-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	await mkdir(join(dir, "ui", "shared"), { recursive: true });
-	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "PromptPencil.qml", "Prompts.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
+	for (const file of ["Composer.qml", "sounds.mjs", "TerminalCompose.qml", "AttachMenu.qml", "HistoryMenu.qml", "Words.qml", "Glide.qml", "scroll.mjs", "SuggestionStrip.qml", "OfferStack.qml", "PromptPencil.qml", "ReplyButton.qml", "Prompts.qml", "MicRow.qml", "StageGlyph.qml", "keys.mjs", "flags.mjs"]) await copyFile(new URL(`../desktop/${file}`, import.meta.url), join(dir, "ui", file));
 	for (const file of ["harnesses.mjs", "harnesses.json"]) await copyFile(new URL(`../shared/${file}`, import.meta.url), join(dir, "ui", "shared", file));
 	const theme = (await readFile(new URL("../desktop/Theme.qml", import.meta.url), "utf8")).replace("import Quickshell\n", "").replace("Singleton {", "QtObject {");
 	await writeFile(join(dir, "ui", "Theme.qml"), theme);

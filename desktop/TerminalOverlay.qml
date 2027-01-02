@@ -208,6 +208,10 @@ Item {
     target: { link: w.herdrLink, host: w.host, terminal: w.terminal }, session: w.session
   }, target)) ?? null
   readonly property var saidNow: Board.saidMedia(speaker)
+  // Its last reply, to copy or hear from the compose bar, as the task page does (TaskDetail.qml replyItem).
+  readonly property string lastReply: String(speaker?.said?.text ?? "")
+  readonly property string replyItem: "said:" + threadKey + ":" + Qt.md5(lastReply)
+  readonly property bool replyReads: { const v = shell?.voice ?? null; return lastReply !== "" && v !== null && v.reads === true && v.active && v.local && v.cast; }
   property var saidShown: ({ key: "", refs: [] })
   onSaidNowChanged: if (saidNow.key !== saidShown.key) saidShown = saidNow
   readonly property var dots: ({ working: Theme.tone("WORK"), blocked: Theme.tone("TODO"), done: Theme.tone("DONE"), waiting: Theme.tone("HOLD"), other: Theme.muted })
@@ -497,6 +501,11 @@ Item {
           item.suggestion = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? "" : String(overlay.worker.suggestion ?? ""));
           if (item.prompts !== undefined) item.prompts = prompter;
           item.ear = Qt.binding(() => overlay.shell?.ear ?? null);
+          if (item.hearReply) {
+            item.reply = Qt.binding(() => overlay.lastReply);
+            item.replyVerb = Qt.binding(() => overlay.replyReads ? overlay.shell.voice.verb(overlay.replyItem) : "");
+            item.hearReply.connect(() => overlay.shell.voice.read(overlay.replyItem, { text: overlay.lastReply, harness: overlay.speaker?.agent ?? "", clanker: overlay.speaker?.rosterAgent ?? "" }));
+          }
           item.suggestions = Qt.binding(() => overlay.editor || !overlay.worker || overlay.worker.status === "working" ? [] : overlay.worker.suggestions ?? []);
           item.wantMessages.connect(() => overlay.readThread());
         }
