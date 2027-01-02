@@ -2853,7 +2853,10 @@ Item {
       compare(root.asked[0], { not: ["go on"] });
       root.done({ type: "suggest", answers: [{ label: "a", text: "how did it go?" }, { label: "b", text: "start the next one" }] });
       tryVerify(() => root.find(bar, "offer1") !== null && bar.height > plain);
-      keyClick(Qt.Key_G, Qt.ControlModifier);
+      mouseClick(pencil); verify(root.find(bar, "offerStack") === null); compare([root.asked.length, root.find(pencil, "pencilWaiting").text], [1, "2"], "it hides them, and does not ask for others");
+      compare(bar.height, plain); mouseClick(pencil); tryVerify(() => root.find(bar, "offer1") !== null); compare(root.asked.length, 1, "and shows them again");
+      keyClick(Qt.Key_G, Qt.ControlModifier); verify(root.find(bar, "offerStack") === null);
+      keyClick(Qt.Key_G, Qt.ControlModifier | Qt.ShiftModifier);
       compare(root.asked[1].not, ["go on", "how did it go?", "start the next one"], "others");
       root.newest = "2";
       verify(root.find(bar, "offerStack") === null, "something was said");
@@ -2896,7 +2899,8 @@ Item {
       verify(pencil !== null && pencil.x + pencil.width < root.find(term, "terminalSend").x, "beside the microphone");
       mouseClick(pencil); compare(root.asked.length, 0, "first what waits behind it");
       tryVerify(() => root.find(term, "suggestionStrip") !== null);
-      mouseClick(pencil);
+      mouseClick(pencil); verify(root.find(term, "suggestionStrip") === null); compare(root.asked.length, 0, "then hides it again");
+      mouseClick(pencil, 18, 18, Qt.RightButton);
       compare(root.asked, [{ host: "kit", terminal: "t1" }], "for the session it is in");
       root.done({ type: "suggest", answers: [{ text: "commit it" }, { text: "add a test" }] });
       tryVerify(() => root.find(term, "offer1")?.y > 30, 2000, "in place of the one prepared");
@@ -2910,7 +2914,7 @@ Item {
       mouseClick(root.find(term, "offerDismiss"));
       verify(root.find(term, "offerStack") === null, "put away");
       root.asked = []; mouseClick(pencil); tryVerify(() => root.find(term, "offer0")?.height > 30); compare(root.asked.length, 0, "and not lost");
-      mouseClick(pencil); root.done({ type: "suggest", answers: [{ text: "one" }, { text: "two" }] });
+      mouseClick(pencil, 18, 18, Qt.LeftButton, 0); mouseClick(pencil, 18, 18, Qt.RightButton); root.done({ type: "suggest", answers: [{ text: "one" }, { text: "two" }] });
       tryVerify(() => root.find(term, "offer1")?.y > 30);
       mouseClick(root.find(term, "offerDismiss")); compare(root.find(pencil, "pencilWaiting").text, "2");
       verify(root.find(term, "offerStack") === null && root.find(term, "suggestionStrip") === null, "and the prepared one with them");

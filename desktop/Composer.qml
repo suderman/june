@@ -175,7 +175,15 @@ Rectangle {
   property var seek: null
   readonly property var choices: prompted ? prompts.texts : suggestions
   readonly property bool stacked: choices.length > 0
-  readonly property bool suggestionShown: (prompted || suggestion !== "" && suggestion !== putAway && flags.length === 0) && input.text === "" && attachments.length === 0 && enabled
+  readonly property bool waiting: (prompted || suggestion !== "" && suggestion !== putAway && flags.length === 0) && input.text === "" && attachments.length === 0 && enabled
+  // The pencil hides what there is and shows it again; only with nothing there, or for OTHERS, is something asked for (Jon,
+  // 2027-01-02). Another turn's, and those asked for, are shown as they come.
+  property bool unfolded: true
+  readonly property bool suggestionShown: waiting && unfolded
+  readonly property string prepared: [turn, suggestion].concat(suggestions).join("\n")
+  onPreparedChanged: unfolded = true
+  Connections { target: composer.prompts; function onTextsChanged() { if (composer.prompted) composer.unfolded = true; } }
+  function usePencil(others) { if (waiting && !others) unfolded = !unfolded; else if (prompting) prompts.ask(); }
   // Once something is sent or ✕ pressed, all that was suggested is done with, prepared and asked for alike.
   function settleSuggestions() { putAway = suggestion; if (prompts) prompts.drop(); }
   function sendSuggestion(words) {
@@ -386,10 +394,13 @@ Rectangle {
     objectName: "composerPrompts"
     prompts: composer.prompts
     answering: composer.flags.length > 0
-    visible: composer.prompting
+    visible: composer.prompting || composer.waiting
+    shown: composer.suggestionShown
+    waiting: !composer.waiting || composer.unfolded ? 0 : Math.max(1, composer.choices.length)
+    onAgain: composer.usePencil(true)
     anchors.right: parent.right; anchors.rightMargin: 5 + (voiceButton.visible ? 36 : 0) + (micButton.visible ? 36 : 0)
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-    onPressed: { composer.prompts.ask(); input.forceActiveFocus(); }
+    onPressed: { composer.usePencil(false); input.forceActiveFocus(); }
   }
   Item {
     id: seekButton
@@ -544,8 +555,8 @@ Rectangle {
         }
         // Ctrl+I: the newest picture, as its button; one further back each press.
         if (event.key === Qt.Key_I && (event.modifiers & Qt.ControlModifier) && composer.hasRecent) { composer.attachRecent(); event.accepted = true; return; }
-        // Ctrl+G: suggestions of what to say, as the pencil; others each press.
-        if (event.key === Qt.Key_G && (event.modifiers & Qt.ControlModifier) && composer.prompting) { composer.prompts.ask(); event.accepted = true; return; }
+        // Ctrl+G, as the pencil: shows and hides the suggestions, or asks for some; with Shift, others.
+        if (event.key === Qt.Key_G && (event.modifiers & Qt.ControlModifier) && promptButton.visible) { composer.usePencil((event.modifiers & Qt.ShiftModifier) !== 0); event.accepted = true; return; }
         // Backspace before any words takes the last file off, then the last message it answers.
         if (event.key === Qt.Key_Backspace && input.text === "" && composer.attachments.length > 0) { composer.unattach(composer.attachments.length - 1); event.accepted = true; return; }
         if (event.key === Qt.Key_Backspace && input.text === "" && composer.flags.length > 0) { composer.unflag(composer.flags[composer.flags.length - 1].id); event.accepted = true; return; }

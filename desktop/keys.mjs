@@ -731,7 +731,7 @@ export function helpSections(surface, column, sheet) {
 				["d", "chat: month & search"],
 				["r", "mark this message to reply to"],
 				["Ctrl+1–3", "send a prepared answer"],
-				["Ctrl+G", "suggest what to say"],
+				["Ctrl+G", "suggest what to say, or hide and show it · Shift: others"],
 				["< / > / .", "prev / next day / today"],
 			],
 		}

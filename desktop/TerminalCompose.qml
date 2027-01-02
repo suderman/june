@@ -62,8 +62,9 @@ Rectangle {
   // Another turn's come folded; those just asked for are shown as they come.
   readonly property string prepared: [suggestion].concat(suggestions).join("\n")
   onPreparedChanged: if (!prompted) unfolded = false
-  onPromptedChanged: unfolded = prompted
-  function usePencil() { if (folded > 0) unfolded = true; else if (prompting) prompts.ask(); }
+  Connections { target: bar.prompts; function onTextsChanged() { bar.unfolded = bar.prompted; } }
+  // What there is, shown or hidden; only with nothing there is something asked for, or for OTHERS.
+  function usePencil(others) { if (waiting && !others) unfolded = !unfolded; else if (prompting) prompts.ask(); }
   // Once something is sent, all that was suggested is done with, prepared and asked for alike.
   function settleSuggestions() { putAway = suggestion; if (prompts) prompts.drop(); }
   readonly property real suggestTray: !suggestionShown ? 0 : stacked ? offerView.implicitHeight + 10 : 40
@@ -255,8 +256,8 @@ Rectangle {
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
         if (event.key === Qt.Key_Escape) { bar.unfolded = false; bar.leave(); event.accepted = true; return; }
         if (event.key === Qt.Key_Tab && mods === 0) { bar.toProgram(); event.accepted = true; return; }
-        // Ctrl+G, as the pencil: the suggestions waiting, then others each press.
-        if (event.key === Qt.Key_G && mods === Qt.ControlModifier && pencil.visible) { bar.usePencil(); event.accepted = true; return; }
+        // Ctrl+G, as the pencil: shows and hides the suggestions, or asks for some; with Shift, others.
+        if (event.key === Qt.Key_G && (mods & ~Qt.ShiftModifier) === Qt.ControlModifier && pencil.visible) { bar.usePencil((mods & Qt.ShiftModifier) !== 0); event.accepted = true; return; }
         // A suggestion over the empty box: Ctrl+Enter sends it, Right puts it in the box (keys.mjs suggestionStep).
         if (bar.suggestionShown && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right)) {
           const step = KeyNav.suggestionStep(input.text, bar.choices[0] ?? bar.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
@@ -302,13 +303,15 @@ Rectangle {
     id: pencil
     objectName: "terminalPrompts"
     prompts: bar.prompts
-    visible: bar.prompting || bar.folded > 0
+    visible: bar.prompting || bar.waiting
+    shown: bar.suggestionShown
+    onAgain: bar.usePencil(true)
     waiting: bar.folded
     ink: Theme.surfaceMuted
     accent: Theme.action
     anchors.right: sendButton.left; anchors.rightMargin: 2
     anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 36) / 2
-    onPressed: { bar.usePencil(); input.forceActiveFocus(); }
+    onPressed: { bar.usePencil(false); input.forceActiveFocus(); }
   }
   Rectangle {
     id: sendButton

@@ -145,6 +145,7 @@ object RecentGallery {
  * PROMPTS puts a pencil beside the microphone while the field is empty, and what it brings (Prompts.kt) in the offers' place;
  * ON_PROMPT asks. ON_SEEK puts a magnifier before it, for June's search in this bar's place.
  *
+ * While there is something suggested the pencil only hides and shows it; held, it asks for others (Jon, 2027-01-02).
  * With UNFOLDED, for a bar that stands over what it answers (the terminal's), nothing suggested is drawn until the pencil,
  * which wears how many wait, is pressed; ✕ folds them behind it again rather than losing them (Jon, 2027-01-02).
  * REPLY is drawn before the pencil while the field is empty: what can be done with the last words said.
@@ -194,10 +195,12 @@ internal fun ComposeBar(
     // Sent or put away: all that was suggested is done with, prepared and asked for alike.
     val settle = { putAway = first; prompts?.drop(); Unit }
     val waiting = onSendSuggestion != null && (prompted.isNotEmpty() || first.isNotEmpty() && first != putAway) && value.text.isEmpty() && (dictating == null || dictating.stage == Dictating.Stage.Idle)
-    val offered = waiting && unfolded?.value != false
+    val here = remember(turn, first) { mutableStateOf(true) }
+    val out = unfolded ?: here
+    val offered = waiting && out.value
     val putOff = { if (unfolded != null) unfolded.value = false else settle() }
     // Those just asked for are shown as they come.
-    if (unfolded != null) androidx.compose.runtime.LaunchedEffect(prompted) { if (prompted.isNotEmpty()) unfolded.value = true }
+    androidx.compose.runtime.LaunchedEffect(prompted) { if (prompted.isNotEmpty()) out.value = true }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val leave = LocalLeave.current
@@ -340,8 +343,8 @@ internal fun ComposeBar(
         ) { Icon(SeekIcon, "Search what you and June said", Modifier.size(20.dp), tint = muted) }
         if (value.text.isEmpty()) reply?.invoke()
         val folded = waiting && !offered
-        if (onSendSuggestion != null && value.text.isEmpty() && (prompts != null || folded))
-            PromptPencil(prompts?.asking == true, muted, action, if (!folded) 0 else maxOf(1, offers.size)) { if (folded) unfolded?.value = true else onPrompt() }
+        if (onSendSuggestion != null && value.text.isEmpty() && (prompts != null || waiting))
+            PromptPencil(prompts?.asking == true, muted, action, if (!folded) 0 else maxOf(1, offers.size), offered, if (prompts != null) onPrompt else null) { if (waiting) out.value = !out.value else onPrompt() }
         if (microphone) Box(
             Modifier
                 .size(SLOT)
@@ -361,10 +364,10 @@ internal fun ComposeBar(
     }
 }
 
-/** The pencil that brings suggestions of what to say, writing while they are thought of, with how many are WAITING folded behind it. */
+/** The pencil that brings suggestions of what to say, writing while they are thought of, with how many are WAITING folded behind it. SHOWN, it hides them; held, it asks for others (AGAIN). */
 @Composable
-private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, waiting: Int, onClick: () -> Unit) {
-    val does = if (waiting == 0) "Suggest what to say" else if (waiting == 1) "Show the suggestion" else "Show $waiting suggestions"
+private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, waiting: Int, shown: Boolean, again: (() -> Unit)?, onClick: () -> Unit) {
+    val does = if (shown) "Hide the suggestions" else if (waiting == 0) "Suggest what to say" else if (waiting == 1) "Show the suggestion" else "Show $waiting suggestions"
     val hand = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(asking) {
         if (asking) while (true) {
@@ -373,7 +376,7 @@ private fun PromptPencil(asking: Boolean, quiet: Color, busy: Color, waiting: In
         } else hand.snapTo(0f)
     }
     Box(
-        Modifier.size(SLOT).clickable(enabled = !asking, onClickLabel = does, role = Role.Button, onClick = onClick),
+        Modifier.size(SLOT).combinedClickable(enabled = !asking, onClickLabel = does, role = Role.Button, onLongClickLabel = "Suggest others", onLongClick = again, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(PencilIcon, if (asking) "Thinking of something to say" else does, Modifier.size(20.dp).graphicsLayer {
