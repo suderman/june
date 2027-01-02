@@ -621,6 +621,15 @@ ShellRoot {
   // Where screenshots land (printscreen in Jon's NixOS config writes ~/media/screenshots), newest first for the
   // terminal compose bar's picture button.
   readonly property var screenshotDirs: ["media/screenshots", "Pictures/Screenshots", "Pictures"].map(d => "file://" + Quickshell.env("HOME") + "/" + d)
+  // How tall the recent files were dragged on the tasks page (RecentFiles.qml), or -1 for the last three; kept across restarts.
+  property real filesTall: -1
+  function keepFilesTall(to) { if (to === filesTall) return; filesTall = to; filesPrefs.setText(JSON.stringify({ files: to }) + "\n"); }
+  FileView {
+    id: filesPrefs
+    __printErrors: false
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/list.json"
+    onLoaded: { try { const was = Number(JSON.parse(text()).files); if (was >= 0) root.filesTall = was; } catch (e) {} }
+  }
   // The embedded terminal's font size: Super+= and Super+- step it, Super+0 puts it back; kept across restarts.
   property real terminalFontSize: 14
   FileView {

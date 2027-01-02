@@ -2,6 +2,8 @@ package net.suderman.june
 
 import android.app.ActivityManager
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,13 +13,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,6 +38,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -41,6 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -108,7 +117,6 @@ internal fun OpenList(
     val files = seenFiles(link.syncedTaskbar)
     val foundTasks = openFound(link, taskbar, q, who)
     val foundFiles = if (q.isEmpty()) files else files.filter { hasWords(q, it.name, it.from) }
-    var allFiles by remember { mutableStateOf(false) }
     val done = taskbar.tickets.filter { it.key !in taskbar.away && link.task(it.key)?.optString("state") == "DONE" }
     val scope = rememberCoroutineScope()
     Column(modifier) {
@@ -130,21 +138,21 @@ internal fun OpenList(
             if (onNew != null) TaskbarButton("New task", NewIcon, onNew)
         }
         val tasks: @Composable (Modifier) -> Unit = { mod -> OpenTasks(link, taskbar, foundTasks, who, q.isNotEmpty(), mod, onTask) }
-        val recent: @Composable (Modifier) -> Unit = { mod ->
-            RecentFiles(foundFiles, files.size, allFiles, { allFiles = it }, q.isNotEmpty(), own, attachments, mod, { taskbar.forget(it) }, onFile)
+        val recent: @Composable (Modifier, Dp?) -> Unit = { mod, room ->
+            RecentFiles(foundFiles, files.size, room, q.isNotEmpty(), own, attachments, mod, { taskbar.forget(it) }, onFile)
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // On its side there is no height for both, so the files stand beside the tasks.
             if (maxWidth > 560.dp && maxHeight < 420.dp) Row(Modifier.fillMaxSize()) {
                 tasks(Modifier.weight(1f).fillMaxHeight())
-                if (foundFiles.isNotEmpty()) recent(Modifier.weight(1f).fillMaxHeight())
+                if (foundFiles.isNotEmpty()) recent(Modifier.weight(1f).fillMaxHeight(), null)
             } else {
                 // Opened up, the files leave the tasks a few rows, or as many as the words looked for left of them.
                 val kept = if (q.isEmpty()) 160.dp else minOf(160, 24 + foundTasks.size * 58).dp
                 val room = (maxHeight - kept).coerceAtLeast(92.dp)
                 Column(Modifier.fillMaxSize()) {
                     tasks(Modifier.weight(1f).fillMaxWidth())
-                    if (foundFiles.isNotEmpty()) recent(Modifier.fillMaxWidth().heightIn(max = room))
+                    if (foundFiles.isNotEmpty()) recent(Modifier.fillMaxWidth(), room)
                 }
             }
         }
@@ -285,34 +293,89 @@ private fun OpenRow(link: Link, taskbar: Taskbar, ticket: Ticket, who: String, h
     }
 }
 
-/** The files at the list's foot: the last three, or all of them by day. */
+/**
+ * The files at the list's foot: the last three, or all of them by day, in ROOM (with their heading), or as tall as they are
+ * with none. Their heading drags up and down, for more of them or more of the tasks (Jon, 2027-01-02), and the height
+ * stays; "all" and "fewer" glide.
+ */
 @Composable
 private fun RecentFiles(
-    found: List<SeenFile>, total: Int, all: Boolean, onAll: (Boolean) -> Unit, seeking: Boolean, own: Set<String>, attachments: Attachments?,
+    found: List<SeenFile>, total: Int, room: Dp?, seeking: Boolean, own: Set<String>, attachments: Attachments?,
     modifier: Modifier, forget: (String) -> Unit, open: (SeenFile) -> Unit,
 ) {
     val p = LocalPalette.current
     val now by produceState(System.currentTimeMillis(), found) { while (true) { value = System.currentTimeMillis(); delay(60_000) } }
     val today = LocalDate.now()
-    val whole = all || seeking
+    val density = LocalDensity.current
+    val prefs = LocalContext.current.getSharedPreferences("look", Context.MODE_PRIVATE)
+    val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+    var all by remember { mutableStateOf(false) }
+    // As tall as they were dragged, in dp without the heading, or -1 for the three.
+    var tall by remember { mutableFloatStateOf(prefs.getFloat("files", -1f)) }
+    var shown by remember { mutableIntStateOf(0) }
+    var row by remember { mutableIntStateOf(with(density) { 50.dp.roundToPx() }) }
+    val glide = remember { Animatable(0f) }
+    var gliding by remember { mutableStateOf(false) }
+    var held by remember { mutableStateOf(false) }
+    val three = with(density) { (minOf(3, found.size) * row).toDp() } + 6.dp
+    val limit = ((room ?: 0.dp) - 41.dp).coerceAtLeast(50.dp)
+    val most = if (total > 3) limit + 96.dp else three
+    val whole = all || seeking || room != null && tall.dp > three
+    val height = when {
+        room == null -> Dp.Unspecified
+        gliding -> with(density) { glide.value.toDp() }
+        seeking || all -> limit
+        tall >= 0f -> minOf(tall.dp, most)
+        else -> minOf(three, limit)
+    }
+    fun keep(to: Float) { tall = to; prefs.edit().apply { if (to < 0f) remove("files") else putFloat("files", to) }.apply() }
+    fun flip() {
+        val open = !whole
+        scope.launch {
+            glide.snapTo(shown.toFloat())
+            gliding = true
+            all = open
+            keep(-1f)
+            if (!open) launch { list.animateScrollToItem(0) }
+            val days = found.map { seenDay(it.at, today) }.distinct().size
+            val to = if (open) minOf(limit, with(density) { (found.size * row).toDp() } + (days * 26 + 6).dp) else minOf(three, limit)
+            try { glide.animateTo(with(density) { to.toPx() }, tween(220)) } finally { gliding = false }
+        }
+    }
+    val drag = rememberDraggableState { by ->
+        // No taller than they are.
+        if (by < 0 && !list.canScrollForward && !list.canScrollBackward && shown > 0 && whole) return@rememberDraggableState
+        tall = with(density) { (tall.dp.toPx() - by).toDp() }.value.coerceIn(0f, most.value)
+    }
     Column(modifier) {
         Box(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(1.dp).background(p.rule))
-        Row(Modifier.fillMaxWidth().padding(start = BoardMargin, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (p.console) "recent files" else "RECENT FILES", Modifier.weight(1f), style = p.type.section.copy(color = p.muted))
-            if (!seeking && (all || total > 3)) Text(
-                if (all) "fewer" else "all $total",
-                Modifier.clickable(role = Role.Button, onClickLabel = if (all) "Show the last three files" else "Show all recent files") { onAll(!all) }.padding(horizontal = 12.dp, vertical = 11.dp),
-                style = p.type.meta.copy(color = p.link, fontWeight = FontWeight.Bold),
-            )
+        val pull = if (room == null || seeking) Modifier else Modifier.draggable(
+            drag, Orientation.Vertical,
+            onDragStarted = { held = true; tall = with(density) { shown.toDp() }.value; all = false },
+            onDragStopped = { held = false; keep(tall) },
+        )
+        Box(pull) {
+            if (room != null && !seeking) Box(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).size(width = 30.dp, height = 4.dp).background(p.muted.copy(alpha = 0.35f), RoundedCornerShape(2.dp)))
+            Row(Modifier.fillMaxWidth().padding(start = BoardMargin, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (p.console) "recent files" else "RECENT FILES", Modifier.weight(1f), style = p.type.section.copy(color = p.muted))
+                if (!seeking && total > 3) Text(
+                    if (whole) "fewer" else "all $total",
+                    Modifier.clickable(role = Role.Button, onClickLabel = if (whole) "Show the last three files" else "Show all recent files") { flip() }.padding(horizontal = 12.dp, vertical = 11.dp),
+                    style = p.type.meta.copy(color = p.link, fontWeight = FontWeight.Bold),
+                )
+            }
         }
-        LazyColumn(Modifier.padding(horizontal = 8.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
-            val rows = if (whole) found else found.take(3)
+        LazyColumn(Modifier.padding(horizontal = 8.dp).heightIn(max = height).onSizeChanged { shown = it.height }, list, contentPadding = PaddingValues(bottom = 6.dp)) {
+            val rows = if (whole || gliding || tall >= 0f) found else found.take(3)
             itemsIndexed(rows, key = { _, f -> f.key }) { i, file ->
-                val day = if (whole) seenDay(file.at, today) else ""
-                Column(Modifier.animateItem(fadeInSpec = tween(110), placementSpec = tween(125), fadeOutSpec = null)) {
-                    if (day.isNotEmpty() && (i == 0 || seenDay(rows[i - 1].at, today) != day))
+                val day = seenDay(file.at, today)
+                Column(Modifier.animateItem(fadeInSpec = tween(110), placementSpec = if (gliding || held) null else tween(125), fadeOutSpec = null)) {
+                    AnimatedVisibility(whole && day.isNotEmpty() && (i == 0 || seenDay(rows[i - 1].at, today) != day))
+                    {
                         Text(day, Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp), style = p.type.meta.copy(color = p.muted))
-                    FileRow(file, now, file.window in own, attachments, { forget(file.key) }) { open(file) }
+                    }
+                    Box(Modifier.onSizeChanged { row = it.height }) { FileRow(file, now, file.window in own, attachments, { forget(file.key) }) { open(file) } }
                 }
             }
         }

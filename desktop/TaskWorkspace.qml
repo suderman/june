@@ -490,7 +490,7 @@ Item {
       query: finder.text
       anchors { left: parent.left; right: parent.right; bottom: finder.top; leftMargin: 12; rightMargin: 12; bottomMargin: 8 }
       height: implicitHeight
-      // Opened up, they leave the tasks a few rows, or as many as the words looked for left of them.
+      // Opened up, they leave the tasks a few rows, or as many as the words looked for left of them; dragged, one.
       room: finder.y - tally.y - tally.height - 24 - (finder.text.trim() === "" ? 160 : Math.min(160, finder.hits.length * 58))
     }
     FindField {
@@ -534,7 +534,8 @@ Item {
       property alias page: bodyLoader.item
       // Where it is wide enough, a task's session and its outline stand side by side; a task with neither session nor
       // entries has nothing to put beside its outline.
-      readonly property bool paired: width >= 1100 && (page?.detail ?? null) !== null && ((page.detail.threads ?? []).length > 0 || (page.detail.dialog ?? []).length > 0)
+      // (From 880, so that they do on his upright screen, 897 beside the list; Jon, 2027-01-02.)
+      readonly property bool paired: width >= 880 && (page?.detail ?? null) !== null && ((page.detail.threads ?? []).length > 0 || (page.detail.dialog ?? []).length > 0)
       // The half with the keys.
       property string half: "dialog"
       readonly property real split: Math.round(width * 0.57)

@@ -1965,6 +1965,8 @@ Item {
  property string evidence: "https://example.test/evidence/k/"
  property string attached: "https://example.test/attached/k/"
  property var syncedTaskbar: null
+ property real filesTall: -1
+ function keepFilesTall(to) { filesTall=to }
  property var sentTaskbar: []
  function sendTaskbar(edit) { sentTaskbar = sentTaskbar.concat([edit]) }
  function taskbarFile(inWindow) { return root }
@@ -1976,7 +1978,7 @@ Item {
  TestCase {
   name: "Open"; when: windowShown
   property alias w: root.w
-  function init() { root.width=1450; root.stored=""; root.windowTasksOpen=false; root.frames=({}); root.syncedTaskbar=null; for (const x of ["framed","fronted","docked","projects","edits","opened","sentTaskbar"]) root[x]=[]; root.w=restart.createObject(root) }
+  function init() { root.width=1450; root.stored=""; root.windowTasksOpen=false; root.frames=({}); root.syncedTaskbar=null; root.filesTall=-1; for (const x of ["framed","fronted","docked","projects","edits","opened","sentTaskbar"]) root[x]=[]; root.w=restart.createObject(root) }
   function cleanup() { root.syncedTaskbar=null; root.agentsBoard=null; root.w.destroy(); wait(20) }
   function rows() { const list=findChild(w,"openRows"), out=[]; for (let i=0;i<list.count;i++) { const r=list.itemAtIndex(i); if (r?.visible) out.push(r) } return out }
   function titles() { return rows().map(r => r.title) }
@@ -2189,13 +2191,14 @@ test("A task on the open page keeps its place, its words and its halves, and fil
     compare([main.view,side.view],["dialog","task"]); const reply=findChild(main,"taskDetailReply"), bar=findChild(side,"taskDetailDeskBar")
     verify(reply.visible && bar.visible); verify(reply.mapToItem(c,reply.width,0).x<=c.split && bar.mapToItem(c,0,0).x>=c.split,"each keeps to its half")
     mouseClick(side,200,200); compare(c.half,"task"); verify(side.keyboardFocused && !main.keyboardFocused); mouseClick(main,200,500); compare(c.half,"dialog"); verify(main.keyboardFocused)
+    root.width=1217; wait(100); verify(c.paired,"and on an upright screen"); verify(reply.mapToItem(c,reply.width,0).x<=c.split && bar.mapToItem(c,0,0).x>=c.split && bar.mapToItem(c,bar.width,0).x<=c.width); root.width=1450; wait(100)
     compare(c.view,"dialog"); mouseClick(side,200,200); keyClick(Qt.Key_I); wait(50); verify(reply.fieldFocused,"i writes the reply from either half"); reply.text="half a thought"; c.focusKeys()
     mouseClick(side,200,200); keyClick(Qt.Key_S); wait(50); verify(main.picking!=="" || main.stateKeys || main.statePick,"the task's keys are the other half's"); keyClick(Qt.Key_Escape); verify(w.up)
     // Too narrow for two, it is one page again with its tabs, at the half that had the keys.
-    c.half="task"; root.width=1217; wait(300); verify(!c.paired); compare(c.page,main); compare(main.view,"task"); verify(!main.beside); compare(reply.text,"half a thought")
+    c.half="task"; root.width=1180; wait(300); verify(!c.paired); compare(c.page,main); compare(main.view,"task"); verify(!main.beside); compare(reply.text,"half a thought")
     c.turn("dialog"); wait(50); verify(findChild(main,"taskTab:outline").visible); compare(reply.text,"half a thought"); root.width=1450; wait(300); verify(c.paired); compare(main.view,"dialog"); compare(c.half,"dialog")
     // One document, read in the outline's half from either.
-    main.read("file:~/org/example.org"); wait(50); compare(c.half,"task"); verify(side.trail!=="" && main.trail===""); root.width=1217; wait(300); compare(main.trail,side?.trail || main.trail); verify(main.trail!=="","and it goes along")
+    main.read("file:~/org/example.org"); wait(50); compare(c.half,"task"); verify(side.trail!=="" && main.trail===""); root.width=1180; wait(300); compare(main.trail,side?.trail || main.trail); verify(main.trail!=="","and it goes along")
     // With nothing to put beside its outline, a task has the whole page.
     root.width=1450; verify(!w.open("b","desk").paired)
   }
@@ -2236,12 +2239,17 @@ test("A task on the open page keeps its place, its words and its halves, and fil
   // The files looked at lately, under the tasks: the last three, all of them by day, or those found. None joins the tasks.
   function test_recentFiles() {
     const now=Date.now(), day=86400000, file=(name,days,from) => ({key:"media:bot:/tmp/"+name,kind:name.endsWith("png")?"picture":"pdf",host:"bot",path:"/tmp/"+name,name,at:now-days*day,from}), looked=[]; w.looked.connect(item => looked.push(item))
-    const recent=findChild(w,"openRecent"), list=findChild(w,"openRows"), find=findChild(w,"openFind"), rows=() => { const l=findChild(w,"recentRows"); return [...Array(l.count).keys()].map(i => l.itemAtIndex(i)) }
+    const recent=findChild(w,"openRecent"), list=findChild(w,"openRows"), find=findChild(w,"openFind"), rows=() => { const l=findChild(w,"recentRows"); return [...Array(l.count).keys()].map(i => l.itemAtIndex(i)).filter(r => r && r.y+r.height<=l.contentY+l.height+1) }
     w.open("a","desk"); w.open("b","desk"); wait(50); verify(!recent.visible); compare(recent.height,0)
     root.syncedTaskbar={revision:1,items:["a","b"].map(key => ({kind:"task",key,source:"desk"})),files:[file("one.png",0,"Draw the hall"),file("two.pdf",0,"June"),file("three.pdf",1),file("four.pdf",1),file("five.pdf",3)]}; wait(50)
     compare(w.cards.length,2); verify(recent.visible); compare(rows().map(r => r.name),["one.png","two.pdf","three.pdf"]); verify(rows().every(r => !r.dayStarts)); verify(list.y+list.height<=recent.y && recent.y+recent.height<=find.y)
     mouseClick(rows()[0],60,20); compare(looked.length,1); compare(looked[0].url,"https://example.test/media/k/bot/%2Ftmp%2Fone.png"); compare(looked[0].from,"Draw the hall"); compare(w.cards.length,2); compare(w.current.key,"b")
-    mouseClick(findChild(w,"recentAll")); wait(50); compare(rows().length,5); compare(rows().map(r => r.dayStarts),[true,false,true,false,true]); compare(rows()[2].day,"yesterday"); verify(/^(sun|mon|tues|wednes|thurs|fri|satur)day$/.test(rows()[4].day),rows()[4].day); verify(list.height>=150,"the tasks keep their place"); mouseClick(findChild(w,"recentAll")); wait(50); compare(rows().length,3)
+    const lowest=recent.height; mouseClick(findChild(w,"recentAll")); wait(40); verify(recent.height<36+5*48+72,"it grows, and does not jump"); tryCompare(recent,"height",36+5*48+72); compare(rows().length,5); compare(rows().map(r => r.dayStarts),[true,false,true,false,true]); compare(rows()[2].day,"yesterday"); verify(/^(sun|mon|tues|wednes|thurs|fri|satur)day$/.test(rows()[4].day),rows()[4].day); verify(list.height>=150,"the tasks keep their place"); mouseClick(findChild(w,"recentAll")); wait(40); verify(recent.height>lowest,"and shrinks"); tryCompare(recent,"height",lowest); tryVerify(() => rows().length===3)
+    // Dragged by its heading: taller shows more of them, down to the heading alone, and the height stays for the next time.
+    const pull=by => { const h=findChild(w,"recentHead"), at=h.mapToItem(w,60,18); mousePress(w,at.x,at.y); mouseMove(w,at.x,at.y+(by>0?10:-10)); mouseMove(w,at.x,at.y+by); mouseRelease(w,at.x,at.y+by); wait(20) }
+    pull(-60); compare(recent.height,lowest+60); verify(rows()[0].dayStarts); compare(findChild(w,"recentAll").text,"fewer"); compare(root.filesTall,144+60); w.active=false; wait(20); w.active=true; compare(recent.height,lowest+60)
+    pull(600); compare(recent.height,36); compare(root.filesTall,0); compare(findChild(w,"recentAll").text,"all 5"); pull(-900); compare(recent.height,36+5*48+72,"no taller than they are")
+    mouseClick(findChild(w,"recentAll")); tryCompare(recent,"height",lowest); compare(root.filesTall,-1)
     mouseMove(rows()[1],60,30); const off=findChild(rows()[1],"recentForget"); tryVerify(() => off.visible); root.sentTaskbar=[]; mouseClick(off); compare(root.sentTaskbar,[{action:"forget",key:"media:bot:/tmp/two.pdf"}]); compare(looked.length,1)
     // One in a window of its own is brought forward, not opened twice.
     root.frames={"media:bot:/tmp/one.png":{media:true}}; wait(20); verify(findChild(rows()[0],"recentAway") !== null); mouseClick(rows()[0],60,20); compare(looked.length,1); compare(root.fronted.length,1); root.frames=({})

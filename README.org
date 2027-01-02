@@ -11,7 +11,7 @@ On desktop and Android you talk to June herself, in her room. She says her repli
 
 On a wide desktop she sits between the floor, which shows who is working, and the desk, which shows what is written down. In this made-up example one agent needs permission to run a command, another has a question, and Fern's chart is ready for review.
 
-@@html:<a href="docs/images/june-live-desktop.webp">@@ @@html:<img src="docs/images/june-live-desktop.webp" alt="June's desktop window in three columns. The floor on the left lists three things that need the user: Claude wants permission to run a build, Reed asks about label wording, and Fern's growth chart is ready for review. In the middle June beams with her hands clasped, in her room at dusk beside a round orange robot with a clipboard, over the subtitle: Fern finished the growth chart. The desk on the right shows the agenda: two tasks for review, one overdue, and the days ahead." />@@ @@html:</a>@@
+@@html:<a href="docs/images/june-live-desktop.webp">@@ @@html:<img src="docs/images/june-live-desktop.webp" alt="June's desktop window in three columns. The floor on the left lists three things that need the user: Claude wants permission to run a build, Reed asks about label wording, and Fern's growth chart is ready for review. In the middle June beams with her hands clasped, in her room by daylight beside a round orange robot with a clipboard, over the subtitle: Fern finished the growth chart. The desk on the right shows the agenda: two tasks for review, one overdue, and the days ahead." />@@ @@html:</a>@@
 
 When nobody needs her, June finds something to do. She throws paper planes, eats noodles, knits or inspects things with a magnifying glass, and the clankers drop what they carry. Click or tap her or a clanker to see what happens.
 
@@ -29,7 +29,7 @@ On Android the same list is the page at the right, and a task you choose opens a
 
 The phone has the same lenses. In Chat history, the green triangle and time show where Play will start. Long-press a message there to answer it, copy it or replay from it.
 
-@@html:<a href="docs/images/june-android.webp">@@ @@html:<img src="docs/images/june-android.webp" width="840" alt="Three Android screens side by side, one for each lens. On the left is the chat from earlier in the day. In the middle, in the studio, June looks startled and says: Oh! The hose has stopped dripping. On the right she is on the air in big headphones, over the subtitle: Morning, noon or night, this is Radio June." />@@ @@html:</a>@@
+@@html:<a href="docs/images/june-android.webp">@@ @@html:<img src="docs/images/june-android.webp" width="840" alt="Three Android screens side by side, one for each lens. On the left is the chat from earlier in the day. In the middle, in the studio, June looks startled and says: Oh! The hose has stopped dripping. On the right she is on the air in big headphones, over the subtitle: You're listening to Radio June." />@@ @@html:</a>@@
 
 The animated Studio is a trial, and each device has its own switch. Turn on *living comic (trial)* in June's settings on the desktop or the phone. Without it the conversation is a comic strip, or plain text with the console style.
 

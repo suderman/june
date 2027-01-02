@@ -1,5 +1,6 @@
 // The files looked at lately, at the foot of the open page's list (TaskWorkspace.qml; files.mjs): the last three, or all
-// of them by day. A press shows one in the gallery, or brings its own window forward; × takes it off.
+// of them by day. A press shows one in the gallery, or brings its own window forward; × takes it off. Their heading drags
+// up and down, for more of them or more of the tasks (Jon, 2027-01-02), and the height stays (shell.qml's filesTall).
 import QtQuick
 import "files.mjs" as Files
 import "board.mjs" as Board
@@ -15,13 +16,36 @@ Item {
   readonly property var files: shell.syncedTaskbar?.files ?? []
   readonly property var found: Files.matchingFiles(files, query)
   readonly property bool seeking: query.trim() !== ""
-  readonly property bool whole: all || seeking
+  // As tall as the user dragged them, without the heading, or -1 for the three.
+  property real tall: shell.filesTall ?? -1
+  readonly property real three: Math.min(3, found.length) * 48
+  readonly property bool whole: all || seeking || tall > three
+  readonly property real full: {
+    let days = 0;
+    for (let i = 0; i < found.length; i++) if (i === 0 || Files.seenDay(found[i - 1].at, now) !== Files.seenDay(found[i].at, now)) days++;
+    return found.length * 48 + days * 24;
+  }
+  readonly property real most: files.length > 3 ? Math.min(full, Math.max(50, room - head.height + 96)) : three
+  readonly property real want: all || seeking ? Math.min(full, Math.max(50, room - head.height)) : tall >= 0 ? Math.min(tall, most) : Math.min(three, Math.max(50, room - head.height))
+  // It glides only to what "all" and "fewer" ask for, and is otherwise at once where it is dragged or has room.
+  property bool gliding: false
+  property real rowsTall: want
+  Behavior on rowsTall { enabled: recent.gliding; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+  Timer { interval: 260; running: recent.gliding; onTriggered: recent.gliding = false }
+  function keep(to) { if (shell.keepFilesTall) shell.keepFilesTall(to); else tall = to; }
+  function flip() {
+    const open = !whole;
+    gliding = work.motion;
+    all = open;
+    keep(-1);
+    if (!open) rows.positionViewAtBeginning();
+  }
   property real now: Date.now()
   onFilesChanged: now = Date.now()
   onVisibleChanged: { now = Date.now(); if (!visible) all = false; }
   Timer { interval: 60000; repeat: true; running: recent.visible; onTriggered: recent.now = Date.now() }
   visible: found.length > 0
-  implicitHeight: visible ? head.height + Math.min(rows.contentHeight, Math.max(50, room - head.height)) : 0
+  implicitHeight: visible ? head.height + rowsTall : 0
   function pick(file) {
     const frame = (shell.frames ?? {})[file.key];
     if (frame) shell.focusFrame(frame); else work.looked(Files.fileItem(file, shell.media ?? "", shell.attached ?? ""));
@@ -32,25 +56,48 @@ Item {
     id: head
     width: parent.width
     height: 36
+    objectName: "recentHead"
+    Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 5; width: 30; height: 4; radius: 2; visible: !recent.seeking; color: Qt.alpha(Theme.muted, drag.pressed ? 0.9 : drag.containsMouse ? 0.7 : 0.35) }
+    MouseArea {
+      id: drag
+      property real from: 0
+      property real tallFrom: 0
+      property bool moved: false
+      anchors.fill: parent
+      enabled: !recent.seeking
+      hoverEnabled: true
+      preventStealing: true
+      cursorShape: Qt.SplitVCursor
+      onPressed: event => { from = mapToItem(recent.parent, 0, event.y).y; tallFrom = recent.rowsTall; moved = false; }
+      onPositionChanged: event => {
+        const by = from - mapToItem(recent.parent, 0, event.y).y;
+        if (!pressed || !moved && Math.abs(by) < 4) return;
+        moved = true;
+        recent.gliding = false;
+        recent.tall = Math.max(0, Math.min(recent.most, tallFrom + by));
+        recent.all = false;
+      }
+      onReleased: if (moved) { const to = recent.tall; recent.tall = Qt.binding(() => recent.shell.filesTall ?? -1); recent.keep(to); }
+    }
     Words { id: title; x: 8; anchors.verticalCenter: parent.verticalCenter; role: "section"; color: Theme.muted; text: Theme.consoleStyle ? "recent files" : "RECENT FILES" }
     Words {
       objectName: "recentAll"
-      visible: !recent.seeking && (recent.all || recent.files.length > 3)
+      visible: !recent.seeking && recent.files.length > 3
       anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
       role: "meta"
       font.weight: Font.Bold
       font.underline: more.containsMouse
       color: Theme.link
-      text: recent.all ? "fewer" : "all " + recent.files.length
+      text: recent.whole ? "fewer" : "all " + recent.files.length
       MouseArea {
         id: more
         anchors.fill: parent; anchors.margins: -8
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         Accessible.role: Accessible.Button
-        Accessible.name: recent.all ? "Show the last three files" : "Show all recent files"
+        Accessible.name: recent.whole ? "Show the last three files" : "Show all recent files"
         Accessible.onPressAction: clicked(null)
-        onClicked: recent.all = !recent.all
+        onClicked: recent.flip()
       }
     }
   }
@@ -60,7 +107,7 @@ Item {
     anchors { top: head.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    model: recent.whole ? recent.found : recent.found.slice(0, 3)
+    model: recent.found
     delegate: Item {
       id: row
       objectName: "recentRow"
@@ -72,6 +119,7 @@ Item {
       readonly property bool away: (recent.shell.frames ?? {})[modelData.key] !== undefined
       width: rows.width
       height: (dayStarts ? 24 : 0) + 48
+      Behavior on height { enabled: recent.gliding; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
       Words { visible: row.dayStarts; x: 8; y: 3; role: "meta"; color: Theme.muted; text: row.day }
       Item {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
