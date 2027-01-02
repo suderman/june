@@ -26,34 +26,21 @@ Item {
   property bool open: false
   // Whether the panel is on screen: the stream detaches while it is not.
   property bool live: true
-  // The terminal on show, {host, terminal, link}; the board's first agent when none was chosen.
+  // The terminal on show, {host, terminal, link}; none until one is chosen, and once it is put away. The page is then its list.
   property var target: null
+  readonly property bool home: !editor && target === null
+  // Put away: back to the list, the session running on.
+  signal away()
+  function showNone() { target = null; asked = false; editing = ""; Qt.callLater(focusScreen); }
+  // The session this desktop was on when June last ran (shell.qml terminalKept).
+  property var kept: null
+  onKeptChanged: if (kept && !target) showTarget(kept)
   // The page's list, and where it is laid while this surface is on show; null in a window of its own.
   property var list: null
   readonly property alias sideRoom: sideRoom
   Item { id: sideRoom; anchors.fill: parent; z: 30 }
-  // Asking before "Close terminal" ends the program and removes its pane.
-  property bool confirming: false
-  property bool closing: false
-  // The agent on show by name, for the question.
+  // The agent on show by name.
   readonly property string label: current ? current.name + " (" + current.detail + ")" : target?.link ? target.link.replace(/^herdr:/, "") : sessionName()
-  function closePane() {
-    confirming = false;
-    const s = pane?.stream;
-    if (!s) return;
-    closing = true;
-    pane.note = "closing pane…";
-    const key = pane.target;
-    const next = agents.find(a => !Terms.isTarget(a, target)) ?? null;
-    s.kill(error => {
-      closing = false;
-      if (error) { if (pane) pane.note = "close failed: " + error; return; }
-      delete drafts[key];
-      if (pane) pane.note = "";
-      if (next) choose(next);
-      else close();
-    });
-  }
   // A separate window stays on one session. Its close control can only detach.
   property bool pinned: false
   // A page among the tabs rather than over everything: no dark ground or margins.
@@ -97,7 +84,7 @@ Item {
   // NORMAL's ?: the cheatsheet, which the window draws; while it is up the next key puts it away.
   signal help()
   property bool helpOpen: false
-  // The NORMAL keys the pane leaves to the overlay: the list, the task, Herdr, closing.
+  // The NORMAL keys the pane leaves to the overlay: the list, the task, Herdr, putting away and ending; and scrolling, which is the list's with no pane.
   function normalKey(res) {
     switch (res.action) {
     case "move": move(res.delta); break;
@@ -107,7 +94,10 @@ Item {
     case "pick": list?.startFind(); break;
     case "task": if ((current?.task ?? "") !== "") openTask(current.task); break;
     case "herdr": if (current) external(current.target.host, current.target.terminal, current.target.link); break;
-    case "closePane": if (!pinned && (pane?.stream?.attached ?? false) && !closing) confirming = true; break;
+    case "end": list?.end(current ?? (sessionTerminal || pane?.stream?.attachedTerminal ? { name: label, target: { host: sessionHost || pane.stream.attachedHost, terminal: sessionTerminal || pane.stream.attachedTerminal, link: target?.link ?? "" } } : null)); break;
+    case "away": if (!pinned && !home) away(); break;
+    case "scroll": list?.scroll(res.rows * 20); break;
+    case "scrollPage": list?.scroll(res.delta * list.height * 0.8); break;
     case "help": help(); break;
     case "hint": showHints(); break;
     case "leave": close(); break;
@@ -173,6 +163,7 @@ Item {
     editing = "";
     asked = true;
   }
+  onTargetKeyChanged: if (!editor && !pinned) shell?.keepTerminal?.(target)
   readonly property string targetKey: target ? JSON.stringify({ host: target.host ?? "", terminal: target.terminal ?? "", link: target.link ?? "" }) : ""
 
   signal close()
@@ -253,7 +244,16 @@ Item {
     const at = agents.findIndex(a => Terms.isTarget(a, target));
     choose(agents[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + agents.length) % agents.length]);
   }
-  function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); }
+  function focusScreen() { if (pane?.screen) pane.screen.forceActiveFocus(); else if (home && open) homeKeys.forceActiveFocus(); }
+  // NORMAL's keys with no terminal to take them.
+  Item {
+    id: homeKeys
+    Keys.onPressed: event => {
+      const ev = overlay.shell.keyEv(event);
+      const res = overlay.helpOpen ? { action: "help" } : KeyNav.terminalKey(ev);
+      if (res) { overlay.normalKey(res); event.accepted = true; }
+    }
+  }
   // The editor's line: the frame's title when Emacs sets one, else the file it was asked to show.
   function editorName() {
     const t = String(pane?.screen?.title ?? "").trim();
@@ -265,7 +265,6 @@ Item {
   visible: open
   onOpenChanged: {
     if (open) console.info("terminal overlay: board", board === null ? "null" : typeof board, "workers", board?.workers?.length ?? "none", "agents", agents.length);
-    if (open && !current && !asked && agents.length > 0) target = agents[0].target;
     if (open) { if (pane) pane.typing = false; Qt.callLater(focusScreen); }
   }
 
@@ -291,7 +290,7 @@ Item {
       anchors.margins: 10
       height: 34
 
-      LineButton { id: listButton; objectName: "terminalListButton"; visible: overlay.list !== null; anchors.verticalCenter: parent.verticalCenter; symbol: "≡"; label: overlay.list?.up ? "Hide the list" : "Show the list"; onClicked: overlay.list.flip() }
+      LineButton { id: listButton; objectName: "terminalListButton"; visible: overlay.list !== null && !overlay.home; anchors.verticalCenter: parent.verticalCenter; symbol: "≡"; label: overlay.list?.up ? "Hide the list" : "Show the list"; onClicked: overlay.list.flip() }
       Item {
         objectName: "terminalName"
         anchors.left: parent.left; anchors.leftMargin: listButton.visible ? listButton.width : 0
@@ -302,9 +301,9 @@ Item {
           id: switcherRow
           anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
           spacing: 8
-          Rectangle { visible: !overlay.editor; width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
+          Rectangle { visible: !overlay.editor && !overlay.home; width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
           Text {
-            text: overlay.editor ? (overlay.shownBuffer ? overlay.shownBuffer.name + (overlay.shownBuffer.modified ? " ●" : "") : overlay.editorName()) : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : overlay.agents.length ? "Choose an agent" : "No agent terminals"
+            text: overlay.editor ? (overlay.shownBuffer ? overlay.shownBuffer.name + (overlay.shownBuffer.modified ? " ●" : "") : overlay.editorName()) : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : ""
             color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
             anchors.verticalCenter: parent.verticalCenter
           }
@@ -395,17 +394,8 @@ Item {
           onClicked: overlay.shell.openFrame(identity)
         }
         LineButton { objectName: "terminalDock"; label: "Show in June"; symbol: "↙"; visible: overlay.pinned; onClicked: overlay.dock() }
-        LineButton { objectName: "terminalClose"; label: overlay.pinned ? "Close window" : "Close"; symbol: "×"; visible: overlay.pinned || !overlay.docked; onClicked: overlay.close() }
-        // Closing the pane, at the far end (Jon, 2026-12-10): the phone's trash can; never on the editor, whose frame q
-        // closes.
-        LineButton {
-          objectName: "terminalClosePane"
-          svg: overlay.closing ? "" : "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z"
-          label: overlay.closing ? "Closing…" : "Close terminal"
-          danger: true
-          visible: !overlay.pinned && !overlay.editor && ((overlay.pane?.stream?.attached ?? false) || overlay.closing)
-          onClicked: if (!overlay.closing) overlay.confirming = true
-        }
+        // × as on a task: put away, and nothing ends (Jon, 2027-01-01). Ending a session is the list's.
+        LineButton { objectName: "terminalClose"; label: overlay.pinned ? "Close window" : overlay.editor ? "Put Emacs away" : "Put the session away"; symbol: "×"; visible: overlay.pinned || !overlay.home; onClicked: if (overlay.pinned || !overlay.docked) overlay.close(); else overlay.away() }
       }
     }
 
@@ -450,11 +440,24 @@ Item {
       MouseArea { id: stripArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: overlay.openTask(overlay.current.task) }
     }
 
+    Words {
+      objectName: "terminalAway"
+      // Beside the list where that stands over it, as it does in a narrow window with nothing on show.
+      readonly property real past: overlay.list?.narrow ? overlay.list.panel.width : 0
+      visible: overlay.home && parent.width - past > 120
+      x: past + 24; width: parent.width - past - 48
+      anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
+      role: "meta"; color: "#8A93A5"
+      text: "Choose a session, or start one with +. It stays here until you put it away, and runs on when you do."
+    }
+
     Loader {
       id: paneLoader
       anchors.top: taskStrip.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
       anchors.margins: 6; anchors.topMargin: 4
-      active: overlay.open
+      active: overlay.open && !overlay.home
       source: "TerminalPane.qml"
       onStatusChanged: if (status === Loader.Error) overlay.unavailable()
       onLoaded: {
@@ -519,48 +522,6 @@ Item {
         item.link = Qt.binding(() => overlay.target?.link ?? "");
         item.host = Qt.binding(() => overlay.target?.host ?? "");
         item.terminal = Qt.binding(() => overlay.target?.terminal ?? "");
-      }
-    }
-  }
-
-  // "Close terminal?", as the phone asks it: a working agent, or one on a task, is named as such.
-  Rectangle {
-    objectName: "terminalConfirm"
-    visible: overlay.confirming
-    anchors.fill: card
-    z: 20
-    color: Qt.rgba(0, 0, 0, 0.6)
-    MouseArea { anchors.fill: parent; onClicked: overlay.confirming = false }
-    Keys.onEscapePressed: overlay.confirming = false
-    onVisibleChanged: if (visible) forceActiveFocus(); else overlay.focusScreen()
-    Rectangle {
-      anchors.centerIn: parent
-      width: Math.min(parent.width - 48, 440)
-      height: question.implicitHeight + 40
-      radius: 10
-      color: "#242838"
-      border.color: Qt.rgba(1, 1, 1, 0.12)
-      MouseArea { anchors.fill: parent }
-      Column {
-        id: question
-        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 20
-        spacing: 14
-        Text { text: "Close terminal?"; color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 15; font.bold: true }
-        Text {
-          objectName: "terminalConfirmText"
-          width: parent.width
-          wrapMode: Text.Wrap
-          color: "#B8C0D2"; font.family: "CommitMono"; font.pixelSize: 13
-          text: overlay.current?.status === "working" || (overlay.current?.task ?? "") !== ""
-            ? overlay.label + " is " + (overlay.current.status === "working" ? "currently working" : "linked to a task") + ". Closing ends its terminal without changing the task's state."
-            : "End the terminal program and remove " + overlay.label + " from Herdr?"
-        }
-        Row {
-          anchors.right: parent.right
-          spacing: 8
-          LineButton { objectName: "terminalConfirmCancel"; label: "Cancel"; onClicked: overlay.confirming = false }
-          LineButton { objectName: "terminalConfirmClose"; label: "Close terminal"; danger: true; onClicked: overlay.closePane() }
-        }
       }
     }
   }

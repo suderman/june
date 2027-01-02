@@ -265,7 +265,7 @@ private fun OpenRow(link: Link, taskbar: Taskbar, ticket: Ticket, who: String, h
     val working = link.agents?.optJSONArray("workers").objects().any { it.optString("task") == ticket.key && it.optString("status") == "working" }
     val shape = p.corner(10.dp)
     Row(
-        modifier.fillMaxWidth().graphicsLayer { alpha = ticket.presence.value }.pushAside(close).clip(shape)
+        modifier.fillMaxWidth().graphicsLayer { alpha = ticket.presence.value }.pushAside { close() }.clip(shape)
             .background(p.page).then(if (on || held) Modifier.background(p.accent.copy(alpha = if (held) 0.28f else 0.16f)) else Modifier)
             .border(1.dp, if (on || held) p.accent else Color.Transparent, shape)
             .semantics {
@@ -329,7 +329,7 @@ private fun FileRow(file: SeenFile, now: Long, away: Boolean, attachments: Attac
     val p = LocalPalette.current
     val thumb by produceState<ImageBitmap?>(null, file.key, attachments) { if (file.kind == "picture") value = attachments?.bytes(file.item.path)?.let { sampled(it, 96) } }
     Row(
-        Modifier.fillMaxWidth().pushAside(forget).clip(p.corner(10.dp)).background(p.page)
+        Modifier.fillMaxWidth().pushAside { forget() }.clip(p.corner(10.dp)).background(p.page)
             .semantics { customActions = listOf(CustomAccessibilityAction("Take it off recent files") { forget(); true }) }
             .clickable(onClickLabel = if (away) "Show its window" else "Open", onClick = open).heightIn(min = 50.dp).padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
@@ -350,9 +350,15 @@ private fun FileRow(file: SeenFile, now: Long, away: Boolean, attachments: Attac
     }
 }
 
-/** A row pushed to the left goes: DONE once it is let go past a third of the way. To the right the pages have the drag. */
+/**
+ * A row pushed to the left goes: DONE once it is let go past a third of the way. To the right the pages have the drag.
+ * The terminal page stands at the other end, where the pages have the left, so its rows go to the RIGHT. STAYS for one
+ * that asks first: it comes back at once.
+ */
 @Composable
-private fun Modifier.pushAside(done: () -> Unit): Modifier {
+internal fun Modifier.pushAside(right: Boolean = false, stays: Boolean = false, done: () -> Unit): Modifier {
+    val way = if (right) 1f else -1f
+    val rests by rememberUpdatedState(stays)
     val scope = rememberCoroutineScope()
     val at = remember { androidx.compose.animation.core.Animatable(0f) }
     val latest by rememberUpdatedState(done)
@@ -361,21 +367,21 @@ private fun Modifier.pushAside(done: () -> Unit): Modifier {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             var x = 0f
-            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> if (over < 0) { change.consume(); x = over } } ?: return@awaitEachGesture
+            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over -> if (over * way > 0) { change.consume(); x = over } } ?: return@awaitEachGesture
             val far = size.width / 3f
             var past = false
             fun follow() {
-                scope.launch { at.snapTo(x.coerceAtMost(0f)) }
-                if (past != x < -far) { past = !past; if (past) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+                scope.launch { at.snapTo(way * (x * way).coerceAtLeast(0f)) }
+                if (past != x * way > far) { past = !past; if (past) haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
             }
             follow()
             val ended = horizontalDrag(start.id) { x += it.positionChange().x; it.consume(); follow() }
-            if (ended && past) {
-                latest()
-                scope.launch { at.animateTo(-size.width.toFloat(), tween(110)); delay(400); at.snapTo(0f) }
+            if (ended && past) latest()
+            if (ended && past && !rests) {
+                scope.launch { at.animateTo(way * size.width, tween(110)); delay(400); at.snapTo(0f) }
             } else scope.launch { at.animateTo(0f, tween(140)) }
         }
-    }.graphicsLayer { translationX = at.value; alpha = 1f + at.value / size.width.coerceAtLeast(1f) }
+    }.graphicsLayer { translationX = at.value; alpha = 1f - kotlin.math.abs(at.value) / size.width.coerceAtLeast(1f) }
 }
 
-private val NewIcon by lazy { strokeIcon("New", "M12 5v14M5 12h14") }
+internal val NewIcon by lazy { strokeIcon("New", "M12 5v14M5 12h14") }

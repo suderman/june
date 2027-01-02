@@ -623,13 +623,14 @@ ShellRoot {
   property real terminalFontSize: 14
   FileView {
     id: terminalPrefs
-    // No file until the first zoom; that is not an error worth a line on every reload.
+    // No file until the first zoom or session; that is not an error worth a line on every reload.
     __printErrors: false
     path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/june-desktop/terminal.json"
     onLoaded: {
       try {
-        const size = Number(JSON.parse(text()).fontSize);
+        const was = JSON.parse(text()), size = Number(was.fontSize);
         if (size >= 9 && size <= 28) root.terminalFontSize = size;
+        if (was.session && root.terminalOn === null) { root.terminalOn = was.session; root.terminalKept = was.session; }
       } catch (e) {}
     }
   }
@@ -637,8 +638,13 @@ ShellRoot {
     const size = step === 0 ? 14 : Math.max(9, Math.min(28, terminalFontSize + step));
     if (size === terminalFontSize) return;
     terminalFontSize = size;
-    terminalPrefs.setText(JSON.stringify({ fontSize: size }) + "\n");
+    keepTerminalPrefs();
   }
+  // The session the terminal page is on, which it comes back to after a restart; TERMINALKEPT is the one it was on then.
+  property var terminalOn: null
+  property var terminalKept: null
+  function keepTerminal(target) { if (JSON.stringify(target) === JSON.stringify(terminalOn)) return; terminalOn = target; keepTerminalPrefs(); }
+  function keepTerminalPrefs() { terminalPrefs.setText(JSON.stringify({ fontSize: terminalFontSize, session: terminalOn }) + "\n"); }
   // The living comic in the comic's place (LivingComic.qml): off until this device turns it on in its settings; kept
   // across restarts. June's moving drawings (cels/cels.json: her eyes and mouths, and the way between her poses) and the
   // chime are in the avatar set her pictures come from.
@@ -1628,11 +1634,16 @@ ShellRoot {
     const a = Object.assign({}, boardAsks); a[id] = until === "none" ? "woken" : "snoozed"; boardAsks = a;
     return true;
   }
-  function settleSession(host, terminal) {
+  // ENDED, from the terminal page's list: the session's { name, link }, and ANY for one at work or waiting that the user
+  // was asked about. ENDINGS are those on their way, and SESSIONENDED says when one is gone.
+  property var endings: []
+  signal sessionEnded(var target)
+  function settleSession(host, terminal, ended) {
     if (!settleSupported) { say("settling needs a connection to a newer June"); return; }
     const id = rid();
-    if (!send({ op: "settle", requestId: id, host: host, terminal: terminal })) { say("needs a connection"); return; }
-    const a = Object.assign({}, boardAsks); a[id] = "settled"; boardAsks = a;
+    if (!send({ op: "settle", requestId: id, host: host, terminal: terminal, any: ended?.any === true })) { say("needs a connection"); return; }
+    const a = Object.assign({}, boardAsks); a[id] = ended ? "ended " + ended.name : "settled"; boardAsks = a;
+    endings = endings.concat([{ id: id, host: host, terminal: terminal, link: ended?.link ?? "" }]);
   }
   // A blocked session's permission prompt answered from the floor (src/answer.ts): REQUEST is the need's
   // { host, terminal, expect, prompt }. The daemon presses the key only while that prompt is still on the session's screen.
@@ -1813,6 +1824,7 @@ ShellRoot {
         startPendingId = "";
         startNotice = { text: "The connection dropped; look at the floor before starting it again", busy: false };
       }
+      endings = [];
       agentsFetching = false;
       if (boardsWanted) fetchBoards(true, true);
       else if (liveEnabled) wantBoards();
@@ -2003,6 +2015,8 @@ ShellRoot {
     if ((reply.type === "agents" || reply.type === "error") && reply.requestId !== undefined && boardAsks[reply.requestId] !== undefined) {
       const a = Object.assign({}, boardAsks); const did = a[reply.requestId]; delete a[reply.requestId]; boardAsks = a;
       say(reply.type === "error" ? (reply.message || "not " + did) : did);
+      const gone = endings.find(t => t.id === reply.requestId);
+      if (gone) { endings = endings.filter(t => t !== gone); if (reply.type !== "error") sessionEnded(gone); }
       if (reply.type === "error") return;
     }
     if (reply.type === "agents") {

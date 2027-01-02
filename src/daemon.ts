@@ -917,8 +917,8 @@ function session(write: (reply: Reply) => void, scope: Scope, device?: string): 
 			}
 			case "settle": {
 				if (typeof request.host !== "string" || typeof request.terminal !== "string") throw new Error("settle needs a host and a terminal");
-				scope.log.info("board_settle", { host: request.host, terminal: request.terminal, device: device ?? "socket" });
-				const { revision, value } = await boards().settle(request.host, request.terminal);
+				scope.log.info("board_settle", { host: request.host, terminal: request.terminal, any: request.any === true, device: device ?? "socket" });
+				const { revision, value } = await boards().settle(request.host, request.terminal, request.any === true);
 				return send({ type: "agents", requestId: request.requestId, revision, agents: value });
 			}
 			case "push": {

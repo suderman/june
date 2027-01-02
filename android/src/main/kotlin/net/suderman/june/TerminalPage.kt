@@ -65,7 +65,10 @@ object Terminals {
     /** What is written in each terminal's compose box and not yet sent, while the app runs. */
     val drafts = HashMap<String, String>()
 
+    private var cleared by mutableIntStateOf(0)
+    /** The one the Terminal page comes back to, until it is put away. */
     fun last(context: Context): TerminalTarget? {
+        cleared
         val p = prefs(context)
         val host = p.getString("host", null) ?: return null
         return TerminalTarget(host, p.getString("terminal", "") ?: "", p.getString("link", "") ?: "")
@@ -74,8 +77,10 @@ object Terminals {
     fun remember(context: Context, t: TerminalTarget) =
         prefs(context).edit().putString("host", t.host).putString("terminal", t.terminal).putString("link", t.link).apply()
 
-    fun clearLast(context: Context) =
+    fun clearLast(context: Context) {
         prefs(context).edit().remove("host").remove("terminal").remove("link").apply()
+        cleared++
+    }
 }
 
 /**
@@ -170,9 +175,6 @@ internal fun headIs(h: JSONObject, t: TerminalTarget): Boolean {
 internal fun terminalName(link: Link, t: TerminalTarget): String =
     agentsOf(link).firstOrNull { it.matches(t) }?.let { "${it.name} (${it.detail})" } ?: t.link.removePrefix("herdr:").ifEmpty { t.terminal }
 
-/** The first agent the board lists, for the Terminal tab before any terminal was shown. */
-fun firstTerminal(link: Link): TerminalTarget? = agentsOf(link).firstOrNull()?.target
-
 /** The board's worker for TARGET: by session link when it has one, else by host and terminal. */
 private fun Agent.matches(t: TerminalTarget): Boolean =
     (t.link.isNotEmpty() && (target.link == t.link || (worker.optString("session").isNotEmpty() && t.link.contains(":" + worker.optString("session"))))) ||
@@ -204,7 +206,7 @@ private val putAwayMedia = androidx.compose.runtime.mutableStateMapOf<String, St
 @Composable
 internal fun TerminalPage(
     link: Link, target: TerminalTarget, palette: Style.Palette, active: Boolean, modifier: Modifier = Modifier, bar: TerminalBar? = null, editor: Boolean = false,
-    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null, decisions: Decisions? = null, onList: (() -> Unit)? = null,
+    heads: List<JSONObject> = emptyList(), colours: Colours? = null, onTask: ((String) -> Unit)? = null, decisions: Decisions? = null, onList: (() -> Unit)? = null, onAway: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val openMedia = LocalOpenMedia.current
@@ -498,8 +500,8 @@ internal fun TerminalPage(
                     LineIcon(CloseIcon, "Close window", ink) { context.finishAndRemoveTask() }
                 }
                 else TerminalWindowButton(target, state, ink)
-                if (context !is FrameActivity && attached && !closing) LineIcon(TrashIcon, "Close terminal", palette.fail) { confirmClose = true }
             }
+            if (onAway != null) LineIcon(CloseIcon, if (editor) "Put Emacs away" else "Put the session away", ink) { view.hideKeyboard(); onAway() }
         }
         if (finding) {
             val field = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -718,7 +720,6 @@ internal fun TerminalPage(
                         confirmClose = false
                         closing = true
                         note = "closing pane…"
-                        val next = agents.firstOrNull { !it.matches(target) }?.target
                         stream.kill { err ->
                             closing = false
                             if (err != null) {
@@ -726,12 +727,7 @@ internal fun TerminalPage(
                             } else {
                                 if (context !is FrameActivity) Terminals.drafts.remove(target.key)
                                 if (editor) { link.editorClosed(); link.leaveTerminal() }
-                                else if (next != null) link.openTerminal(next, asked = false)
-                                else {
-                                    Terminals.clearLast(context)
-                                    link.terminal = null
-                                    link.wantBoards()
-                                }
+                                else { link.putTerminalAway(); link.wantBoards() }
                             }
                         }
                     },

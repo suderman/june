@@ -224,7 +224,7 @@ test("settling closes a resting session's terminal and refuses one at work; June
 	// t3 is the dispatcher's own; t4 the same, but DONE only now; t5 a shell of the user's it adopted; t6 started by
 	// hand; t7 the dispatcher's own, which answers a follow-up between June's look and her settling it; t8 a session the
 	// user reopened from its link, so the agent is its terminal's program, and the dispatcher then adopted.
-	const live: Record<string, { status: string; at: number; run?: true; shell?: true; opened?: true }> = {
+	const live: Record<string, { status: string; at: number; run?: true; shell?: true; opened?: true; june?: true }> = {
 		t1: { status: "done", at: Date.now() }, t2: { status: "working", at: old },
 		t3: { status: "done", at: old, run: true }, t4: { status: "done", at: old, run: true },
 		t5: { status: "done", at: old, run: true, shell: true }, t6: { status: "done", at: old, shell: true }, t7: { status: "done", at: old, run: true },
@@ -234,7 +234,7 @@ test("settling closes a resting session's terminal and refuses one at work; June
 	const gets: Record<string, number> = {};
 	const record = (address: string) => {
 		const l = live[address]!;
-		return { address, state: "live", status: { state: l.status }, status_ms: address === "t7" && gets[address]! > 1 ? Date.now() : l.at, pid: 100, foreground: { pid: l.shell ? 101 : 100 },
+		return { address, state: "live", status: { state: l.status, ...(l.june ? { app: "june" } : {}) }, status_ms: address === "t7" && gets[address]! > 1 ? Date.now() : l.at, pid: 100, foreground: { pid: l.shell ? 101 : 100 },
 			labels: { "org.session": session(address), ...(l.run ? { "org.dispatch": "kit", "org.run": "r", "org.task": address, ...(l.opened ? {} : { "org.launch": "r" }) } : {}) } };
 	};
 	const herdr = new Herdr(config.herdr, async (argv) => {
@@ -257,7 +257,15 @@ test("settling closes a resting session's terminal and refuses one at work; June
 	for (const terminal of ["t1", "t5", "t6"]) await boards.settle("kit", terminal);
 	await assert.rejects(boards.settle("kit", "t1"), /kit\/t1 is already closed/, "a second settle says so");
 	assert.deepEqual(killed, ["t3", "t1", "t5", "t6"], "the user settles any session at rest, at once");
-	assert.deepEqual((await boards.agents(0)).value.workers.map((w) => w.terminal), ["t2", "t4", "t7", "t8"]);
+	live.t9 = { status: "blocked", at: old };
+	live.ta = { status: "done", at: old, june: true };
+	await assert.rejects(boards.settle("kit", "ta", true), /June's own/, "never June herself");
+	await boards.settle("kit", "t9", true);
+	await boards.settle("kit", "t2", true);
+	assert.deepEqual(killed.slice(4), ["t9", "t2"], "one waiting or at work, once the user said so");
+	live.t2 = { status: "working", at: old };
+	delete live.ta;
+	assert.deepEqual((await boards.agents(0)).value.workers.map((w) => w.terminal).sort(), ["t2", "t4", "t7", "t8"]);
 });
 
 test("June resumes a hand-started session once its account's limit resets, and leaves it to settle until then", () => {

@@ -2152,7 +2152,7 @@ test("juneOscReader parses leave and preview OSC 6973 commands across chunk spli
 });
 
 test("the terminal's heads follow the latest-first picker and keep the floor's marks", async () => {
-	const { terminalAgents, floorAgents, pickAgents } = await import("../desktop/terminal.mjs");
+	const { terminalAgents, floorAgents, pickAgents, endWarning } = await import("../desktop/terminal.mjs");
 	const board = {
 		workers: [
 			{ host: "kit", terminal: "t1", agent: "pi", status: "done", changedAt: 9000 },
@@ -2177,6 +2177,18 @@ test("the terminal's heads follow the latest-first picker and keep the floor's m
 	assert.deepEqual(heads.map((a) => a.target.terminal), order);
 	assert.deepEqual(heads.map((a) => a.mood), ["rest", "alert", "rest", "work", "alert"]);
 	assert.deepEqual(heads.map((a) => a.mark), ["", "?", "", "", "!"]);
+	// A push ends a session at once only when it rests, waits on nothing and has a task to find it by.
+	const why = (a) => endWarning(a);
+	assert.deepEqual(heads.map(why), [
+		"It has no task, so its conversation will be harder to find again.", "It is waiting on you.",
+		"It has no task, so its conversation will be harder to find again.", "It is at work.",
+		"It is waiting on you. It has no task, so its conversation will be harder to find again.",
+	]);
+	const resting = { key: "cog|t4", harness: "codex", state: "LOOK" };
+	const t4 = (needs) => floorAgents(terminalAgents(board), { needs, idle: [resting] }).find((a) => a.target.terminal === "t4");
+	assert.deepEqual([why(t4([])), why(t4([{ key: "review|id:ask", kind: "review", task: "id:ask", mark: "?" }]))], ["", ""], "a report to read is no question");
+	assert.equal(why(t4(floor.needs)), "It is waiting on you.", "listed at rest, with its task's question open");
+	assert.match(why(null), /no task/);
 	assert.deepEqual([heads[3].harness, heads[3].state, heads[3].taskTitle, heads[3].project], ["claude", "WORK", "Fix the stream", "june"]);
 	assert.deepEqual([heads[1].state, heads[1].taskTitle], ["LOOK", "Pick a name"]);
 	assert.deepEqual([heads[2].harness, heads[2].taskTitle], ["other", ""]);
@@ -2257,7 +2269,7 @@ test("Ctrl+click finds the link in what it clicked", async () => {
 
 test("the phone's bundle has the shared code its floor, June's rail and the terminal's heads call", async () => {
 	const phone = await import("../android/js/june.mjs");
-	for (const [ns, fn] of [["board", "agentsView"], ["board", "floorFind"], ["heading", "orgRows"], ["page", "rail"], ["terminal", "terminalAgents"], ["terminal", "floorAgents"]]) {
+	for (const [ns, fn] of [["board", "agentsView"], ["board", "floorFind"], ["heading", "orgRows"], ["page", "rail"], ["terminal", "terminalAgents"], ["terminal", "floorAgents"], ["terminal", "endWarning"]]) {
 		assert.equal(typeof phone[ns]?.[fn], "function", `${ns}.${fn}`);
 	}
 });
@@ -2277,7 +2289,8 @@ test("the terminal's NORMAL keys are June's until i or a, and h and l stop at th
 	assert.deepEqual(k("", { key: "Return" }), { action: "task" });
 	assert.deepEqual(k("2"), { action: "head", n: 2 });
 	assert.equal(k("c", { ctrl: true }), null, "Ctrl and Alt keys are not June's here");
-	assert.equal(k("w"), null);
+	assert.equal(k("y"), null);
+	assert.deepEqual([k("w"), k("x")], [{ action: "away" }, { action: "end" }]);
 	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: 1 }), { column: "agents", section: "" }, "l from the terminal lands on the floor at its lens");
 	assert.deepEqual(K.stepHorizontal({ column: "terminal", delta: -1 }), { column: "terminal", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "open", delta: -1 }), { column: "projects", section: "" });

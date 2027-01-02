@@ -14,24 +14,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * The Terminal page's list (desktop/TerminalList.qml's): every session by what it needs, TARGET's lit, then June's Emacs
- * with its hosts and the buffers it holds, the one on show lit while EMACS is. HEADS are terminal.mjs floorAgents.
+ * The Terminal page's list (desktop/TerminalList.qml's), which is the page itself with nothing on show and else slides
+ * out over it: every session by what it needs, TARGET's lit, then June's Emacs with its hosts and the buffers it holds,
+ * the one on show lit while EMACS is. HEADS are terminal.mjs floorAgents. A session pushed to the right is ended
+ * (terminal.mjs endWarning says when it asks first). QUERY narrows it, and ENTER, counted, opens the first it finds.
  */
 @Composable
-internal fun TerminalList(link: Link, decisions: Decisions, colours: Colours, heads: List<JSONObject>, target: TerminalTarget?, emacs: Boolean, done: () -> Unit) {
+internal fun TerminalList(
+    link: Link, decisions: Decisions, colours: Colours, heads: List<JSONObject>, target: TerminalTarget?, emacs: Boolean,
+    query: String, enter: Int, modifier: Modifier = Modifier, onNew: (() -> Unit)? = null, done: () -> Unit,
+) {
     val p = LocalPalette.current
-    var query by remember { mutableStateOf("") }
     val q = query.trim()
+    val scope = rememberCoroutineScope()
+    // The session a push would end, and why that is asked first.
+    var asking by remember { mutableStateOf<Pair<JSONObject, String>?>(null) }
+    val warnings by produceState(emptyMap<String, String>(), heads) {
+        value = heads.associate { headTarget(it).key to runCatching { org.json.JSONTokener(decisions.call("terminal.endWarning", it)).nextValue() as String }.getOrDefault("?") }
+    }
+    fun end(h: JSONObject, any: Boolean) = headTarget(h).let { link.settleSession(it.host, it.terminal, any, it.link, "Ended ${h.optString("name")}") }
     val view by produceState<JSONObject?>(null, heads, q) {
         value = runCatching { decisions.callObject("terminalList", org.json.JSONArray(heads), q) }.getOrNull() ?: value
     }
@@ -51,10 +65,29 @@ internal fun TerminalList(link: Link, decisions: Decisions, colours: Colours, he
     val host = link.editorTarget?.host?.ifEmpty { null } ?: link.editorHost
     fun pick(h: JSONObject) { done(); link.openTerminal(headTarget(h)) }
     fun pick(name: String) { done(); link.openEditor(); if (name.isNotEmpty()) link.askBuffers(name) }
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = BoardMargin, end = BoardMargin, top = 8.dp)) {
-            Text((if (p.console) "$ " else "") + "terminal", style = p.type.masthead.copy(color = p.pageInk))
-            Text(view?.optString("tally").orEmpty(), style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val seen = remember { intArrayOf(enter) }
+    LaunchedEffect(enter) {
+        if (enter == seen[0]) return@LaunchedEffect
+        seen[0] = enter
+        if (q.isNotEmpty()) groups.firstOrNull()?.optJSONArray("agents").objects().firstOrNull()?.let { pick(it) }
+            ?: buffers.firstOrNull()?.takeIf { hasEmacs }?.let { pick(it.optString("name")) }
+    }
+    asking?.let { (h, why) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("End ${h.optString("name")}'s session?") },
+            text = { Text("$why Ending closes its terminal" + if (h.optString("task").isEmpty()) "." else "; its task stays as it is.") },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = null }) { Text("Cancel") } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { asking = null; end(h, true) }) { Text("End it", color = p.fail) } },
+        )
+    }
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(start = BoardMargin, end = 8.dp, top = if (LocalLandscape.current) 2.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text((if (p.console) "$ " else "") + "terminal", style = p.type.masthead.copy(color = p.pageInk))
+                Text(view?.optString("tally").orEmpty(), style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (onNew != null) TaskbarButton("New session", NewIcon, onNew)
         }
         // Not before the sessions are sorted, or the list would open below them; with Emacs on show, at its part.
         if (view == null) Spacer(Modifier.weight(1f)) else LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, top = 6.dp, end = 8.dp), list, contentPadding = PaddingValues(bottom = 8.dp)) {
@@ -67,10 +100,15 @@ internal fun TerminalList(link: Link, decisions: Decisions, colours: Colours, he
                     val a = few[i]
                     val mark = a.optString("mark")
                     val chosen = !emacs && target != null && headIs(a, target)
+                    val at = headTarget(a)
+                    val ending = link.ending(at)
+                    val why = warnings[at.key] ?: "?"
+                    val push = { if (!ending) { if (why.isEmpty()) end(a, false) else asking = a to why.takeIf { it != "?" }.orEmpty() } }
                     ListRow(
                         a.optString("name"), listOf("taskTitle", "title", "folder").firstNotNullOfOrNull { a.optString(it).ifEmpty { null } } ?: "no task",
-                        if (mark == "?") "asks" else if (mark.isNotEmpty()) "stuck" else ago(a.optLong("changedAt"), now), mark.isNotEmpty(), chosen,
-                        art = { Clanker(a.optString("harness"), colours, 26, mark, if (mark == "?") p.accent else p.tone("TODO"), claws = false, mood = a.optString("mood"), chosen = chosen) }, modifier = settles(),
+                        if (ending) "ending…" else if (mark == "?") "asks" else if (mark.isNotEmpty()) "stuck" else ago(a.optLong("changedAt"), now), mark.isNotEmpty(), chosen,
+                        art = { Clanker(a.optString("harness"), colours, 26, mark, if (mark == "?") p.accent else p.tone("TODO"), claws = false, mood = a.optString("mood"), chosen = chosen) },
+                        modifier = settles().then(if (!link.settleSupported) Modifier else Modifier.pushAside(right = true, stays = why.isNotEmpty(), done = push).semantics { customActions = listOf(CustomAccessibilityAction("End the session") { push(); true }) }),
                     ) { pick(a) }
                 }
                 if (few.size < agents.size) more("resting", agents.size - few.size) { allResting = true }
@@ -106,14 +144,12 @@ internal fun TerminalList(link: Link, decisions: Decisions, colours: Colours, he
                 }
             }
         }
-        DrawerField(query, { query = it }, if (hasEmacs) "find a session or buffer…" else "find a session…") {
-            if (q.isNotEmpty()) groups.firstOrNull()?.optJSONArray("agents").objects().firstOrNull()?.let { pick(it) }
-                ?: buffers.firstOrNull()?.takeIf { hasEmacs }?.let { pick(it.optString("name")) }
-        }
     }
 }
 
-/** The Terminal page with nothing on show: WORDS why, under ≡ for the list of N sessions and Emacs. */
+internal fun terminalFinds(link: Link) = if (link.editorReady()) "find a session or buffer…" else "find a session…"
+
+/** The Terminal page while Emacs starts: WORDS, under ≡ for the list of N sessions and Emacs. */
 @Composable
 internal fun NoTerminal(words: String, n: Int, onList: () -> Unit) {
     val p = LocalPalette.current
@@ -141,7 +177,7 @@ private fun ListRow(name: String, detail: String, note: String, loud: Boolean, c
     val p = LocalPalette.current
     val shape = p.corner(10.dp)
     Row(
-        Modifier.fillMaxWidth().clip(shape).background(if (chosen) p.accent.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, if (chosen) p.accent else Color.Transparent, shape)
+        modifier.fillMaxWidth().clip(shape).background(p.page).background(if (chosen) p.accent.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, if (chosen) p.accent else Color.Transparent, shape)
             .semantics { selected = chosen }.clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {

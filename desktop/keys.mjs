@@ -53,7 +53,8 @@ export function terminalKey(ev) {
 	if (text === "b") return { action: "history", delta: -1 };
 	if (text === "f") return { action: "history", delta: 1 };
 	if (text === "o") return { action: "herdr" };
-	if (text === "x") return { action: "closePane" };
+	if (text === "w") return { action: "away" };
+	if (text === "x") return { action: "end" };
 	if (/^[1-9]$/.test(text)) return { action: "head", n: Number(text) };
 	if (text === "?") return { action: "help" };
 	if (text === "q" || key === "Backspace") return { action: "leave" };
@@ -601,7 +602,8 @@ export function helpSections(surface, column, sheet) {
 					["t / RET", "the terminal's task"],
 					["g", "find in the output"],
 					["o", "open in Herdr"],
-					["x", "close the terminal (asks)"],
+					["w", "put it away, to the list; it runs on"],
+					["x", "end the session"],
 					["m", "a letter on everything clickable"],
 					["1–9", "the Nth in the list"],
 					["q / Bksp", "leave the terminal"],

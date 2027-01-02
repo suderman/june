@@ -446,7 +446,7 @@ Item {
   // the two is one change, not a blur and a focus.
   readonly property bool engaged: screen.activeFocus || compose.fieldFocused || findField.activeFocus
   onEngagedChanged: Qt.callLater(reportFocus)
-  function reportFocus() { stream.focus(engaged); }
+  function reportFocus() { stream?.focus?.(engaged); }
 
   // The words as one paste, then Enter a moment later, as the phone sends them (TerminalView.kt send).
   function sendWords(words) {

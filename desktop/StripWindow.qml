@@ -404,6 +404,8 @@ FloatingWindow {
     else if (n === 5) win.shell.openTasks();
     else win.showPage(["agents", "chat", "projects"][n - 2]);
   }
+  // × on a session or Emacs: the terminal page with nothing on show, which is its list.
+  function putTerminalAway() { windowTerminal.showNone(); if (!win.shell.windowTerminalOpen) win.shell.openTerminal(true); }
   // h or l from COLUMN, or from the terminal's NORMAL (its onMove): the page beside it, as the navbar lays them out.
   function moveFrom(column, delta) {
     const ab = activeAgentsBoard();
@@ -495,7 +497,7 @@ FloatingWindow {
   function goTo(p) {
     if (p.page === "terminal") {
       win.shell.openTerminal(true);
-      if (p.terminal) windowTerminal.showTarget(JSON.parse(p.terminal));
+      if (p.terminal) windowTerminal.showTarget(JSON.parse(p.terminal)); else windowTerminal.showNone();
     } else if (p.page === "editor") {
       if (win.shell.editorAsk) win.shell.showEditor(true); else win.shell.openEditor(true);
     } else if (p.page === "open") windowTasks.restore(p.openTask, p.openView, p.openDocs);
@@ -522,14 +524,14 @@ FloatingWindow {
   Shortcut { sequence: "Alt+5"; onActivated: win.pageKey(5) }
   // Alt+h, j, k and l: NORMAL's own keys from anywhere, a field being typed in too (Jon, 2026-12-11). The terminal and
   // editor take them from their program instead (TerminalPane.appKey), so these stand aside while either is on show.
-  Shortcut { sequence: "Alt+H"; enabled: terminalList.finding || (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen); onActivated: win.altNormal(Qt.Key_H, "h") }
+  Shortcut { sequence: "Alt+H"; enabled: terminalList.finding || terminalList.atHome || (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen); onActivated: win.altNormal(Qt.Key_H, "h") }
   Shortcut { sequence: "Alt+J"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_J, "j") }
   Shortcut { sequence: "Alt+K"; enabled: !win.shell.windowTerminalOpen && !win.shell.windowEditorOpen; onActivated: win.altNormal(Qt.Key_K, "k") }
-  Shortcut { sequence: "Alt+L"; enabled: terminalList.finding || (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen); onActivated: win.altNormal(Qt.Key_L, "l") }
+  Shortcut { sequence: "Alt+L"; enabled: terminalList.finding || terminalList.atHome || (!win.shell.windowTerminalOpen && !win.shell.windowEditorOpen); onActivated: win.altNormal(Qt.Key_L, "l") }
   // A page lies over the boards: the terminal, June's Emacs or the open tasks.
   readonly property bool overBoards: win.shell.windowTerminalOpen || win.shell.windowEditorOpen || win.shell.windowTasksOpen
   // On the open page h and l are a task's halves first; with Alt they are always the pages, a reply being written or not.
-  function altNormal(key, text) { if (terminalList.finding) terminalList.page.move(text === "l" ? 1 : -1); else if (windowTasks.up && !preview.open) { if (text === "h" || text === "l") moveFrom("open", text === "l" ? 1 : -1); else windowTasks.press({ key: "", text }); } else win.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
+  function altNormal(key, text) { if (terminalList.finding || terminalList.atHome) terminalList.page.move(text === "l" ? 1 : -1); else if (windowTasks.up && !preview.open) { if (text === "h" || text === "l") moveFrom("open", text === "l" ? 1 : -1); else windowTasks.press({ key: "", text }); } else win.handleNormalKey({ key, text, modifiers: 0, accepted: false }); }
   // Esc closes a preview first, then the sheet open on the board under the pointer; the window stays.
   function dismissHoveredSheet() {
     if (win.shell.pageOpen) { if (win.shell.identity.name !== "") win.shell.closeIdentity(); else win.shell.pageOpen = false; return true; }
@@ -1150,6 +1152,8 @@ FloatingWindow {
     live: win.visible
     onVisibleChanged: if (!visible) win.keysBack()
     onClose: win.shell.closeOver()
+    kept: win.shell.terminalKept
+    onAway: win.putTerminalAway()
     onExternal: (host, terminal, link) => win.shell.openHerdr(host, terminal, link)
     ask: win.shell.terminalAsk
     imageDirs: win.shell.screenshotDirs
@@ -1181,6 +1185,7 @@ FloatingWindow {
     onVisibleChanged: if (!visible) win.keysBack()
     onClose: win.shell.closeOver()
     onLeave: win.shell.closeOver()
+    onAway: win.putTerminalAway()
     ask: win.shell.editorAsk
     imageDirs: win.shell.screenshotDirs
     fontSize: win.shell.terminalFontSize

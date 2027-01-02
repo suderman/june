@@ -61,6 +61,8 @@ export function floorAgents(agents, floor) {
 		const e = p?.entry ?? {};
 		return Object.assign({}, a, {
 			mood: p ? p.mood : a.status === "working" ? "work" : a.status === "blocked" ? "alert" : "rest",
+			// Its task has a question open, which the floor has under needs you though the session rests.
+			asks: at["task:" + a.task]?.entry.kind === "asks",
 			mark: p?.mood === "alert" ? e.mark ?? "!" : a.status === "blocked" ? "!" : "",
 			harness: typeof e.harness === "string" && e.harness ? e.harness : "other",
 			state: typeof e.state === "string" ? e.state : "",
@@ -112,6 +114,16 @@ export const inGroups = (agents) => [].concat(...terminalGroups(agents).map((g) 
 export function terminalTally(groups) {
 	const live = groups.filter((g) => g.mood !== "rest");
 	return (live.length ? live : groups).map((g) => `${g.agents.length} ${g.mood === "alert" && g.agents.length > 1 ? "need you" : g.words}`).join(", ");
+}
+
+/**
+ * What to say before ending AGENT's session (floorAgents), or "" for one that goes at once: at rest, asking nothing, and
+ * with a task to find its conversation by.
+ */
+export function endWarning(agent) {
+	const why = agent?.mark || agent?.asks || agent?.mood === "alert" ? "It is waiting on you." : agent?.mood === "work" ? "It is at work." : "";
+	const lost = agent?.task ? "" : "It has no task, so its conversation will be harder to find again.";
+	return [why, lost].filter(Boolean).join(" ");
 }
 
 /** Whether AGENT is the one TARGET names: by session link when it has one, else by host and terminal. */

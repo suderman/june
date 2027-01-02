@@ -927,23 +927,24 @@ export class Boards {
 
 	/**
 	 * Settle the session in HOST's TERMINAL: close the terminal of an agent at rest. Its saved session stays, found by
-	 * search and its task's link, and resumed from there. A working or blocked one is refused, checked just before.
+	 * search and its task's link, and resumed from there. A working or blocked one is refused, checked just before,
+	 * unless ANY: the user was told what it was doing and ends it all the same.
 	 */
-	async settle(host: string, terminal: string, reason = "user"): Promise<Held<Agents>> {
-		if (!(await this.#settleOne(host, terminal, reason))) throw new Error(`${host}/${terminal} is already closed`);
+	async settle(host: string, terminal: string, any = false): Promise<Held<Agents>> {
+		if (!(await this.#settleOne(host, terminal, "user", undefined, any))) throw new Error(`${host}/${terminal} is already closed`);
 		await this.#refreshWorkers();
 		return this.agents();
 	}
 
 	/** With SEEN, June's own settle: only while it is still the session she saw, at rest since the same moment. */
-	async #settleOne(host: string, terminal: string, reason: string, seen?: Worker): Promise<boolean> {
+	async #settleOne(host: string, terminal: string, reason: string, seen?: Worker, any = false): Promise<boolean> {
 		const herdr = this.#o.herdr;
 		const live = await herdr.terminal(host, terminal);
 		if (live === undefined || live.state !== "live") return false;
 		if (seen !== undefined && (live.status_ms !== seen.changedAt || (live.labels?.["org.session"] !== undefined && live.labels["org.session"] !== seen.session))) return false;
 		const status = live.status?.state;
 		if (live.status?.app === "june") throw new Error(`${host}/${terminal} is June's own terminal client`);
-		if (status !== "idle" && status !== "done") throw new Error(`${host}/${terminal} is ${status ?? "not an agent"}; only a resting session is settled`);
+		if (status !== "idle" && status !== "done" && !(any && (status === "working" || status === "blocked"))) throw new Error(`${host}/${terminal} is ${status ?? "not an agent"}; only a resting session is settled`);
 		await herdr.kill(host, terminal);
 		this.#o.log.info("session_settled", { host, terminal, reason, ...(live.labels?.["org.session"] ? { session: live.labels["org.session"] } : {}) });
 		return true;

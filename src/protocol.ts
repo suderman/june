@@ -118,7 +118,7 @@ export type Request =
 	 * with UNTIL "none"; answered with the agents board. */
 	| { op: "snooze"; requestId: string; key: string; until: string }
 	/** Settle a resting session: close the terminal of an agent at rest; its saved session stays. Answered with the agents board. */
-	| { op: "settle"; requestId: string; host: string; terminal: string }
+	| { op: "settle"; requestId: string; host: string; terminal: string; any?: boolean }
 	/** A paired phone's UnifiedPush address on the ntfy server, pushed to when the agenda changes (src/push.ts). */
 	/** FLOOR: the phone also takes floor pushes (its notification, android FloorNotice.kt); older apps leave it out. */
 	/** REPLIES: it is also told the number of a reply it is notified of, to speak it with the app closed. */

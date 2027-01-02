@@ -160,8 +160,10 @@ class Link(private val context: Context) {
     /** A board and task a link asked for (june://task?key=KEY, june://projects): the tab, and the task's key or "". */
     var requested: Pair<String, String>? by mutableStateOf(null)
 
-    /** The agent terminal the Terminal page shows (TerminalPage.kt), or null for the last one shown. */
+    /** The agent terminal the Terminal page shows (TerminalPage.kt), or null for the last one shown, if it was not put away. */
     var terminal: TerminalTarget? by mutableStateOf(null)
+    /** Nothing on show, so the Terminal page is its list (TerminalList.kt). The session runs on. */
+    fun putTerminalAway() { terminal = null; Terminals.clearLast(context) }
     /** Set when something opens a terminal; the conversation turns to the Terminal page and clears it. */
     var terminalWanted by mutableStateOf(false)
 
@@ -580,11 +582,19 @@ class Link(private val context: Context) {
         boardAsks[id] = if (until == "none") "Woken" else "Snoozed"
         return true
     }
-    /** Settle the resting session in HOST's TERMINAL: its terminal closes, and its saved session stays. */
-    fun settleSession(host: String, terminal: String) {
+    /** The sessions being ended, until the daemon answers; the one on show then goes back to the list. */
+    private val endingAsks = androidx.compose.runtime.mutableStateMapOf<String, TerminalTarget>()
+    fun ending(t: TerminalTarget) = endingAsks.values.any { it.host == t.host && it.terminal == t.terminal }
+    /**
+     * Settle the resting session in HOST's TERMINAL: its terminal closes, and its saved session stays. ANY ends one at
+     * work or waiting too, for a person who was told so.
+     */
+    fun settleSession(host: String, terminal: String, any: Boolean = false, link: String = "", done: String = "Settled") {
         if (!settleSupported || status !is LinkStatus.Linked) { toast("needs a connection"); return }
         val id = requestId()
-        if (send(JSONObject().put("op", "settle").put("host", host).put("terminal", terminal), id)) boardAsks[id] = "Settled"
+        if (!send(JSONObject().put("op", "settle").put("host", host).put("terminal", terminal).put("any", any), id)) return
+        boardAsks[id] = done
+        endingAsks[id] = TerminalTarget(host, terminal, link)
     }
 
     /** Whether the daemon reads agent sessions' threads and types into them (src/thread.ts). */
@@ -1465,6 +1475,10 @@ class Link(private val context: Context) {
                         }
                         "agents" -> {
                             boardAsks.remove(reply.optString("requestId"))?.let { toast(it) }
+                            endingAsks.remove(reply.optString("requestId"))?.let { gone ->
+                                val shown = terminal ?: Terminals.last(context)
+                                if (shown != null && (shown.host == gone.host && shown.terminal == gone.terminal || shown.link.isNotEmpty() && shown.link == gone.link)) putTerminalAway()
+                            }
                             agents = reply.optJSONObject("agents"); agentsCurrent = true
                             agents?.let { FloorNotice.update(context, it) }
                             agentsRevision = reply.optString("revision")
@@ -1500,6 +1514,7 @@ class Link(private val context: Context) {
                                 notice = "Archive: " + reply.optString("message")
                             } else if (reqId.isNotEmpty() && boardAsks.containsKey(reqId)) {
                                 val did = boardAsks.remove(reqId) ?: ""
+                                endingAsks.remove(reqId)
                                 toast(reply.optString("message").ifEmpty { "Not ${did.lowercase()}" })
                             } else if (reqId.isNotEmpty() && answerAsks.remove(reqId) != null) {
                                 notice = reply.optString("message").ifEmpty { "not answered" }
@@ -1603,6 +1618,8 @@ class Link(private val context: Context) {
             createBusy = false
             createNotice = "The connection dropped"
         }
+        endingAsks.keys.forEach { boardAsks.remove(it) }
+        endingAsks.clear()
         if (startPendingId.isNotEmpty()) {
             startPendingId = ""
             startBusy = false

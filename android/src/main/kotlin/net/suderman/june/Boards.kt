@@ -1257,6 +1257,64 @@ private fun StartPicker(link: Link, what: String, places: List<String>, onBack: 
 }
 
 /**
+ * + on the terminal page's list: a session started as from the floor, from a clanker (Boards' crew lens) or from an account on a
+ * host (its capacity lens), in the folder picked. One at work opens where it is. VIEW is the floor's (board.mjs agentsView).
+ */
+@Composable
+internal fun StartSheet(link: Link, view: JSONObject?, colours: Colours, open: Boolean, done: () -> Unit) {
+    val p = LocalPalette.current
+    // What was picked: a clanker ("clanker|cid|Cid|kit"), or an account as the floor keeps it ("claude|claude2|work").
+    var clanker by rememberSaveable { mutableStateOf("") }
+    var account by rememberSaveable { mutableStateOf("") }
+    var host by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(open) { if (open) { clanker = ""; account = ""; host = "" } }
+    val crew = view?.optJSONObject("crew")
+    val places = view?.optJSONArray("places").strings()
+    DetailSheet(open, done) {
+        val card = view?.optJSONArray("roster").objects().firstOrNull { it.optString("slug") == clanker }
+        val (harness, id, label) = account.split("|").let { Triple(it[0], it.getOrElse(1) { "" }, it.getOrElse(2) { "" }) }
+        val what = harness + if (label.isNotEmpty() && label != harness) " · $label" else ""
+        when {
+            card != null -> StartPicker(link, "${card.optString("name")} on ${card.optString("host")}", places, { clanker = "" }, done) { dir -> link.startAgent("", "", clanker, dir) }
+            account.isNotEmpty() && host.isEmpty() -> HostPicker(what, crew?.optJSONArray("hosts").objects(), { account = "" }) { host = it }
+            account.isNotEmpty() -> StartPicker(link, "$what on $host", places, { host = "" }, done) { dir -> link.startAgent(host, harness, "", dir, id) }
+            else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { Text("start a session", Modifier.padding(top = 12.dp), style = p.type.title.copy(color = p.pageInk)) }
+                val clankers = crew?.optJSONArray("clankers").objects()
+                if (clankers.isNotEmpty()) {
+                    item { SectionRule("WITH A CLANKER") }
+                    item(key = "clankers") {
+                        ClankerGrid(clankers, colours) { c ->
+                            val it = view?.optJSONArray("roster").objects().firstOrNull { r -> r.optString("slug") == c.optString("slug") }
+                            val at = it?.optString("terminal").orEmpty()
+                            val problems = it?.optJSONArray("problems").strings()
+                            when {
+                                at.contains('/') -> { done(); link.openTerminal(TerminalTarget(at.substringBefore('/'), at.substringAfter('/'))) }
+                                problems.isNotEmpty() -> link.toast(problems.first())
+                                else -> { link.startNotice = ""; clanker = c.optString("slug") }
+                            }
+                        }
+                    }
+                }
+                val accounts = crew?.optJSONArray("accounts").objects().filter { it.optString("repeats").isEmpty() }
+                if (accounts.isNotEmpty()) {
+                    item { SectionRule("OR ON AN ACCOUNT · WEEKLY QUOTA LEFT") }
+                    item(key = "accounts") {
+                        AccountsCard(accounts, colours) { name, a ->
+                            link.startNotice = ""
+                            host = ""
+                            account = listOf(name, a.optString("account"), a.optString("label").ifEmpty { a.optString("account") }).joinToString("|")
+                        }
+                    }
+                }
+                if (clankers.isEmpty() && accounts.isEmpty()) item { Text("The floor has not said who can work yet.", style = p.type.lettering.copy(color = p.muted)) }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
+}
+
+/**
  * Which host to start WHAT on ("claude · work"), the first step after an account is tapped on the crew lens; StartPicker
  * then asks where. A host that does not answer is listed but cannot be picked.
  */

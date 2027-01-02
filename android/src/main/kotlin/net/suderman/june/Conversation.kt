@@ -512,6 +512,15 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // June's terminal Emacs, on the Terminal page in a session's place (Link.editorTarget), and the list beside either.
     var emacsOn by places.flag("emacs")
     var terminalList by remember { mutableStateOf(false) }
+    // The session the page is on: the one opened, else the one it was left on. With none, and no Emacs, the list is the page.
+    val session = link.terminal ?: Terminals.last(context)
+    val sessionsHome = !emacsOn && session == null
+    var terminalQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var terminalEnter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var starting by remember { mutableStateOf(false) }
+    // The one on show ended from the list over it: that list is the page now.
+    LaunchedEffect(sessionsHome) { if (sessionsHome) terminalList = false }
+    val putAway = { terminalList = false; emacsOn = false; link.putTerminalAway() }
     // The other pages' bars go between their lenses with a sideways swipe (BarSwipe.kt).
     val floorSwipe = rememberBarSwipe()
     val deskSwipe = rememberBarSwipe()
@@ -605,20 +614,21 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 "talkHeld" to (if (living.visitHeld) "1" else ""),
                 "talkTime" to living.visitLine.first,
                 "talkWords" to living.visitLine.second,
-                "terminal" to (if (onTerminal) link.terminal?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
+                "terminal" to (if (onTerminal) (link.terminal ?: Terminals.last(context))?.let { "${it.host}\t${it.terminal}\t${it.link}" } ?: "" else ""),
             )
             // Its line in the arrows' menu: the open tasks' titles and the session's name.
             done to Nav.describe(
                 place,
                 task = place[OPEN]?.let { link.task(it)?.optString("title") } ?: "",
-                terminal = if (onTerminal) link.terminal?.let { terminalName(link, it) } ?: "" else "",
+                terminal = if (onTerminal) (link.terminal ?: Terminals.last(context))?.let { terminalName(link, it) } ?: "" else "",
             )
         }.collect { places.take(it.second) }
     }
     LaunchedEffect(places.seq) {
         if (places.seq == 0) return@LaunchedEffect
         val t = places.target
-        t["terminal"]?.split("\t")?.takeIf { it.size == 3 }?.let { (host, terminal, l) -> link.terminal = TerminalTarget(host, terminal, l) }
+        val named = t["terminal"]?.split("\t")?.takeIf { it.size == 3 }?.let { (host, terminal, l) -> TerminalTarget(host, terminal, l) }
+        if (named != null) link.terminal = named else if (t["page"] == "terminal") link.putTerminalAway()
         val day = t["day"] ?: ""
         // June's day, or the moment a search opened in it; then the search itself, with its words, day and hit.
         val moment = t["moment"] ?: ""
@@ -775,6 +785,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (board == page) {
             val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
             when (page) {
+                -1 -> if (starting) starting = false else terminalList = !terminalList && !sessionsHome
                 chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
                 chatPage -> if (pageOpen) juneSheet = "" else if (onDays || reading) juneToChat() else link.backToToday()
                 chatPage + 1 -> projectsReset++
@@ -1285,7 +1296,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val terminalSheetBar = if (first == 1) coverOf(0).bar else null
             val floorSheetBar = coverOf(first).bar
             val deskSheetBar = coverOf(deskPage).bar
-            val terminalBarContent = terminalSheetBar ?: terminalBar.content
+            val terminalBarContent = terminalSheetBar ?: terminalBar.content ?: if (!sessionsHome || ready == null) null else { mod ->
+                DeskField(terminalQuery, { terminalQuery = it }, palette, mod, placeholder = terminalFinds(link)) { terminalEnter++ }
+            }
             val terminalWeight = if (first == 1 && terminalBarContent != null) (-pos).coerceIn(0f, 1f) else 0f
             val agentsWeight = minOf(if (pos <= chatPos) (1f - (pos - agentsEnd).coerceAtLeast(0f)).coerceIn(0f, 1f) else 0f, 1f - terminalWeight)
             val chatWeight = (1f - kotlin.math.abs(pos - chatPos)).coerceIn(0f, 1f)
@@ -1303,9 +1316,9 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val task = board == openRel && taskbar.current != null
                 val document = task && !places.parts[OPEN + "Docs"].isNullOrEmpty()
                 try {
-                    swipe.collect { if (board < 0 || task && !document) backPull = it.progress }
+                    swipe.collect { if (board < 0 && !sessionsHome || task && !document) backPull = it.progress }
                     when {
-                        board < 0 -> terminalList = true
+                        board < 0 -> if (sessionsHome) terminalQuery = "" else terminalList = true
                         document -> taskbar.leaveDocument()
                         task -> taskbar.drawer = true
                         board == chatPage && searches -> juneUnseek()
@@ -1338,19 +1351,24 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     val full = with(density) { bottomBarPx.toDp() }
                     val boardArea = Modifier.fillMaxSize().padding(bottom = if (page == pager.currentPage) full * (1f - covered) else barDp)
                     when (page - first) {
-                        -1 -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalPalette provides palette) { Box(Modifier.fillMaxSize()) {
+                        -1 -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalPalette provides palette) { Box(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize()) {
+                            if (sessionsHome) {
+                                if (ready != null && terminalColours != null) {
+                                    TerminalList(link, ready, terminalColours, terminalHeads, null, false, terminalQuery, terminalEnter, boardArea, if (link.status is LinkStatus.Linked) ({ starting = true }) else null) { terminalQuery = "" }
+                                }
+                                return@Box
+                            }
                             if (emacsOn && link.status is LinkStatus.Linked) {
                                 val target = link.editorTarget
                                 val settled = pager.settledPage == page
                                 // Settled here with no terminal yet: June starts one.
                                 LaunchedEffect(settled, target == null) { if (settled && target == null) link.editInTerminal("") }
                                 if (target != null) androidx.compose.runtime.key(target) {
-                                    TerminalPage(link, target, palette, active = settled, modifier = Modifier.fillMaxSize(), bar = terminalBar, editor = true, heads = terminalHeads, onList = { terminalList = true })
+                                    TerminalPage(link, target, palette, active = settled, modifier = Modifier.fillMaxSize(), bar = terminalBar, editor = true, heads = terminalHeads, onList = { terminalList = true }, onAway = putAway)
                                 } else NoTerminal("Starting Emacs…", terminalHeads.size) { terminalList = true }
                                 return@Box
                             }
-                            // The terminal asked for, else the last one shown, else the first agent the board lists.
-                            val target = link.terminal ?: Terminals.last(context) ?: firstTerminal(link)
+                            val target = session
                             // One page per terminal: its view and stream belong to that target.
                             if (link.status !is LinkStatus.Linked) {
                                 Box(Modifier.fillMaxSize().background(palette.page), contentAlignment = Alignment.Center) {
@@ -1359,9 +1377,11 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             } else if (target != null) androidx.compose.runtime.key(target) {
                                 TerminalPage(
                                     link, target, palette, active = pager.settledPage == 0, modifier = Modifier.fillMaxSize(), bar = terminalBar,
-                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") }, decisions = decisions, onList = { terminalList = true },
+                                    heads = terminalHeads, colours = terminalColours, onTask = { taskbar.open(it, "terminalTask") }, decisions = decisions, onList = { terminalList = true }, onAway = putAway,
                                 )
-                            } else NoTerminal("No agent terminals listed yet", terminalHeads.size) { terminalList = true }
+                            }
+                        }
+                            if (terminalColours != null) StartSheet(link, sharedAgentsView, terminalColours, starting) { starting = false }
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalMotionActive provides (pager.currentPage == page || pager.targetPage == page)) {
                             androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, reset = agentsReset, query = floorQuery, enter = floorEnter, active = pager.currentPage == page || pager.targetPage == page) }
@@ -1521,7 +1541,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val off = { openRel + first - pager.currentPage - pager.currentPageOffsetFraction }
                 val near by remember(openRel) { androidx.compose.runtime.derivedStateOf { off() < 1f } }
                 TaskLayer(link, ready, terminalColours, taskbar, near, board == openRel, Modifier.graphicsLayer { translationX = off() * size.width }, onProject = openProject)
-                LaunchedEffect(board) { if (board != openRel) taskbar.drawer = false; if (board >= 0) terminalList = false }
+                LaunchedEffect(board) { if (board != openRel) taskbar.drawer = false; if (board >= 0) { terminalList = false; starting = false } }
                 SideDrawer(taskbar.drawer && board == openRel, { taskbar.drawer = false }, if (board == openRel) backPull else 0f) {
                     var query by remember { mutableStateOf("") }
                     Column(Modifier.fillMaxSize()) {
@@ -1529,8 +1549,13 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         DrawerField(query, { query = it }, "find a task or file…") { openFirst(link, taskbar, query, openTicket, openFile) }
                     }
                 }
-                SideDrawer(terminalList && board < 0, { terminalList = false }, if (board < 0) backPull else 0f) {
-                    TerminalList(link, ready, terminalColours, terminalHeads, if (emacsOn) null else link.terminal ?: Terminals.last(context), emacsOn) { terminalList = false }
+                SideDrawer(terminalList && !sessionsHome && board < 0, { terminalList = false }, if (board < 0) backPull else 0f) {
+                    var query by remember { mutableStateOf("") }
+                    var enter by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                    Column(Modifier.fillMaxSize()) {
+                        TerminalList(link, ready, terminalColours, terminalHeads, if (emacsOn) null else session, emacsOn, query, enter, Modifier.weight(1f).fillMaxWidth(), if (link.status is LinkStatus.Linked) ({ terminalList = false; starting = true }) else null) { terminalList = false }
+                        DrawerField(query, { query = it }, terminalFinds(link)) { enter++ }
+                    }
                 }
             }
         }

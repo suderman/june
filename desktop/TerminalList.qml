@@ -21,19 +21,41 @@ Item {
   readonly property bool narrow: width < 860
   property bool folded: false
   property bool drawer: false
-  readonly property bool up: narrow ? drawer : !folded
+  // With nothing on show it is the page, and stays out.
+  readonly property bool home: page?.home ?? false
+  readonly property bool atHome: home && onShow
+  readonly property bool up: home || (narrow ? drawer : !folded)
   // How far out it is: it slides, and the terminal beside it follows its edge.
   property real slide: up ? 1 : 0
   Behavior on slide { enabled: side.onShow && Qt.styleHints.accessibility.motionPreference !== 1; NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
   readonly property bool sliding: slide > 0 && slide < 1
   readonly property real taken: narrow ? 0 : Math.round(panel.width * slide)
   function flip() {
+    if (home) return;
     if (narrow) drawer = !drawer; else folded = !folded;
     if (!up) page.focusScreen(); else if (narrow) finder.focusField();
   }
+  function scroll(by) { scroller.contentY = Math.max(0, Math.min(Math.max(0, scroller.contentHeight - scroller.height), scroller.contentY + by)); }
+  // A session ended from its row, or x: at once, or asked about first (terminal.mjs endWarning).
+  property var asking: null
+  readonly property bool canEnd: shell?.settleSupported ?? false
+  function end(agent) {
+    if (!agent) return;
+    if (!canEnd) { shell.say("ending a session needs a connection to a newer June"); return; }
+    if (Terms.endWarning(agent) === "") shell.settleSession(agent.target.host, agent.target.terminal, { name: agent.name, link: agent.target.link }); else asking = agent;
+  }
+  function ending(agent) { return (shell?.endings ?? []).some(t => t.host === agent?.target.host && t.terminal === agent?.target.terminal); }
+  Connections {
+    target: side.shell
+    ignoreUnknownSignals: true
+    // The one on show has ended: back to the list.
+    function onSessionEnded(gone) { if (Terms.isTarget({ target: gone }, side.terminals?.target)) side.terminals.showNone(); }
+  }
+  property bool starting: false
+  function startNew() { drawer = false; starting = true; }
   function startFind() { if (narrow) drawer = true; else folded = false; finder.focusField(); }
   readonly property bool onShow: page?.open ?? false
-  onOnShowChanged: if (!onShow) { drawer = false; finder.text = ""; allResting = false; allBuffers = false; }
+  onOnShowChanged: if (!onShow) { drawer = false; asking = null; starting = false; finder.text = ""; allResting = false; allBuffers = false; }
 
   readonly property color ink: "#E4E8F2"
   readonly property color faint: "#8A93A5"
@@ -80,7 +102,7 @@ Item {
   }
 
   Rectangle {
-    visible: side.narrow && side.slide > 0
+    visible: side.narrow && !side.home && side.slide > 0
     anchors.fill: parent
     color: Qt.rgba(0, 0, 0, 0.45 * side.slide)
     MouseArea { anchors.fill: parent; enabled: side.drawer; onClicked: { side.drawer = false; side.page.focusScreen(); } onWheel: event => event.accepted = true }
@@ -90,12 +112,13 @@ Item {
     objectName: "terminalList"
     visible: side.slide > 0
     x: Math.round(-width * (1 - side.slide))
-    width: side.narrow ? Math.min(320, side.width - 48) : 320
+    width: side.narrow ? Math.min(320, side.width - (side.home ? 0 : 48)) : 320
     height: parent.height
     color: "#1B1E2B"
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.12) }
     Words { id: heading; x: 20; y: 12; role: "masthead"; text: "terminal"; color: side.ink }
+    Tool { objectName: "terminalNew"; visible: side.shell?.linked ?? false; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: heading.verticalCenter; symbol: "+"; label: "New session"; onClicked: side.startNew() }
     Words {
       id: tallyLine
       objectName: "terminalTally"
@@ -106,7 +129,7 @@ Item {
       text: Terms.terminalTally(side.tally)
     }
     Flickable {
-      id: scroll
+      id: scroller
       objectName: "terminalRows"
       anchors { top: tallyLine.bottom; topMargin: 6; left: parent.left; right: parent.right; bottom: finder.top; bottomMargin: 8; leftMargin: 12; rightMargin: 12 }
       clip: true
@@ -115,7 +138,7 @@ Item {
       ScrollBar.vertical: ScrubBar {}
       Column {
         id: rows
-        width: scroll.width
+        width: scroller.width
         // By count, not by the lists themselves, which are new with every board: a row stays while what it says changes.
         Repeater {
           model: side.groups.length
@@ -136,7 +159,10 @@ Item {
                 name: agent?.name ?? ""
                 detail: agent?.taskTitle || agent?.title || agent?.folder || "no task"
                 chosen: !side.emacsOn && agent !== null && Terms.isTarget(agent, side.terminals?.target)
-                note: agent?.mark ? (agent.mark === "?" ? "asks" : "stuck") : Terms.ago(agent?.changedAt ?? 0, side.now)
+                leaving: side.ending(agent)
+                endable: side.canEnd
+                onEnded: side.end(agent)
+                note: leaving ? "ending…" : agent?.mark ? (agent.mark === "?" ? "asks" : "stuck") : Terms.ago(agent?.changedAt ?? 0, side.now)
                 loud: Boolean(agent?.mark)
                 onPicked: side.pickAgent(agent)
                 Clanker {
@@ -248,6 +274,92 @@ Item {
     }
   }
 
+  // "End it?", over the page.
+  Rectangle {
+    objectName: "terminalConfirm"
+    visible: side.asking !== null
+    anchors.fill: parent
+    color: Qt.rgba(0, 0, 0, 0.6)
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onClicked: side.asking = null; onWheel: event => event.accepted = true }
+    Keys.onPressed: event => { event.accepted = true; if (event.key === Qt.Key_Escape) side.asking = null; }
+    onVisibleChanged: if (visible) forceActiveFocus(); else side.page?.focusScreen()
+    Rectangle {
+      anchors.centerIn: parent
+      width: Math.min(parent.width - 48, 440)
+      height: question.implicitHeight + 40
+      radius: Theme.consoleStyle ? 0 : 10
+      color: "#242838"
+      border.color: Qt.rgba(1, 1, 1, 0.12)
+      MouseArea { anchors.fill: parent }
+      Column {
+        id: question
+        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
+        spacing: 14
+        Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; color: side.ink; text: "End " + (side.asking?.name ?? "") + "'s session?" }
+        Words {
+          objectName: "terminalConfirmText"
+          width: parent.width
+          role: "meta"; wrapMode: Text.Wrap; color: "#B8C0D2"
+          text: Terms.endWarning(side.asking) + " Ending closes its terminal" + (side.asking?.task ? "; its task stays as it is." : ".")
+        }
+        Row {
+          anchors.right: parent.right
+          spacing: 8
+          Worded { objectName: "terminalConfirmCancel"; text: "Cancel"; onPressed: side.asking = null }
+          Worded {
+            objectName: "terminalConfirmEnd"
+            text: "End it"; ink: "#F38BA8"
+            onPressed: { const a = side.asking; side.asking = null; side.shell.settleSession(a.target.host, a.target.terminal, { name: a.name, link: a.target.link, any: true }); }
+          }
+        }
+      }
+    }
+  }
+  StartSession {
+    objectName: "terminalStart"
+    anchors.fill: parent
+    shell: side.shell
+    open: side.starting
+    onDone: { side.starting = false; side.page?.focusScreen(); }
+  }
+
+  component Worded: Rectangle {
+    id: worded
+    property string text: ""
+    property color ink: side.ink
+    signal pressed()
+    width: label.implicitWidth + 24; height: 30
+    radius: Theme.consoleStyle ? 0 : 15
+    color: Qt.rgba(1, 1, 1, wordedArea.containsMouse ? 0.16 : 0.08)
+    Words { id: label; anchors.centerIn: parent; role: "button"; color: worded.ink; text: worded.text }
+    MouseArea { id: wordedArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: worded.text; Accessible.onPressAction: clicked(null); onClicked: worded.pressed() }
+  }
+  // A mark in the list's own ink: SYMBOL, or a Material icon's path on its 24-unit square.
+  component Tool: MouseArea {
+    id: tool
+    property string symbol: ""
+    property string svg: ""
+    property string label: ""
+    property color ink: side.ink
+    width: 36; height: 34
+    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+    Accessible.role: Accessible.Button
+    Accessible.name: label
+    Accessible.onPressAction: clicked(null)
+    ToolTip.visible: containsMouse
+    ToolTip.delay: 500
+    ToolTip.text: label
+    Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: Qt.rgba(1, 1, 1, tool.containsMouse ? 0.12 : 0) }
+    Text { visible: tool.symbol !== ""; anchors.centerIn: parent; text: tool.symbol; color: tool.ink; font.pixelSize: 19 }
+    Shape {
+      visible: tool.svg !== ""
+      anchors.centerIn: parent
+      width: 24; height: 24
+      scale: 16 / 24
+      preferredRendererType: Shape.CurveRenderer
+      ShapePath { strokeColor: "transparent"; fillColor: tool.ink; PathSvg { path: tool.svg } }
+    }
+  }
   component Header: Item {
     id: header
     property string text: ""
@@ -288,22 +400,27 @@ Item {
     property bool loud: false
     property bool pathLike: false
     property bool chosen: false
+    // A session's row can end it, by the trash can under the pointer; LEAVING while that is on its way.
+    property bool endable: false
+    property bool leaving: false
     signal picked()
+    signal ended()
     width: rows.width
     height: 50
+    opacity: leaving ? 0.5 : 1
     Rectangle {
       anchors.fill: parent; anchors.topMargin: 1; anchors.bottomMargin: 1
       radius: Theme.consoleStyle ? 0 : 10
-      color: Qt.rgba(1, 1, 1, row.chosen ? 0.12 : hit.containsMouse ? 0.06 : 0)
+      color: Qt.rgba(1, 1, 1, row.chosen ? 0.12 : hit.containsMouse || bin.containsMouse ? 0.06 : 0)
       border.width: row.chosen ? 1 : 0; border.color: side.mark
     }
     Column {
       x: 44; anchors.verticalCenter: parent.verticalCenter
-      width: parent.width - x - 10 - (noteText.text !== "" ? noteText.width + 8 : 0)
+      width: parent.width - x - 10 - Math.max(noteText.text !== "" ? noteText.width + 8 : 0, bin.visible ? 26 : 0)
       Words { width: parent.width; role: "row"; color: side.ink; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name }
       Words { width: parent.width; role: "meta"; color: side.faint; elide: row.pathLike ? Text.ElideMiddle : Text.ElideRight; maximumLineCount: 1; textFormat: Text.PlainText; text: row.detail }
     }
-    Words { id: noteText; anchors.right: parent.right; anchors.rightMargin: 10; y: 8; role: "meta"; font.weight: row.loud ? Font.Bold : Font.Normal; color: row.loud ? side.mark : side.faint; text: row.note }
+    Words { id: noteText; visible: !bin.visible; anchors.right: parent.right; anchors.rightMargin: 10; y: 8; role: "meta"; font.weight: row.loud ? Font.Bold : Font.Normal; color: row.loud ? side.mark : side.faint; text: row.note }
     MouseArea {
       id: hit
       anchors.fill: parent
@@ -313,6 +430,18 @@ Item {
       Accessible.name: row.name + ", " + row.detail
       Accessible.onPressAction: clicked(null)
       onClicked: row.picked()
+    }
+    Tool {
+      id: bin
+      objectName: "terminalRowEnd"
+      visible: row.endable && !row.leaving && (hit.containsMouse || containsMouse)
+      anchors.right: parent.right; anchors.rightMargin: 4
+      y: 4
+      width: 28; height: 28
+      ink: "#F38BA8"
+      svg: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z"
+      label: "End the session"
+      onClicked: row.ended()
     }
   }
 }
