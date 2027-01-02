@@ -210,7 +210,7 @@ Item {
   readonly property var saidNow: Board.saidMedia(speaker)
   property var saidShown: ({ key: "", refs: [] })
   onSaidNowChanged: if (saidNow.key !== saidShown.key) saidShown = saidNow
-  readonly property var dots: ({ working: "#89B4FA", blocked: "#F38BA8", done: "#A6E3A1", waiting: "#F9E2AF", other: "#5B6683" })
+  readonly property var dots: ({ working: Theme.tone("WORK"), blocked: Theme.tone("TODO"), done: Theme.tone("DONE"), waiting: Theme.tone("HOLD"), other: Theme.muted })
 
   function statusDot(status) {
     const s = pane?.stream?.state ?? "";
@@ -279,8 +279,8 @@ Item {
     anchors.topMargin: overlay.docked ? 0 : 20; anchors.bottomMargin: overlay.docked ? 0 : 20
     anchors.leftMargin: overlay.docked ? Math.max(0, (overlay.list?.taken ?? 0) - 1) : 24; anchors.rightMargin: overlay.docked ? 0 : 24
     radius: overlay.docked ? 0 : 10
-    color: "#1B1E2B"
-    border.width: overlay.docked ? 0 : 1; border.color: Qt.rgba(1, 1, 1, 0.08)
+    color: Theme.paper
+    border.width: overlay.docked ? 0 : 1; border.color: Theme.rule
     MouseArea { anchors.fill: parent; onClicked: overlay.focusScreen() }
 
     // The line naming the agent, then the way out to Herdr and the close.
@@ -302,22 +302,25 @@ Item {
           anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter
           spacing: 8
           Rectangle { visible: !overlay.editor && !overlay.home; width: 9; height: 9; radius: 4.5; anchors.verticalCenter: parent.verticalCenter; color: overlay.statusDot(overlay.current?.status ?? "") }
-          Text {
+          Words {
+            role: "row"
             text: overlay.editor ? (overlay.shownBuffer ? overlay.shownBuffer.name + (overlay.shownBuffer.modified ? " ●" : "") : overlay.editorName()) : overlay.current ? overlay.current.name : overlay.asked ? overlay.sessionName() : ""
-            color: "#E4E8F2"; font.family: "CommitMono"; font.pixelSize: 14; font.bold: true
+            color: Theme.pageInk
             anchors.verticalCenter: parent.verticalCenter
           }
-          Text {
+          Words {
+            role: "meta"
             visible: overlay.current !== null
             text: overlay.current ? overlay.current.detail + (overlay.current.folder ? " · " + overlay.current.folder : "") : ""
-            color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 13
+            color: Theme.muted
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
           }
-          Text {
+          Words {
+            role: "meta"
             visible: overlay.editor && (overlay.shownBuffer?.file ?? "") !== ""
             text: overlay.shownBuffer?.file ?? ""
-            color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 13
+            color: Theme.muted
             anchors.verticalCenter: parent.verticalCenter
           }
         }
@@ -337,12 +340,12 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           width: modeText.implicitWidth + 16; height: 22
           radius: Theme.consoleStyle ? 0 : 11
-          color: mode === "normal" ? Qt.rgba(1, 1, 1, 0.06) : Qt.alpha(overlay.pane?.colors?.cursor ?? "#89B4FA", 0.22)
+          color: mode === "normal" ? Qt.alpha(Theme.pageInk, 0.06) : Theme.chipFill
           Text {
             id: modeText
             anchors.centerIn: parent
             text: parent.mode === "direct" ? "DIRECT · esc" : parent.mode.toUpperCase()
-            color: parent.mode === "normal" ? "#8A93A5" : "#E4E8F2"
+            color: parent.mode === "normal" ? Theme.muted : Theme.chipInk
             font.family: "CommitMono"; font.pixelSize: 11; font.bold: parent.mode !== "normal"
           }
         }
@@ -410,32 +413,35 @@ Item {
       anchors.top: line.bottom; anchors.left: parent.left; anchors.right: parent.right
       anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: has ? 4 : 0
       height: has ? 32 : 0
-      Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: stripArea.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.04) }
+      Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: Qt.alpha(Theme.pageInk, stripArea.containsMouse ? 0.09 : 0.05) }
       Row {
         x: 8; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 16 - stripMore.width - 8
         spacing: 8
         StateKey { id: stripKey; size: 18; orgState: overlay.current?.state ?? ""; working: overlay.current?.status === "working"; anchors.verticalCenter: parent.verticalCenter }
-        Text {
+        Words {
           id: stripProject
+          role: "meta"
           visible: text !== ""
           anchors.verticalCenter: parent.verticalCenter
           text: overlay.current?.project ?? ""
-          color: "#8A93A5"; font.family: "CommitMono"; font.pixelSize: 12
+          color: Theme.muted
         }
-        Text {
+        Words {
+          role: "meta"
           anchors.verticalCenter: parent.verticalCenter
           width: parent.width - stripKey.width - (stripProject.visible ? stripProject.width + 8 : 0) - 8
           elide: Text.ElideRight
           text: overlay.current?.taskTitle ?? ""
-          color: "#E4E8F2"; font.pixelSize: 13
+          color: Theme.pageInk
         }
       }
-      Text {
+      Words {
         id: stripMore
+        role: "meta"
         anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
         text: "task ›"
-        color: "#F9E2AF"; font.family: "CommitMono"; font.pixelSize: 12; font.bold: true
+        color: stripArea.containsMouse ? Theme.pageInk : Theme.muted; font.weight: Font.Bold
       }
       Accessible.role: Accessible.Button
       Accessible.name: "Open task: " + (overlay.current?.taskTitle ?? "")
@@ -451,7 +457,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
-      role: "meta"; color: "#8A93A5"
+      role: "meta"; color: Theme.muted
       text: "Choose a session, or start one with +. It stays here until you put it away, and runs on when you do."
     }
 
@@ -539,19 +545,19 @@ Item {
     property string symbol: ""
     property bool danger: false
     signal clicked()
-    readonly property color ink: danger ? "#F38BA8" : "#E4E8F2"
+    readonly property color ink: danger ? Theme.tone("TODO") : Theme.pageInk
     readonly property bool iconic: svg !== "" || path !== "" || symbol !== ""
     width: iconic ? 36 : text.implicitWidth + 24
     height: iconic ? 34 : 30
-    radius: height / 2
-    color: area.containsMouse ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.08)
+    radius: Theme.consoleStyle ? 0 : 6
+    color: area.containsMouse ? Theme.rule : "transparent"
     Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.onPressAction: clicked()
     ToolTip.visible: iconic && area.containsMouse
     ToolTip.delay: 400
     ToolTip.text: label
-    Text { id: text; visible: !button.iconic; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: "CommitMono"; font.pixelSize: 13 }
+    Text { id: text; visible: !button.iconic; anchors.centerIn: parent; text: button.label; color: button.ink; font.family: Theme.caption; font.pixelSize: 13 }
     Text { visible: button.symbol !== ""; anchors.centerIn: parent; text: button.symbol; color: button.ink; font.pixelSize: "↗↙".includes(button.symbol) ? 15 : 19 }
     Shape {
       visible: button.svg !== "" || button.path !== ""

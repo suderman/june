@@ -1,8 +1,9 @@
 // One of June's five navigation icons drawn on a 24-unit grid, matching the phone's Boards.kt tabIcon and the widget's
 // ic_tab drawables: terminal (command prompt), agents (the floor: a round one-eyed clanker, as Clanker.qml draws them),
-// chat (June's moon and pearl), projects (the desk: the asterisk key of a task without a state, StateKey.qml), editor
-// (pen on paper); a page of text for files; and back and forward through where the user has been (History.qml), a chevron each. The page on show
-// is drawn solid, its marks cut out of it in the paper's colour (Jon, 2026-12-11).
+// chat (June's moon and pearl), projects (a desk with its drawers), open (the tasks page: the asterisk key of a task
+// without a state, StateKey.qml; Jon, 2027-01-01), editor (pen on paper); a page of text for files; and back and forward
+// through where the user has been (History.qml), a chevron each. The page on show is drawn solid, its marks cut out of
+// it in the paper's colour (Jon, 2026-12-11).
 import QtQuick
 
 Canvas {
@@ -108,6 +109,14 @@ Canvas {
       ctx.stroke();
       dot(icon.ink, 17, 7.2, 1.8);
     } else if (icon.kind === "projects") {
+      // A desk: its top, a leg at the left, and a pedestal of two drawers at the right.
+      if (icon.on) roundBox(2.5, 5.5, 21.5, 9, 1.2, true);
+      roundBox(2.5, 5.5, 21.5, 9, 1.2, false);
+      poly(icon.ink, [4.5, 9, 4.5, 19]);
+      poly(icon.ink, [12.5, 9, 12.5, 19, 19.5, 19, 19.5, 9]);
+      if (icon.on) { ctx.fillStyle = icon.ink; ctx.fillRect(12.5, 9, 7, 10); }
+      poly(mark, icon.on ? [12.9, 14, 19.1, 14] : [12.5, 14, 19.5, 14]);
+    } else if (icon.kind === "open") {
       // The key of a task without a state: a rounded square and its asterisk of three strokes.
       roundBox(3.5, 3.5, 20.5, 20.5, 3.5, icon.on);
       roundBox(3.5, 3.5, 20.5, 20.5, 3.5, false);
@@ -141,19 +150,6 @@ Canvas {
       ctx.strokeStyle = icon.ink;
       ctx.stroke();
       poly(mark, [17.94, 5.24, 20.06, 7.36]);
-    } else if (icon.kind === "open") {
-      // A ticket: notched at the sides, with its two lines.
-      ctx.beginPath();
-      ctx.moveTo(5.5, 3.5); ctx.lineTo(18.5, 3.5); ctx.arcTo(20.5, 3.5, 20.5, 5.5, 2); ctx.lineTo(20.5, 8.5);
-      ctx.arc(20.5, 10.7, 2.2, -Math.PI / 2, Math.PI / 2, true);
-      ctx.lineTo(20.5, 18.5); ctx.arcTo(20.5, 20.5, 18.5, 20.5, 2); ctx.lineTo(5.5, 20.5); ctx.arcTo(3.5, 20.5, 3.5, 18.5, 2); ctx.lineTo(3.5, 12.9);
-      ctx.arc(3.5, 10.7, 2.2, Math.PI / 2, -Math.PI / 2, true);
-      ctx.lineTo(3.5, 5.5); ctx.arcTo(3.5, 3.5, 5.5, 3.5, 2);
-      ctx.closePath();
-      if (icon.on) { ctx.fillStyle = icon.ink; ctx.fill(); }
-      ctx.strokeStyle = icon.ink; ctx.stroke();
-      poly(mark, [8.5, 10.7, 15.5, 10.7]);
-      poly(mark, [8.5, 15, 13, 15]);
     } else if (icon.kind === "files") {
       poly(icon.ink, [13.5, 3, 6, 3, 6, 21, 18, 21, 18, 7.5, 13.5, 3, 13.5, 7.5, 18, 7.5]);
       poly(icon.ink, [9.5, 12.5, 14.5, 12.5]);

@@ -14,8 +14,6 @@ import "keys.mjs" as KeyNav
 Rectangle {
   id: bar
 
-  // The pane's palette (TerminalPane.qml colors).
-  property var colors: ({ fg: "#E4E8F2", bg: "#1B1E2B", cursor: "#89B4FA" })
   property string placeholder: "to agent…"
   property bool canSend: false
   // Folders, as file: URLs, whose newest image the picture button attaches.
@@ -143,8 +141,8 @@ Rectangle {
   // Shaped as the chat's composer is (Composer.qml).
   radius: Theme.consoleStyle ? 6 : Math.min(height / 2, Theme.barHeight / 2)
   // Solid: a longer draft lies over the grid's words (Jon, 2026-12-29).
-  color: Qt.tint(Qt.alpha(colors.bg, 1), Qt.rgba(1, 1, 1, 0.06))
-  border.color: input.activeFocus ? Qt.alpha(colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
+  color: Theme.surface
+  border.color: input.activeFocus ? Theme.action : Theme.rule
   border.width: 1
 
   component Glyph: Item {
@@ -170,7 +168,7 @@ Rectangle {
     width: 34; height: 34; radius: Theme.consoleStyle ? 4 : 17
     anchors.bottom: parent.bottom
     anchors.bottomMargin: (Theme.barHeight - 34) / 2
-    color: area.containsMouse && active ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+    color: area.containsMouse && active ? Theme.rule : "transparent"
     Glyph { anchors.centerIn: parent; d: press.d; tint: press.tint }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: press.active ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: if (press.active) press.clicked(); onPressAndHold: if (press.active) press.held() }
   }
@@ -181,9 +179,9 @@ Rectangle {
     x: 10; y: 8
     width: bar.width - 20
     answers: bar.choices
-    ink: bar.colors.fg
-    muted: Qt.alpha(bar.colors.fg, 0.55)
-    accent: bar.colors.cursor
+    ink: Theme.surfaceInk
+    muted: Theme.surfaceMuted
+    accent: Theme.action
     onSend: words => bar.sendSuggestion(words)
     onEdit: words => bar.editSuggestion(words)
     onDismiss: bar.settleSuggestions()
@@ -193,10 +191,10 @@ Rectangle {
     x: 12; y: 6
     width: bar.width - 24
     text: bar.suggestion
-    ink: bar.colors.fg
-    muted: Qt.alpha(bar.colors.fg, 0.55)
-    accent: bar.colors.cursor
-    onAccent: bar.colors.bg
+    ink: Theme.surfaceInk
+    muted: Theme.surfaceMuted
+    accent: Theme.action
+    onAccent: Theme.actionInk
     onSend: bar.sendSuggestion()
     onEdit: bar.editSuggestion()
     onDismiss: bar.settleSuggestions()
@@ -207,7 +205,7 @@ Rectangle {
     objectName: "terminalAttach"
     anchors.left: parent.left; anchors.leftMargin: 6
     d: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
-    tint: bar.colors.fg
+    tint: Theme.surfaceInk
     onClicked: attachMenu.open()
     onHeld: bar.attachRecent()
     AttachMenu { id: attachMenu; onScreenshot: bar.attachRecent(); onFiles: picker.open() }
@@ -228,9 +226,9 @@ Rectangle {
       topPadding: bar.full ? 0 : 13; bottomPadding: topPadding
       font.family: Theme.lettering
       font.pixelSize: 15
-      color: bar.colors.fg
-      placeholderTextColor: Qt.alpha(bar.colors.fg, 0.45)
-      selectionColor: Qt.alpha(bar.colors.cursor, 0.45)
+      color: Theme.surfaceInk
+      placeholderTextColor: Theme.surfaceMuted
+      selectionColor: Qt.alpha(Theme.action, 0.35)
       background: null
       // Keep Escape out of the window shortcut so leave() returns focus to the grid.
       Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true; }
@@ -275,8 +273,8 @@ Rectangle {
     objectName: "terminalPrompts"
     prompts: bar.prompts
     visible: bar.prompting
-    ink: Qt.alpha(bar.colors.fg, 0.8)
-    accent: bar.colors.cursor
+    ink: Theme.surfaceMuted
+    accent: Theme.action
     anchors.right: sendButton.left; anchors.rightMargin: 2
     anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 36) / 2
     onPressed: input.forceActiveFocus()
@@ -293,11 +291,11 @@ Rectangle {
     anchors.right: parent.right; anchors.rightMargin: 6
     anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 34) / 2
     width: 34; height: 34; radius: Theme.consoleStyle ? 4 : 17
-    color: ready ? bar.colors.cursor : Qt.rgba(1, 1, 1, 0.08)
+    color: ready ? Theme.action : Qt.alpha(Theme.surfaceInk, 0.08)
     Glyph {
       anchors.centerIn: parent
       d: sendButton.mic ? "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" : "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z"
-      tint: sendButton.ready ? bar.colors.bg : Qt.alpha(bar.colors.fg, sendButton.mic ? 0.8 : 0.45)
+      tint: sendButton.ready ? Theme.actionInk : Theme.surfaceMuted
     }
     MouseArea {
       id: sendArea
@@ -309,12 +307,12 @@ Rectangle {
 
   Rectangle {
     visible: bar.speaking
-    anchors.fill: parent; radius: bar.radius; color: bar.colors.bg
-    border.color: Qt.alpha(bar.colors.cursor, 0.8); border.width: 1
+    anchors.fill: parent; radius: bar.radius; color: Theme.surface
+    border.color: Theme.action; border.width: 1
     MicRow {
       anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.barHeight
       ear: bar.ear; visible: bar.speaking
-      ink: bar.colors.fg; muted: Qt.alpha(bar.colors.fg, 0.55); accent: bar.colors.cursor; onAccent: bar.colors.bg
+      ink: Theme.surfaceInk; muted: Theme.surfaceMuted; accent: Theme.action; onAccent: Theme.actionInk
       onVisibleChanged: if (!visible) input.forceActiveFocus()
     }
   }

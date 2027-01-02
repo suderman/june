@@ -28,6 +28,10 @@ Singleton {
   readonly property color backdrop: pick("#b80a0c14", "#cc05070a", "#cc05070a", "#990a0c14")
   readonly property color accent: pick("#bf3a27", "#ff4fa3", "#ff8f80", "#cf222e")
 
+  // What is ready to go or switched on, as the phone's Palette.action (ComposeBar.kt): blue on paper, violet in neon.
+  readonly property color action: pick("#5470b8", "#9d7bff", "#8fb4ff", "#0550ae")
+  readonly property color actionInk: dark ? paper : "#ffffff"
+
   // June's balloons: warm cream with ink outlines in light; deep indigo with soft neon edges in dark.
   readonly property color balloon: pick("#fffcf5", "#1e1a33", "#1a1d23", "#ffffff")
   readonly property color balloonInk: pick("#1b1a1f", "#f4eeff", "#d7dbe3", "#24292f")

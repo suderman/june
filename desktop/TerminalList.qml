@@ -57,9 +57,7 @@ Item {
   readonly property bool onShow: page?.open ?? false
   onOnShowChanged: if (!onShow) { drawer = false; asking = null; starting = false; finder.text = ""; allResting = false; allBuffers = false; }
 
-  readonly property color ink: "#E4E8F2"
-  readonly property color faint: "#8A93A5"
-  readonly property color mark: "#F9E2AF"
+  readonly property color danger: Theme.consoleStyle ? Theme.consoleFail : Theme.tone("TODO")
   readonly property var agents: terminals?.agents ?? []
   readonly property var groups: Terms.terminalGroups(Terms.matching(agents, finder.text))
   readonly property var tally: Terms.terminalGroups(agents)
@@ -104,7 +102,7 @@ Item {
   Rectangle {
     visible: side.narrow && !side.home && side.slide > 0
     anchors.fill: parent
-    color: Qt.rgba(0, 0, 0, 0.45 * side.slide)
+    color: Qt.rgba(0, 0, 0, 0.35 * side.slide)
     MouseArea { anchors.fill: parent; enabled: side.drawer; onClicked: { side.drawer = false; side.page.focusScreen(); } onWheel: event => event.accepted = true }
   }
   Rectangle {
@@ -114,10 +112,10 @@ Item {
     x: Math.round(-width * (1 - side.slide))
     width: side.narrow ? Math.min(320, side.width - (side.home ? 0 : 48)) : 320
     height: parent.height
-    color: "#1B1E2B"
+    color: Theme.paper
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
-    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.12) }
-    Words { id: heading; x: 20; y: 12; role: "masthead"; text: "terminal"; color: side.ink }
+    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.rule }
+    Words { id: heading; x: 20; y: 12; role: "masthead"; text: "terminal"; color: Theme.pageInk }
     Tool { objectName: "terminalNew"; visible: side.shell?.linked ?? false; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: heading.verticalCenter; symbol: "+"; label: "New session"; onClicked: side.startNew() }
     Words {
       id: tallyLine
@@ -125,7 +123,7 @@ Item {
       x: 20
       anchors.top: heading.bottom
       role: "meta"
-      color: side.faint
+      color: Theme.muted
       text: Terms.terminalTally(side.tally)
     }
     Flickable {
@@ -175,15 +173,15 @@ Item {
                   harness: session.agent?.harness ?? "other"
                   mood: session.agent?.mood ?? "rest"
                   mark: session.agent?.mark ?? ""
-                  markColor: session.agent?.mark === "?" ? side.mark : "#F38BA8"
+                  markColor: session.agent?.mark === "?" ? Theme.accent : side.danger
                 }
-                // The console has no art: its glyph, in the terminal's own colours.
+                // The console has no art: its glyph.
                 Text {
                   visible: Theme.consoleStyle
                   x: 8; y: 17
                   text: session.agent?.mood === "rest" ? "(-)" : session.agent?.mood === "alert" ? "(" + (session.agent.mark || "!") + ")" : "(o)"
                   font.family: "monospace"; font.pixelSize: 12; font.bold: true
-                  color: session.agent?.mood === "alert" ? "#F38BA8" : session.agent?.mood === "rest" ? side.faint : side.ink
+                  color: session.agent?.mood === "alert" ? side.danger : session.agent?.mood === "rest" ? Theme.muted : Theme.pageInk
                 }
               }
             }
@@ -194,7 +192,7 @@ Item {
           visible: side.groups.length === 0 && !(side.seeking && side.hasEmacs && side.buffers.length)
           x: 8; height: 40
           verticalAlignment: Text.AlignVCenter
-          role: "meta"; color: side.faint
+          role: "meta"; color: Theme.muted
           text: side.agents.length ? "Nothing matches." : "No sessions are running."
         }
         Header {
@@ -215,9 +213,9 @@ Item {
                 readonly property bool selected: side.host === modelData
                 height: 24; width: pillText.implicitWidth + 18
                 radius: Theme.consoleStyle ? 0 : 8
-                color: selected ? Qt.rgba(1, 1, 1, 0.14) : pillArea.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent"
-                border.width: selected ? 1 : 0; border.color: side.mark
-                Text { id: pillText; anchors.centerIn: parent; text: pill.modelData; color: pill.selected ? side.ink : side.faint; font.family: "CommitMono"; font.pixelSize: 12; font.bold: pill.selected }
+                color: selected ? Theme.chipFill : pillArea.containsMouse ? Qt.alpha(Theme.pageInk, 0.05) : "transparent"
+                border.width: selected ? 1 : 0; border.color: Theme.chipLine
+                Words { id: pillText; anchors.centerIn: parent; role: "meta"; text: pill.modelData; color: pill.selected ? Theme.chipInk : Theme.muted; font.weight: pill.selected ? Font.Bold : Font.Medium }
                 MouseArea {
                   id: pillArea
                   anchors.fill: parent
@@ -246,7 +244,7 @@ Item {
             note: buffer?.modified ? "●" : ""
             loud: true
             onPicked: side.pickBuffer(buffer)
-            Pencil { ink: file.chosen ? side.ink : side.faint }
+            Pencil { ink: file.chosen ? Theme.pageInk : Theme.muted }
           }
         }
         More { objectName: "terminalMoreBuffers"; others: side.hasEmacs ? side.found.length - side.buffers.length : 0; onPicked: side.allBuffers = true }
@@ -258,7 +256,7 @@ Item {
           detail: side.host === "" ? "open it" : "open it on " + side.host
           chosen: side.emacsOn
           onPicked: side.pickHost(side.host)
-          Pencil { ink: side.faint }
+          Pencil { ink: Theme.muted }
         }
       }
     }
@@ -267,7 +265,6 @@ Item {
       objectName: "terminalFind"
       anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 9 }
       placeholder: side.hasEmacs ? "find a session or buffer…" : "find a session…"
-      ground: "#242838"; ink: side.ink; faint: side.faint; rule: Qt.rgba(1, 1, 1, 0.12); edge: Qt.rgba(1, 1, 1, 0.34)
       onAccepted: if (side.seeking) { if (side.groups.length) side.pickAgent(side.groups[0].agents[0]); else side.pickBuffer(side.hasEmacs ? side.buffers[0] : null); }
       onDown: accepted(false)
       onEscaped: if (text !== "") text = ""; else { side.drawer = false; side.page.focusScreen(); }
@@ -288,28 +285,28 @@ Item {
       width: Math.min(parent.width - 48, 440)
       height: question.implicitHeight + 40
       radius: Theme.consoleStyle ? 0 : 10
-      color: "#242838"
-      border.color: Qt.rgba(1, 1, 1, 0.12)
+      color: Theme.surface
+      border.color: Theme.edge
       MouseArea { anchors.fill: parent }
       Column {
         id: question
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }
         spacing: 14
-        Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; color: side.ink; text: "End " + (side.asking?.name ?? "") + "'s session?" }
+        Words { width: parent.width; role: "title"; wrapMode: Text.Wrap; color: Theme.pageInk; text: "End " + (side.asking?.name ?? "") + "'s session?" }
         Words {
           objectName: "terminalConfirmText"
           width: parent.width
-          role: "meta"; wrapMode: Text.Wrap; color: "#B8C0D2"
+          role: "meta"; wrapMode: Text.Wrap; color: Theme.surfaceMuted
           text: Terms.endWarning(side.asking) + " Ending closes its terminal" + (side.asking?.task ? "; its task stays as it is." : ".")
         }
         Row {
           anchors.right: parent.right
           spacing: 8
-          Worded { objectName: "terminalConfirmCancel"; text: "Cancel"; onPressed: side.asking = null }
-          Worded {
+          PressTab { objectName: "terminalConfirmCancel"; text: "Cancel"; onClicked: side.asking = null }
+          PressTab {
             objectName: "terminalConfirmEnd"
-            text: "End it"; ink: "#F38BA8"
-            onPressed: { const a = side.asking; side.asking = null; side.shell.settleSession(a.target.host, a.target.terminal, { name: a.name, link: a.target.link, any: true }); }
+            text: "End it"; kind: "danger"
+            onClicked: { const a = side.asking; side.asking = null; side.shell.settleSession(a.target.host, a.target.terminal, { name: a.name, link: a.target.link, any: true }); }
           }
         }
       }
@@ -323,24 +320,13 @@ Item {
     onDone: { side.starting = false; side.page?.focusScreen(); }
   }
 
-  component Worded: Rectangle {
-    id: worded
-    property string text: ""
-    property color ink: side.ink
-    signal pressed()
-    width: label.implicitWidth + 24; height: 30
-    radius: Theme.consoleStyle ? 0 : 15
-    color: Qt.rgba(1, 1, 1, wordedArea.containsMouse ? 0.16 : 0.08)
-    Words { id: label; anchors.centerIn: parent; role: "button"; color: worded.ink; text: worded.text }
-    MouseArea { id: wordedArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: worded.text; Accessible.onPressAction: clicked(null); onClicked: worded.pressed() }
-  }
-  // A mark in the list's own ink: SYMBOL, or a Material icon's path on its 24-unit square.
+  // A mark in the page's ink: SYMBOL, or a Material icon's path on its 24-unit square.
   component Tool: MouseArea {
     id: tool
     property string symbol: ""
     property string svg: ""
     property string label: ""
-    property color ink: side.ink
+    property color ink: Theme.pageInk
     width: 36; height: 34
     hoverEnabled: true; cursorShape: Qt.PointingHandCursor
     Accessible.role: Accessible.Button
@@ -349,7 +335,7 @@ Item {
     ToolTip.visible: containsMouse
     ToolTip.delay: 500
     ToolTip.text: label
-    Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: Qt.rgba(1, 1, 1, tool.containsMouse ? 0.12 : 0) }
+    Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: tool.containsMouse ? Theme.rule : "transparent" }
     Text { visible: tool.symbol !== ""; anchors.centerIn: parent; text: tool.symbol; color: tool.ink; font.pixelSize: 19 }
     Shape {
       visible: tool.svg !== ""
@@ -369,7 +355,7 @@ Item {
     Words {
       id: title
       x: 8; anchors.verticalCenter: parent.verticalCenter
-      role: "section"; color: side.faint
+      role: "section"; color: Theme.muted
       text: (Theme.consoleStyle ? header.text.toLowerCase() : header.text.toUpperCase()) + (header.count ? " · " + header.count : "")
     }
   }
@@ -380,7 +366,7 @@ Item {
     visible: others > 0
     width: rows.width
     height: 32
-    Words { x: 44; anchors.verticalCenter: parent.verticalCenter; role: "meta"; color: moreArea.containsMouse ? side.ink : side.mark; text: more.others + " more" }
+    Words { x: 44; anchors.verticalCenter: parent.verticalCenter; role: "meta"; font.weight: Font.Bold; color: moreArea.containsMouse ? Theme.pageInk : Theme.muted; text: more.others + " more" }
     MouseArea { id: moreArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: "Show " + more.others + " more"; Accessible.onPressAction: clicked(null); onClicked: more.picked() }
   }
   component Pencil: Shape {
@@ -411,16 +397,16 @@ Item {
     Rectangle {
       anchors.fill: parent; anchors.topMargin: 1; anchors.bottomMargin: 1
       radius: Theme.consoleStyle ? 0 : 10
-      color: Qt.rgba(1, 1, 1, row.chosen ? 0.12 : hit.containsMouse || bin.containsMouse ? 0.06 : 0)
-      border.width: row.chosen ? 1 : 0; border.color: side.mark
+      color: row.chosen ? Theme.chipFill : Qt.alpha(Theme.pageInk, hit.containsMouse || bin.containsMouse ? 0.05 : 0)
+      border.width: row.chosen ? 1 : 0; border.color: Theme.chipLine
     }
     Column {
       x: 44; anchors.verticalCenter: parent.verticalCenter
       width: parent.width - x - 10 - Math.max(noteText.text !== "" ? noteText.width + 8 : 0, bin.visible ? 26 : 0)
-      Words { width: parent.width; role: "row"; color: side.ink; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name }
-      Words { width: parent.width; role: "meta"; color: side.faint; elide: row.pathLike ? Text.ElideMiddle : Text.ElideRight; maximumLineCount: 1; textFormat: Text.PlainText; text: row.detail }
+      Words { width: parent.width; role: "row"; color: Theme.pageInk; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name }
+      Words { width: parent.width; role: "meta"; color: Theme.muted; elide: row.pathLike ? Text.ElideMiddle : Text.ElideRight; maximumLineCount: 1; textFormat: Text.PlainText; text: row.detail }
     }
-    Words { id: noteText; visible: !bin.visible; anchors.right: parent.right; anchors.rightMargin: 10; y: 8; role: "meta"; font.weight: row.loud ? Font.Bold : Font.Normal; color: row.loud ? side.mark : side.faint; text: row.note }
+    Words { id: noteText; visible: !bin.visible; anchors.right: parent.right; anchors.rightMargin: 10; y: 8; role: "meta"; font.weight: row.loud ? Font.Bold : Font.Normal; color: row.loud ? Theme.accent : Theme.muted; text: row.note }
     MouseArea {
       id: hit
       anchors.fill: parent
@@ -438,7 +424,7 @@ Item {
       anchors.right: parent.right; anchors.rightMargin: 4
       y: 4
       width: 28; height: 28
-      ink: "#F38BA8"
+      ink: side.danger
       svg: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5l-1-1h-5l-1 1H5v2h14V4h-3.5z"
       label: "End the session"
       onClicked: row.ended()

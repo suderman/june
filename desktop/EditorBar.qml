@@ -9,8 +9,6 @@ import QtQuick.Shapes
 Rectangle {
   id: bar
 
-  // The pane's palette (TerminalPane.qml colors).
-  property var colors: ({ fg: "#E4E8F2", bg: "#1B1E2B", cursor: "#89B4FA" })
   // The modifiers held for the next key (Qt's), lit on their buttons.
   property int sticky: 0
   signal toggle(int modifier)
@@ -24,8 +22,8 @@ Rectangle {
   readonly property real oneLine: Theme.barHeight
   height: oneLine
   radius: Theme.consoleStyle ? 6 : Theme.barHeight / 2
-  color: Qt.rgba(1, 1, 1, 0.06)
-  border.color: Qt.rgba(1, 1, 1, 0.12)
+  color: Theme.surface
+  border.color: Theme.rule
   border.width: 1
 
   // Name, tooltip, path (24 × 24, stroked as Jon's icons are), and what it does.
@@ -58,7 +56,7 @@ Rectangle {
         objectName: "editorTool_" + modelData.name
         width: row.size; height: row.size
         radius: Theme.consoleStyle ? 4 : width / 2
-        color: lit ? Qt.alpha(bar.colors.cursor, 0.28) : area.containsMouse ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
+        color: lit ? Theme.chipFill : area.containsMouse ? Theme.rule : "transparent"
         Shape {
           anchors.centerIn: parent
           width: 24; height: 24
@@ -66,7 +64,7 @@ Rectangle {
           preferredRendererType: Shape.CurveRenderer
           ShapePath {
             fillColor: "transparent"
-            strokeColor: press.lit ? bar.colors.cursor : bar.colors.fg
+            strokeColor: press.lit ? Theme.action : Theme.surfaceInk
             strokeWidth: 2
             capStyle: ShapePath.RoundCap
             joinStyle: ShapePath.RoundJoin

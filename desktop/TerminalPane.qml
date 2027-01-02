@@ -228,9 +228,19 @@ Item {
   function rereadDraft() { compose.text = drafts?.[target] ?? ""; }
   onTargetChanged: { restart(); compose.text = drafts?.[target] ?? ""; if (finding) closeFind(); typing = false; }
   onLiveChanged: restart()
-  onColorsChanged: restart()
+  // Once the screen has the new colours, as it takes them when it starts afresh.
+  onColorsChanged: Qt.callLater(restart)
 
-  Rectangle { anchors.fill: parent; color: pane.colors.bg; radius: 8 }
+  // The screen's own dark ground, in every look (docs/interfaces.org); what stands under it is on the page.
+  Rectangle {
+    id: ground
+    objectName: "terminalGround"
+    anchors.fill: parent
+    anchors.bottomMargin: room.anchors.bottomMargin > 10 ? room.anchors.bottomMargin - 6 : 0
+    color: pane.colors.bg
+    radius: Theme.consoleStyle ? 0 : 8
+    border.width: Theme.dark ? 1 : 0; border.color: Theme.rule
+  }
 
   // The grid's room.
   Item {
@@ -238,7 +248,7 @@ Item {
     anchors.fill: parent
     anchors.margins: 10
     // Clear of a one-line compose bar; a longer draft grows the bar over the grid rather than resizing it.
-    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + compose.suggestTray + 8 + (pane.showingSaid ? saidStrip.height + 6 : 0) : pane.tooling ? pane.composeBottom + tools.oneLine + 8 : 10
+    anchors.bottomMargin: pane.composing ? pane.composeBottom + compose.oneLine + compose.suggestTray + 14 + (pane.showingSaid ? saidStrip.height + 6 : 0) : pane.tooling ? pane.composeBottom + tools.oneLine + 14 : 10
     // Where it is in the window, and the window's physical pixels to one of these.
     readonly property point at: { let x = 0, y = 0; for (let i = room; i; i = i.parent) { x += i.x; y += i.y; } return Qt.point(x, y); }
     readonly property real ratio: pane.Window.window?.devicePixelRatio ?? 1
@@ -386,8 +396,8 @@ Item {
     width: Math.min(parent.width - 24, 340)
     height: 38
     radius: 8
-    color: "#242838"
-    border.color: findField.activeFocus ? Qt.alpha(pane.colors.cursor, 0.6) : Qt.rgba(1, 1, 1, 0.12)
+    color: Theme.surface
+    border.color: findField.activeFocus ? Theme.action : Theme.rule
     TextField {
       id: findField
       objectName: "terminalFindField"
@@ -395,9 +405,9 @@ Item {
       anchors.right: findCount.left; anchors.rightMargin: 8
       anchors.verticalCenter: parent.verticalCenter
       placeholderText: "find"
-      placeholderTextColor: Qt.alpha(pane.colors.fg, 0.45)
-      color: pane.colors.fg
-      selectionColor: Qt.alpha(pane.colors.cursor, 0.45)
+      placeholderTextColor: Theme.surfaceMuted
+      color: Theme.surfaceInk
+      selectionColor: Qt.alpha(Theme.action, 0.35)
       font.family: "CommitMono"; font.pixelSize: 13
       background: null
       padding: 0
@@ -417,7 +427,7 @@ Item {
       objectName: "terminalFindCount"
       anchors.right: parent.right; anchors.rightMargin: 12
       anchors.verticalCenter: parent.verticalCenter
-      color: Qt.alpha(pane.colors.fg, 0.6)
+      color: Theme.surfaceMuted
       font.family: "CommitMono"; font.pixelSize: 12
       text: findField.text === "" ? "" : pane.found.total === 0 ? "no matches" : (pane.found.index + 1) + " of " + pane.found.total
     }
@@ -434,7 +444,7 @@ Item {
     field: screen
     ink: pane.colors.fg
     rest: Qt.alpha(pane.colors.fg, 0.7)
-    anchors { right: parent.right; top: parent.top; bottom: compose.visible ? compose.top : parent.bottom; topMargin: 4; bottomMargin: 6 }
+    anchors { right: parent.right; top: parent.top; bottom: ground.bottom; topMargin: 4; bottomMargin: 6 }
     orientation: Qt.Vertical
     size: extent.total > 0 ? extent.len / extent.total : 1
     Timer { interval: 50; repeat: true; triggeredOnStart: true; running: sweep.visible && (sweep.over || sweep.pressed); onTriggered: sweep.read() }
@@ -468,7 +478,6 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     anchors.bottomMargin: pane.composeBottom
-    colors: pane.colors
     sticky: pane.sticky
     onToggle: modifier => { pane.sticky ^= modifier; screen.forceActiveFocus(); }
     onKey: (key, mods, text) => pane.tool(key, mods, text)
@@ -546,7 +555,7 @@ Item {
       anchors.top: parent.top
       text: "✕"
       font.pixelSize: 14
-      color: pane.colors.fg
+      color: Theme.pageInk
       opacity: away.containsMouse ? 1 : 0.6
       MouseArea { id: away; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: pane.putAway = pane.said.key }
     }
@@ -560,7 +569,6 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     anchors.bottomMargin: pane.composeBottom
-    colors: pane.colors
     placeholder: "to " + (pane.agentName || stream.agent || "agent").toLowerCase() + "…"
     canSend: stream.attached
     imageDirs: pane.imageDirs

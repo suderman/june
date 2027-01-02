@@ -460,7 +460,7 @@ private fun RockerArrow(back: Boolean, progress: Float, armed: Boolean, usable: 
 
 /**
  * One tab's icon on a 24-unit grid, as desktop/TabIcon.qml draws it: outlined, or solid where it is the page showing.
- * The floor is a round one-eyed clanker and the desk the asterisk key of a task without a state (Jon, 2026-12-11).
+ * The floor is a round one-eyed clanker, the desk a desk, and the tasks page the asterisk key of a task without a state (Jon, 2027-01-01).
  */
 /** The floor's clanker, for other places that mean the clankers; ON as [tabIcon] has it. */
 @Composable
@@ -502,29 +502,23 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.tabIcon(tab: Tab, o
             drawPath(mark, ink, style = line)
             drawCircle(ink, 1.8f, Offset(17f, 7.2f))
         }
-        // The key of a task without a state: a rounded square and its asterisk of three strokes.
+        // A desk: its top, a leg at the left, and a pedestal of two drawers at the right.
         Tab.Projects -> {
+            if (on) box(2.5f, 5.5f, 21.5f, 9f, 1.2f, ink, true)
+            box(2.5f, 5.5f, 21.5f, 9f, 1.2f, ink, false)
+            stroke(ink, 4.5f, 9f, 4.5f, 19f)
+            stroke(ink, 12.5f, 9f, 12.5f, 19f, 19.5f, 19f, 19.5f, 9f)
+            if (on) drawRect(ink, Offset(12.5f, 9f), Size(7f, 10f))
+            if (on) stroke(page, 12.9f, 14f, 19.1f, 14f) else stroke(ink, 12.5f, 14f, 19.5f, 14f)
+        }
+        // The key of a task without a state: a rounded square and its asterisk of three strokes.
+        Tab.Open -> {
             val mark = if (on) page else ink
             if (on) box(3.5f, 3.5f, 20.5f, 20.5f, 3.5f, ink, true)
             box(3.5f, 3.5f, 20.5f, 20.5f, 3.5f, ink, false)
             stroke(mark, 12f, 7.2f, 12f, 16.8f)
             stroke(mark, 7.85f, 9.6f, 16.15f, 14.4f)
             stroke(mark, 7.85f, 14.4f, 16.15f, 9.6f)
-        }
-        // A ticket, notched at the sides, with its two lines.
-        Tab.Open -> {
-            val mark = if (on) page else ink
-            val ticket = Path().apply {
-                moveTo(5.5f, 3.5f); lineTo(18.5f, 3.5f); quadraticTo(20.5f, 3.5f, 20.5f, 5.5f); lineTo(20.5f, 8.5f)
-                arcTo(androidx.compose.ui.geometry.Rect(Offset(20.5f, 10.7f), 2.2f), -90f, -180f, false)
-                lineTo(20.5f, 18.5f); quadraticTo(20.5f, 20.5f, 18.5f, 20.5f); lineTo(5.5f, 20.5f); quadraticTo(3.5f, 20.5f, 3.5f, 18.5f); lineTo(3.5f, 12.9f)
-                arcTo(androidx.compose.ui.geometry.Rect(Offset(3.5f, 10.7f), 2.2f), 90f, -180f, false)
-                lineTo(3.5f, 5.5f); quadraticTo(3.5f, 3.5f, 5.5f, 3.5f); close()
-            }
-            if (on) drawPath(ticket, ink)
-            drawPath(ticket, ink, style = line)
-            stroke(mark, 8.5f, 10.7f, 15.5f, 10.7f)
-            stroke(mark, 8.5f, 15f, 13f, 15f)
         }
     }
 }
