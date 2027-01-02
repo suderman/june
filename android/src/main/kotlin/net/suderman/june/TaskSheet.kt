@@ -1024,29 +1024,27 @@ internal fun TaskSheet(
             val emacs = d.optString("emacs").takeIf { it.isNotEmpty() && it != "null" }
             // The terminal's door opens the session the thread shows, else the heading's newest link.
             val herdr = session?.optString("link")?.ifEmpty { null } ?: sessions.lastOrNull()
-            // In the band of a window of its own; on June's open page, whose band has ≡, under the title.
-            val banded = context is FrameActivity
             val projectName: @Composable () -> Unit = {
             val file = d.optString("projectFile")
             val go = actions.project?.takeIf { file.isNotEmpty() }
                 // The project opens on the desk; the tags are only words, and the first to go where it is narrow.
                 Text(
-                    if (!banded) project else if (p.console) "┌─ ${project.lowercase()}" else project.uppercase(),
-                    if (go == null) Modifier.padding(start = if (banded) 10.dp else 0.dp, top = if (banded) 0.dp else 8.dp, bottom = if (banded) 0.dp else 10.dp)
-                    else Modifier.then(if (banded) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier).semantics { role = Role.Button }
-                        .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = if (banded) 10.dp else 0.dp, top = if (banded) 16.dp else 8.dp, bottom = if (banded) 16.dp else 10.dp),
-                    style = if (banded) t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)) else t.meta.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (p.console) "┌─ ${project.lowercase()}" else project.uppercase(),
+                    if (go == null) Modifier.padding(start = 10.dp)
+                    else Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button }
+                        .clickable(onClickLabel = "Open the project") { go(file) }.padding(start = 10.dp, top = 16.dp, bottom = 16.dp),
+                    style = t.label.copy(color = p.surfaceInk.copy(alpha = 0.85f)), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             val shortNumber: @Composable (Boolean) -> Unit = { short ->
                 Text(
-                    if (!banded) "· $number" else if (p.console || short) number else "Nº $number",
-                    Modifier.then(if (banded) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
+                    if (p.console || short) number else "Nº $number",
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { role = Role.Button; contentDescription = "Copy the task's ID" }
                         .clickable {
                             if (id.isNotEmpty()) copy(context, "ID", id)
                             else Toast.makeText(context, "No ID yet; Emacs or the dispatcher gives it one", Toast.LENGTH_SHORT).show()
-                        }.padding(start = 6.dp, end = 6.dp, top = if (banded) 16.dp else 8.dp, bottom = if (banded) 16.dp else 10.dp),
-                    style = if (banded) t.number.copy(color = p.surfaceMuted) else t.meta.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
+                        }.padding(start = 6.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
+                    style = t.number.copy(color = p.surfaceMuted), maxLines = 1, softWrap = false,
                 )
             }
             FoldingTicket(
@@ -1055,12 +1053,11 @@ internal fun TaskSheet(
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val wide = maxWidth
                         Column {
-                            // Equal sides keep the middle centred, however long the project's name or the number.
                             Row(Modifier.fillMaxWidth().screentone(androidx.compose.ui.graphics.RectangleShape, 0.13f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                                 // What it is at the left, what can be done with it at the right: out to its own window,
-                                // and closed, its tab or its window, which leaves the task alone.
-                                if (context !is FrameActivity) Box(Modifier.weight(1f)) { ListButton(taskbar.tickets.size, "open tasks") { focusManager.clearFocus(); taskbar.drawer = true } }
-                                else SlipLabel(
+                                // and closed, its tab or its window, which leaves the task alone; then, on June's tasks page,
+                                // its list, outermost, as the terminal's is at the left (Jon, 2027-01-02).
+                                SlipLabel(
                                     Modifier.weight(1f),
                                     name = { projectName() },
                                     number = { shortNumber(wide < 380.dp) },
@@ -1068,7 +1065,7 @@ internal fun TaskSheet(
                                         if (tags.isNotEmpty()) Text(tags.joinToString(" ").let { if (p.console) it.lowercase() else it.uppercase() }, style = t.label.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     },
                                 )
-                                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (context is FrameActivity) TaskbarButton("Move back to June", HomeIcon) {
                                         context.goHome(GoingHome(key, view, reading?.trail.orEmpty(), reply, pending.toList()))
                                     }
@@ -1081,6 +1078,7 @@ internal fun TaskSheet(
                                     TaskbarButton(if (context is FrameActivity) "Close window" else "Close", CloseIcon) {
                                         if (context is FrameActivity) context.finishAndRemoveTask() else hold?.dismiss?.invoke()
                                     }
+                                    if (context !is FrameActivity) ListButton(taskbar.tickets.size, "open tasks", right = true) { focusManager.clearFocus(); taskbar.drawer = true }
                                 }
                             }
                             Box(Modifier.fillMaxWidth().height(if (p.neon || p.console) 1.dp else 1.5.dp).background(if (p.neon) p.line.copy(alpha = 0.6f) else p.line))
@@ -1144,7 +1142,6 @@ internal fun TaskSheet(
                                     d.optString("title") + if (renamable) "\u00A0\u00A0✎" else "", style = t.title.copy(color = p.surfaceInk),
                                     modifier = if (renamable) Modifier.semantics { role = Role.Button; contentDescription = "Edit the title" }.clickable { renaming = true; title = d.optString("title") } else Modifier,
                                 )
-                                if (!banded) Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f, fill = false)) { projectName() }; shortNumber(false) }
                                 // A calendar entry's own time, its first active timestamp (heading.mjs taskPage when).
                                 val whenLabel = page?.optJSONObject("when")?.optString("label") ?: ""
                                 if (whenLabel.isNotEmpty()) Text((if (p.console) "at " else "◷ ") + whenLabel, style = t.meta.copy(color = p.surfaceInk), maxLines = 1, overflow = TextOverflow.Ellipsis)

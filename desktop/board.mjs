@@ -2259,7 +2259,7 @@ function answerPlan(task, threads, agent) {
 	const state = task.state ?? "";
 	if ((threads.length > 0 || asked) && who && nextStates(state, task.protected === true).includes("AUTO")) {
 		const host = task.host || last?.host || "";
-		return { how: "resume", who, hint: `Sending hands the task back to ${who}${host ? " on " + host : ""}.` };
+		return { how: "resume", who, hint: `Sending hands the task back to ${agentName(who)}${host ? " on " + host : ""}.` };
 	}
 	if (live) return { how: "say", who: "", hint: "" };
 	const hint = state === "AUTO" ? `Kept with the task; ${who || "its agent"} reads it when it starts.`

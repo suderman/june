@@ -389,7 +389,7 @@ Rectangle {
     visible: composer.prompting
     anchors.right: parent.right; anchors.rightMargin: 5 + (voiceButton.visible ? 36 : 0) + (micButton.visible ? 36 : 0)
     anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-    onPressed: input.forceActiveFocus()
+    onPressed: { composer.prompts.ask(); input.forceActiveFocus(); }
   }
   Item {
     id: seekButton

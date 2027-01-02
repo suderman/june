@@ -9,6 +9,8 @@ Item {
   property string count: ""
   // Room at the left for a button over it.
   property real lead: 0
+  // And at the right.
+  property real tail: 0
   default property alias trailing: trail.data
   width: parent ? parent.width : 0
   height: 32
@@ -36,7 +38,7 @@ Item {
   Row {
     id: trail
     anchors.right: parent.right
-    anchors.rightMargin: 4
+    anchors.rightMargin: 4 + band.tail
     anchors.verticalCenter: parent.verticalCenter
     spacing: 2
   }

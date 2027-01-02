@@ -168,7 +168,7 @@ Item {
   }
   property var sheet: null
   // Room at the head's left for the open page's list button.
-  readonly property real lead: sheet?.lead ?? 0
+  readonly property real tail: sheet?.tail ?? 0
   // Shared by both views. Loading a thread or restoring a reading position leaves the ticket alone.
   property bool folded: false
   function unfold() { folded = false; flick.contentY = 0; }
@@ -1503,8 +1503,9 @@ Item {
         Band {
           id: ticketBand
           height: parent.height
+          tail: page.tail
           // Where the words end and the buttons start.
-          readonly property real wordsEnd: width - dismiss.width * 2 - 10
+          readonly property real wordsEnd: width - tail - dismiss.width * 2 - 10
           TaskTool {
             objectName: "taskPopOut"
             anchors.verticalCenter: parent.verticalCenter
@@ -1536,7 +1537,7 @@ Item {
           id: projectLink
           objectName: "taskProject"
           visible: page.projectLinked
-          x: page.lead + 10; y: 4
+          x: 10; y: 4
           width: Math.min(projectName.implicitWidth + 8, ticketBand.wordsEnd - number.implicitWidth - x)
           height: 28
           hoverEnabled: true
@@ -1560,7 +1561,7 @@ Item {
         Words {
           id: plainName
           visible: !page.projectLinked
-          x: page.lead + 10
+          x: 10
           width: Math.min(implicitWidth, ticketBand.wordsEnd - number.implicitWidth - x)
           anchors.verticalCenter: parent.verticalCenter
           role: "label"

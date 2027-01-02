@@ -1,5 +1,6 @@
 // The open page (Jon, 2027-01-01, in place of the taskbar and its floating sheets): the tasks kept open listed down the
-// side, the newest first, and the chosen one beside them. A row moves only when it is dragged; × takes it off the list and
+// right, over their own icon as the terminal's sessions are at the left (Jon, 2027-01-02), the newest first, and the
+// chosen one beside them. A row moves only when it is dragged; × takes it off the list and
 // changes nothing about the task. A task moved to a window of its own keeps its row, which brings that window forward.
 // The list is the daemon's (src/taskbar.ts), shared with the phone and the terminal client. Files floated from the
 // gallery are kept below the tasks.
@@ -61,7 +62,7 @@ Item {
     Words {
       role: sheet.t > 0.5 ? "title" : "row"
       // To where the task's own title will stand.
-      x: 44 + (Math.max(0, main.x) + 14) * sheet.t
+      x: 44 + 14 * sheet.t
       y: 10 + 36 * sheet.t
       width: Math.max(80, sheet.width - x - 20)
       wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -375,7 +376,7 @@ Item {
     id: main
     objectName: "openMain"
     anchors.fill: parent
-    anchors.leftMargin: workspaceRoot.narrow ? 0 : Math.round(side.width * workspaceRoot.slide)
+    anchors.rightMargin: workspaceRoot.narrow ? 0 : Math.round(side.width * workspaceRoot.slide)
   }
   // Nothing to show here: no task is open, or this one is in a window of its own.
   Column {
@@ -385,7 +386,7 @@ Item {
     readonly property real past: workspaceRoot.narrow && !out ? side.width * workspaceRoot.slide : 0
     visible: (!workspaceRoot.onShow || out) && main.width - past > 180
     anchors.centerIn: main
-    anchors.horizontalCenterOffset: past / 2
+    anchors.horizontalCenterOffset: -past / 2
     width: Math.min(420, main.width - past - 40)
     spacing: 16
     Dozing { visible: !parent.out && workspaceRoot.rows.length === 0; anchors.horizontalCenter: parent.horizontalCenter; size: 72; spacing: 0 }
@@ -415,7 +416,7 @@ Item {
   }
   TaskTool {
     objectName: "openListButton"
-    anchors.left: main.left; anchors.leftMargin: 8
+    anchors.right: main.right; anchors.rightMargin: 8
     y: 1
     visible: !(workspaceRoot.narrow && workspaceRoot.slide === 1)
     symbol: "≡"
@@ -432,12 +433,12 @@ Item {
     id: side
     objectName: "openList"
     visible: workspaceRoot.slide > 0
-    x: Math.round(-width * (1 - workspaceRoot.slide))
+    x: parent.width - Math.round(width * workspaceRoot.slide)
     width: workspaceRoot.narrow ? Math.min(320, workspaceRoot.width - (workspaceRoot.current ? 48 : 0)) : 320
     height: parent.height
     color: Theme.paper
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
-    Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.rule }
+    Rectangle { width: 1; height: parent.height; color: Theme.rule }
     Words { id: heading; x: 20; y: 12; role: "masthead"; text: "tasks"; color: Theme.pageInk }
     TaskTool { visible: workspaceRoot.canCreate; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: heading.verticalCenter; symbol: "+"; label: "New task"; onClicked: workspaceRoot.created() }
     Words {
@@ -543,8 +544,8 @@ Item {
       function turn(to) { savedView = to; half = to; if (!paired && page) page.view = to; }
       function read(docs) { savedTrail = docs; const at = paired ? outline.item : page; if (at) at.trail = docs; }
       function slideIn(way) { page?.flipIn?.(way); outline.item?.flipIn?.(way); }
-      // The header starts after the list's button.
-      readonly property real lead: 44
+      // The header ends before the list's button, with a gap, so that is not pressed for ×.
+      readonly property real tail: 52
       readonly property var previousTask: visible ? workspaceRoot.neighbor(card, -1) : null
       readonly property var nextTask: visible ? workspaceRoot.neighbor(card, 1) : null
       Component.onCompleted: show()

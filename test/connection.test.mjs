@@ -2059,7 +2059,7 @@ test("The open page lists the tasks kept open, shows one, and brings its window 
         root.projects=[]; root.framed=[]
         const c=w.open(key,"desk"); wait(200)
         const link=findChild(c,"taskProject"), number=findChild(c,"taskNumber"), out=findChild(c,"taskPopOut"), shut=findChild(c,"taskClose"), fold=findChild(w,"openListButton"), at=i => i.mapToItem(w,0,0).x
-        verify(fold.visible && at(fold)+fold.width<=at(key===loose?number:link)+10,"the list's button keeps off the words"); verify(shut.visible && at(shut)+shut.width<=w.width)
+        verify(fold.visible && at(shut)+shut.width+8<=at(fold) && at(fold)+fold.width<=w.width,"the list's button is beside the list, clear of ×"); verify(shut.visible)
         if (key===loose) { verify(!link.visible); verify(out.visible && at(shut)>=at(out)+out.width && at(number)+number.width<=at(out)); for (const tool of [out,shut,fold]) compare([tool.width,tool.height],[36,34]) }
         else { verify(link.visible && at(link)+link.width<=at(number)+1); mouseClick(link,3,15); wait(50); compare(root.projects,[w.tasks[key].file]) }
         w.dismiss(c); wait(20)
@@ -2092,9 +2092,9 @@ test("The open page lists the tasks kept open, shows one, and brings its window 
     mouseClick(fold); tryCompare(b,"width",root.width-320); verify(list.visible)
     root.width=600; tryVerify(() => !list.visible); compare(b.width,600)
     mouseClick(fold); tryVerify(() => list.visible && !fold.visible); compare(b.width,600,"over it, which keeps its width")
-    mouseClick(w,580,300); tryVerify(() => !list.visible); mouseClick(fold); tryCompare(list,"x",0)
+    mouseClick(w,20,300); tryVerify(() => !list.visible); mouseClick(fold); tryCompare(list,"x",280)
     mouseClick(rowOf("Design a task list"),80,20); tryVerify(() => !list.visible && a.visible,500,"a choice puts it away")
-    w.dismiss(a); w.dismiss(b); tryCompare(list,"x",0,500,"with nothing open, there is only the list")
+    w.dismiss(a); w.dismiss(b); tryCompare(list,"x",280,500,"with nothing open, there is only the list")
   }
   // Rows move only when dragged, and a drag is not a click.
   function test_dragging() {
@@ -2169,11 +2169,11 @@ test("A task on the open page keeps its place, its words and its halves, and fil
   // The list as it goes in and out: it slides, what is beside it follows its edge, and the task keeps the keys.
   function test_listSlides() {
     w.addMinimized("a","desk"); w.open("a","desk"); wait(50); const list=findChild(w,"openList"), main=findChild(w,"openMain"), fold=findChild(w,"openListButton")
-    compare(list.x,0); compare(main.x,320); let between=0
-    mouseClick(fold); for (let i=0;i<40 && list.visible;i++) { if (main.x>0 && main.x<320) { ++between; compare(list.x+list.width,main.x) } wait(8) }
-    verify(between>0 || !w.motion,"it is seen on its way"); verify(!list.visible); compare(main.x,0); verify(w.current.keysHere)
-    mouseClick(fold); tryCompare(main,"x",320); compare(list.x,0)
-    root.width=700; tryCompare(list,"visible",false); compare(main.x,0); mouseClick(fold); tryCompare(list,"x",0); compare(main.x,0,"over the task in a narrow window"); mouseClick(w,690,400); tryCompare(list,"visible",false)
+    compare(list.x,root.width-320); compare(main.width,root.width-320); compare(main.x,0); let between=0
+    mouseClick(fold); for (let i=0;i<40 && list.visible;i++) { if (main.width<root.width && main.width>root.width-320) { ++between; compare(list.x,main.width) } wait(8) }
+    verify(between>0 || !w.motion,"it is seen on its way"); verify(!list.visible); compare(main.width,root.width); verify(w.current.keysHere)
+    mouseClick(fold); tryCompare(main,"width",root.width-320); compare(list.x,root.width-320)
+    root.width=700; tryCompare(list,"visible",false); compare(main.width,700); mouseClick(fold); tryCompare(list,"x",380); compare(main.width,700,"over the task in a narrow window"); mouseClick(w,10,400); tryCompare(list,"visible",false)
   }
   // h goes from the outline to the session and on to the page beside; l stops at the outline, as open is the last page.
   function test_onwardToTheDesk() {
@@ -2822,9 +2822,18 @@ Item {
       bar.ear = null; term.ear = null;
     }
     function test_terminal() {
-      term.suggestion = "looks good, ship it";
-      tryVerify(() => root.find(term, "suggestionStrip") !== null);
-      term.focusInput();
+      const plain = term.height;
+      term.suggestion = "looks good, ship it"; term.focusInput();
+      const pencil = root.find(term, "terminalPrompts");
+      verify(pencil !== null && root.find(term, "suggestionStrip") === null, "folded behind the pencil");
+      compare(root.find(pencil, "pencilWaiting").text, "1"); compare(term.height, plain, "and takes no room");
+      keyClick(Qt.Key_Return, Qt.ControlModifier); keyClick(Qt.Key_Right); compare([term.text, root.sent.length], ["", 0], "nor is it sent or written unseen");
+      mouseClick(pencil); tryVerify(() => root.find(term, "suggestionStrip") !== null);
+      mouseClick(root.find(term, "suggestionDismiss")); verify(root.find(term, "suggestionStrip") === null);
+      compare(root.find(pencil, "pencilWaiting").text, "1", "put away, it waits there again");
+      keyClick(Qt.Key_G, Qt.ControlModifier); tryVerify(() => root.find(term, "suggestionStrip") !== null);
+      term.suggestion = "and now?"; verify(root.find(term, "suggestionStrip") === null, "the next turn's comes folded");
+      term.suggestion = "looks good, ship it"; mouseClick(pencil);
       keyClick(Qt.Key_Right);
       compare(term.text, "looks good, ship it");
       term.clear();
@@ -2885,6 +2894,7 @@ Item {
       term.prompts = toAgent; term.ear = ear; term.suggestion = "go";
       const pencil = root.find(term, "terminalPrompts");
       verify(pencil !== null && pencil.x + pencil.width < root.find(term, "terminalSend").x, "beside the microphone");
+      mouseClick(pencil); compare(root.asked.length, 0, "first what waits behind it");
       tryVerify(() => root.find(term, "suggestionStrip") !== null);
       mouseClick(pencil);
       compare(root.asked, [{ host: "kit", terminal: "t1" }], "for the session it is in");
@@ -2899,9 +2909,10 @@ Item {
       tryVerify(() => root.find(term, "offer0")?.height > 30);
       mouseClick(root.find(term, "offerDismiss"));
       verify(root.find(term, "offerStack") === null, "put away");
-      term.putAway = ""; root.asked = []; mouseClick(pencil); root.done({ type: "suggest", answers: [{ text: "one" }, { text: "two" }] });
+      root.asked = []; mouseClick(pencil); tryVerify(() => root.find(term, "offer0")?.height > 30); compare(root.asked.length, 0, "and not lost");
+      mouseClick(pencil); root.done({ type: "suggest", answers: [{ text: "one" }, { text: "two" }] });
       tryVerify(() => root.find(term, "offer1")?.y > 30);
-      mouseClick(root.find(term, "offerDismiss"));
+      mouseClick(root.find(term, "offerDismiss")); compare(root.find(pencil, "pencilWaiting").text, "2");
       verify(root.find(term, "offerStack") === null && root.find(term, "suggestionStrip") === null, "and the prepared one with them");
       term.text = "a"; verify(!pencil.visible, "only while the box is empty"); term.clear();
       term.prompts = null; term.ear = null;
@@ -2932,6 +2943,7 @@ Item {
       verify(root.find(bar, "offerStack") === null, "put away");
       bar.suggestions = [];
       term.suggestions = ["go", "stop"]; term.suggestion = "go";
+      compare(root.find(root.find(term, "terminalPrompts"), "pencilWaiting").text, "2"); mouseClick(root.find(term, "terminalPrompts"));
       tryVerify(() => root.find(term, "offer1")?.y > 30);
       mouseClick(root.find(term, "offer1"));
       compare(root.sent[2], "term:stop");

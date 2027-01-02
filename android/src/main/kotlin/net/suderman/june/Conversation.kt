@@ -1550,7 +1550,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                 val near by remember(openRel) { androidx.compose.runtime.derivedStateOf { off() < 1f } }
                 TaskLayer(link, ready, terminalColours, taskbar, near, board == openRel, Modifier.graphicsLayer { translationX = off() * size.width }, onProject = openProject)
                 LaunchedEffect(board) { if (board != openRel) taskbar.drawer = false; if (board >= 0) { terminalList = false; starting = false } }
-                SideDrawer(taskbar.drawer && board == openRel, { taskbar.drawer = false }, if (board == openRel) backPull else 0f) {
+                SideDrawer(taskbar.drawer && board == openRel, { taskbar.drawer = false }, if (board == openRel) backPull else 0f, right = true) {
                     var query by remember { mutableStateOf("") }
                     Column(Modifier.fillMaxSize()) {
                         OpenList(link, ready, taskbar, ownWindows, query, Modifier.weight(1f).fillMaxWidth(), newTask, openTicket, openFile)

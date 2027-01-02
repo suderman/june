@@ -154,7 +154,7 @@ internal fun terminalFinds(link: Link) = if (link.editorReady()) "find a session
 internal fun NoTerminal(words: String, n: Int, onList: () -> Unit) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize().background(p.page)) {
-        Box(Modifier.padding(start = 2.dp)) { ListButton(n, "sessions and buffers", p.pageInk, onList) }
+        Box(Modifier.padding(start = 2.dp)) { ListButton(n, "sessions and buffers", p.pageInk, action = onList) }
         Text(words, Modifier.align(Alignment.Center), style = p.type.meta.copy(color = p.muted))
     }
 }

@@ -442,11 +442,11 @@ test("the floor's composer answers the session: a live one directly, a question 
 	assert.deepEqual(plan({ state: "LOOK" }, live), { how: "say", who: "", hint: "" });
 	assert.equal(plan({ state: "WORK" }, live).how, "say");
 	// Typing at a worker that asked would leave the question standing, so the dispatcher types it and takes the task back.
-	assert.deepEqual(plan({ state: "LOOK", asked: "[2026-11-21 Sat 01:00]" }, live), { how: "resume", who: "pax", hint: "Sending hands the task back to pax on kit." });
+	assert.deepEqual(plan({ state: "LOOK", asked: "[2026-11-21 Sat 01:00]" }, live), { how: "resume", who: "pax", hint: "Sending hands the task back to Pax on kit." });
 	for (const state of ["TODO", "LOOK", "HOLD"]) assert.equal(plan({ state }).how, "resume", state);
 	// A failed launch asks with no session; an interactive session's link names the agent and host the task does not.
 	assert.equal(plan({ state: "LOOK", sessions: [], asked: "[2026-11-21 Sat 01:00]" }).how, "resume");
-	assert.match(plan({ state: "LOOK", agent: undefined, host: undefined }).hint, /back to claude on kit\.$/);
+	assert.match(plan({ state: "LOOK", agent: undefined, host: undefined }).hint, /back to Claude on kit\.$/);
 	// Nothing to answer, or a state that takes no handoff: kept, and nothing runs.
 	assert.equal(plan({ state: "TODO", sessions: [] }).how, "note");
 	for (const [state, says] of [["AUTO", /pax reads it when it starts/], ["WORK", /session has ended/], ["DONE", /done/]]) { const p = plan({ state }); assert.equal(p.how, "note"); assert.match(p.hint, says); }

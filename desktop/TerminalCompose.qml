@@ -43,7 +43,8 @@ Rectangle {
   property int recallAt: -1
   onHistoryChanged: recallAt = recallAt >= 0 ? history.indexOf(input.text) : -1
   // What the session will likely hear next, while it rests (SuggestionStrip.qml, as the chat's composer has it): its words
-  // or Right edit it in the box, its arrow or Ctrl+Enter send it, ✕ puts it away for this turn, and typing ignores it.
+  // or Right edit it in the box, its arrow or Ctrl+Enter send it, and typing ignores it. It waits folded behind the
+  // pencil, which wears how many there are, until that or Ctrl+G is pressed, and ✕ folds it again (Jon, 2027-01-02).
   // SUGGESTIONS are the answers to a question, when there are several, or June asks it (OfferStack.qml).
   property var suggestions: []
   property string suggestion: ""
@@ -54,8 +55,16 @@ Rectangle {
   readonly property bool prompting: prompts !== null && prompts.able && !speaking && input.text === "" && canSend
   readonly property var choices: prompted ? prompts.texts : suggestions
   readonly property bool stacked: choices.length > 0
-  readonly property bool suggestionShown: (prompted || suggestion !== "" && suggestion !== putAway) && input.text === "" && canSend
-  // Once something is sent or ✕ pressed, all that was suggested is done with, prepared and asked for alike.
+  readonly property bool waiting: (prompted || suggestion !== "" && suggestion !== putAway) && input.text === "" && canSend
+  property bool unfolded: false
+  readonly property bool suggestionShown: waiting && unfolded
+  readonly property int folded: !waiting || unfolded ? 0 : Math.max(1, choices.length)
+  // Another turn's come folded; those just asked for are shown as they come.
+  readonly property string prepared: [suggestion].concat(suggestions).join("\n")
+  onPreparedChanged: if (!prompted) unfolded = false
+  onPromptedChanged: unfolded = prompted
+  function usePencil() { if (folded > 0) unfolded = true; else if (prompting) prompts.ask(); }
+  // Once something is sent, all that was suggested is done with, prepared and asked for alike.
   function settleSuggestions() { putAway = suggestion; if (prompts) prompts.drop(); }
   readonly property real suggestTray: !suggestionShown ? 0 : stacked ? offerView.implicitHeight + 10 : 40
   function sendSuggestion(words) {
@@ -193,7 +202,7 @@ Rectangle {
     accent: Theme.action
     onSend: words => bar.sendSuggestion(words)
     onEdit: words => bar.editSuggestion(words)
-    onDismiss: bar.settleSuggestions()
+    onDismiss: bar.unfolded = false
   }
   SuggestionStrip {
     visible: bar.suggestionShown && !bar.stacked
@@ -206,7 +215,7 @@ Rectangle {
     onAccent: Theme.actionInk
     onSend: bar.sendSuggestion()
     onEdit: bar.editSuggestion()
-    onDismiss: bar.settleSuggestions()
+    onDismiss: bar.unfolded = false
   }
 
   Press {
@@ -244,10 +253,10 @@ Rectangle {
       Keys.onPressed: event => {
         if (bar.appKey(event)) { event.accepted = true; return; }
         const mods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier);
-        if (event.key === Qt.Key_Escape) { bar.leave(); event.accepted = true; return; }
+        if (event.key === Qt.Key_Escape) { bar.unfolded = false; bar.leave(); event.accepted = true; return; }
         if (event.key === Qt.Key_Tab && mods === 0) { bar.toProgram(); event.accepted = true; return; }
-        // Ctrl+G: suggestions of what to say, as the pencil; others each press.
-        if (event.key === Qt.Key_G && mods === Qt.ControlModifier && bar.prompting) { bar.prompts.ask(); event.accepted = true; return; }
+        // Ctrl+G, as the pencil: the suggestions waiting, then others each press.
+        if (event.key === Qt.Key_G && mods === Qt.ControlModifier && pencil.visible) { bar.usePencil(); event.accepted = true; return; }
         // A suggestion over the empty box: Ctrl+Enter sends it, Right puts it in the box (keys.mjs suggestionStep).
         if (bar.suggestionShown && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Right)) {
           const step = KeyNav.suggestionStep(input.text, bar.choices[0] ?? bar.suggestion, event.key === Qt.Key_Right ? "right" : "enter",
@@ -293,12 +302,13 @@ Rectangle {
     id: pencil
     objectName: "terminalPrompts"
     prompts: bar.prompts
-    visible: bar.prompting
+    visible: bar.prompting || bar.folded > 0
+    waiting: bar.folded
     ink: Theme.surfaceMuted
     accent: Theme.action
     anchors.right: sendButton.left; anchors.rightMargin: 2
     anchors.bottom: parent.bottom; anchors.bottomMargin: (Theme.barHeight - 36) / 2
-    onPressed: input.forceActiveFocus()
+    onPressed: { bar.usePencil(); input.forceActiveFocus(); }
   }
   Rectangle {
     id: sendButton

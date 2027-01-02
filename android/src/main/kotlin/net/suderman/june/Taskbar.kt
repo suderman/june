@@ -402,24 +402,25 @@ internal fun TaskbarButton(label: String, icon: androidx.compose.ui.graphics.vec
     }
 }
 
-/** ≡ and how many: slides the list of WHAT out. */
+/** ≡ and how many: slides the list of WHAT out, from the RIGHT where ≡ is at that edge, outermost. */
 @Composable
-internal fun ListButton(count: Int, what: String, ink: Color = LocalPalette.current.surfaceInk, action: () -> Unit) {
+internal fun ListButton(count: Int, what: String, ink: Color = LocalPalette.current.surfaceInk, right: Boolean = false, action: () -> Unit) {
     Row(
         Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).semantics { contentDescription = "Show the list of $what ($count)" }.clickable(role = Role.Button, onClick = action).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        androidx.compose.material3.Icon(ListIcon, null, Modifier.size(20.dp), tint = ink)
+        if (!right) androidx.compose.material3.Icon(ListIcon, null, Modifier.size(20.dp), tint = ink)
         Text("$count", style = LocalPalette.current.type.meta.copy(color = ink, fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+        if (right) androidx.compose.material3.Icon(ListIcon, null, Modifier.size(20.dp), tint = ink)
     }
 }
 
 /** How far the back gesture draws a list out, or puts it back, before it is let go. */
 private const val DRAWN = 0.3f
 
-/** A list slid in from the left over what is there, as far as ≡, back or a place beside it. PULLED is how far a back gesture has come to bring it. */
+/** A list slid in from the left, or the RIGHT, over what is there, as far as ≡, back or a place beside it. PULLED is how far a back gesture has come to bring it. */
 @Composable
-internal fun SideDrawer(open: Boolean, onClose: () -> Unit, pulled: Float = 0f, content: @Composable () -> Unit) {
+internal fun SideDrawer(open: Boolean, onClose: () -> Unit, pulled: Float = 0f, right: Boolean = false, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     var closing by remember { mutableFloatStateOf(0f) }
     val out by animateFloatAsState(if (open) 1f - DRAWN * closing else DRAWN * pulled, if (pulled > 0f || closing > 0f) snap() else tween(190), label = "List")
@@ -432,13 +433,15 @@ internal fun SideDrawer(open: Boolean, onClose: () -> Unit, pulled: Float = 0f, 
             closing = 0f
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = if (right) Alignment.TopEnd else Alignment.TopStart) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = out }.background(Color.Black.copy(alpha = 0.5f))
             .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Put the list away", onClick = onClose) else Modifier))
-        Row(Modifier.width(minOf(340.dp, maxWidth - 56.dp)).fillMaxHeight().graphicsLayer { translationX = -size.width * (1 - out) }.background(p.page)
+        Row(Modifier.width(minOf(340.dp, maxWidth - 56.dp)).fillMaxHeight().graphicsLayer { translationX = (if (right) 1 else -1) * size.width * (1 - out) }.background(p.page)
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+            val edge = @Composable { Box(Modifier.fillMaxHeight().width(1.dp).background(if (p.neon) p.line else p.rule)) }
+            if (right) edge()
             Box(Modifier.weight(1f).fillMaxHeight()) { content() }
-            Box(Modifier.fillMaxHeight().width(1.dp).background(if (p.neon) p.line else p.rule))
+            if (!right) edge()
         }
     }
 }
