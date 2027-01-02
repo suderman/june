@@ -395,7 +395,7 @@ Item {
                     anchors.fill: parent
                     radius: Theme.consoleStyle ? 0 : 15
                     color: candPill.on ? Theme.chipFill : candHover.hovered ? Qt.alpha(Theme.surfaceInk, 0.08) : "transparent"
-                    border.color: candPill.on ? Theme.tone("AUTO") : Theme.rule
+                    border.color: candPill.on ? Theme.here : Theme.rule
                     border.width: candPill.on ? 1.5 : 1
                   }
                   Row {

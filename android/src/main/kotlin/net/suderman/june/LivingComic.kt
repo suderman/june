@@ -2286,7 +2286,7 @@ private fun Replay(row: JSONObject, replays: Replays, palette: Style.Palette, ma
     Text(
         (if (on && !replays.paused) "❚❚ " else "▶ ") + row.optString("time"),
         Modifier.semantics { contentDescription = does + ", " + row.optString("time") }.clickable(role = Role.Button) { replays.play(id) }.padding(horizontal = 6.dp, vertical = 8.dp),
-        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (marked) palette.keyTone("WORK") else if (on) palette.here else if (row.optBoolean("missed")) palette.accent else palette.muted), maxLines = 1, softWrap = false,
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (marked) palette.tone("WORK") else if (on) palette.here else if (row.optBoolean("missed")) palette.accent else palette.muted), maxLines = 1, softWrap = false,
     )
 }
 

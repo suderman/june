@@ -59,7 +59,7 @@ Item {
   }
 
   readonly property string word: orgState !== "" ? orgState : "NOTE"
-  readonly property color tone: Theme.keyTone(shown)
+  readonly property color tone: Theme.tone(shown)
   readonly property bool small: size < 28
   readonly property real lift: Theme.consoleStyle ? 0 : small ? 1 : 2
   readonly property bool sunk: pressed || turning || (clickable && press.pressed)

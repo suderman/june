@@ -195,7 +195,7 @@ private fun JuneLine(row: JSONObject, first: Boolean, keyed: Boolean, timed: Boo
             Text(row.optString("title"), style = t.row.copy(color = if (tone == "you") p.accent else p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis, onTextLayout = capTop.measure)
             row.optString("detail").takeIf { it.isNotEmpty() }?.let { Text(it, style = t.meta.copy(color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis) }
             if (!timed) row.optString("meta").takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = t.meta.copy(color = if (tone == "you") p.accent else if (tone == "work") p.tone("AUTO") else p.surfaceMuted))
+                Text(it, style = t.meta.copy(color = if (tone == "you") p.accent else if (tone == "work") p.tone("WORK") else p.surfaceMuted))
             }
         }
         }
@@ -261,7 +261,7 @@ internal fun JuneRail(rail: JSONObject, palette: Style.Palette, onOpen: () -> Un
             Row(Modifier.fillMaxWidth().height(RailHeight - 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("NOW", style = label, maxLines = 1, softWrap = false)
-                    Text("$doing", style = p.type.title.copy(color = if (doing > 0) p.tone("AUTO") else p.pageInk))
+                    Text("$doing", style = p.type.title.copy(color = if (doing > 0) p.tone("WORK") else p.pageInk))
                 }
                 Row(verticalAlignment = Alignment.Bottom) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {

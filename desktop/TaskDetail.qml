@@ -2366,7 +2366,7 @@ Item {
               lineHeight: 1
               wrapMode: Text.Wrap
               textFormat: Text.RichText
-              text: visible ? Heading.tableHtml(row.block.cells, String(Theme.muted), String(Theme.tone("WORK"))) : ""
+              text: visible ? Heading.tableHtml(row.block.cells, String(Theme.muted), String(Theme.link)) : ""
               color: Theme.pageInk
               linkColor: Theme.link
               onLinkActivated: link => page.follow(link)
@@ -2631,7 +2631,7 @@ Item {
           width: parent.width - x - runNav.width - 8
           anchors.verticalCenter: parent.verticalCenter
           Words { width: parent.width; role: "row"; elide: Text.ElideRight; text: page.thread?.who ?? ""; color: Theme.pageInk }
-          Words { width: parent.width; role: "meta"; elide: Text.ElideRight; color: page.thread?.working ? Theme.tone("AUTO") : Theme.muted; text: page.thread === null ? "" : (page.thread.agent + "@" + page.thread.host + (page.thread.terminal !== "" ? " · " + page.thread.terminal : "") + " · " + page.runStatus(page.thread)) }
+          Words { width: parent.width; role: "meta"; elide: Text.ElideRight; color: page.thread?.working ? Theme.tone("WORK") : Theme.muted; text: page.thread === null ? "" : (page.thread.agent + "@" + page.thread.host + (page.thread.terminal !== "" ? " · " + page.thread.terminal : "") + " · " + page.runStatus(page.thread)) }
         }
         Row {
           id: runNav
@@ -2664,7 +2664,7 @@ Item {
             Rectangle { anchors.fill: parent; radius: 6; color: runRow.index === page.threadIndex ? Qt.alpha(Theme.here, 0.12) : runArea.containsMouse ? Qt.alpha(Theme.pageInk, 0.05) : "transparent" }
             Clanker { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 20; claws: false; harness: Board.harnessOf(runRow.modelData.agent); mood: runRow.modelData.working ? "work" : "rest" }
             Words { x: 36; width: parent.width - 120; anchors.verticalCenter: parent.verticalCenter; role: "meta"; elide: Text.ElideRight; color: Theme.pageInk; text: runRow.modelData.who + " · " + runRow.modelData.agent + "@" + runRow.modelData.host + (runRow.modelData.terminal !== "" ? " · " + runRow.modelData.terminal : "") }
-            Words { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "run " + (page.threadList.length - runRow.index) + " · " + page.runStatus(runRow.modelData); color: runRow.modelData.working ? Theme.tone("AUTO") : Theme.muted }
+            Words { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "run " + (page.threadList.length - runRow.index) + " · " + page.runStatus(runRow.modelData); color: runRow.modelData.working ? Theme.tone("WORK") : Theme.muted }
             MouseArea { id: runArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { page.threadPick = runRow.index; page.runsOpen = false; } }
           }
         }
@@ -3045,7 +3045,7 @@ Item {
               id: liveClock
               anchors.right: parent.right; anchors.verticalCenter: liveWhoRow.verticalCenter
               role: "number"
-              color: page.live?.blocked ? Theme.accent : Theme.tone("AUTO")
+              color: page.live?.blocked ? Theme.accent : Theme.tone("WORK")
               text: { const c = Board.liveClock(page.live?.since ?? 0, page.liveNow); return c === "" ? "" : (Theme.consoleStyle ? "" : "● ") + c; }
             }
           }

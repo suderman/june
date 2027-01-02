@@ -88,7 +88,7 @@ internal fun StateKey(state: String, size: Dp = 22.dp, modifier: Modifier = Modi
 }
 
 private fun DrawScope.drawKey(state: String, side: Float, sunk: Boolean, p: Style.Palette, glow: Float = 0f) {
-    val tone = p.keyTone(state)
+    val tone = p.tone(state)
     keyFace(side, sunk, false, p, tone, glow) { glyph(state, if (glow > 0f) lerp(tone, p.surface, glow) else tone) }
 }
 

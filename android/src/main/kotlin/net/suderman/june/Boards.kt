@@ -1824,7 +1824,7 @@ private fun TaskCreateSheet(
                                 Row(
                                     Modifier.clip(RoundedCornerShape(if (p.console) 0.dp else 15.dp))
                                         .background(if (on) p.chipFill else Color.Transparent)
-                                        .border(if (on) 1.5.dp else 1.dp, if (on) p.tone("AUTO") else p.rule, RoundedCornerShape(if (p.console) 0.dp else 15.dp))
+                                        .border(if (on) 1.5.dp else 1.dp, if (on) p.here else p.rule, RoundedCornerShape(if (p.console) 0.dp else 15.dp))
                                         .clickable {
                                             fAgent = c.agent
                                             fHost = c.host.ifEmpty { defaultHost }
@@ -1935,7 +1935,7 @@ private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
                             Text(c.optString("big"), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = p.pageInk, fontWeight = if (c.optBoolean("today")) FontWeight.Bold else null, textDecoration = if (c.optBoolean("today")) TextDecoration.Underline else null))
                             if (c.optString("kind") == "day") Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 val dots = c.optJSONArray("dots") ?: JSONArray()
-                                for (i in 0 until dots.length()) Box(Modifier.size(5.dp).background(p.keyTone(dots.optString(i)), androidx.compose.foundation.shape.CircleShape))
+                                for (i in 0 until dots.length()) Box(Modifier.size(5.dp).background(p.tone(dots.optString(i)), androidx.compose.foundation.shape.CircleShape))
                             }
                         }
                     }

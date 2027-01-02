@@ -93,7 +93,7 @@ internal fun Ticket(card: JSONObject, wide: Float, palette: Style.Palette, clank
             card.optJSONObject("steps")?.takeIf { it.optInt("all") > 1 }?.let { steps ->
                 val all = steps.optInt("all"); val boxes = minOf(12, all); val done = Math.round(steps.optInt("done") * boxes / all.toFloat())
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    for (i in 0 until boxes) Box(Modifier.size(11.dp).background(if (i < done) palette.keyTone("WORK") else Color.Transparent, RoundedCornerShape(2.dp)).border(1.5.dp, palette.surfaceInk, RoundedCornerShape(2.dp)))
+                    for (i in 0 until boxes) Box(Modifier.size(11.dp).background(if (i < done) palette.tone("WORK") else Color.Transparent, RoundedCornerShape(2.dp)).border(1.5.dp, palette.surfaceInk, RoundedCornerShape(2.dp)))
                     Text("${steps.optInt("done")} of $all done", Modifier.padding(start = 6.dp), style = hand.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
                 }
             }

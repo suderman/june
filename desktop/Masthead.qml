@@ -157,7 +157,7 @@ Item {
       visible: masthead.linked && masthead.working && !masthead.dated
       text: "●"
       font.pixelSize: Theme.type.meta.size
-      color: Theme.tone("AUTO")
+      color: Theme.tone("WORK")
       anchors.verticalCenter: parent.verticalCenter
       property real pulseMs: 0
       Timer {

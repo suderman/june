@@ -24,7 +24,7 @@ Shape {
   readonly property real down: Math.min(1, drawn / 0.34)
   readonly property real up: Math.max(0, (drawn - 0.34) / 0.66)
   ShapePath {
-    strokeColor: tick.drawn > 0 ? Theme.tone("DONE") : "transparent"
+    strokeColor: tick.drawn > 0 ? Theme.tone("WORK") : "transparent"
     strokeWidth: 2.6
     fillColor: "transparent"
     capStyle: ShapePath.RoundCap

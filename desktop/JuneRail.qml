@@ -35,7 +35,7 @@ Item {
       id: doing
       spacing: 2
       Label { id: doingLabel; text: "NOW" }
-      Words { objectName: "railNow"; x: Math.round((doingLabel.width - width) / 2); role: "title"; text: String(rail.view.now ?? 0); color: (rail.view.now ?? 0) > 0 ? Theme.tone("AUTO") : Theme.pageInk }
+      Words { objectName: "railNow"; x: Math.round((doingLabel.width - width) / 2); role: "title"; text: String(rail.view.now ?? 0); color: (rail.view.now ?? 0) > 0 ? Theme.tone("WORK") : Theme.pageInk }
     }
     Column {
       id: promised

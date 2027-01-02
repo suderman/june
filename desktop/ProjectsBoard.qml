@@ -388,7 +388,7 @@ Item {
                 delegate: Rectangle {
                   required property var modelData
                   width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5
-                  color: modelData === "" ? Theme.muted : Theme.keyTone(modelData)
+                  color: modelData === "" ? Theme.muted : Theme.tone(modelData)
                 }
               }
             }

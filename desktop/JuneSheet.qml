@@ -166,7 +166,7 @@ Sheet {
       spacing: 1
       Words { id: lineTitle; width: parent.width; role: "row"; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; text: line.row.title ?? ""; color: line.row.tone === "you" ? Theme.accent : Theme.surfaceInk }
       Words { visible: text !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight; text: line.row.detail ?? ""; color: Theme.surfaceInk }
-      Words { visible: text !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: line.row.meta ?? ""; color: line.row.tone === "you" ? Theme.accent : line.row.tone === "work" ? Theme.tone("AUTO") : Theme.surfaceMuted }
+      Words { visible: text !== ""; width: parent.width; role: "meta"; wrapMode: Text.Wrap; text: line.row.meta ?? ""; color: line.row.tone === "you" ? Theme.accent : line.row.tone === "work" ? Theme.tone("WORK") : Theme.surfaceMuted }
     }
     MouseArea {
       id: hover

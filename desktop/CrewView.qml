@@ -6,7 +6,7 @@ import QtQuick
 Column {
   id: crew
   // A host's cpu, memory, gpu and vram meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
-  function loadColor(tone) { return tone === "full" ? Theme.keyTone("TODO") : tone === "busy" ? Theme.keyTone("HOLD") : Theme.keyTone("WORK"); }
+  function loadColor(tone) { return tone === "full" ? Theme.tone("TODO") : tone === "busy" ? Theme.tone("HOLD") : Theme.tone("WORK"); }
   // Which floor lens to render: "crew" (clankers) or "capacity" (accounts and hosts).
   property string lens: "crew"
   // agentsView's crew: { title, hosts, accounts, clankers }.
@@ -137,7 +137,7 @@ Column {
         Row {
           id: hostHead
           spacing: 8
-          Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: hostCard.modelData.ok ? Theme.keyTone("WORK") : Theme.keyTone("HOLD") }
+          Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: hostCard.modelData.ok ? Theme.tone("WORK") : Theme.tone("HOLD") }
           Words { id: hostName; role: "row"; font.bold: true; text: hostCard.modelData.host }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: hostCard.modelData.state; color: Theme.surfaceMuted }
         }
@@ -193,7 +193,7 @@ Column {
         width: parent.width
         Words { objectName: "fleetHost"; width: parent.width * 0.23 - 4; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: machine.modelData.host }
         Item { width: 4; height: 1 }
-        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: machine.modelData.online ? Theme.keyTone("WORK") : Theme.surfaceMuted }
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: machine.modelData.online ? Theme.tone("WORK") : Theme.surfaceMuted }
         Item { width: 6; height: 1 }
         Words { objectName: "presence"; width: parent.width * 0.77 - 20 - duration.width; role: "number"; wrapMode: Text.Wrap; text: machine.modelData.presence }
         Item { width: 6; height: 1 }
@@ -222,7 +222,7 @@ Column {
           Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 8; height: 8; radius: 4
-            color: ({ healthy: Theme.keyTone("WORK"), down: Theme.keyTone("TODO"), degraded: Theme.keyTone("HOLD") })[service.modelData.status] ?? Theme.surfaceMuted
+            color: ({ healthy: Theme.tone("WORK"), down: Theme.tone("TODO"), degraded: Theme.tone("HOLD") })[service.modelData.status] ?? Theme.surfaceMuted
           }
           Words { objectName: "serviceName"; width: parent.width - 32 - stateLabel.width - ageLabel.width; role: "row"; font.bold: true; wrapMode: Text.Wrap; text: service.modelData.name }
           Words { id: stateLabel; anchors.verticalCenter: parent.verticalCenter; role: "number"; font.bold: true; text: service.modelData.status }

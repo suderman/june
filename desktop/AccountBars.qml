@@ -17,11 +17,11 @@ Row {
 
   // A level's fill: plenty, some, little; none drawn when unread.
   function levelTone(tone) {
-    return tone === "high" ? Theme.keyTone("WORK") : tone === "mid" ? Theme.keyTone("HOLD") : tone === "low" ? Theme.keyTone("TODO") : Theme.muted;
+    return tone === "high" ? Theme.tone("WORK") : tone === "mid" ? Theme.tone("HOLD") : tone === "low" ? Theme.tone("TODO") : Theme.muted;
   }
 
   function heatColor(tone) {
-    return tone === "hot" ? Theme.keyTone("TODO") : tone === "warm" ? Theme.keyTone("HOLD") : Theme.keyTone("AUTO");
+    return tone === "hot" ? Theme.tone("TODO") : tone === "warm" ? Theme.tone("HOLD") : Theme.tone("AUTO");
   }
 
   Repeater {
@@ -93,7 +93,7 @@ Row {
             // The last letter's ink can reach a pixel past its advance, and Text would cut the wait for it.
             return all.find(c => captionMetrics.advanceWidth(c) + 1 <= width) ?? all[all.length - 1];
           }
-          color: (acct.modelData.cooling ?? "") !== "" || acct.modelData.tone === "low" ? Theme.keyTone("TODO") : Theme.surfaceMuted
+          color: (acct.modelData.cooling ?? "") !== "" || acct.modelData.tone === "low" ? Theme.tone("TODO") : Theme.surfaceMuted
         }
       }
     }

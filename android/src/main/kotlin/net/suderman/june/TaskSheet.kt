@@ -1932,7 +1932,7 @@ private fun LiveLine(
                 )
                 if (where.isNotEmpty()) Text("· $where", Modifier.weight(1f), style = p.type.number.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 else Spacer(Modifier.weight(1f))
-                if (clock.isNotEmpty()) Text((if (p.console) "" else "● ") + clock, style = p.type.number.copy(color = if (blocked) p.accent else p.tone("AUTO")), maxLines = 1)
+                if (clock.isNotEmpty()) Text((if (p.console) "" else "● ") + clock, style = p.type.number.copy(color = if (blocked) p.accent else p.tone("WORK")), maxLines = 1)
             }
             if (step.isNotEmpty()) Text(step, style = p.type.body.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
             else if (quote.isNotEmpty()) Text("“$quote”", style = p.type.lettering.copy(color = p.pageInk.copy(alpha = 0.9f)), maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -1993,7 +1993,7 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
                 Text(s.optString("who"), style = p.type.row.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     s.optString("agent") + "@" + s.optString("host") + s.optString("terminal").let { if (it.isEmpty()) "" else " · $it" } + " · " + runStatus(s),
-                    style = p.type.meta.copy(color = if (s.optBoolean("working")) p.tone("AUTO") else p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = p.type.meta.copy(color = if (s.optBoolean("working")) p.tone("WORK") else p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (sv.all.size > 1) {
@@ -2011,7 +2011,7 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
             ) {
                 Clanker(t.optString("agent"), colours, 20, claws = false, mood = if (t.optBoolean("working")) "work" else "rest")
                 Text(t.optString("who") + " · " + t.optString("agent") + "@" + t.optString("host"), Modifier.weight(1f).padding(start = 8.dp), style = p.type.meta.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("run ${sv.all.size - i} · " + runStatus(t), style = p.type.meta.copy(color = if (t.optBoolean("working")) p.tone("AUTO") else p.muted))
+                Text("run ${sv.all.size - i} · " + runStatus(t), style = p.type.meta.copy(color = if (t.optBoolean("working")) p.tone("WORK") else p.muted))
             }
         }
         if (note.isNotEmpty()) Text(note, style = p.type.lettering.copy(color = p.muted))

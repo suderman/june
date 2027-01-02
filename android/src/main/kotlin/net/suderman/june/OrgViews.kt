@@ -241,7 +241,7 @@ internal fun Progress(done: Int, all: Int, modifier: Modifier = Modifier) {
     if (all == 0) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(36.dp).height(6.dp).background(p.rule.copy(alpha = 0.5f), p.corner(3.dp))) {
-            Box(Modifier.fillWidth(done.toFloat() / all).height(6.dp).background(if (done == all) p.tone("DONE") else p.surfaceInk, p.corner(3.dp)))
+            Box(Modifier.fillWidth(done.toFloat() / all).height(6.dp).background(if (done == all) p.tone("WORK") else p.surfaceInk, p.corner(3.dp)))
         }
         Text("$done/$all", Modifier.padding(start = 6.dp), style = p.type.number.copy(color = p.surfaceMuted))
     }
@@ -320,7 +320,7 @@ internal fun ThreadMessage(m: JSONObject, colours: Colours, asks: Boolean, open:
         if (!user && !p.console) Box(Modifier.width(36.dp)) {
             if (last) when (kind) {
                 "agent" -> Clanker(who.optString("harness").ifEmpty { "other" }, colours, 30, claws = false)
-                "june" -> Text("J", Modifier.size(30.dp).background(p.tone("HOLD"), p.corner(15.dp)).padding(top = 4.dp), style = t.button.copy(color = p.page, textAlign = TextAlign.Center))
+                "june" -> Text("J", Modifier.size(30.dp).background(p.june, p.corner(15.dp)).padding(top = 4.dp), style = t.button.copy(color = p.page, textAlign = TextAlign.Center))
             }
         }
         Column(

@@ -495,7 +495,7 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
             val playing = doing == "play" || talking == "playing"
             DeckKey("first", if (airs) "The first story of the day again" else "To the beginning of the day", across, p, !airs || mine) { act("day") }
             DeckKey("back", if (airs) "This story again, or the one before" else if (live) "The last exchange" else "The exchange before", across, p, before && (!airs || mine)) { act("before") }
-            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, airs || !live || talking == "playing" || talking == "paused", p.keyTone(if (playing) "HOLD" else "WORK")) { act("press") }
+            DeckKey(if (playing) "pause" else "play", if (playing) "Pause" else "Play from here", across, p, airs || !live || talking == "playing" || talking == "paused", p.tone(if (playing) "HOLD" else "WORK")) { act("press") }
             DeckKey("on", if (airs) "The next story" else "The exchange after", across, p, if (airs) mine else !live) { act("after") }
             if (asks && !folds && !again) more(across)
             else if (asks && mine && !again) DeckKey("stop", "Turn Radio June off", across, p) { act("stop") }

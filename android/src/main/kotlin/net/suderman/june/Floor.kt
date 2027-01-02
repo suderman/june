@@ -251,7 +251,7 @@ internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: (
             Text(w.optString("name").ifEmpty { w.optString("agent") }, style = p.type.number.copy(color = if (p.console) p.surfaceInk else colours.frame(harness, p)), maxLines = 1)
             Text("· ${w.optString("agent")} · ${w.optString("host")}/${w.optString("terminal")}", Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
             val age = w.optString("age")
-            if (age.isNotEmpty()) Text((if (p.console) "" else "● ") + age, style = p.type.number.copy(color = p.tone("AUTO")), maxLines = 1)
+            if (age.isNotEmpty()) Text((if (p.console) "" else "● ") + age, style = p.type.number.copy(color = p.tone("WORK")), maxLines = 1)
         }
         Text(w.optString("title"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = p.type.row.copy(color = p.surfaceInk), maxLines = 3, overflow = TextOverflow.Ellipsis)
         val line = w.optString("line")
@@ -287,7 +287,7 @@ internal fun ClankerTile(c: JSONObject, colours: Colours, modifier: Modifier, pi
     val p = LocalPalette.current
     val mood = c.optString("mood")
     Column(
-        modifier.height(84.dp).inked(edge = if (picked) p.here else if (c.optBoolean("problem")) p.keyTone("TODO") else null, lift = 1.dp, width = if (picked) 2.5.dp else 1.5.dp)
+        modifier.height(84.dp).inked(edge = if (picked) p.here else if (c.optBoolean("problem")) p.tone("TODO") else null, lift = 1.dp, width = if (picked) 2.5.dp else 1.5.dp)
             .semantics { role = Role.Button }.clickable(onClick = onClick).padding(horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
@@ -321,7 +321,7 @@ internal fun AccountBars(accounts: List<JSONObject>, onPick: ((JSONObject) -> Un
         for (a in accounts) {
             val level = a.optInt("level", -1)
             val cooling = a.optString("cooling")
-            val tone = when (a.optString("tone")) { "high" -> p.keyTone("WORK"); "mid" -> p.keyTone("HOLD"); "low" -> p.keyTone("TODO"); else -> p.muted }
+            val tone = when (a.optString("tone")) { "high" -> p.tone("WORK"); "mid" -> p.tone("HOLD"); "low" -> p.tone("TODO"); else -> p.muted }
             Column(Modifier.weight(1f).then(if (onPick != null) Modifier.semantics { role = Role.Button }.clickable { onPick(a) } else Modifier), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(
                     Modifier.fillMaxWidth().height(8.dp).clip(shape).background(p.surfaceInk.copy(alpha = 0.12f))
@@ -331,11 +331,11 @@ internal fun AccountBars(accounts: List<JSONObject>, onPick: ((JSONObject) -> Un
                 }
                 val heat = a.optInt("heat", -1)
                 if (heat >= 0) Box(Modifier.fillMaxWidth().height(3.dp).clip(shape).background(p.surfaceInk.copy(alpha = 0.08f))) {
-                    val hot = when (a.optString("heatTone")) { "hot" -> p.keyTone("TODO"); "warm" -> p.keyTone("HOLD"); else -> p.keyTone("AUTO") }
+                    val hot = when (a.optString("heatTone")) { "hot" -> p.tone("TODO"); "warm" -> p.tone("HOLD"); else -> p.tone("AUTO") }
                     if (heat > 0) Box(Modifier.fillMaxWidth(heat / 100f).fillMaxSize().background(hot, shape))
                 }
                 // The longest caption that fits (board.mjs accountCaptions), so a cooling account keeps its wait.
-                val style = p.type.number.copy(fontSize = 9.sp, color = if (cooling.isNotEmpty() || a.optString("tone") == "low") p.keyTone("TODO") else p.surfaceMuted)
+                val style = p.type.number.copy(fontSize = 9.sp, color = if (cooling.isNotEmpty() || a.optString("tone") == "low") p.tone("TODO") else p.surfaceMuted)
                 val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val captions = a.optJSONArray("captions")?.let { c -> (0 until c.length()).map { c.optString(it) } }?.takeIf { it.isNotEmpty() }
@@ -379,9 +379,9 @@ internal fun ServicesCard(rows: List<JSONObject>) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val status = r.optString("status")
                     val tone = when (status) {
-                        "down" -> p.keyTone("TODO")
-                        "degraded" -> p.keyTone("HOLD")
-                        "healthy" -> p.keyTone("WORK")
+                        "down" -> p.tone("TODO")
+                        "degraded" -> p.tone("HOLD")
+                        "healthy" -> p.tone("WORK")
                         else -> p.surfaceMuted
                     }
                     Box(Modifier.size(8.dp).background(tone, CircleShape))
@@ -409,7 +409,7 @@ internal fun FleetCard(rows: List<JSONObject>) {
         rows.forEach { r ->
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 Text(r.optString("host"), Modifier.fillMaxWidth(0.23f).padding(end = 4.dp), style = p.type.row.copy(color = p.surfaceInk))
-                Box(Modifier.size(8.dp).background(if (r.optBoolean("online")) p.keyTone("WORK") else p.surfaceMuted, CircleShape))
+                Box(Modifier.size(8.dp).background(if (r.optBoolean("online")) p.tone("WORK") else p.surfaceMuted, CircleShape))
                 Text(r.optString("presence"), Modifier.weight(1f).padding(horizontal = 6.dp), style = value)
                 Text(r.optString("uptime"), style = value)
             }
@@ -427,7 +427,7 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).background(if (h.optBoolean("ok")) p.keyTone("WORK") else p.keyTone("HOLD"), CircleShape))
+            Box(Modifier.size(8.dp).background(if (h.optBoolean("ok")) p.tone("WORK") else p.tone("HOLD"), CircleShape))
             Text(h.optString("host"), style = p.type.row.copy(color = p.surfaceInk))
             Text(h.optString("state"), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1)
             Text(h.optString("sessions"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
@@ -459,7 +459,7 @@ internal fun HostCard(h: JSONObject, colours: Colours, onClick: () -> Unit) {
 private fun Meter(label: String, level: Int, text: String, tone: String) {
     val p = LocalPalette.current
     // By how full it is (board.mjs loadTone): green, then yellow, red near full.
-    val fill = p.keyTone(when (tone) { "full" -> "TODO"; "busy" -> "HOLD"; else -> "WORK" })
+    val fill = p.tone(when (tone) { "full" -> "TODO"; "busy" -> "HOLD"; else -> "WORK" })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, Modifier.width(36.dp), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1)
         Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(if (p.console) 0.dp else 3.dp)).background(p.surfaceInk.copy(alpha = 0.12f))) {

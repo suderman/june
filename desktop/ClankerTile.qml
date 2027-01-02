@@ -13,7 +13,7 @@ Item {
   signal clicked()
   signal clone()
   height: 84
-  Inked { anchors.fill: parent; edge: cell.picked ? Theme.here : cell.clanker.problem ? Theme.keyTone("TODO") : Theme.edge; lift: 1; lineWidth: cell.picked ? 2.5 : 1.5 }
+  Inked { anchors.fill: parent; edge: cell.picked ? Theme.here : cell.clanker.problem ? Theme.tone("TODO") : Theme.edge; lift: 1; lineWidth: cell.picked ? 2.5 : 1.5 }
   Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: cell.picked || cellHover.containsMouse; color: cell.picked ? Qt.alpha(Theme.here, 0.1) : Qt.alpha(Theme.surfaceInk, 0.05) }
   Column {
     anchors.centerIn: parent

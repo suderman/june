@@ -82,7 +82,7 @@ Item {
     y: 10
     StageKey { id: first; onDown: keys.down(); width: keys.across; glyph: "first"; label: keys.airs ? "The first story of the day again" : "To the beginning of the day"; enabled: !keys.airs || keys.mine; onClicked: keys.seek("day") }
     StageKey { id: back; onDown: keys.down(); width: keys.across; glyph: "back"; label: keys.airs ? "This story again, or the one before" : keys.live ? "The last exchange" : "The exchange before"; enabled: keys.before && (!keys.airs || keys.mine); onClicked: keys.seek(-1) }
-    StageKey { id: go; onDown: keys.down(); width: keys.across; glyph: keys.playing ? "pause" : "play"; tone: Theme.keyTone(keys.playing ? "HOLD" : "WORK"); label: keys.playing ? "Pause" : "Play from here"; enabled: keys.airs || !keys.live || keys.talking; onClicked: keys.press() }
+    StageKey { id: go; onDown: keys.down(); width: keys.across; glyph: keys.playing ? "pause" : "play"; tone: Theme.tone(keys.playing ? "HOLD" : "WORK"); label: keys.playing ? "Pause" : "Play from here"; enabled: keys.airs || !keys.live || keys.talking; onClicked: keys.press() }
     StageKey { id: on; onDown: keys.down(); width: keys.across; glyph: "on"; label: keys.airs ? "The next story" : "The exchange after"; enabled: keys.airs ? keys.mine : !keys.live; onClicked: keys.seek(1) }
     StageKey { id: last; onDown: keys.down(); width: keys.across
       readonly property bool stopping: keys.airs && keys.mine && !keys.again
