@@ -572,7 +572,7 @@ internal fun TerminalPage(
         if (context is FrameActivity) LaunchedEffect(draft.text) { unsent = draft.text }
         // Words begun in this session's own window come first.
         else LaunchedEffect(Moves.home) {
-            val home = Moves.home?.takeIf { it.key == target.key } ?: return@LaunchedEffect
+            val home = Moves.home?.takeIf { TerminalTarget.of(it.key)?.key == target.key } ?: return@LaunchedEffect
             Moves.home = null
             if (home.words.isBlank()) return@LaunchedEffect
             val words = if (draft.text.isBlank()) home.words else home.words + "\n\n" + draft.text
@@ -817,11 +817,13 @@ private fun androidx.compose.foundation.layout.BoxScope.TerminalFoot(shared: Boo
 @Composable
 private fun TerminalWindowButton(target: TerminalTarget, state: TerminalStream.State, ink: Color) {
     val session = state as? TerminalStream.State.Attached
+    val at = session?.let { "herdr:${it.host}/${it.terminal}" }
     val key = target.link.ifEmpty {
-        if (session == null || session.session.isEmpty()) return
-        "herdr:${session.host}/${session.agent}:${session.session}"
+        if (session == null) return
+        // A session nothing was said in yet has no ID, so its window goes by the terminal (Jon, 2027-01-01).
+        if (session.session.isEmpty()) at ?: return else "herdr:${session.host}/${session.agent}:${session.session}"
     }
-    WindowButton(key, ink)
+    WindowButton(key, ink, also = at)
 }
 
 /** A control of the terminal's top line, as large to the finger as a sheet's (TaskbarButton). */

@@ -388,10 +388,12 @@ Item {
         LineButton {
           objectName: "terminalWindow"
           label: "Open in new window or switch to it"
-          readonly property string identity: Desktop.frameIdentity(overlay.target?.link || (overlay.pane?.stream?.attached ? overlay.pane.stream.sessionLink : ""))
+          // A session nothing was said in yet has no ID, so its window goes by the terminal (Jon, 2027-01-01).
+          readonly property string at: overlay.pane?.stream?.attached ? "herdr:" + overlay.pane.stream.attachedHost + "/" + overlay.pane.stream.attachedTerminal : ""
+          readonly property string identity: Desktop.frameIdentity(overlay.target?.link || (at !== "" && overlay.pane.stream.sessionLink) || at)
           symbol: "↗"
           visible: !overlay.pinned && !overlay.editor && !!overlay.shell && identity !== ""
-          onClicked: overlay.shell.openFrame(identity)
+          onClicked: overlay.shell.openFrame(identity, "task", null, at)
         }
         LineButton { objectName: "terminalDock"; label: "Show in June"; symbol: "↙"; visible: overlay.pinned; onClicked: overlay.dock() }
         // × as on a task: put away, and nothing ends (Jon, 2027-01-01). Ending a session is the list's.

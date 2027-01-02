@@ -8,14 +8,16 @@ import org.json.JSONObject
 import org.junit.Test
 
 class TaskSheetTest {
-    @Test fun aWindowFollowsTheSessionAndNeverItsAddress() {
+    @Test fun aWindowFollowsTheSessionAndAnAddressOnlyWithoutOne() {
         val link = "herdr:kit/pi:01234567-1234-1234-1234-123456789abc"
         assertEquals(link, frameIdentity("$link@t1"))
         assertEquals(link, frameIdentity("$link@t22"))
         assertFalse(link == frameIdentity(link.replace("kit", "cog")))
         assertFalse(link == frameIdentity(link.replace("01234567", "76543210") + "@t1"))
         assertEquals("id:asana-12345678", frameIdentity("id:asana-12345678"))
-        for (key in listOf("kit/t1", "file::*Title", "id:", "")) assertEquals(null, frameIdentity(key))
+        assertEquals("herdr:kit/t3y", frameIdentity("herdr:kit/t3y"))
+        assertEquals(TerminalTarget("kit", "t3y"), TerminalTarget.of("herdr:kit/t3y"))
+        for (key in listOf("kit/t1", "herdr:kit/pi", "herdr:kit/", "file::*Title", "id:", "")) assertEquals(null, frameIdentity(key))
     }
 
     @Test fun aQuoteGoesAfterTheDraftAsBoardMjsWritesIt() {

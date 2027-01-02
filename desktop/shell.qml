@@ -60,11 +60,12 @@ ShellRoot {
     frame.destroy();
   }
   // MOVED, from a sheet that goes there ({ trail, place }): its unsent reply and files go along. Without it, a link.
-  function openFrame(key, view = "task", moved = null) {
+  // ALSO is another identity the same window may have: a session's terminal, from before it had an ID.
+  function openFrame(key, view = "task", moved = null, also = "") {
     const identity = Desktop.frameIdentity(key);
     if (!identity) return;
     if (moved) { replyKeeper.move(identity, "window|" + identity); replyAttach.give(identity, frameAttach); }
-    const existing = frames[identity];
+    const existing = frames[identity] ?? frames[also];
     if (existing) {
       if (moved) { existing.place = moved.place; existing.page?.rereadDraft(); }
       focusFrame(existing);
@@ -92,8 +93,9 @@ ShellRoot {
       if (!item) { replyKeeper.move("window|" + key, key); frameAttach.give(key, replyAttach); }
       stripWindow.comeBack(key, item, page.view, page.trail, frame.place);
     } else {
-      stripWindow.takeDraft(key, page.drafts[page.pane?.target ?? ""] ?? "");
-      visitSession("", "", key, true);
+      const to = Desktop.frameTarget(key);
+      stripWindow.takeDraft(to.link || to.host + "/" + to.terminal, page.drafts[page.pane?.target ?? ""] ?? "");
+      visitSession(to.link ? "" : to.host, to.terminal, to.link, true);
     }
     frame.visible = false;
   }

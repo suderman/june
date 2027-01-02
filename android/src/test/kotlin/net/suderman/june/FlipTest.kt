@@ -39,10 +39,13 @@ class FlipTest {
         assertEquals(-1, taskbar.direction)
     }
 
-    @Test fun aPullGoesRoundTheLensesAndBackGoesRoundTheOtherWay() {
+    @Test fun aTapGoesRoundTheLensesAndBackGoesRoundTheOtherWay() {
         fun round(lenses: List<String>, from: String, way: Int) = generateSequence(from) { lensAfter(lenses, it, way) }.drop(1).take(3).toList()
         assertEquals(listOf("tasks", "projects", "agenda"), round(ProjectsSections, "agenda", 1))
         assertEquals(listOf("projects", "tasks", "agenda"), round(ProjectsSections, "agenda", -1))
+        val june = listOf("chat", "studio", "radio")
+        assertEquals(listOf("radio", "chat", "studio"), round(june, "studio", 1))
+        assertEquals(listOf("chat", "radio", "studio"), round(june, "studio", -1))
         assertEquals(listOf("crew", "capacity", "activity"), round(FloorLenses, "activity", -1))
         assertEquals(listOf("capacity", "crew", "activity"), round(FloorLenses, "activity", 1))
     }

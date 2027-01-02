@@ -43,22 +43,24 @@ internal object Moves {
 /** The same view for another window, its clip stopped here. */
 internal fun MediaWindow.moved() = MediaWindow(set, at).also { it.page = page; it.asSource = asSource; it.playing = playing.take() }
 
-/** KEY's arrow. On a sheet (PULL) it moves the task out, LEAVING first; a terminal's page has nothing to close, and stays. */
+/** KEY's arrow, which finds a window opened as ALSO too: a session's, from before it had an ID. On a sheet (PULL) it moves the task out, LEAVING first; a terminal's page has nothing to close, and stays. */
 @Composable
-internal fun WindowButton(key: String, terminalInk: Color? = null, view: String = "task", docs: String = "", hold: TaskHold? = null, leaving: () -> Unit = {}) {
+internal fun WindowButton(key: String, terminalInk: Color? = null, also: String? = null, view: String = "task", docs: String = "", hold: TaskHold? = null, leaving: () -> Unit = {}) {
     val context = LocalContext.current
     if (context is FrameActivity) return
     val target = frameIdentity(key) ?: return
     val label = if (terminalInk == null) "Move to its own window" else "Open in new window or switch to it"
     val open = open@{
         val owner = ReadCache.stamp(context)?.session?.key ?: return@open
-        val uri = Uri.Builder().scheme("june-frame").authority("view").appendPath(owner).appendPath(target).build()
+        fun uriOf(id: String) = Uri.Builder().scheme("june-frame").authority("view").appendPath(owner).appendPath(id).build()
+        val uri = uriOf(target)
+        val known = listOfNotNull(uri, also?.let(::uriOf))
         val intent = Intent(context, FrameActivity::class.java).setData(uri).putExtra("view", view).putExtra("docs", docs).addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         leaving()
         // Bringing a live document forward preserves its pickers, selection and scroll position.
         val tasks = context.getSystemService(ActivityManager::class.java).appTasks
         val existing = tasks.firstOrNull { task ->
-            runCatching { task.taskInfo?.baseIntent?.data == uri }.getOrDefault(false)
+            runCatching { task.taskInfo?.baseIntent?.data in known }.getOrDefault(false)
         }
         if (existing == null || runCatching { existing.moveToFront() }.isFailure) context.startActivity(intent)
         hold?.moved?.invoke()

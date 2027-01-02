@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import "board.mjs" as Board
+import "desktop.mjs" as Desktop
 
 FloatingWindow {
   id: frame
@@ -112,7 +113,7 @@ FloatingWindow {
       onClose: frame.visible = false
       onUnavailable: frame.visible = false
       Component.onCompleted: {
-        showTarget({host: frame.identity.slice(6).split("/")[0], terminal: "", link: frame.identity});
+        showTarget(Desktop.frameTarget(frame.identity));
         open = true;
       }
     }

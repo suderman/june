@@ -802,9 +802,9 @@ val BoardMargin = 16.dp
 val AgentsSections = listOf("floor")
 
 @Composable
-internal fun AgentsBoard(link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0, query: String = "", enter: Int = 0, active: Boolean = true) {
+internal fun AgentsBoard(link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), query: String = "", enter: Int = 0, active: Boolean = true) {
     CompositionLocalProvider(LocalPalette provides palette) {
-        FloorPage(link, decisions, modifier, swipe, reset, query, enter, active)
+        FloorPage(link, decisions, modifier, swipe, query, enter, active)
     }
 }
 
@@ -863,13 +863,6 @@ private fun AgentsWaiting(link: Link, v: JSONObject?) {
     if (label.isNotEmpty()) Text(label, Modifier.padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
 }
 
-/** RESET changing (the Agents tab tapped again) runs ACTION, which puts away what the page has open. */
-@Composable
-private fun OnReset(reset: Int, action: () -> Unit) {
-    var seen by remember { mutableStateOf(reset) }
-    LaunchedEffect(reset) { if (reset != seen) { seen = reset; action() } }
-}
-
 /** What a sheet shows: KEY while it is open, else the last one, so the sheet keeps its page while it slides away. */
 @Composable
 internal fun keptWhileClosing(key: String): String {
@@ -886,7 +879,7 @@ internal fun keptWhileClosing(key: String): String {
  * accounts, and the hosts). A task, a clanker or a host opens in a sheet over it.
  */
 @Composable
-private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int, active: Boolean) {
+private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swipe: BarSwipe, query: String, enter: Int, active: Boolean) {
     val p = LocalPalette.current
     val v = rememberAgentsView(link, decisions)
     val colours = rememberColours(decisions)
@@ -915,11 +908,10 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
     var starting by rememberSaveable { mutableStateOf("") }
     // An account tapped on the crew lens ("claude|claude2|work"), and the host picked for it: its sheet asks for the
     // host, then the folder (Jon, 2026-12-19).
-    var accountPick by rememberSaveable { mutableStateOf("") }
+    var accountPick by nav.part("floorAccount")
     var accountHost by rememberSaveable { mutableStateOf("") }
     val closeAll = { closeClanker(); hostKey = ""; starting = ""; accountPick = ""; accountHost = "" }
     // The Floor tab tapped again: back to activity, sheets away.
-    OnReset(reset) { closeAll(); lens = "activity" }
     // June's page asked for a task she follows (Link.openAgents): its page, when the board has it.
     LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "agents" && it.second.isNotEmpty() }?.let { (_, key) ->
@@ -1026,8 +1018,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
             }
             AgentsWaiting(link, v)
             if (!landscape && v != null && colours != null) Box(Modifier.padding(top = 6.dp)) { FloorRail(v.optJSONObject("rail"), colours, pickHead, active = active, patrol = patrol) }
-            PullToLens(if (searching) "" else lensAfter(FloorLenses, lens, -1), { closeAll(); lens = it }, Modifier.weight(1f).fillMaxWidth()) {
-            LensPages(FloorLenses, lens, swipe, Modifier.fillMaxSize()) { shown, layer ->
+            LensPages(FloorLenses, lens, swipe, Modifier.weight(1f).fillMaxWidth()) { shown, layer ->
             LazyColumn(layer.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Spacer(Modifier.height(0.dp)) }
                 if (landscape && v != null && colours != null && !searching) item(key = "rail") {
@@ -1135,7 +1126,6 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     }
                 }
                 item { Spacer(Modifier.height(16.dp)) }
-            }
             }
             }
         }
@@ -1421,14 +1411,14 @@ val ProjectsLabels = listOf("agenda", "tasks", "projects")
  */
 @Composable
 internal fun ProjectsBoard(
-    link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(), reset: Int = 0,
+    link: Link, decisions: Decisions, palette: Style.Palette, section: String, modifier: Modifier = Modifier, swipe: BarSwipe = rememberBarSwipe(),
     query: String = "", enter: Int = 0, create: Int = 0, onLens: (Int) -> Unit = {}, onCaptured: () -> Unit = {},
 ) {
-    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, swipe, reset, query, enter, create, onLens, onCaptured) }
+    CompositionLocalProvider(LocalPalette provides palette) { DeskPage(link, decisions, section, modifier, swipe, query, enter, create, onLens, onCaptured) }
 }
 
 @Composable
-private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, swipe: BarSwipe, reset: Int, query: String, enter: Int, create: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
+private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: Modifier, swipe: BarSwipe, query: String, enter: Int, create: Int, onLens: (Int) -> Unit, onCaptured: () -> Unit) {
     val p = LocalPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) { link.wantBoards() }
@@ -1472,14 +1462,6 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val taskbar = LocalTaskbar.current
     val agentsView = rememberAgentsView(link, decisions)
-    var seenReset by remember { mutableStateOf(reset) }
-    LaunchedEffect(reset) {
-        if (reset != seenReset) {
-            seenReset = reset
-            day = 0; pickState = ""; pickArea = ""; pickProject = ""; creatingTask = false
-            onLens(0)
-        }
-    }
     // The agenda widget or a reminder asked for this task's page, or for the agenda.
     LaunchedEffect(link.requested) {
         link.requested?.takeIf { it.first == "projects" }?.let { (_, key) ->
@@ -1603,8 +1585,7 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             else -> "No agenda saved"
         }
         if (label.isNotEmpty()) Text(label, Modifier.padding(horizontal = BoardMargin).padding(top = 6.dp), style = p.type.meta.copy(color = p.muted))
-        PullToLens(if (q.isNotEmpty()) "" else lensAfter(ProjectsSections, lens, 1), { onLens(ProjectsSections.indexOf(it)) }, Modifier.weight(1f).fillMaxWidth().padding(top = if (landscape) 2.dp else 10.dp)) {
-        LensPages(ProjectsSections, lens, swipe, Modifier.fillMaxSize()) { shown, layer ->
+        LensPages(ProjectsSections, lens, swipe, Modifier.weight(1f).fillMaxWidth().padding(top = if (landscape) 2.dp else 10.dp)) { shown, layer ->
             val v = viewFor(shown)
             if (shown == lens && (v != null || link.agenda == null)) androidx.compose.runtime.SideEffect { currentView = v }
             LazyColumn(layer.fillMaxSize().padding(horizontal = BoardMargin), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1676,7 +1657,6 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
-        }
         }
     }
     if (colours != null) {

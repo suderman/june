@@ -98,11 +98,18 @@ export function focusWindowDispatch(address, usingLua) {
 	return usingLua ? `hl.dsp.focus({ window = "address:${addr}" })` : `focuswindow address:${addr}`;
 }
 
-/** An address is only a hint and may already belong to another session. */
+/** An address is only a hint and may already belong to another session; alone (herdr:HOST/TERMINAL) it names one that has no ID yet. */
 export function frameIdentity(key) {
 	if (typeof key !== "string") return "";
 	if (/^id:[a-zA-Z0-9-]+$/.test(key)) return key;
+	if (/^herdr:[a-z0-9-]+\/t[0-9a-z]+$/.test(key)) return key;
 	return /^(herdr:[a-z0-9-]+\/[a-z]+:(?:[0-9a-f-]{36}|ses_[0-9A-Za-z]{20,40}))(?:@[A-Za-z0-9:]+)?$/.exec(key)?.[1] ?? "";
+}
+
+/** What a terminal's window shows, by its IDENTITY: a session by its link, or one with no ID yet by its terminal. */
+export function frameTarget(identity) {
+	const [, host = "", terminal = ""] = /^herdr:([^/]+)\/([^:]*)/.exec(identity) ?? [];
+	return identity.includes(":", 6) ? { host, terminal: "", link: identity } : { host, terminal, link: "" };
 }
 
 /** The classes of June's other windows: a task's, a file's and a terminal's (FrameWindow.qml), and the radio's picture. */

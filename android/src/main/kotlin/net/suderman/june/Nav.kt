@@ -289,6 +289,7 @@ class Nav {
             val floorSheet = when {
                 has("floorClanker") -> place["floorClanker"]!! to "floor · clanker"
                 place["floorNew"] == "1" -> "New clanker" to "floor"
+                has("floorAccount") -> place["floorAccount"]!!.substringAfterLast("|") to "floor · account"
                 has("floorHost") -> place["floorHost"]!! to "floor · host"
                 else -> null
             }

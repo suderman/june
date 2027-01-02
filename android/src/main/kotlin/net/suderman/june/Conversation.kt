@@ -451,24 +451,24 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     val juneSwipe = rememberBarSwipe()
     val seekSwipe = rememberBarSwipe()
     // Her lenses in the masthead. The radio is the third (Jon, 2026-12-30): leaving it keeps it playing.
-    val juneSwitch: @Composable () -> Unit = {
+    val juneAir = Workshop.able && StyleChoice.living && !StyleChoice.console
+    val juneLabels = if (juneAir) JuneLabels + "radio" else JuneLabels
+    val juneAt = if (onAir) 2 else if (onDays) 0 else 1
+    fun juneTo(i: Int) {
         val comic = StyleChoice.living && !StyleChoice.console && decisions != null && avatar != null
-        val able = Workshop.able && StyleChoice.living && !StyleChoice.console
-        LensSwitch(
-            if (able) JuneLabels + "radio" else JuneLabels, if (onAir) 2 else if (onDays) 0 else 1, swipe = juneSwipe,
-            dot = if (able && !onAir && Workshop.now.on && !Workshop.now.paused) 2 else -1,
-        ) { i ->
-            when {
-                i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch() }
-                i == 0 && comic && (onAir || !onDays) -> {
-                    living.list = { juneLens = "days" }
-                    Workshop.chat()
-                }
-                onAir -> { living.list = null; Workshop.chat() }
-                i == 1 -> juneToChat()
-                else -> juneToDays()
+        when {
+            i == 2 -> if (onAir) living.live() else { juneToChat(); Workshop.watch() }
+            i == 0 && comic && (onAir || !onDays) -> {
+                living.list = { juneLens = "days" }
+                Workshop.chat()
             }
+            onAir -> { living.list = null; Workshop.chat() }
+            i == 1 -> juneToChat()
+            else -> juneToDays()
         }
+    }
+    val juneSwitch: @Composable () -> Unit = {
+        LensSwitch(juneLabels, juneAt, swipe = juneSwipe, dot = if (juneAir && !onAir && Workshop.now.on && !Workshop.now.paused) 2 else -1) { juneTo(it) }
     }
     fun juneDay(date: String) { if (!reading || !living.toDay(date)) { if (date == link.today) link.backToToday() else link.openDay(date) } }
     // Return to Studio when the reader leaves Chat.
@@ -670,18 +670,6 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // screen opened counts, and each only once.
     var answered by remember { androidx.compose.runtime.mutableIntStateOf(summoned) }
     LaunchedEffect(summoned) { if (summoned != answered) pager.scrollToPage(first + chatPage) }
-    // Bumped when the user taps an already-open tab in the bottom bar to jump back to its default subsection.
-    var agentsReset by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var projectsReset by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    // Settling on another section of the same board puts away the sheet the last one had open, as the desktop does.
-    var lastSection by remember { androidx.compose.runtime.mutableIntStateOf(pager.settledPage) }
-    LaunchedEffect(pager.settledPage) {
-        val was = lastSection - first
-        val now = pager.settledPage - first
-        lastSection = pager.settledPage
-        if (was != now && was in AgentsSections.indices && now in AgentsSections.indices) agentsReset++
-        if (was != now && was in projectPages && now in projectPages) projectsReset++
-    }
     val ready = decisions
     val sharedAgentsView = ready?.let { computeAgentsView(link, it) }
     // The terminal page's heads and task strip (TerminalPage), in the floor's order, and the task its sheet shows.
@@ -779,16 +767,26 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         taskbar.leavePage()
         pages.launch { settleOn(first + chatPage + 1); deskNew++ }
     }) else null
+    // The floor, June and the desk go round their lenses: on with a tap on the tab of the page on show (WAY 1), back with the
+    // back gesture (-1; Jon, 2027-01-01). A search covers every lens, so it goes first.
+    val turnLens: (Int) -> Unit = { way ->
+        when (board) {
+            // Chat on its way is where it counts from: the comic scrolls there first.
+            chatPage -> if (searches) juneUnseek() else juneTo(juneLabels.indexOf(lensAfter(juneLabels, juneLabels[if (living.list != null) 0 else juneAt], way)))
+            in AgentsSections.indices -> if (floorQuery.isNotEmpty()) floorQuery = "" else floorLens = lensAfter(FloorLenses, floorLens, -way)
+            in projectPages -> if (deskQuery.isNotEmpty()) deskQuery = "" else deskLens = lensAfter(ProjectsSections, deskLens, way)
+        }
+    }
     val onTabPage: (Int) -> Unit = { page ->
         val listed = taskbar.drawer
         taskbar.leavePage()
         if (board == page) {
-            val floorSheets = listOf("floorClanker", "floorNew", "floorHost")
+            val floorSheets = listOf("floorClanker", "floorNew", "floorHost", "floorAccount")
             when (page) {
                 -1 -> if (starting) starting = false else terminalList = !terminalList && !sessionsHome
-                chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else agentsReset++
-                chatPage -> if (pageOpen) juneSheet = "" else if (onDays || reading) juneToChat() else link.backToToday()
-                chatPage + 1 -> projectsReset++
+                chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else turnLens(1)
+                chatPage -> if (pageOpen) juneSheet = "" else turnLens(1)
+                chatPage + 1 -> if ("deskNew" in places.parts) places.parts.remove("deskNew") else turnLens(1)
                 openRel -> taskbar.drawer = !listed && taskbar.current != null
             }
         } else pages.launch { pager.animateScrollToPage(first + page) }
@@ -807,7 +805,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             Box(Modifier.align(Alignment.CenterStart).fillMaxHeight()) {
                 TabsRail(
                     board, needs, palette, terminal = board < 0,
-                    onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
+                    onTerminal = { if (first == 1) onTabPage(-1) },
                     onLens = onTabLens,
                     onPage = onTabPage,
                 )
@@ -823,7 +821,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                     canBack = places.canBack, canForward = places.canForward, onBack = { places.back() }, onForward = { places.forward() }, note = { places.crossing(it) },
                     menu = { dir -> places.menu(dir) }, onJump = { places.jump(it) },
                     onLens = onTabLens,
-                    onTerminal = { taskbar.leavePage(); if (first == 1) pages.launch { pager.animateScrollToPage(0) } },
+                    onTerminal = { if (first == 1) onTabPage(-1) },
                     onPage = onTabPage,
                 )
             }
@@ -1310,7 +1308,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || openWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             // The back gesture turns a page to its other view and back (Jon, 2027-01-01): the terminal and a task to their
-            // list, June to her search, and the floor and the desk round their lenses, the other way from a pull down (PullToLens).
+            // list, and the floor, June and the desk round their lenses, the other way from a tap on their tab (turnLens).
             // It never goes back through the places, as the bar's rocker does, nor leaves June. What lies over a page takes it first.
             androidx.activity.compose.PredictiveBackHandler { swipe ->
                 val task = board == openRel && taskbar.current != null
@@ -1321,12 +1319,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         board < 0 -> if (sessionsHome) terminalQuery = "" else terminalList = true
                         document -> taskbar.leaveDocument()
                         task -> taskbar.drawer = true
-                        board == chatPage && searches -> juneUnseek()
-                        board == chatPage && !onAir -> { seeking = true; juneAsk++ }
-                        // What is being looked for covers every lens, so that goes first.
                         board == openRel -> openQuery = ""
-                        board in AgentsSections.indices -> if (floorQuery.isNotEmpty()) floorQuery = "" else floorLens = lensAfter(FloorLenses, floorLens, 1)
-                        board in projectPages -> if (deskQuery.isNotEmpty()) deskQuery = "" else deskLens = lensAfter(ProjectsSections, deskLens, -1)
+                        else -> turnLens(-1)
                     }
                 } finally {
                     backPull = 0f
@@ -1384,12 +1378,12 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             if (terminalColours != null) StartSheet(link, sharedAgentsView, terminalColours, starting) { starting = false }
                         } }
                         in AgentsSections.indices -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalMotionActive provides (pager.currentPage == page || pager.targetPage == page)) {
-                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, reset = agentsReset, query = floorQuery, enter = floorEnter, active = pager.currentPage == page || pager.targetPage == page) }
+                            androidx.compose.runtime.key(link.presentation) { AgentsBoard(link, ready, palette, AgentsSections[page - first], boardArea, swipe = floorSwipe, query = floorQuery, enter = floorEnter, active = pager.currentPage == page || pager.targetPage == page) }
                         }
                         in projectPages -> androidx.compose.runtime.CompositionLocalProvider(LocalSheetCover provides coverOf(page), LocalMotionActive provides (pager.currentPage == page || pager.targetPage == page)) {
                             androidx.compose.runtime.key(link.presentation) {
                                 ProjectsBoard(
-                                    link, ready, palette, deskLens, boardArea, swipe = deskSwipe, reset = projectsReset,
+                                    link, ready, palette, deskLens, boardArea, swipe = deskSwipe,
                                     query = deskQuery, enter = deskEnter, create = deskNew,
                                     onLens = { i -> deskLens = ProjectsSections[i] },
                                     onCaptured = { deskQuery = "" },
