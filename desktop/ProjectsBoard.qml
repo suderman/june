@@ -274,20 +274,26 @@ Item {
       Row {
         width: parent.width
         spacing: 0
+        // What is overdue alone, where both do not fit.
         Words {
+          id: opened
+          visible: !late.visible || implicitWidth + late.wide <= names.width
           role: "meta"
           text: board.loaded ? board.view.summary.open + " open" : "asking Emacs…"
           color: Theme.muted
         }
         Words {
+          id: late
+          readonly property real wide: both.implicitWidth
           visible: board.loaded && board.view.summary.overdue > 0
           role: "meta"
-          text: " · " + board.view.summary.overdue + " overdue"
+          text: (opened.visible ? " · " : "") + board.view.summary.overdue + " overdue"
           color: Theme.accent
           font.weight: Font.Bold
         }
       }
     }
+    Words { id: both; visible: false; role: "meta"; font.weight: Font.Bold; text: " · " + board.view.summary.overdue + " overdue" }
     Row {
       id: lenses
       // At the foot of the head band the three columns share, so the floor's tabs, June's day and the desk's tabs line

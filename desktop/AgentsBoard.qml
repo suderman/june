@@ -416,15 +416,16 @@ Item {
           anchors { left: parent.left; right: lenses.left; rightMargin: 8 }
           Words { visible: !board.compact; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + "floor"; color: Theme.pageInk }
           Words {
+            id: tally
+            objectName: "floorSummary"
             width: parent.width
             role: "meta"
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
             elide: Text.ElideRight
-            text: board.loaded ? board.view.summary : "asking hc…"
+            text: !board.loaded ? "asking hc…" : whole.implicitWidth <= width ? board.view.summary : board.view.brief
             color: Theme.muted
           }
         }
+        Words { id: whole; visible: false; role: "meta"; text: board.view.summary }
         Row {
           id: lenses
           // At the foot of the head band the three columns share, so the floor's tabs, June's day and the desk's tabs

@@ -476,6 +476,13 @@ internal fun lensEdge(widths: Map<Int, Int>, position: Float, edge: Int): Float 
     return (0 until end).sumOf { widths[it] ?: 0 } + (position - index) * (widths[end] ?: 0)
 }
 
+/** The first of LINES that fits on one line, or the last, cut off. */
+@Composable
+internal fun FitLine(lines: List<androidx.compose.ui.text.AnnotatedString>, style: androidx.compose.ui.text.TextStyle) = androidx.compose.foundation.layout.BoxWithConstraints {
+    val ruler = androidx.compose.ui.text.rememberTextMeasurer()
+    Text(lines.firstOrNull { ruler.measure(it, style, softWrap = false, maxLines = 1).size.width <= constraints.maxWidth } ?: lines.last(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
 /**
  * The floor's or the desk's lens switch in its masthead: the lenses by name, the one showing filled; BADGES puts a count
  * beside a lens (what needs the user, beside activity), and DOT marks one where something goes on, in no room of its own.
@@ -493,6 +500,8 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
     val left = lensEdge(widths, position, 0)
     val width = lensEdge(widths, position, 1) - left
     val radius = if (p.console) 0.dp else 17.dp
+    // The console's letters are wide, and leave the page's name its room.
+    val pad = if (p.console) 5.dp else 11.dp
     Row(Modifier.clip(shape).border(1.dp, if (p.console) p.line else p.rule, shape).drawBehind {
         drawRoundRect(fill, Offset(left, 0f), Size(width, size.height), CornerRadius(radius.toPx()))
     }) {
@@ -504,18 +513,18 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
                     drawContent()
                     if (i == dot) drawCircle(p.here, 3.dp.toPx(), Offset(size.width - 7.dp.toPx(), size.height / 2 - 7.dp.toPx()))
                 }.semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
-                    .padding(horizontal = 11.dp),
+                    .padding(horizontal = pad),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Text(
                     if (p.console && on) "[$word]" else word,
-                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = 12.sp, color = p.muted),
+                    style = p.type.label.copy(letterSpacing = 0.sp, fontSize = if (p.console) 11.sp else 12.sp, color = p.muted),
                     // Tint only the part of the lettering covered by the moving highlight.
                     modifier = Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
                         drawContent()
                         val height = 40.dp.toPx().coerceAtLeast(size.height)
                         drawRoundRect(if (p.neon) p.chipInk else p.page,
-                            Offset(left - start - 11.dp.toPx(), (size.height - height) / 2f),
+                            Offset(left - start - pad.toPx(), (size.height - height) / 2f),
                             Size(width, height), CornerRadius(radius.toPx()), blendMode = BlendMode.SrcAtop)
                     },
                 )

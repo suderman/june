@@ -1023,9 +1023,9 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
             } else {
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk))
+                        Text((if (p.console) "$ " else "") + "floor", style = p.type.masthead.copy(color = p.pageInk), maxLines = 1, softWrap = false)
                         val summary = v?.optString("summary") ?: ""
-                        if (summary.isNotEmpty()) Text(summary, style = p.type.meta.copy(color = p.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (summary.isNotEmpty()) FitLine(listOf(summary, v?.optString("brief") ?: "").map { androidx.compose.ui.text.AnnotatedString(it) }, p.type.meta.copy(color = p.muted))
                     }
                     LensSwitch(FloorLenses, FloorLenses.indexOf(lens), mapOf(FloorLenses.indexOf("activity") to needs.size), swipe = swipe) { i ->
                         if (FloorLenses[i] == lens) closeAll() else { closeAll(); lens = FloorLenses[i] }
@@ -1587,16 +1587,17 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = BoardMargin).padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk))
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text((if (p.console) "$ " else "") + "desk", style = p.type.masthead.copy(color = p.pageInk), maxLines = 1, softWrap = false)
                     val s = v?.optJSONObject("summary")
-                    if (s != null) Text(
-                        androidx.compose.ui.text.buildAnnotatedString {
-                            append("${s.optInt("open")} open")
-                            if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append(" · ${s.optInt("overdue")} overdue") }
-                        },
-                        style = p.type.meta.copy(color = p.muted),
-                    )
+                    // What is overdue alone, where both do not fit.
+                    if (s != null) {
+                        val late = androidx.compose.ui.text.buildAnnotatedString {
+                            if (s.optInt("overdue") > 0) withStyle(androidx.compose.ui.text.SpanStyle(color = p.accent, fontWeight = FontWeight.Bold)) { append("${s.optInt("overdue")} overdue") }
+                        }
+                        val open = androidx.compose.ui.text.AnnotatedString("${s.optInt("open")} open")
+                        FitLine(if (late.isEmpty()) listOf(open) else listOf(open + androidx.compose.ui.text.AnnotatedString(" · ") + late, late), p.type.meta.copy(color = p.muted))
+                    }
                 }
                 LensSwitch(ProjectsLabels, ProjectsSections.indexOf(lens), swipe = swipe, onPick = onLens)
             }

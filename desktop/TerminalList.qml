@@ -115,7 +115,7 @@ Item {
     color: Theme.paper
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.rule }
-    Words { id: heading; x: 20; y: 12; role: "masthead"; text: "terminal"; color: Theme.pageInk }
+    Words { id: heading; x: 20; y: 12; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + "terminal"; color: Theme.pageInk }
     Tool { objectName: "terminalNew"; visible: side.shell?.linked ?? false; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: heading.verticalCenter; symbol: "+"; label: "New session"; onClicked: side.startNew() }
     Words {
       id: tallyLine

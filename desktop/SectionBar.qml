@@ -62,6 +62,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             role: "button"
             font.pixelSize: Math.round(spec.size * bar.fit)
+            lineHeight: Math.round(spec.line * bar.fit)
             text: Theme.consoleStyle && cellItem.on ? "[" + cellItem.modelData.label + "]" : cellItem.modelData.label
             color: cellItem.on ? (Theme.neon ? Theme.chipInk : Theme.paper) : (hover.hovered ? Theme.pageInk : Theme.muted)
           }

@@ -439,7 +439,7 @@ Item {
     color: Theme.paper
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true }
     Rectangle { width: 1; height: parent.height; color: Theme.rule }
-    Words { id: heading; x: 20; y: 12; role: "masthead"; text: "tasks"; color: Theme.pageInk }
+    Words { id: heading; x: 20; y: 12; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + "tasks"; color: Theme.pageInk }
     TaskTool { visible: workspaceRoot.canCreate; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: heading.verticalCenter; symbol: "+"; label: "New task"; onClicked: workspaceRoot.created() }
     Words {
       id: tally

@@ -86,6 +86,7 @@ object Style {
             kind = Kind.Console, surface = Color(0xFF121418), surfaceInk = Color(0xFFD7DBE3), surfaceMuted = Color(0xFF8A93A5),
             line = Color(0xFF5C6577), rule = Color(0xFF2A2F38), shadow = Color.Transparent,
             tones = mapOf("" to Color(0xFF8A93A5), "TODO" to Color(0xFFFF8F80), "AUTO" to Color(0xFF8FB4FF), "WORK" to Color(0xFF86E08F), "LOOK" to Color(0xFFC9A8FF), "HOLD" to Color(0xFFFFD36B), "DONE" to Color(0xFF8A93A5)),
+            chipFill = Color(0xFF262A33), chipLine = Color(0xFF5C6577), chipInk = Color(0xFFD7DBE3), burstFill = Color(0xFF262A33), burstLine = Color(0xFFFF8F80), burstInk = Color(0xFFFF8F80),
         )
         console -> Palette(
             Color(0xFFF6F7F9), Color(0xFF24292F), Color(0xFF636C76), Color(0xFFFFFFFF), Color(0xFF24292F), Color(0xFFCF222E),
@@ -93,6 +94,7 @@ object Style {
             kind = Kind.Console, surface = Color(0xFFF6F7F9), surfaceInk = Color(0xFF24292F), surfaceMuted = Color(0xFF636C76),
             line = Color(0xFF818B95), rule = Color(0xFFD0D7DE), shadow = Color.Transparent,
             tones = mapOf("" to Color(0xFF636C76), "TODO" to Color(0xFFCF222E), "AUTO" to Color(0xFF0550AE), "WORK" to Color(0xFF1A7F37), "LOOK" to Color(0xFF8250DF), "HOLD" to Color(0xFF9A6700), "DONE" to Color(0xFF636C76)),
+            chipFill = Color(0xFFEEF0F3), chipLine = Color(0xFF818B95), chipInk = Color(0xFF24292F), burstFill = Color(0xFFEEF0F3), burstLine = Color(0xFFCF222E), burstInk = Color(0xFFCF222E),
         )
         // Late night neon: an indigo-black page with violet haze, dark panels edged in thin neon strokes.
         dark -> Palette(

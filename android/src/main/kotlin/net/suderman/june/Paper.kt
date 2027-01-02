@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * The boards' printed kit: panels, screentone, a ticket's perforation, rubber stamps, ruled fields, a memo pad,
@@ -231,9 +232,9 @@ fun PressTab(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, k
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val label = if (p.console) "[ $text ]" else text
+        val label = if (p.console) "[$text]" else text
         Text(
-            label, style = p.type.button.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            label, style = if (p.console && small) p.type.button.copy(color = ink, fontSize = 12.5.sp) else p.type.button.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.graphicsLayer { translationX = sink; translationY = sink }
                 .then(if (kind == Press.Quiet) Modifier else Modifier.inked(p.corner(6.dp), edge, fill, lift, if (small) 1.75.dp else 2.dp))
                 .then(if (p.console && pressed) Modifier.background(p.rule) else Modifier)

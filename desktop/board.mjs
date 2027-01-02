@@ -1661,7 +1661,7 @@ export function snoozeChoices(now) {
  * `user` signs the user's Dialog entries.
  */
 export function agentsView(agents, now, today, user, pending, linked = true, clock = now) {
-	if (!agents) return { summary: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
+	if (!agents) return { summary: "", brief: "", needs: [], working: [], idle: [], snoozed: [], queued: [], reviewing: [], recent: [], down: [], hosts: [], places: [], roster: [], clankerLeaderboard: [], clankerHasStats: false, clankerHosts: [], rail: { move: [], walk: [], rest: [] }, crew: { title: "", hosts: [], accounts: [], clankers: [] } };
 	agents = withPending(agents, pending, user);
 	const rv = clankersView(agents, now);
 	const tasks = agents.tasks;
@@ -1747,6 +1747,8 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 	});
 	const hosts = agents.hosts.filter((h) => h.ok).map((h) => h.host);
 	const down = agents.hosts.filter((h) => !h.ok).map((h) => h.host);
+	// BRIEF stands in where SUMMARY does not fit on one line: the rail shows who works, and the activity lens how many need the user.
+	const brief = down.length ? `${down.join(", ")} out of reach` : `${working.length} at work`;
 	const summary = [`${working.length} at work`, ...(needs.length ? [`${needs.length} need${needs.length === 1 ? "s" : ""} you`] : []), ...down.map((h) => `${h} out of reach`)].join(" · ");
 	// The patrol rail: who wants the user at its left, who works pacing the middle, the latest resting sessions on the right.
 	// Its host and terminal too, so a session without a herdr: link still opens by its address.
@@ -1809,7 +1811,7 @@ export function agentsView(agents, now, today, user, pending, linked = true, clo
 	};
 	for (const c of rv.cards) pooled(c, c.harness);
 	for (const h of hostRows) for (const x of h.harnesses) pooled(x, x.harness);
-	return { summary, rail, crew, needs, working, idle, snoozed, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, clankerLeaderboard: rv.leaderboard, clankerHasStats: rv.hasStats, clankerHosts: rv.hosts };
+	return { summary, brief, rail, crew, needs, working, idle, snoozed, queued, reviewing, recent, down, hosts: hostRows, places: Array.isArray(agents.places) ? agents.places : [], roster: rv.cards, clankerLeaderboard: rv.leaderboard, clankerHasStats: rv.hasStats, clankerHosts: rv.hosts };
 }
 
 /**

@@ -244,6 +244,7 @@ test("the agents board puts what needs the user first, in its own words, and lin
 	assert.deepEqual(v.queued.map((q) => [q.title, q.who, q.when]), [["Steady", "Pi on kit", "today 23:30"]]);
 	assert.deepEqual(v.recent.map((r) => [r.title, r.when]), [["Report", "2 h"]]);
 	assert.equal(v.summary, "1 at work · 3 need you · cog out of reach");
+	assert.equal(v.brief, "cog out of reach", "a host gone is what the short line keeps");
 	assert.deepEqual(v.working.map((w) => [w.line, w.tail, w.age, w.state]), [["Types check. Now the display side.", ["● Bash(npm test)", "✻ Working…"], "9 min", "WORK"]], "the floor's tile: its own words, its screen's last lines, how long, its task's state");
 	assert.deepEqual(v.needs.map((n) => [n.tag, n.mark]), [["ALLOW?", "!"], ["ASKS", "?"], ["REVIEW", "?"]]);
 	assert.equal(v.needs[0].answer, undefined, "only Claude Code's permission prompt is answered from the floor");
