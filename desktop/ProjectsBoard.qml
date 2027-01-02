@@ -127,10 +127,11 @@ Item {
     flick.contentY = 0;
   }
   function cycleSection(delta) {
-    const i = KeyNav.PROJECT_SECTIONS.indexOf(mode);
-    const n = KeyNav.PROJECT_SECTIONS.length;
-    setSection(KeyNav.PROJECT_SECTIONS[((i >= 0 ? i : 0) + delta + n) % n]);
+    setSection(KeyNav.cycleSection(KeyNav.PROJECT_SECTIONS, mode, delta));
   }
+  // The desk's icon pressed again (StripWindow pageAgain): from end to end and back.
+  property int heading: 1
+  function turnLens() { const to = KeyNav.bounceSection(KeyNav.PROJECT_SECTIONS, mode, heading); heading = to.heading; setSection(to.section); }
   // A rail cell: a day, a state or an area; picking the one picked lets it go (a day goes back to today).
   // Whether the agenda's needs-you list shows all of it, not only the newest few.
   property bool needsAll: false
@@ -298,7 +299,7 @@ Item {
         // The console brackets the lens showing, and needs the room for "[projects]".
         width: Theme.consoleStyle ? 264 : 216
         height: 32
-        sections: [{ id: "agenda", label: "agenda" }, { id: "tasks", label: "states" }, { id: "projects", label: "projects" }]
+        sections: [{ id: "projects", label: "projects" }, { id: "agenda", label: "agenda" }, { id: "tasks", label: "states" }]
         current: board.query.trim() !== "" ? "" : board.mode
         onPicked: id => { field.text = ""; if (id === board.mode) board.resetLens(); else board.setSection(id); }
       }

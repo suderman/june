@@ -1,4 +1,4 @@
-// A clanker as the crew lens's grid draws it (board.mjs crewView clankers: name, harness, where, mood, problem): its
+// A clanker as the clankers lens's grid draws it (board.mjs crewView clankers: name, harness, where, mood, problem): its
 // figure, name and place, ringed when PICKED by the keyboard or broken, with a clone button on hover or when picked.
 // The host's sheet draws its own clankers with it too.
 import QtQuick

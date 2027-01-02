@@ -177,8 +177,8 @@ class ConversationActivity : ComponentActivity() {
                     ?: data.getQueryParameter("host")?.let { h -> data.getQueryParameter("terminal")?.takeIf { Regex("^t[0-9a-z]{1,8}$").matches(it) }?.let { TerminalTarget(h, it) } }
                 val target = named ?: Terminals.last(this)
                 if (target != null) link.openTerminal(target, asked = named != null)
-                // With none to name, the Terminal page itself, as its tab opens it: it finds one to show.
-                else { link.terminalWanted = true; link.wantBoards() }
+                // None named: the Terminal page itself, as its tab opens it, without waiting for the link.
+                if (named == null) { link.terminalWanted = true; link.wantBoards() }
             }
             "open" -> { link.requested = "open" to ""; link.wantBoards() }
             // June's terminal Emacs, on the Terminal page.

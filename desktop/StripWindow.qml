@@ -439,7 +439,7 @@ FloatingWindow {
     }
     const board = name === "agents" ? activeAgentsBoard() : activeProjectsBoard();
     if (board.sheetOpen) { while (board.dismissSheet()) {} }
-    else if (!board.clearFind()) board.cycleSection(name === "agents" ? -1 : 1);
+    else if (!board.clearFind()) board.turnLens();
   }
   // A lens from a navbar page's list (NavBar lenses): the page, and there that lens, June's search, her page or settings.
   function openLens(page, lens) {

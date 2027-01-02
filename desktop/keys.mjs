@@ -4,9 +4,10 @@
 // or object spread).
 
 export const COLUMNS = ["agents", "chat", "projects"];
-// The floor's lenses: capacity (accounts, quotas, hosts), crew (clankers), and activity, the default beside the chat.
-export const AGENT_SECTIONS = ["capacity", "crew", "activity"];
-export const PROJECT_SECTIONS = ["agenda", "tasks", "projects"];
+// The floor's lenses: capacity (accounts, quotas, hosts), activity and clankers; and the desk's, whose tasks are shown as
+// states. Each page's default is in the middle, as June's studio is (Jon, 2027-01-02).
+export const AGENT_SECTIONS = ["capacity", "activity", "clankers"];
+export const PROJECT_SECTIONS = ["projects", "agenda", "tasks"];
 
 /** The pages in the navbar's order, which h and l walk as the phone's swipes do. */
 export const PAGES = ["terminal", "agents", "chat", "projects", "open"];
@@ -67,6 +68,16 @@ export function cycleSection(sections, current, delta) {
 	const i = sections.indexOf(current);
 	const from = i >= 0 ? i : 0;
 	return sections[(from + delta + sections.length) % sections.length];
+}
+
+/**
+ * A page's icon pressed again: the lens beside CURRENT the way it is HEADING (1 right, -1 left), turning at either end
+ * rather than going round (Jon, 2027-01-02; the phone's BarSwipe.kt bounce). Returns `{ section, heading }`.
+ */
+export function bounceSection(sections, current, heading) {
+	const i = sections.indexOf(current);
+	const way = sections[i + heading] === undefined ? -heading : heading;
+	return { section: sections[i + way] === undefined ? current : sections[i + way], heading: way };
 }
 
 /** Clamps a stepped row cursor into [0, length - 1], returning 0 for empty lists. */
@@ -251,8 +262,8 @@ export function agentsItems(view, mode, opts) {
 	const v = view || {};
 	const o = opts || {};
 	const out = [];
-	// The crew lens lists clankers; the capacity lens lists hosts.
-	if (mode === "crew") {
+	// The clankers lens lists clankers; the capacity lens lists hosts.
+	if (mode === "clankers") {
 		const cards = v.roster || [];
 		for (let i = 0; i < cards.length; i++) {
 			out.push({ kind: "clanker", group: "clankers", key: "clanker:" + cards[i].slug, slug: cards[i].slug });
@@ -728,14 +739,14 @@ export function helpSections(surface, column, sheet) {
 			? {
 				title: "Floor",
 				rows: [
-					["[ / ]", "capacity ↔ crew ↔ activity"],
+					["[ / ]", "capacity ↔ activity ↔ clankers"],
 					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
 					["N / P", "page down / up"],
 					["RET", "open task / card / host"],
 					["Tab / S-Tab", "cycle fold (repeat: all)"],
 					["o", "toggle this heading"],
-					["C", "new clanker (crew)"],
+					["C", "new clanker (clankers)"],
 					["i / a / /", "find terminals, clankers, hosts (Esc back)"],
 					["t / e", "terminal / editor"],
 					["q / Bksp", "close sheet"],
@@ -744,7 +755,7 @@ export function helpSections(surface, column, sheet) {
 			: {
 				title: "Desk",
 				rows: [
-					["[ / ]", "agenda / tasks / projects"],
+					["[ / ]", "projects ↔ agenda ↔ states"],
 					["n / p", "next / prev section"],
 					["j / k", "move row cursor"],
 					["N / P", "page down / up"],

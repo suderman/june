@@ -39,15 +39,18 @@ class FlipTest {
         assertEquals(-1, taskbar.direction)
     }
 
-    @Test fun aTapGoesRoundTheLensesAndBackGoesRoundTheOtherWay() {
-        fun round(lenses: List<String>, from: String, way: Int) = generateSequence(from) { lensAfter(lenses, it, way) }.drop(1).take(3).toList()
-        assertEquals(listOf("tasks", "projects", "agenda"), round(ProjectsSections, "agenda", 1))
-        assertEquals(listOf("projects", "tasks", "agenda"), round(ProjectsSections, "agenda", -1))
+    @Test fun aTapAndBackGoThroughTheLensesFromEndToEndAndTurnThere() {
+        fun walk(lenses: List<String>, from: String, vararg ways: Int): List<String> {
+            var at = from to 1
+            return ways.map { at = bounce(lenses, at.first, at.second, it); at.first }
+        }
+        assertEquals(listOf("tasks", "agenda", "projects", "agenda", "tasks"), walk(ProjectsSections, "agenda", 1, 1, 1, 1, 1))
+        assertEquals(listOf("projects", "agenda", "tasks", "agenda"), walk(ProjectsSections, "agenda", -1, -1, -1, -1))
+        assertEquals(listOf("clankers", "activity", "capacity", "activity"), walk(FloorLenses, "activity", 1, 1, 1, 1))
         val june = listOf("chat", "studio", "radio")
-        assertEquals(listOf("radio", "chat", "studio"), round(june, "studio", 1))
-        assertEquals(listOf("chat", "radio", "studio"), round(june, "studio", -1))
-        assertEquals(listOf("crew", "capacity", "activity"), round(FloorLenses, "activity", -1))
-        assertEquals(listOf("capacity", "crew", "activity"), round(FloorLenses, "activity", 1))
+        assertEquals(listOf("radio", "studio", "chat", "studio"), walk(june, "studio", 1, 1, 1, 1))
+        assertEquals("back undoes a tap, at an end too", listOf("radio", "studio", "radio", "studio", "radio"), walk(june, "studio", 1, -1, 1, 1, -1))
+        assertEquals("without a radio", listOf("chat", "studio", "chat"), walk(june.take(2), "studio", 1, 1, 1))
     }
 
     @Test fun previewDoesNotNavigateAndMatchesTheReleaseAcrossWraparound() {

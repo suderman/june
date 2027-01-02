@@ -1,4 +1,4 @@
-// The floor's crew (clankers) and capacity (accounts, weekly quotas, hosts) lenses (AgentsBoard), beside activity in its
+// The floor's clankers and capacity (accounts, weekly quotas, hosts) lenses (AgentsBoard), beside activity in its
 // head. A host or a clanker opens its own sheet (HostDetail, ClankerDetail). SELECTED is the keyboard's place
 // ("host:NAME", "clanker:SLUG"); REACHED asks the board to bring it into view.
 import QtQuick
@@ -7,8 +7,8 @@ Column {
   id: crew
   // A host's cpu, memory, gpu and vram meters by how full they are (board.mjs loadTone): green, then yellow, red near full.
   function loadColor(tone) { return tone === "full" ? Theme.tone("TODO") : tone === "busy" ? Theme.tone("HOLD") : Theme.tone("WORK"); }
-  // Which floor lens to render: "crew" (clankers) or "capacity" (accounts and hosts).
-  property string lens: "crew"
+  // Which floor lens to render: "clankers" or "capacity" (accounts and hosts).
+  property string lens: "clankers"
   // agentsView's crew: { title, hosts, accounts, clankers }.
   property var view: ({ title: "", hosts: [], accounts: [], clankers: [] })
   property string selected: ""
@@ -56,12 +56,12 @@ Column {
   }
 
   SectionRule {
-    visible: crew.lens === "crew"
+    visible: crew.lens === "clankers"
     text: "CLANKERS · " + (crew.view.clankers ?? []).length
     PressTab { text: "+ new"; small: true; onClicked: crew.build() }
   }
   Words {
-    visible: crew.lens === "crew" && (crew.view.clankers ?? []).length === 0
+    visible: crew.lens === "clankers" && (crew.view.clankers ?? []).length === 0
     width: parent.width
     role: "lettering"
     text: "No clankers yet."
@@ -69,13 +69,13 @@ Column {
   }
   Grid {
     id: grid
-    visible: crew.lens === "crew" && (crew.view.clankers ?? []).length > 0
+    visible: crew.lens === "clankers" && (crew.view.clankers ?? []).length > 0
     width: parent.width
     columns: width >= 520 ? 6 : 4
     spacing: 6
     readonly property real cell: (width - spacing * (columns - 1)) / columns
     Repeater {
-      model: crew.lens === "crew" ? (crew.view.clankers ?? []) : []
+      model: crew.lens === "clankers" ? (crew.view.clankers ?? []) : []
       delegate: ClankerTile {
         id: tileCell
         required property var modelData

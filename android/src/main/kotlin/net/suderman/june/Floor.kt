@@ -79,7 +79,7 @@ import org.json.JSONObject
 internal val RailHeight = 70.dp
 
 /** The floor's lenses, as its masthead switches them; activity, beside the chat, is the default. */
-internal val FloorLenses = listOf("capacity", "crew", "activity")
+internal val FloorLenses = listOf("capacity", "activity", "clankers")
 
 /**
  * The patrol rail: who wants the user at its left with their marks, who works pacing the middle, named clankers at rest

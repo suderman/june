@@ -130,7 +130,7 @@ fun Tabs(
     /** What a step back (-1) or forward (1) undoes or makes again (Nav.crossing), said over the bar while it is armed; "" for nothing. */
     note: (Int) -> String = { "" },
     menu: (Int) -> List<MenuEntry> = { emptyList() }, onJump: (Int) -> Unit = {},
-    /** A page's lens from its long-press list (TabLenses): ("agents", "crew"), ("chat", "search"), ("projects", "tasks"). */
+    /** A page's lens from its long-press list (TabLenses): ("agents", "clankers"), ("chat", "search"), ("projects", "tasks"). */
     onLens: ((String, String) -> Unit)? = null,
     onPage: (Int) -> Unit,
 ) {
@@ -389,9 +389,9 @@ private fun HistoryList(side: Int, menu: (Int) -> List<MenuEntry>, palette: Styl
 private val TabLenses by lazy {
     mapOf(
         Tab.Terminal to listOf("sessions" to "sessions", "emacs" to "emacs"),
-        Tab.Agents to listOf("activity" to "activity", "crew" to "crew", "capacity" to "capacity"),
+        Tab.Agents to listOf("capacity" to "capacity", "activity" to "activity", "clankers" to "clankers"),
         Tab.Chat to listOf("chat" to "chat", "search" to "search", "page" to "plans", "settings" to "settings"),
-        Tab.Projects to listOf("agenda" to "agenda", "tasks" to "states", "projects" to "projects"),
+        Tab.Projects to listOf("projects" to "projects", "agenda" to "agenda", "tasks" to "states"),
     )
 }
 
@@ -876,9 +876,9 @@ internal fun keptWhileClosing(key: String): String {
 
 /**
  * The floor (Jon's redesign of 2026-12-09), as desktop/AgentsBoard.qml draws it from board.mjs agentsView: its name and
- * summary with its lenses, crew and activity, switched in its masthead as the desk switches its own; the patrol rail of
+ * summary with its lenses, capacity, activity and clankers, switched in its masthead as the desk switches its own; the patrol rail of
  * clankers, fixed over both; then activity (what needs the user, the sessions at work as tiles, the resting ones, what
- * was reported today and what is under agent review) or the crew (the clankers' grid with build, each harness's
+ * was reported today and what is under agent review) or the clankers' grid, or capacity (each harness's
  * accounts, and the hosts). A task, a clanker or a host opens in a sheet over it.
  */
 @Composable
@@ -909,7 +909,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
     // The host sheet, and the harness being started from it.
     var hostKey by nav.part("floorHost")
     var starting by rememberSaveable { mutableStateOf("") }
-    // An account tapped on the crew lens ("claude|claude2|work"), and the host picked for it: its sheet asks for the
+    // An account tapped on the clankers lens ("claude|claude2|work"), and the host picked for it: its sheet asks for the
     // host, then the folder (Jon, 2026-12-19).
     var accountPick by nav.part("floorAccount")
     var accountHost by rememberSaveable { mutableStateOf("") }
@@ -1099,7 +1099,7 @@ private fun FloorPage(link: Link, decisions: Decisions, modifier: Modifier, swip
                     val down = v.optJSONArray("down").strings()
                     if (down.isNotEmpty()) item { Text("Out of reach: " + down.joinToString(", "), style = p.type.meta.copy(color = p.muted)) }
                 }
-                if (v != null && colours != null && !searching && shown == "crew") {
+                if (v != null && colours != null && !searching && shown == "clankers") {
                     val clankers = crew?.optJSONArray("clankers").objects()
                     item {
                         SectionRule("CLANKERS · ${clankers.size}") { if (linked) PressTab("+ new", build, small = true) }
@@ -1256,7 +1256,7 @@ private fun StartPicker(link: Link, what: String, places: List<String>, onBack: 
 }
 
 /**
- * + on the terminal page's list: a session started as from the floor, from a clanker (Boards' crew lens) or from an account on a
+ * + on the terminal page's list: a session started as from the floor, from a clanker (Boards' clankers lens) or from an account on a
  * host (its capacity lens), in the folder picked. One at work opens where it is. VIEW is the floor's (board.mjs agentsView).
  */
 @Composable
@@ -1314,7 +1314,7 @@ internal fun StartSheet(link: Link, view: JSONObject?, colours: Colours, open: B
 }
 
 /**
- * Which host to start WHAT on ("claude · work"), the first step after an account is tapped on the crew lens; StartPicker
+ * Which host to start WHAT on ("claude · work"), the first step after an account is tapped on the clankers lens; StartPicker
  * then asks where. A host that does not answer is listed but cannot be picked.
  */
 @Composable
@@ -1406,10 +1406,10 @@ private fun HostDetail(h: JSONObject, colours: Colours, open: (String) -> Unit, 
  * The desk's lenses, left to right, as board.mjs deskView names them. They are tabs within the desk's one page of the
  * pager (Conversation.kt), so a swipe right from the desk reaches the Editor (Jon, 2026-12-10).
  */
-val ProjectsSections = listOf("agenda", "tasks", "projects")
+val ProjectsSections = listOf("projects", "agenda", "tasks")
 /** The pager pages the desk takes. */
 const val DeskPages = 1
-val ProjectsLabels = listOf("agenda", "states", "projects")
+val ProjectsLabels = listOf("projects", "agenda", "states")
 
 /**
  * The desk (the projects tab, Jon's redesign of 2026-12-09), as desktop/ProjectsBoard.qml draws it from board.mjs
@@ -1471,9 +1471,9 @@ private fun DeskPage(link: Link, decisions: Decisions, lens: String, modifier: M
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val taskbar = LocalTaskbar.current
     val agentsView = rememberAgentsView(link, decisions)
-    // The agenda widget or a reminder asked for this task's page, or for the agenda.
+    // The agenda widget or a reminder asked for this task's page; the agenda alone is Conversation.kt's to show.
     LaunchedEffect(link.requested) {
-        link.requested?.takeIf { it.first == "projects" }?.let { (_, key) ->
+        link.requested?.takeIf { it.first == "projects" && it.second.isNotEmpty() }?.let { (_, key) ->
             taskbar.open(key, "deskTask")
             link.requested = null
         }

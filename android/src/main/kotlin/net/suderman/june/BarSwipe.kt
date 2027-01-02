@@ -177,5 +177,12 @@ internal fun LensPages(lenses: List<String>, lens: String, swipe: BarSwipe, modi
     SlidingPages(lens, swipe, modifier, { at.compareTo(lenses.indexOf(it)) }, { lenses.getOrNull(at + it) }, content)
 }
 
-/** The one of LENSES that is WAY from AT, round past either end. */
-internal fun lensAfter(lenses: List<String>, at: String, way: Int): String = lenses[(lenses.indexOf(at) + way).mod(lenses.size)]
+/**
+ * The next of LENSES from AT, and the way a tap is then HEADING: a tap (WAY 1) goes on that way and the back gesture (-1)
+ * the other, each turning at either end rather than going round (Jon, 2027-01-02; desktop/keys.mjs bounceSection).
+ */
+internal fun bounce(lenses: List<String>, at: String, heading: Int, way: Int): Pair<String, Int> {
+    val i = lenses.indexOf(at)
+    val now = if (i + heading * way in lenses.indices) heading else -heading
+    return (lenses.getOrNull(i + now * way) ?: at) to now
+}

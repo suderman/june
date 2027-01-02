@@ -9,7 +9,7 @@ Row {
   id: bars
   // crewView's accounts for one harness: { key, label, level (-1 unread), tone, next, heat (-1 unread), heatTone, cooling }.
   property var accounts: []
-  // Each account starts a session of its own when clicked (the floor's crew lens, Jon, 2026-12-19).
+  // Each account starts a session of its own when clicked (the floor's clankers lens, Jon, 2026-12-19).
   property bool pickable: false
   signal picked(var account)
   spacing: 6

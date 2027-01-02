@@ -13,7 +13,7 @@ import { CUTAWAY_PIECES, SEASONS, SETTINGS, SPOTS as AVATAR_SPOTS } from "../src
 import { DND_MODE, HYPR_REFRESH_EVENTS, MIN_USABLE_WINDOW_HEIGHT, MIN_USABLE_WINDOW_WIDTH, MODES_CALL, SCHEMES, SCHEME_CALL, TABS, appLaunchCommand, findJuneToplevel, frameIdentity, frameTarget, focusWindowDispatch, hyprAddress, isDark, isUsableWindowSize, juneWindowVisibility, normalizePage, normalizeTab, PAGES, parseModes, parseScheme, quietIn, setQuietCall } from "../desktop/desktop.mjs";
 import { FACES, LOOKS, face, lines as consoleLines } from "../desktop/console.mjs";
 import { LIVE_STATES as LIVE, RECENT_MS, cycleAction, excerpt, idleState, liveState, newReply, nextPatrolStep, patrolSeed, patrolStartX, readingTime, recent, shouldPopReply } from "../desktop/live.mjs";
-import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, panelActions, panelCopyText, recallStep, suggestionStep } from "../desktop/keys.mjs";
+import { AGENT_SECTIONS, COLUMNS, LEADER_HINTS, PROJECT_SECTIONS, bounceSection, cycleSection, dispatchNormalKey, helpSections, initialNormalMode, panelActions, panelCopyText, recallStep, suggestionStep } from "../desktop/keys.mjs";
 
 import { replyParts } from "../src/artifact.ts";
 import { fold } from "../src/transcript.ts";
@@ -1713,10 +1713,15 @@ test("desktop tab names normalize strip to chat and companion app launchers resp
 
 test("modal keyboard navigation (keys.mjs): Tab, Z bottom/top toggle, hjkl/np, SPC leader, mini shelf, and DWIM panel actions", () => {
 	assert.deepEqual(COLUMNS, ["agents", "chat", "projects"]);
-	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "capacity");
-	assert.equal(cycleSection(AGENT_SECTIONS, "capacity", 1), "crew");
-	assert.equal(cycleSection(AGENT_SECTIONS, "crew", 1), "activity");
-	assert.equal(cycleSection(AGENT_SECTIONS, "crew", -1), "capacity");
+	assert.deepEqual([AGENT_SECTIONS, PROJECT_SECTIONS], [["capacity", "activity", "clankers"], ["projects", "agenda", "tasks"]], "each default in the middle");
+	assert.equal(cycleSection(AGENT_SECTIONS, "activity", 1), "clankers");
+	assert.equal(cycleSection(AGENT_SECTIONS, "clankers", 1), "capacity");
+	assert.equal(cycleSection(AGENT_SECTIONS, "activity", -1), "capacity");
+	// A page's icon pressed again goes from end to end and turns there, never round.
+	const walk = (sections, from, n) => { let at = { section: from, heading: 1 }; return Array.from({ length: n }, () => (at = bounceSection(sections, at.section, at.heading)).section); };
+	assert.deepEqual(walk(AGENT_SECTIONS, "activity", 5), ["clankers", "activity", "capacity", "activity", "clankers"]);
+	assert.deepEqual(walk(PROJECT_SECTIONS, "agenda", 4), ["tasks", "agenda", "projects", "agenda"]);
+	assert.deepEqual(walk(["days", "chat"], "chat", 3), ["days", "chat", "days"], "June without a radio");
 	assert.equal(cycleSection(PROJECT_SECTIONS, "agenda", 1), "tasks");
 	assert.equal(initialNormalMode({ tab: "chat", narrow: true, past: false }), false);
 	assert.equal(initialNormalMode({ tab: "agents", narrow: true, past: false }), true, "board tab starts in NORMAL");
@@ -1895,7 +1900,7 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 		idle: [{ task: "i1" }],
 		recent: [{ task: "rec1" }],
 	};
-	assert.deepEqual(K.agentsItems(aView, "crew", {}).map(x => x.key), ["clanker:pax", "clanker:wrench"], "the crew lens: its clankers");
+	assert.deepEqual(K.agentsItems(aView, "clankers", {}).map(x => x.key), ["clanker:pax", "clanker:wrench"], "the clankers lens");
 	assert.deepEqual(K.agentsItems(aView, "capacity", {}).map(x => x.key), ["host:kit", "host:cog"], "the capacity lens: its hosts");
 	const actClosed = K.agentsItems(aView, "activity", { idleOpen: false }).map(x => x.key);
 	assert.deepEqual(actClosed, [
@@ -1984,9 +1989,9 @@ test("board cursor lists, state quick-pick mnemonics, ISO date stepping, and she
 
 	// Continuous horizontal navigation across columns + visual section bars.
 	// h and l walk the pages as the navbar lays them out, keeping each page's lens (Jon, 2026-12-10); [ and ] step lenses.
-	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "crew", projectSection: "tasks", delta: -1 }), { column: "agents", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "clankers", projectSection: "tasks", delta: -1 }), { column: "agents", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "activity", projectSection: "agenda", delta: -1 }), { column: "terminal", section: "" });
-	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "crew", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
+	assert.deepEqual(K.stepHorizontal({ column: "agents", agentSection: "clankers", projectSection: "agenda", delta: 1 }), { column: "chat", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "chat", agentSection: "activity", projectSection: "projects", delta: 1 }), { column: "projects", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "agenda", delta: 1 }), { column: "open", section: "" });
 	assert.deepEqual(K.stepHorizontal({ column: "projects", agentSection: "activity", projectSection: "tasks", delta: -1 }), { column: "chat", section: "" });

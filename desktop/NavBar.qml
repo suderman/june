@@ -42,13 +42,13 @@ Item {
   // What a step that way undoes or makes again (History.qml backNote), said by the arrow.
   property string backNote: ""
   property string forwardNote: ""
-  // A page's lens from its list: ("agents", "crew"), ("chat", "search"), ("projects", "tasks").
+  // A page's lens from its list: ("agents", "clankers"), ("chat", "search"), ("projects", "tasks").
   signal lens(string page, string lens)
   readonly property var lenses: ({
     terminal: [["terminal", "terminals"], ["editor", "emacs"]],
-    agents: [["activity", "activity"], ["crew", "crew"], ["capacity", "capacity"]],
+    agents: [["capacity", "capacity"], ["activity", "activity"], ["clankers", "clankers"]],
     chat: [["chat", "chat"], ["search", "search"], ["page", "plans"], ["settings", "settings"]],
-    projects: [["agenda", "agenda"], ["tasks", "states"], ["projects", "projects"]],
+    projects: [["projects", "projects"], ["agenda", "agenda"], ["tasks", "states"]],
   })
   // The look (desktop.mjs SCHEMES) that June's list offers over her pages, "" for none (LookMenu.qml).
   property string scheme: ""

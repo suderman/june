@@ -72,10 +72,13 @@ Item {
   }
   // Between June live and what was said either bracket takes the other one.
   function cycleSection(delta) { if (daysShown) pickLens(radio ? (delta < 0 ? "chat" : "days") : onDays ? "chat" : "days"); }
-  // Her icon pressed again: studio, radio, chat and round (StripWindow pageAgain).
+  // Her icon pressed again (StripWindow pageAgain): from studio to the radio, and from end to end and back.
+  property int heading: 1
   function turnLens() {
-    if (daysShown) pickLens(KeyNav.cycleSection(radioAble ? ["days", "chat", "radio"] : ["days", "chat"], radio ? "radio" : onDays ? "days" : "chat", 1), true);
-    else toChat();
+    if (!daysShown) { toChat(); return; }
+    const to = KeyNav.bounceSection(radioAble ? ["days", "chat", "radio"] : ["days", "chat"], radio ? "radio" : onDays ? "days" : "chat", heading);
+    heading = to.heading;
+    pickLens(to.section, true);
   }
   signal saveReading()
   signal resumeReading()

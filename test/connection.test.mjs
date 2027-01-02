@@ -1253,7 +1253,7 @@ Item {
       compare(fake.calls, ["day 2026-11-17", "today"]);
       compare(masthead.onDays, false, "Studio is live");
     }
-    // Her icon pressed again (StripWindow pageAgain): studio, radio, chat and round, or only the two without a radio.
+    // Her icon pressed again (StripWindow pageAgain): studio, radio and back through to chat, or only the two without a radio.
     function test_her_icon_turns_the_lens() {
       let asked = 0;
       const radio = () => asked++;
@@ -1267,7 +1267,14 @@ Item {
       compare(asked, 1, "the radio next");
       masthead.pickLens("days");
       masthead.turnLens();
-      compare(masthead.onDays, false, "from chat round to studio");
+      compare(masthead.onDays, false, "from chat to studio");
+      masthead.radio = true;
+      masthead.turnLens();
+      compare([masthead.radio, masthead.onDays], [false, false], "from the radio back to studio, not round to chat");
+      masthead.turnLens();
+      compare(masthead.onDays, true, "and on to chat");
+      masthead.turnLens();
+      compare(masthead.onDays, false, "where it turns");
       masthead.radioAble = false;
       masthead.radioWanted.disconnect(radio);
     }
@@ -1538,7 +1545,7 @@ Item {
           tc.save(tag + "-host-" + key);
         }
         board.hostKey = "";
-        // The capacity lens holds accounts and hosts; crew holds the clankers grid (no accounts).
+        // The capacity lens holds accounts and hosts; the clankers lens holds their grid (no accounts).
         wait(350);
         tc.save(tag + "-capacity");
         const notes = root.shown(board, "accountsNote", []);
@@ -1565,10 +1572,10 @@ Item {
         wait(100);
         tc.save(tag + "-fleet");
         board.scrollBy(-9999);
-        board.mode = "crew";
+        board.mode = "clankers";
         wait(100);
         compare(root.shown(board, "serviceName", []).length, 0);
-        compare(root.shown(board, "accountsNote", []).length, 0, tag + " crew lens omits accounts");
+        compare(root.shown(board, "accountsNote", []).length, 0, tag + " clankers lens omits accounts");
         board.mode = "capacity";
         for (const key of ["lux", "pow"]) {
           board.clankerSlug = "gyro-" + key;

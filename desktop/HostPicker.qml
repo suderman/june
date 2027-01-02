@@ -1,4 +1,4 @@
-// Which host to start WHAT on ("claude · jon"), the first step after an account is picked on the floor's crew lens
+// Which host to start WHAT on ("claude · jon"), the first step after an account is picked on the floor's clankers lens
 // (Jon, 2026-12-19); StartPicker then asks where. A host that does not answer is listed but cannot be picked.
 import QtQuick
 import QtQuick.Controls

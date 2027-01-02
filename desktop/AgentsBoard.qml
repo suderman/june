@@ -20,7 +20,7 @@ Item {
   property bool active: visible
   property bool motionActive: active
   readonly property bool activityActive: active && query === "" && mode === "activity"
-  readonly property bool crewActive: active && query === "" && (mode === "crew" || mode === "capacity")
+  readonly property bool crewActive: active && query === "" && (mode === "clankers" || mode === "capacity")
   property var openSections: ({ needs: true, snoozed: false, working: true, queued: true, reviewing: true, idle: false, recent: true })
   property var tabCycle: null
   function sectionOpen(name) { return openSections[name] !== undefined ? Boolean(openSections[name]) : name !== "idle" && name !== "snoozed"; }
@@ -75,7 +75,7 @@ Item {
   // picker closes when the session has started. The session shows in the Herdr app (shell.qml showSession).
   property string startingHarness: ""
   property bool clankerStarting: false
-  // An account picked on the crew lens ({ harness, account, label }), and the host picked for it: its sheet asks for
+  // An account picked on the clankers lens ({ harness, account, label }), and the host picked for it: its sheet asks for
   // the host, then the folder (Jon, 2026-12-19).
   property var accountPick: null
   property string accountHost: ""
@@ -189,11 +189,11 @@ Item {
     flick.contentY = 0;
   }
   function cycleSection(delta) {
-    const sections = KeyNav.AGENT_SECTIONS;
-    const i = sections.indexOf(mode);
-    const next = sections[((i >= 0 ? i : sections.length - 1) + delta + sections.length) % sections.length];
-    setSection(next);
+    setSection(KeyNav.cycleSection(KeyNav.AGENT_SECTIONS, mode, delta));
   }
+  // The floor's icon pressed again (StripWindow pageAgain): from end to end and back.
+  property int heading: 1
+  function turnLens() { const to = KeyNav.bounceSection(KeyNav.AGENT_SECTIONS, mode, heading); heading = to.heading; setSection(to.section); }
   function scrollBy(dy) {
     const maxY = Math.max(0, flick.contentHeight - flick.height);
     flick.contentY = Math.max(0, Math.min(maxY, flick.contentY + dy));
@@ -254,7 +254,7 @@ Item {
   readonly property string helpSheet: activeSheet
   function handleBoardKey(ev) {
     if (!ev || ev.ctrl || ev.alt || sheetOpen) return false;
-    if (mode === "crew") {
+    if (mode === "clankers") {
       if (ev.text === "C") { board.buildClanker(); return true; }
     }
     return false;
@@ -404,8 +404,8 @@ Item {
     anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 4 }
     spacing: 6
 
-      // The head, as the desk has its own: the floor's name and summary at the left, and at the right its lenses, crew
-      // (clankers, accounts and hosts) and activity, the default beside the chat (Jon, 2026-12-10). In the narrow
+      // The head, as the desk has its own: the floor's name and summary at the left, and at the right its lenses:
+      // capacity (accounts and hosts), activity, the default, and clankers. In the narrow
       // layout a tab bar names the board, so the summary goes alone.
       Item {
         width: parent.width
@@ -435,7 +435,7 @@ Item {
           SectionBar {
             width: Theme.consoleStyle ? 276 : 244
             height: 32
-            sections: [{ id: "capacity", label: "capacity" }, { id: "crew", label: "crew" }, { id: "activity", label: "activity", badge: board.view.needs.length }]
+            sections: [{ id: "capacity", label: "capacity" }, { id: "activity", label: "activity", badge: board.view.needs.length }, { id: "clankers", label: "clankers" }]
             current: board.mode
             // Another lens puts away the open sheet, which belongs to the one left.
             onPicked: id => { if (id === board.mode) board.resetSection(); else board.setSection(id); }
@@ -572,9 +572,9 @@ Item {
         color: Theme.muted
       }
       CrewView {
-        visible: board.query === "" && (board.mode === "crew" || board.mode === "capacity")
+        visible: board.query === "" && (board.mode === "clankers" || board.mode === "capacity")
         width: parent.width
-        lens: board.mode === "capacity" ? "capacity" : "crew"
+        lens: board.mode === "capacity" ? "capacity" : "clankers"
         view: board.crewActive ? (board.view.crew ?? ({ title: "", hosts: [], accounts: [], clankers: [] })) : ({ title: "", hosts: [], accounts: [], clankers: [] })
         selected: board.keyboardFocused && !board.sheetOpen ? board.activeItemKey : ""
         onReached: item => board.ensureVisible(item)

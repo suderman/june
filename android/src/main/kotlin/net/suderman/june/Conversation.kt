@@ -485,7 +485,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // The desk's page follows the strip.
     val projectPages = (chatPage + 1) until (chatPage + 1 + DeskPages)
     // The lens on show, switched in the desk's masthead like tabs.
-    var deskLens by places.part("desk", ProjectsSections[0])
+    var deskLens by places.part("desk", "agenda")
     // The floor's lens, as its board keeps it (Boards.kt FloorPage), for the floor tab's long-press list.
     var floorLens by places.part("floor", "activity")
     // The desk's find-or-capture field, shared by its three lenses; ENTER counts its search key. A find goes once the
@@ -562,15 +562,16 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         if (!link.editorWanted) return@LaunchedEffect
         taskbar.leavePage()
         emacsOn = true
-        link.editorWanted = false
+        // Cleared only once there: on a cold start the scroll waits for the pages, and a change of its key would end it.
         pager.scrollToPage(0)
+        link.editorWanted = false
     }
     LaunchedEffect(link.terminalWanted) {
         if (!link.terminalWanted) return@LaunchedEffect
         taskbar.leavePage()
         emacsOn = false
-        link.terminalWanted = false
         if (first == 1) pager.scrollToPage(0)
+        link.terminalWanted = false
     }
     // A window of its own gives back what it showed (FrameActivity.goHome). Its unsent words wait for the page to take them.
     if (!fromSheet) LaunchedEffect(Moves.home) {
@@ -625,7 +626,8 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         }.collect { places.take(it.second) }
     }
     LaunchedEffect(places.seq) {
-        if (places.seq == 0) return@LaunchedEffect
+        // A screen made for a page that was asked for (the widget) goes there, not to where the last step went.
+        if (places.seq == 0 || link.requested != null || link.terminalWanted || link.editorWanted) return@LaunchedEffect
         val t = places.target
         val named = t["terminal"]?.split("\t")?.takeIf { it.size == 3 }?.let { (host, terminal, l) -> TerminalTarget(host, terminal, l) }
         if (named != null) link.terminal = named else if (t["page"] == "terminal") link.putTerminalAway()
@@ -651,9 +653,19 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
     // A link asked for a view (the agenda widget, a reminder): jump there; a plain tab jump clears itself so tapping it again works.
     LaunchedEffect(link.requested) {
         val r = link.requested ?: return@LaunchedEffect
+        // The page itself, as its tab shows it: what lay over it goes.
+        if (r.second.isEmpty()) {
+            taskbar.leavePage()
+            gallery = null
+            when (r.first) {
+                "agents" -> { floorQuery = ""; FloorSheets.forEach { places.parts.remove(it) } }
+                "projects" -> { deskQuery = ""; places.parts.remove("deskNew") }
+                "chat" -> juneSheet = ""
+            }
+        }
         pager.scrollToPage(first + when (r.first) { "agents" -> chatPage - 1; "chat" -> chatPage; "open" -> openRel; else -> chatPage + 1 })
         // The agenda widget asks for the agenda.
-        if (r.first == "projects") deskLens = ProjectsSections[0]
+        if (r.first == "projects") deskLens = "agenda"
         // Asked about something from another app (Selection.kt): the end of the Chat lens, where the message shows.
         if (r.first == "chat" && r.second.isNotEmpty()) { juneToLatest(); asked = r.second; link.requested = null }
         if (r.second.isEmpty()) link.requested = null
@@ -767,24 +779,25 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
         taskbar.leavePage()
         pages.launch { settleOn(first + chatPage + 1); deskNew++ }
     }) else null
-    // The floor, June and the desk go round their lenses: on with a tap on the tab of the page on show (WAY 1), back with the
-    // back gesture (-1; Jon, 2027-01-01). A search covers every lens, so it goes first.
+    // The floor, June and the desk go through their lenses, from end to end and back: on with a tap on the tab of the page on
+    // show (WAY 1), the other way with the back gesture (-1; Jon, 2027-01-01 and 02). A search covers every lens, so it goes first.
+    val headings = remember { IntArray(3) { 1 } }
+    fun turned(page: Int, lenses: List<String>, at: String, way: Int): String = bounce(lenses, at, headings[page], way).also { headings[page] = it.second }.first
     val turnLens: (Int) -> Unit = { way ->
         when (board) {
             // Chat on its way is where it counts from: the comic scrolls there first.
-            chatPage -> if (searches) juneUnseek() else juneTo(juneLabels.indexOf(lensAfter(juneLabels, juneLabels[if (living.list != null) 0 else juneAt], way)))
-            in AgentsSections.indices -> if (floorQuery.isNotEmpty()) floorQuery = "" else floorLens = lensAfter(FloorLenses, floorLens, -way)
-            in projectPages -> if (deskQuery.isNotEmpty()) deskQuery = "" else deskLens = lensAfter(ProjectsSections, deskLens, way)
+            chatPage -> if (searches) juneUnseek() else juneTo(juneLabels.indexOf(turned(1, juneLabels, juneLabels[if (living.list != null) 0 else juneAt], way)))
+            in AgentsSections.indices -> if (floorQuery.isNotEmpty()) floorQuery = "" else floorLens = turned(0, FloorLenses, floorLens, way)
+            in projectPages -> if (deskQuery.isNotEmpty()) deskQuery = "" else deskLens = turned(2, ProjectsSections, deskLens, way)
         }
     }
     val onTabPage: (Int) -> Unit = { page ->
         val listed = taskbar.drawer
         taskbar.leavePage()
         if (board == page) {
-            val floorSheets = listOf("floorClanker", "floorNew", "floorHost", "floorAccount")
             when (page) {
                 -1 -> if (starting) starting = false else terminalList = !terminalList && !sessionsHome
-                chatPage - 1 -> if (floorSheets.any { it in places.parts }) floorSheets.forEach { places.parts.remove(it) } else turnLens(1)
+                chatPage - 1 -> if (FloorSheets.any { it in places.parts }) FloorSheets.forEach { places.parts.remove(it) } else turnLens(1)
                 chatPage -> if (pageOpen) juneSheet = "" else turnLens(1)
                 chatPage + 1 -> if ("deskNew" in places.parts) places.parts.remove("deskNew") else turnLens(1)
                 openRel -> taskbar.drawer = !listed && taskbar.current != null
@@ -1308,7 +1321,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
             val showBottomBar = (headerReveal > 0.001f || terminalWeight > 0.001f) && (!typing || chatWeight > 0.001f || terminalWeight > 0.001f || openWeight > 0.001f || projectsWeight > 0.001f || agentsWeight > 0.001f) && covered < 0.999f
             val barDp = if (showBottomBar) with(density) { bottomBarPx.toDp() } else 0.dp
             // The back gesture turns a page to its other view and back (Jon, 2027-01-01): the terminal and a task to their
-            // list, and the floor, June and the desk round their lenses, the other way from a tap on their tab (turnLens).
+            // list, and the floor, June and the desk through their lenses, the other way from a tap on their tab (turnLens).
             // It never goes back through the places, as the bar's rocker does, nor leaves June. What lies over a page takes it first.
             androidx.activity.compose.PredictiveBackHandler { swipe ->
                 val task = board == openRel && taskbar.current != null
@@ -1590,6 +1603,8 @@ private val JuneBars = listOf("june", "search")
 private val JuneLenses = listOf("days", "chat")
 /** The saved IDs are days for Chat and chat for Studio. */
 private val JuneLabels = listOf("chat", "studio")
+/** The floor's sheets, by their parts of the place (Nav.parts). */
+private val FloorSheets = listOf("floorClanker", "floorNew", "floorHost", "floorAccount")
 
 internal fun asOf(at: Long): String = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
     .format(java.time.format.DateTimeFormatter.ofPattern("EEE H:mm"))
