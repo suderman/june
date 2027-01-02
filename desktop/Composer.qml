@@ -201,7 +201,7 @@ Rectangle {
   color: Theme.surface
   // Its text field has the keys; a reply's page keeps the composer in view while it grows.
   readonly property bool fieldFocused: input.activeFocus
-  border.color: selected || (!normalMode && input.activeFocus) ? Theme.accent : Theme.rule
+  border.color: selected || (!normalMode && input.activeFocus) ? Theme.here : Theme.rule
   border.width: selected ? 2.5 : !normalMode && input.activeFocus ? 1.5 : 1
   clip: true
 
@@ -244,7 +244,7 @@ Rectangle {
       height: 30; radius: 6
       width: Math.min(flagWords.implicitWidth + 52, flagView.count === 1 ? flagView.width : 230)
       color: Theme.noteFill; border.color: Theme.noteLine; border.width: 1.5
-      StageGlyph { x: 8; anchors.verticalCenter: parent.verticalCenter; kind: "flag"; span: 13; ink: Theme.accent }
+      StageGlyph { x: 8; anchors.verticalCenter: parent.verticalCenter; kind: "flag"; span: 13; ink: Theme.here }
       Text {
         id: flagWords
         x: 27; anchors.verticalCenter: parent.verticalCenter
@@ -348,12 +348,12 @@ Rectangle {
       anchors.fill: parent; anchors.margins: 2
       radius: Theme.consoleStyle ? 4 : width / 2
       color: "transparent"
-      border.color: Theme.accent; border.width: 1.5
+      border.color: Theme.here; border.width: 1.5
     }
     Text {
       anchors.centerIn: parent
       text: "+"
-      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 22; color: plus.activeFocus ? Theme.accent : Theme.muted
+      font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 22; color: plus.activeFocus ? Theme.here : Theme.muted
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: plus.offer(); onPressAndHold: composer.attachRecent() }
     AttachMenu { id: attachMenu; onScreenshot: composer.attachRecent(); onFiles: composer.pick() }
@@ -375,7 +375,7 @@ Rectangle {
       width: 24; height: 24
       scale: 0.85
       preferredRendererType: Shape.CurveRenderer
-      ShapePath { strokeWidth: -1; fillColor: micArea.containsMouse ? Theme.accent : Theme.muted; PathSvg { path: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" } }
+      ShapePath { strokeWidth: -1; fillColor: micArea.containsMouse ? Theme.here : Theme.muted; PathSvg { path: "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" } }
     }
     MouseArea { id: micArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.ear.start(composer) }
   }
@@ -408,7 +408,7 @@ Rectangle {
       width: 24; height: 24
       scale: 0.8
       preferredRendererType: Shape.CurveRenderer
-      ShapePath { strokeWidth: 2.4; strokeColor: seekArea.containsMouse ? Theme.accent : Theme.muted; fillColor: "transparent"; capStyle: ShapePath.RoundCap; PathSvg { path: "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5" } }
+      ShapePath { strokeWidth: 2.4; strokeColor: seekArea.containsMouse ? Theme.here : Theme.muted; fillColor: "transparent"; capStyle: ShapePath.RoundCap; PathSvg { path: "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15.5 15.5l5.5 5.5" } }
     }
     MouseArea { id: seekArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: composer.seek() }
   }
@@ -434,7 +434,7 @@ Rectangle {
       radius: Theme.consoleStyle ? 4 : 18
       color: voiceButton.hovered ? Theme.rule : "transparent"
       border.width: voiceButton.activeFocus ? 1 : 0
-      border.color: Theme.accent
+      border.color: Theme.here
     }
     contentItem: Item {
       Shape {
@@ -444,7 +444,7 @@ Rectangle {
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
           strokeWidth: -1
-          fillColor: voiceButton.hovered || composer.voice?.automatic && !voiceButton.lost ? Theme.accent : Theme.muted
+          fillColor: voiceButton.hovered || composer.voice?.automatic && !voiceButton.lost ? Theme.here : Theme.muted
           PathSvg {
             path: "M3 9v6h4l5 5V4L7 9H3z" + (voiceButton.lost ? "M20.6 8 L22 9.4 L19.4 12 L22 14.6 L20.6 16 L18 13.4 L15.4 16 L14 14.6 L16.6 12 L14 9.4 L15.4 8 L18 10.6z"
               : (composer.voice?.automatic ? "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" : "")
@@ -587,7 +587,7 @@ Rectangle {
   Rectangle {
     visible: composer.speaking
     anchors.fill: parent; radius: composer.radius; color: Theme.surface
-    border.color: Theme.accent; border.width: 1.5
+    border.color: Theme.action; border.width: 1.5
     MicRow { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: Theme.barHeight; ear: composer.ear; visible: composer.speaking }
   }
 
@@ -596,8 +596,8 @@ Rectangle {
     anchors.fill: parent
     radius: composer.radius
     visible: composer.flashStrength > 0.001
-    color: Qt.alpha(Theme.accent, 0.28 * composer.flashStrength)
-    border.color: Qt.alpha(Theme.accent, 0.95 * composer.flashStrength)
+    color: Qt.alpha(Theme.here, 0.28 * composer.flashStrength)
+    border.color: Qt.alpha(Theme.here, 0.95 * composer.flashStrength)
     border.width: 2.5
     z: 2
   }

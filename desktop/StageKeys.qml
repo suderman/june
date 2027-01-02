@@ -93,5 +93,5 @@ Item {
     }
   }
   StageKey { id: tuck; onDown: keys.down(); width: 42; anchors { right: parent.right; rightMargin: 6 } y: 10; glyph: keys.asks ? "more" : keys.open || keys.live ? "down" : "up"; label: keys.asks ? (keys.asked ? "More on that is coming" : "Tell me more") : keys.open ? "Fold June away" : "Bring June up"; enabled: keys.asks ? keys.tells && !keys.asked : !keys.live; onClicked: if (keys.asks) keys.more(); else keys.fold() }
-  Rectangle { anchors.bottom: parent.bottom; width: parent.width * keys.heard; height: 3; color: Theme.accent }
+  Rectangle { anchors.bottom: parent.bottom; width: parent.width * keys.heard; height: 3; color: Theme.here }
 }

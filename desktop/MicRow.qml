@@ -9,7 +9,7 @@ Item {
   property var ear: null
   property color ink: Theme.balloonInk
   property color muted: Theme.muted
-  property color accent: Theme.accent
+  property color accent: Theme.action
   property color onAccent: Theme.surface
   readonly property bool recording: ear?.stage === "recording"
   focus: visible

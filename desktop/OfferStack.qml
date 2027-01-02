@@ -10,7 +10,7 @@ Item {
   property var answers: []
   property color ink: Theme.surfaceInk
   property color muted: Theme.surfaceMuted
-  property color accent: Theme.accent
+  property color accent: Theme.action
   signal send(string words)
   signal edit(string words)
   signal dismiss()

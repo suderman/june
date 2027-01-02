@@ -16,7 +16,7 @@ Item {
   width: parent ? parent.width : 0
   implicitHeight: Math.max(lines * Theme.type.body.line + 20, area.implicitHeight + 4)
 
-  Inked { anchors.fill: parent; radius: 4; lift: Theme.consoleStyle ? 0 : 2; edge: memo.selected ? Theme.accent : Theme.edge; lineWidth: memo.selected ? 2.5 : (Theme.neon ? 1.5 : 1.75) }
+  Inked { anchors.fill: parent; radius: 4; lift: Theme.consoleStyle ? 0 : 2; edge: memo.selected ? Theme.here : Theme.edge; lineWidth: memo.selected ? 2.5 : (Theme.neon ? 1.5 : 1.75) }
   Canvas {
     id: ruling
     anchors.fill: parent
@@ -29,7 +29,7 @@ Item {
       for (let y = 10 + Theme.type.body.line; y < height - 4; y += Theme.type.body.line) {
         ctx.beginPath(); ctx.moveTo(4, y + 0.5); ctx.lineTo(width - 4, y + 0.5); ctx.stroke();
       }
-      ctx.strokeStyle = Theme.neon ? Qt.alpha(Theme.accent, 0.45) : "#66d8432f";
+      ctx.strokeStyle = Theme.neon ? Qt.alpha(Theme.here, 0.45) : "#66d8432f";
       ctx.lineWidth = 1.25;
       ctx.beginPath(); ctx.moveTo(18.5, 2); ctx.lineTo(18.5, height - 2); ctx.stroke();
     }
@@ -52,7 +52,7 @@ Item {
     placeholderText: memo.placeholder
     placeholderTextColor: Theme.surfaceMuted
     color: Theme.surfaceInk
-    selectionColor: Qt.alpha(Theme.neon ? Theme.accent : Theme.edge, 0.3)
+    selectionColor: Qt.alpha(Theme.neon ? Theme.here : Theme.edge, 0.3)
     font.family: Theme.type.body.family
     font.pixelSize: Theme.type.body.size
     background: null

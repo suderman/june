@@ -92,7 +92,7 @@ Item {
       height: said.y + (said.visible ? said.height : 0) + 10 + (files.visible ? files.height + (said.visible ? 8 : 0) : 0)
       radius: 16
       color: row.his ? Theme.noteFill : Theme.balloon
-      border.color: row.saying || row.flagged ? Theme.accent : row.lit ? Theme.noteLine : row.his ? Theme.noteLine : Theme.balloonLine
+      border.color: row.saying || row.flagged ? Theme.here : row.lit ? Theme.noteLine : row.his ? Theme.noteLine : Theme.balloonLine
       border.width: row.saying || row.lit || row.flagged ? 3.5 : row.his ? 1.5 : 2.5
       // What this answers: a line of each, which goes to where it was said.
       Column {
@@ -182,7 +182,7 @@ Item {
           harness: row.beat.harness
           text: row.beat.text
           pixelSize: 19
-          edge: row.saying || row.flagged ? Theme.accent : row.lit ? Theme.noteLine : look.line
+          edge: row.saying || row.flagged ? Theme.here : row.lit ? Theme.noteLine : look.line
           edgeWidth: row.saying || row.lit || row.flagged ? 3.5 : 2.5
           tail: ({ edge: "left", at: Math.min(h / 2, 27), base: 13, tip: { x: -14, y: Math.min(h / 2, 27) - 2 } })
           Connections { target: slip.edit; function onSelectedTextChanged() { row.host.choose(slip.edit, row.beat); } }
@@ -207,7 +207,7 @@ Item {
       sourceComponent: Artifact {
         content: row.beat.artifact
         maxWidth: row.most
-        border.color: row.saying || row.flagged ? Theme.accent : row.lit ? Theme.noteLine : "#b9a4d8"; border.width: row.saying || row.lit || row.flagged ? 3.5 : 1
+        border.color: row.saying || row.flagged ? Theme.here : row.lit ? Theme.noteLine : "#b9a4d8"; border.width: row.saying || row.lit || row.flagged ? 3.5 : 1
         onPreview: item => row.host.preview(item)
         onCopyText: text => row.host.copyText(text)
       }
@@ -257,7 +257,7 @@ Item {
           onLink: url => row.host.link(url)
           Connections { target: words.edit; function onSelectedTextChanged() { row.host.choose(words.edit, row.beat); } }
         }
-        Rectangle { anchors.fill: parent; color: "transparent"; border.color: row.saying || row.flagged ? Theme.accent : Theme.neon ? Theme.edge : Theme.ink; border.width: row.saying || row.flagged ? 4 : 3 }
+        Rectangle { anchors.fill: parent; color: "transparent"; border.color: row.saying || row.flagged ? Theme.here : Theme.neon ? Theme.edge : Theme.ink; border.width: row.saying || row.flagged ? 4 : 3 }
       }
     }
 

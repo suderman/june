@@ -33,7 +33,7 @@ Item {
       width: Math.max(22, codeText.implicitWidth + 10)
       height: 20
       radius: 4
-      color: Theme.accent
+      color: Theme.here
       border.color: Theme.paper
       border.width: 1.5
       opacity: matches ? 0.96 : 0.22
@@ -57,7 +57,7 @@ Item {
     height: hintLegend.implicitHeight + 16
     radius: 8
     color: Theme.cardFill
-    border.color: Theme.accent
+    border.color: Theme.here
     border.width: 1.5
     Flow {
       id: hintLegend
@@ -67,7 +67,7 @@ Item {
       Text {
         text: overlay.hintTyped !== "" ? "HINT " + overlay.hintTyped.toUpperCase() : "HINT"
         font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 12
-        color: Theme.accent
+        color: Theme.here
       }
       Repeater {
         model: overlay.hints && overlay.hints.length <= 12 ? overlay.hints.filter(h => (h.label ?? "") !== "") : []
@@ -98,7 +98,7 @@ Item {
     height: leaderRow.implicitHeight + 16
     radius: 8
     color: Theme.cardFill
-    border.color: Theme.accent
+    border.color: Theme.here
     border.width: 1.5
     Flow {
       id: leaderRow
@@ -108,7 +108,7 @@ Item {
       Text {
         text: "SPC"
         font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 12
-        color: Theme.accent
+        color: Theme.here
       }
       Repeater {
         model: KeyNav.LEADER_HINTS
@@ -185,7 +185,7 @@ Item {
               Text {
                 text: modelData.title
                 font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 12
-                color: Theme.accent
+                color: Theme.here
               }
               Repeater {
                 model: modelData.rows

@@ -275,7 +275,7 @@ internal fun WorkTile(w: JSONObject, colours: Colours, open: () -> Unit, task: (
             ) {
                 StateKey(w.optString("state"), 18.dp, working = w.optString("status") == "working")
                 Text(w.optString("project"), Modifier.weight(1f), style = p.type.number.copy(color = p.surfaceMuted), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("task ›", style = p.type.label.copy(color = p.accent))
+                Text("task ›", style = p.type.label.copy(color = p.link))
             }
         } else Spacer(Modifier.height(4.dp))
     }
@@ -287,7 +287,7 @@ internal fun ClankerTile(c: JSONObject, colours: Colours, modifier: Modifier, pi
     val p = LocalPalette.current
     val mood = c.optString("mood")
     Column(
-        modifier.height(84.dp).inked(edge = if (picked) p.accent else if (c.optBoolean("problem")) p.keyTone("TODO") else null, lift = 1.dp, width = if (picked) 2.5.dp else 1.5.dp)
+        modifier.height(84.dp).inked(edge = if (picked) p.here else if (c.optBoolean("problem")) p.keyTone("TODO") else null, lift = 1.dp, width = if (picked) 2.5.dp else 1.5.dp)
             .semantics { role = Role.Button }.clickable(onClick = onClick).padding(horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
@@ -502,7 +502,7 @@ internal fun LensSwitch(labels: List<String>, at: Int, badges: Map<Int, Int> = e
             Row(
                 Modifier.heightIn(min = 40.dp).onSizeChanged { widths[i] = it.width }.drawWithContent {
                     drawContent()
-                    if (i == dot) drawCircle(p.accent, 3.dp.toPx(), Offset(size.width - 7.dp.toPx(), size.height / 2 - 7.dp.toPx()))
+                    if (i == dot) drawCircle(p.here, 3.dp.toPx(), Offset(size.width - 7.dp.toPx(), size.height / 2 - 7.dp.toPx()))
                 }.semantics { role = Role.Tab; selected = on }.clickable { onPick(i) }
                     .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),

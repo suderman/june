@@ -17,12 +17,12 @@ Item {
   Rectangle {
     anchors.fill: parent
     visible: row.selected || (row.clickable && hover.containsMouse)
-    color: row.selected ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.surfaceInk, 0.05)
+    color: row.selected ? Qt.alpha(Theme.here, 0.14) : Qt.alpha(Theme.surfaceInk, 0.05)
   }
   Rectangle {
     visible: row.selected
     x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5
-    color: Theme.accent
+    color: Theme.here
   }
   Words {
     x: 10

@@ -194,7 +194,7 @@ Rectangle {
         readonly property bool current: key === find.shown
         objectName: "day-" + key
         radius: Theme.consoleStyle ? 0 : 10
-        color: current ? Theme.accent : cellHover.hovered && opens ? Theme.chipFill : "transparent"
+        color: current ? Theme.here : cellHover.hovered && opens ? Theme.chipFill : "transparent"
         border.color: today && !current ? Theme.edge : "transparent"
         border.width: 2
         opacity: model.month === grid.month && key <= (find.browser.today ?? "") ? 1 : 0.35
@@ -214,7 +214,7 @@ Rectangle {
             spacing: 2
             Repeater {
               model: cell.said > 0 ? Math.min(3, Math.ceil(Math.log2(cell.said + 1) / 2)) : 0
-              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5; color: cell.current ? Theme.paper : Theme.accent }
+              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5; color: cell.current ? Theme.paper : Theme.chipLine }
             }
           }
         }
@@ -266,7 +266,7 @@ Rectangle {
         height: lines.implicitHeight + 24
         radius: Theme.consoleStyle ? 0 : 12
         color: cardHover.hovered ? Theme.chipFill : Theme.surface
-        border.color: row.modelData.hit === find.selectedHit ? Theme.accent : Theme.rule
+        border.color: row.modelData.hit === find.selectedHit ? Theme.here : Theme.rule
         border.width: row.modelData.hit === find.selectedHit ? 2 : 1.5
         Column {
           id: lines
@@ -287,7 +287,7 @@ Rectangle {
             wrapMode: Text.Wrap
             maximumLineCount: 4
             elide: Text.ElideRight
-            text: row.modelData.item ? Strip.markWords(row.modelData.item.text, find.query, String(Theme.accent)) : ""
+            text: row.modelData.item ? Strip.markWords(row.modelData.item.text, find.query, String(Theme.here)) : ""
             color: Theme.surfaceInk
           }
         }

@@ -399,7 +399,7 @@ private fun Looks(palette: Style.Palette) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("console style", Modifier.weight(1f), color = palette.pageInk, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        if (StyleChoice.console) Text("✓", color = palette.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        if (StyleChoice.console) Text("✓", color = palette.here, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(palette.rule))
 }
@@ -1911,7 +1911,7 @@ private fun DeskRail(cells: List<JSONObject>, onPick: (String) -> Unit) {
                 val on = c.optBoolean("on")
                 val shape = if (p.console) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
                 Column(
-                    Modifier.weight(1f).fillMaxSize().clip(shape).background(if (on) (if (p.neon) p.chipFill else p.pageInk.copy(alpha = 0.08f)) else Color.Transparent)
+                    Modifier.weight(1f).fillMaxSize().clip(shape).background(if (on) (if (p.console) p.pageInk.copy(alpha = 0.08f) else p.chipFill) else Color.Transparent)
                         .semantics { role = Role.Tab; selected = on }.clickable { onPick(c.optString("id")) }.padding(bottom = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
                 ) {

@@ -84,7 +84,7 @@ Item {
     x: face.x - 5; y: face.y - 5
     width: key.size + 10 + key.lift; height: key.size + 10 + key.lift
     radius: face.radius + 5
-    color: Qt.alpha(Theme.accent, Theme.dark ? 0.28 : 0.2)
+    color: Qt.alpha(Theme.here, Theme.dark ? 0.28 : 0.2)
   }
   // The shadow under a raised key: ink on paper, a dark ledge in neon.
   Rectangle {
@@ -105,7 +105,7 @@ Item {
       : "transparent"
     gradient: Theme.neon ? (key.sunk ? sunkGlass : raisedGlass) : null
     border.width: (key.paperStyle ? (key.small ? 1.5 : 2) : 1) + (key.selected ? 1 : 0)
-    border.color: key.selected ? Theme.accent : key.paperStyle ? Theme.pageInk : Theme.consoleStyle ? (key.sunk ? key.tone : Theme.edge)
+    border.color: key.selected ? Theme.here : key.paperStyle ? Theme.pageInk : Theme.consoleStyle ? (key.sunk ? key.tone : Theme.edge)
       : (key.sunk ? "#4a4458" : key.hovered ? "#5a5370" : "#3d3849")
     Gradient { id: raisedGlass; GradientStop { position: 0; color: "#2c2836" } GradientStop { position: 1; color: "#1b1822" } }
     Gradient { id: sunkGlass; GradientStop { position: 0; color: "#141119" } GradientStop { position: 1; color: "#211d2b" } }

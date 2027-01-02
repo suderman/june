@@ -120,8 +120,8 @@ Item {
             width: parent ? parent.width : 0
             height: Math.max(48, harnessText.implicitHeight + 16)
             Rectangle { visible: harnessRow.index > 0; x: 12; width: parent.width - 24; height: 1; color: Theme.rule }
-            Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 3; visible: harnessRow.selected; color: Qt.alpha(Theme.accent, 0.14) }
-            Rectangle { visible: harnessRow.selected; x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5; color: Theme.accent }
+            Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 3; visible: harnessRow.selected; color: Qt.alpha(Theme.here, 0.14) }
+            Rectangle { visible: harnessRow.selected; x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5; color: Theme.here }
             PressTab {
               id: startTab
               anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter

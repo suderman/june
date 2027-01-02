@@ -97,7 +97,7 @@ private fun Status(resumed: Int) {
     var showReport by remember { mutableStateOf(false) }
     val p = pagePalette()
     val scheme = (if (p.dark) darkColorScheme() else androidx.compose.material3.lightColorScheme()).copy(
-        primary = p.accent, onPrimary = p.page, background = p.page, onBackground = p.pageInk, surface = p.page, onSurface = p.pageInk,
+        primary = p.here, onPrimary = p.page, background = p.page, onBackground = p.pageInk, surface = p.page, onSurface = p.pageInk,
         surfaceVariant = p.field, onSurfaceVariant = p.muted, outline = p.rule,
     )
     // Dark status bar icons on a light page, light ones on a dark page, as June's screens set them.
@@ -162,7 +162,7 @@ private fun Setting(name: String, value: String, p: Style.Palette, onTap: (() ->
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = p.pageInk)
-        Text(value, style = MaterialTheme.typography.bodyLarge, color = if (onTap != null) p.accent else p.muted)
+        Text(value, style = MaterialTheme.typography.bodyLarge, color = if (onTap != null) p.link else p.muted)
     }
 }
 

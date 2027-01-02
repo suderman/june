@@ -4,7 +4,7 @@ import QtQuick
 
 Canvas {
   id: tone
-  property color tint: Theme.neon ? Theme.accent : Theme.edge
+  property color tint: Theme.neon ? Theme.here : Theme.edge
   property real density: 0.16
   property real pitch: 3.5
   // A colour painted under the dots, for a tone on a known surface: with it the canvas has no unpainted pixels, which

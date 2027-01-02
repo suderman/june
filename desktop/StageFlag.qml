@@ -14,12 +14,12 @@ Item {
   Rectangle {
     anchors.centerIn: parent
     width: 28; height: 28; radius: 6
-    color: flag.on ? Theme.accent : flag.solid ? Theme.surface : over.hovered ? Theme.noteFill : "transparent"
+    color: flag.on ? Theme.here : flag.solid ? Theme.surface : over.hovered ? Theme.noteFill : "transparent"
     border.width: flag.solid ? 2 : 0; border.color: Theme.neon ? Theme.edge : Theme.ink
     // It goes up with a little spring.
     scale: flag.on ? 1 : 0.92
     Behavior on scale { enabled: !Theme.consoleStyle; NumberAnimation { duration: 220; easing.type: Easing.OutBack; easing.overshoot: 3 } }
-    StageGlyph { anchors.centerIn: parent; kind: "flag"; span: 17; ink: flag.on ? "#ffffff" : flag.solid ? Theme.surfaceInk : over.hovered ? Theme.noteInk : Theme.muted }
+    StageGlyph { anchors.centerIn: parent; kind: "flag"; span: 17; ink: flag.on ? Theme.actionInk : flag.solid ? Theme.surfaceInk : over.hovered ? Theme.noteInk : Theme.muted }
   }
   HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
   TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: flag.clicked() }

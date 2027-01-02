@@ -1956,7 +1956,7 @@ private fun LiveLine(
                     style = p.type.meta.copy(color = p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.weight(1f))
-                if (onOpenTerminal != null) Text("open terminal ›", Modifier.padding(vertical = 4.dp), style = p.type.label.copy(color = p.accent), maxLines = 1, softWrap = false)
+                if (onOpenTerminal != null) Text("open terminal ›", Modifier.padding(vertical = 4.dp), style = p.type.label.copy(color = p.link), maxLines = 1, softWrap = false)
             }
         }
         if (opened) Column(Modifier.padding(start = 24.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1993,7 +1993,7 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
                 Text(s.optString("who"), style = p.type.row.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     s.optString("agent") + "@" + s.optString("host") + s.optString("terminal").let { if (it.isEmpty()) "" else " · $it" } + " · " + runStatus(s),
-                    style = p.type.meta.copy(color = if (s.optBoolean("working")) p.accent else p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = p.type.meta.copy(color = if (s.optBoolean("working")) p.tone("AUTO") else p.muted), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (sv.all.size > 1) {
@@ -2005,13 +2005,13 @@ private fun ThreadHead(sv: SessionView, colours: Colours, note: String) {
         }
         if (runsOpen) sv.all.forEachIndexed { i, t ->
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (i == at) p.accent.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent, p.corner(6.dp))
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (i == at) p.here.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent, p.corner(6.dp))
                     .clickable { sv.pick(i); runsOpen = false }.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Clanker(t.optString("agent"), colours, 20, claws = false, mood = if (t.optBoolean("working")) "work" else "rest")
                 Text(t.optString("who") + " · " + t.optString("agent") + "@" + t.optString("host"), Modifier.weight(1f).padding(start = 8.dp), style = p.type.meta.copy(color = p.pageInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("run ${sv.all.size - i} · " + runStatus(t), style = p.type.meta.copy(color = if (t.optBoolean("working")) p.accent else p.muted))
+                Text("run ${sv.all.size - i} · " + runStatus(t), style = p.type.meta.copy(color = if (t.optBoolean("working")) p.tone("AUTO") else p.muted))
             }
         }
         if (note.isNotEmpty()) Text(note, style = p.type.lettering.copy(color = p.muted))
@@ -2031,7 +2031,7 @@ private fun ThreadRow(row: JSONObject, open: (String) -> Unit, who: String, harn
     val kind = row.optString("kind")
     val text = row.optString("text")
     val ago = row.optString("ago")
-    val linkInk = if (p.neon) p.accent else p.tone("WORK")
+    val linkInk = p.link
     val codeFill = if (p.neon || p.console) p.rule.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color(0x14000000)
     val mono = androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, background = codeFill)
     if (kind == "work") {

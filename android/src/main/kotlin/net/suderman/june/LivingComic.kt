@@ -2129,7 +2129,7 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
             val artifact = row.optJSONObject("artifact")
             // One outline, its own: his picked message, one marked to be answered, or the one just gone to.
             val picked = held.chosen == id
-            val edge = if (picked) palette.pageInk else if (flagged) palette.accent else if (lit) palette.noteLine else null
+            val edge = if (picked) palette.pageInk else if (flagged) palette.here else if (lit) palette.noteLine else null
             Box(Modifier.weight(1f, fill = false)) {
             when {
                 artifact != null -> Box(Modifier.widthIn(max = most.dp).heightIn(max = 300.dp)) { ArtifactBalloon(artifact, Modifier.fillMaxWidth(), edge) }
@@ -2189,8 +2189,8 @@ private fun Line(row: JSONObject, link: Link, decisions: Decisions, avatar: Avat
 @Composable
 private fun Pennant(on: Boolean, palette: Style.Palette, modifier: Modifier) {
     val up by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 700f), label = "pennant")
-    if (up > 0.01f) Box(modifier.graphicsLayer { scaleX = up; scaleY = up }.size(24.dp).background(palette.page, androidx.compose.foundation.shape.CircleShape).padding(2.dp).background(palette.accent, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-        Icon(FlagIcon, "Marked to answer", Modifier.size(12.dp), tint = Color.White)
+    if (up > 0.01f) Box(modifier.graphicsLayer { scaleX = up; scaleY = up }.size(24.dp).background(palette.page, androidx.compose.foundation.shape.CircleShape).padding(2.dp).background(palette.here, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Icon(FlagIcon, "Marked to answer", Modifier.size(12.dp), tint = if (palette.dark) palette.page else Color.White)
     }
 }
 
@@ -2221,7 +2221,7 @@ private fun Options(his: Boolean, held: Picked, palette: Style.Palette, options:
                 Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { held.choose(""); option.act() }.width(66.dp).padding(top = 9.dp, bottom = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(option.icon, null, Modifier.size(20.dp), tint = if (i == 0 && option.icon === FlagIcon) palette.accent else palette.surfaceInk)
+                Icon(option.icon, null, Modifier.size(20.dp), tint = if (i == 0 && option.icon === FlagIcon) palette.here else palette.surfaceInk)
                 Text(option.label, style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.surfaceInk), maxLines = 1)
             }
         }
@@ -2286,7 +2286,7 @@ private fun Replay(row: JSONObject, replays: Replays, palette: Style.Palette, ma
     Text(
         (if (on && !replays.paused) "❚❚ " else "▶ ") + row.optString("time"),
         Modifier.semantics { contentDescription = does + ", " + row.optString("time") }.clickable(role = Role.Button) { replays.play(id) }.padding(horizontal = 6.dp, vertical = 8.dp),
-        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (marked) palette.keyTone("WORK") else if (on || row.optBoolean("missed")) palette.accent else palette.muted), maxLines = 1, softWrap = false,
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (marked) palette.keyTone("WORK") else if (on) palette.here else if (row.optBoolean("missed")) palette.accent else palette.muted), maxLines = 1, softWrap = false,
     )
 }
 
@@ -2299,7 +2299,7 @@ private fun Time(row: JSONObject, link: Link, palette: Style.Palette, replays: R
     Text(
         (if (gesture == null) "" else if (gesture.action == "Pause") "❚❚ " else if (gesture.action == "Stop") "■ " else "▸ ") + row.optString("time"),
         Modifier.then(if (gesture == null) Modifier else Modifier.semantics { contentDescription = "${gesture.action} reply" }.clickable(role = Role.Button) { link.speech.replay(gesture) }).padding(horizontal = 6.dp, vertical = 8.dp),
-        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (sounding) palette.accent else if (marked) palette.pageInk else palette.muted), maxLines = 1, softWrap = false,
+        style = TextStyle(fontFamily = Style.caption, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (sounding) palette.here else if (marked) palette.pageInk else palette.muted), maxLines = 1, softWrap = false,
     )
 }
 

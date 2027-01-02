@@ -22,8 +22,8 @@ Item {
   Rectangle {
     visible: rule.selected
     x: 0; y: 1; width: title.implicitWidth + 14; height: parent.height - 2; radius: 4
-    color: Qt.alpha(Theme.accent, 0.18)
-    border.color: Theme.accent
+    color: Qt.alpha(Theme.here, 0.18)
+    border.color: Theme.here
     border.width: 1
   }
   Words {
@@ -33,7 +33,7 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     role: "section"
     text: (Theme.consoleStyle ? "── " : "") + rule.text + (rule.collapsible ? (rule.expanded ? "  ▾" : "  ›") : rule.clickable ? "  ›" : "")
-    color: rule.selected || rule.alert ? Theme.accent : Theme.neon ? Theme.muted : Qt.alpha(Theme.pageInk, 0.8)
+    color: rule.alert ? Theme.accent : rule.selected ? Theme.here : Theme.neon ? Theme.muted : Qt.alpha(Theme.pageInk, 0.8)
     font.underline: rule.interactive && hover.containsMouse
   }
   Rectangle {

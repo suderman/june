@@ -1553,7 +1553,7 @@ Item {
             role: "label"
             elide: Text.ElideRight
             text: Theme.consoleStyle ? "┌─ " + (page.detail?.project ?? "").toLowerCase() : (page.detail?.project ?? "").toUpperCase()
-            color: projectLink.containsMouse ? Theme.accent : Qt.alpha(Theme.surfaceInk, 0.85)
+            color: projectLink.containsMouse ? Theme.here : Qt.alpha(Theme.surfaceInk, 0.85)
             font.underline: projectLink.containsMouse
           }
         }
@@ -1677,7 +1677,7 @@ Item {
               role: "title"
               wrapMode: Text.Wrap
               text: (page.detail?.title ?? "") + (page.renamable && !page.renaming ? "  ✎" : "")
-              color: selected ? Theme.accent : Theme.surfaceInk
+              color: selected ? Theme.here : Theme.surfaceInk
               font.underline: page.renamable && (titleHover.containsMouse || selected)
               MouseArea {
                 id: titleHover
@@ -2000,7 +2000,7 @@ Item {
             text: [page.agentName !== "" ? page.agentName + (page.host !== "" ? " · " + page.host : "") : "", (page.detail?.deadlineLabel ?? "") !== "" ? "due " + page.detail.deadlineLabel : ""].filter(x => x !== "").join(" · ") || (page.detail?.project ?? "")
           }
         }
-        Words { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; role: "row"; color: unfoldArea.containsMouse ? Theme.accent : Theme.surfaceMuted; text: Theme.consoleStyle ? "[+]" : "▾" }
+        Words { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; role: "row"; color: unfoldArea.containsMouse ? Theme.here : Theme.surfaceMuted; text: Theme.consoleStyle ? "[+]" : "▾" }
         MouseArea { id: unfoldArea; x: foldedWords.x; width: parent.width - x; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.folded = false }
       }
     }
@@ -2262,7 +2262,7 @@ Item {
           readonly property string file: Heading.runsHtml([{ kind: "text", text: page.doc?.path ?? "" }])
           text: page.docReply?.line !== undefined ? "in <a href=\"whole\">" + file + "</a>" : file
           color: Theme.muted
-          linkColor: Theme.tone("WORK")
+          linkColor: Theme.link
           onLinkActivated: page.read("file:" + page.doc.path)
         }
         Words {
@@ -2306,7 +2306,7 @@ Item {
           height: rowCol.implicitHeight
           // The cursor's box, kept inside the scroll's clip: the rows sit in from its edge to leave it room (Jon,
           // 2026-12-10: at the left it was cut off).
-          Rectangle { visible: row.selected; x: rowCol.x - 5; y: -2; width: rowCol.width + 7; height: parent.height + 4; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+          Rectangle { visible: row.selected; x: rowCol.x - 5; y: -2; width: rowCol.width + 7; height: parent.height + 4; radius: 4; color: Qt.alpha(Theme.here, 0.12); border.color: Theme.here }
           Column {
             id: rowCol
             x: 6 + row.modelData.depth * 16
@@ -2353,7 +2353,7 @@ Item {
               textFormat: Text.StyledText
               text: visible ? page.runsHtml(row.block.runs) : ""
               color: Theme.pageInk
-              linkColor: Theme.tone("WORK")
+              linkColor: Theme.link
               onLinkActivated: link => page.follow(link)
               Rectangle { visible: words.quoted; width: 3; height: parent.height; color: Qt.alpha(Theme.pageInk, 0.3) }
             }
@@ -2368,7 +2368,7 @@ Item {
               textFormat: Text.RichText
               text: visible ? Heading.tableHtml(row.block.cells, String(Theme.muted), String(Theme.tone("WORK"))) : ""
               color: Theme.pageInk
-              linkColor: Theme.tone("WORK")
+              linkColor: Theme.link
               onLinkActivated: link => page.follow(link)
             }
             Rectangle { visible: row.block !== null && row.block.kind === "rule"; width: parent.width; height: 1; color: Qt.alpha(Theme.pageInk, 0.25) }
@@ -2391,7 +2391,7 @@ Item {
                 onSelectedChanged: if (selected) page.ensureVisible(item)
                 width: rowCol.width
                 height: Math.max(itemText.implicitHeight, 22) + 4 + (itemThumbs.visible ? itemThumbs.height + 6 : 0)
-                Rectangle { visible: item.selected; anchors.fill: parent; anchors.margins: -2; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+                Rectangle { visible: item.selected; anchors.fill: parent; anchors.margins: -2; radius: 4; color: Qt.alpha(Theme.here, 0.12); border.color: Theme.here }
                 Words {
                   id: mark
                   x: item.modelData.depth * 18
@@ -2419,7 +2419,7 @@ Item {
                   text: page.runsHtml(item.modelData.runs)
                   font.strikeout: item.modelData.check === true
                   color: item.modelData.check === true ? Theme.muted : Theme.pageInk
-                  linkColor: Theme.tone("WORK")
+                  linkColor: Theme.link
                   onLinkActivated: link => page.follow(link)
                 }
                 MediaThumbs {
@@ -2500,7 +2500,7 @@ Item {
               readonly property bool opened: selected || (page.openProps[openKey] ?? false)
               width: group.width
               height: propCol.implicitHeight + 8
-              Rectangle { visible: prop.selected; anchors.fill: parent; radius: 4; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+              Rectangle { visible: prop.selected; anchors.fill: parent; radius: 4; color: Qt.alpha(Theme.here, 0.12); border.color: Theme.here }
               Column {
                 id: propCol
                 x: 6; y: 4
@@ -2569,7 +2569,7 @@ Item {
                 y: 4
                 role: "label"
                 text: prop.opened ? (Theme.consoleStyle ? "[less]" : "less ▴") : (Theme.consoleStyle ? "[more]" : "more ▾")
-                color: Theme.accent
+                color: Theme.link
                 MouseArea {
                   anchors.fill: parent; anchors.margins: -6
                   cursorShape: Qt.PointingHandCursor
@@ -2596,7 +2596,7 @@ Item {
           height: sessionWords.implicitHeight + 10
           Accessible.role: Accessible.Button
           Accessible.name: "Open " + modelData.text
-          Inked { anchors.fill: parent; radius: 4; edge: sessionButton.selected || sessionArea.containsMouse ? Theme.accent : Theme.edge; filled: sessionButton.selected; fill: Qt.alpha(Theme.accent, 0.12); lift: 0; lineWidth: sessionButton.selected ? 2.5 : 1.25 }
+          Inked { anchors.fill: parent; radius: 4; edge: sessionButton.selected || sessionArea.containsMouse ? Theme.here : Theme.edge; filled: sessionButton.selected; fill: Qt.alpha(Theme.here, 0.12); lift: 0; lineWidth: sessionButton.selected ? 2.5 : 1.25 }
           Words {
             id: sessionWords
             x: 10; y: 5
@@ -2631,7 +2631,7 @@ Item {
           width: parent.width - x - runNav.width - 8
           anchors.verticalCenter: parent.verticalCenter
           Words { width: parent.width; role: "row"; elide: Text.ElideRight; text: page.thread?.who ?? ""; color: Theme.pageInk }
-          Words { width: parent.width; role: "meta"; elide: Text.ElideRight; color: page.thread?.working ? Theme.accent : Theme.muted; text: page.thread === null ? "" : (page.thread.agent + "@" + page.thread.host + (page.thread.terminal !== "" ? " · " + page.thread.terminal : "") + " · " + page.runStatus(page.thread)) }
+          Words { width: parent.width; role: "meta"; elide: Text.ElideRight; color: page.thread?.working ? Theme.tone("AUTO") : Theme.muted; text: page.thread === null ? "" : (page.thread.agent + "@" + page.thread.host + (page.thread.terminal !== "" ? " · " + page.thread.terminal : "") + " · " + page.runStatus(page.thread)) }
         }
         Row {
           id: runNav
@@ -2661,10 +2661,10 @@ Item {
             readonly property bool selected: page.keyboardFocused && page.activeItemKey === "run:" + index
             onSelectedChanged: if (selected) page.ensureVisible(runRow)
             StopMark { anchors.fill: parent; shown: runRow.selected }
-            Rectangle { anchors.fill: parent; radius: 6; color: runRow.index === page.threadIndex ? Qt.alpha(Theme.accent, 0.12) : runArea.containsMouse ? Qt.alpha(Theme.pageInk, 0.05) : "transparent" }
+            Rectangle { anchors.fill: parent; radius: 6; color: runRow.index === page.threadIndex ? Qt.alpha(Theme.here, 0.12) : runArea.containsMouse ? Qt.alpha(Theme.pageInk, 0.05) : "transparent" }
             Clanker { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 20; claws: false; harness: Board.harnessOf(runRow.modelData.agent); mood: runRow.modelData.working ? "work" : "rest" }
             Words { x: 36; width: parent.width - 120; anchors.verticalCenter: parent.verticalCenter; role: "meta"; elide: Text.ElideRight; color: Theme.pageInk; text: runRow.modelData.who + " · " + runRow.modelData.agent + "@" + runRow.modelData.host + (runRow.modelData.terminal !== "" ? " · " + runRow.modelData.terminal : "") }
-            Words { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "run " + (page.threadList.length - runRow.index) + " · " + page.runStatus(runRow.modelData); color: runRow.modelData.working ? Theme.accent : Theme.muted }
+            Words { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; role: "meta"; text: "run " + (page.threadList.length - runRow.index) + " · " + page.runStatus(runRow.modelData); color: runRow.modelData.working ? Theme.tone("AUTO") : Theme.muted }
             MouseArea { id: runArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { page.threadPick = runRow.index; page.runsOpen = false; } }
           }
         }
@@ -2678,11 +2678,11 @@ Item {
         role: "label"
         topPadding: 4; bottomPadding: 4
         text: (Theme.consoleStyle ? (page.earlierOpen ? "[-] " : "[+] ") : (page.earlierOpen ? "▾ " : "▸ ")) + "earlier · " + page.earlier.length
-        color: earlierArea.containsMouse || selected ? Theme.accent : Theme.muted
+        color: earlierArea.containsMouse || selected ? Theme.here : Theme.muted
         Accessible.role: Accessible.Button
         Accessible.name: "Earlier notes, " + page.earlier.length + (page.earlierOpen ? ", open" : ", folded")
         onSelectedChanged: if (selected) page.ensureVisible(earlierToggle)
-        Rectangle { visible: earlierToggle.selected; anchors.fill: parent; anchors.margins: -4; radius: 4; color: "transparent"; border.color: Theme.accent }
+        Rectangle { visible: earlierToggle.selected; anchors.fill: parent; anchors.margins: -4; radius: 4; color: "transparent"; border.color: Theme.here }
         MouseArea { id: earlierArea; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.earlierOpened = !page.earlierOpen }
       }
       Words { visible: page.view === "dialog" && page.threadList.length === 0 && (page.detail?.dialog ?? []).length === 0; width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "Nobody has worked on this yet."; color: Theme.muted }
@@ -2933,7 +2933,7 @@ Item {
                     role: "meta"
                     wrapMode: Text.Wrap
                     text: (row.opened ? (Theme.consoleStyle ? "[-] " : "▾ ") : (Theme.consoleStyle ? "[+] " : "▸ ")) + (row.modelData.live ? "working" : "worked") + " · " + row.modelData.text
-                    color: workArea.containsMouse ? Theme.accent : Theme.muted
+                    color: workArea.containsMouse ? Theme.here : Theme.muted
                     MouseArea {
                       id: workArea
                       anchors.fill: parent
@@ -2975,7 +2975,7 @@ Item {
                   // The row's end; the cursor's box is drawn from here around all of it, where the Column gives it no place.
                   Item {
                     width: 1; height: 4
-                    StopMark { shown: row.selected; x: -5; y: -parent.y - 3; width: row.width + 10; height: parent.y + 6; color: Qt.alpha(Theme.accent, 0.07) }
+                    StopMark { shown: row.selected; x: -5; y: -parent.y - 3; width: row.width + 10; height: parent.y + 6; color: Qt.alpha(Theme.here, 0.07) }
                   }
                 }
               }
@@ -2995,7 +2995,7 @@ Item {
         radius: Theme.consoleStyle ? 0 : 8
         color: Theme.consoleStyle ? "transparent" : Qt.alpha(Theme.surface, 0.72)
         border.width: 1
-        border.color: page.live?.blocked || liveHover.containsMouse ? Theme.accent : Qt.alpha(Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")), 0.55)
+        border.color: page.live?.blocked ? Theme.accent : liveHover.containsMouse ? Theme.here : Qt.alpha(Theme.harnessTone(Board.harnessOf(page.thread?.agent ?? "")), 0.55)
         onHeightChanged: page.keepEnd()
         // Its own session's alone. The door on the tab falls back to the heading's newest, which can be another's.
         readonly property string link: page.thread?.link ?? ""
@@ -3098,7 +3098,7 @@ Item {
               width: Math.min(implicitWidth, parent.width - (liveOpen.visible ? liveOpen.width + 12 : 0))
               elide: Text.ElideRight
               role: "meta"
-              color: stepsArea.containsMouse ? Theme.accent : Theme.muted
+              color: stepsArea.containsMouse ? Theme.here : Theme.muted
               readonly property bool selected: page.keyboardFocused && page.activeItemKey === "live"
               onSelectedChanged: if (selected) page.ensureVisible(liveRow)
               StopMark { anchors.fill: parent; anchors.leftMargin: -6; anchors.rightMargin: -6; shown: parent.selected }
@@ -3114,7 +3114,7 @@ Item {
               Component.onDestruction: page.dropLinkButton(liveOpen)
               anchors.right: parent.right; anchors.bottom: parent.bottom
               role: "label"
-              color: Theme.accent
+              color: Theme.link
               text: "open terminal ›"
             }
           }
@@ -3336,7 +3336,7 @@ Item {
     height: promptFlow.implicitHeight + 14
     radius: 6
     color: Theme.cardFill
-    border.color: Theme.accent
+    border.color: Theme.cardHere
     border.width: 1.5
     Flow {
       id: promptFlow
@@ -3346,7 +3346,7 @@ Item {
         visible: page.statePick
         text: "STATE:"
         font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 11
-        color: Theme.accent
+        color: Theme.cardHere
       }
       Repeater {
         model: page.statePick ? page.stateOptions : []
@@ -3361,7 +3361,7 @@ Item {
         visible: page.assignPick
         text: "ASSIGN TO:"
         font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 11
-        color: Theme.accent
+        color: Theme.cardHere
       }
       Repeater {
         model: page.assignPick ? page.assignCandidates : []
@@ -3370,7 +3370,7 @@ Item {
           required property int index
           text: (index < 9 ? "[" + (index + 1) + "] " : "") + modelData.name
           font.family: "monospace"; font.weight: Font.Bold; font.pixelSize: 11
-          color: index === page.assignIndex ? Theme.accent : Theme.cardInk
+          color: index === page.assignIndex ? Theme.cardHere : Theme.cardInk
         }
       }
       Text {
@@ -3470,8 +3470,8 @@ Item {
       anchors.fill: captionCol
       anchors.margins: -3
       radius: 4
-      color: Qt.alpha(Theme.accent, 0.14)
-      border.color: Theme.accent
+      color: Qt.alpha(Theme.here, 0.14)
+      border.color: Theme.here
       border.width: 1
     }
     MouseArea {
@@ -3497,7 +3497,7 @@ Item {
       Inked {
         anchors.fill: parent
         radius: e.kind === "june" ? 14 : 4
-        edge: e.selected || (e.lead && !e.mine) ? Theme.accent : e.mine ? (Theme.neon ? Theme.consoleUser : Theme.consoleStyle ? Theme.edge : Theme.noteLine) : Theme.edge
+        edge: e.selected ? Theme.here : e.lead && !e.mine ? Theme.accent : e.mine ? (Theme.neon ? Theme.consoleUser : Theme.consoleStyle ? Theme.edge : Theme.noteLine) : Theme.edge
         fill: e.mine && !Theme.neon && !Theme.consoleStyle ? Theme.noteFill : Theme.surface
         lift: e.selected || (e.lead && !e.mine) ? 3 : 2
         lineWidth: e.selected || (e.lead && !e.mine) ? 2.5 : 2
@@ -3506,7 +3506,7 @@ Item {
         visible: e.selected
         anchors.fill: parent; anchors.margins: 2
         radius: e.kind === "june" ? 12 : 3
-        color: Qt.alpha(Theme.accent, 0.08)
+        color: Qt.alpha(Theme.here, 0.08)
       }
       // Under the words, so a click on a link (Text takes only those) opens it and any other click opens or folds the entry.
       MouseArea {
@@ -3533,7 +3533,7 @@ Item {
           textFormat: Text.StyledText
           text: page.entryHtml((e.entry?.blocks ?? []).length > 0 ? e.entry.blocks.map(b => b.kind === "item" ? b.mark + " " + b.text : b.text).join("  ") : (e.entry?.text ?? ""))
           color: e.noteInk
-          linkColor: Theme.tone("WORK")
+          linkColor: Theme.link
           onLinkActivated: link => page.follow(link)
           HoverHandler { enabled: folded.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
         }
@@ -3547,7 +3547,7 @@ Item {
             height: words.implicitHeight + 3
             Words { visible: modelData.kind === "item"; role: e.role; font.weight: Font.Bold; text: modelData.mark; color: e.noteInk }
             Words {
-              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.tone("WORK"); onLinkActivated: link => page.follow(link)
+              id: words; x: modelData.kind === "item" ? 20 : 0; width: parent.width - x; role: e.role; wrapMode: Text.Wrap; textFormat: Text.StyledText; text: page.entryHtml(modelData.text); color: e.noteInk; linkColor: Theme.link; onLinkActivated: link => page.follow(link)
               HoverHandler { enabled: words.hoveredLink !== ""; cursorShape: Qt.PointingHandCursor }
             }
           }
@@ -3579,9 +3579,9 @@ Item {
               Inked {
                 anchors.fill: parent
                 radius: 4
-                edge: fileButton.selected ? Theme.accent : Theme.edge
+                edge: fileButton.selected ? Theme.here : Theme.edge
                 filled: fileButton.selected
-                fill: Qt.alpha(Theme.accent, 0.12)
+                fill: Qt.alpha(Theme.here, 0.12)
                 lift: 0
                 lineWidth: fileButton.selected ? 2.5 : 1.25
               }

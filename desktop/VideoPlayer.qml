@@ -171,7 +171,7 @@ Item {
           Rectangle {
             width: parent.width * root.progress
             height: parent.height; radius: parent.radius
-            color: Theme.accent
+            color: Theme.here
           }
         }
         Rectangle {
@@ -193,7 +193,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         label: looping ? "Disable loop" : "Loop"
         symbol: "↻"
-        Rectangle { anchors.fill: parent; radius: 6; z: -1; color: loopBtn.looping ? Qt.alpha(Theme.accent, 0.25) : "transparent" }
+        Rectangle { anchors.fill: parent; radius: 6; z: -1; color: loopBtn.looping ? Qt.alpha(Theme.here, 0.25) : "transparent" }
         onClicked: looping = !looping
       }
       TaskTool {

@@ -84,7 +84,7 @@ Rectangle {
           x: Math.min(parent.width - 9, (parent.width + name.width) / 2 + 2)
           y: Math.round((parent.height - name.height) / 2) + 1
           width: 6; height: 6; radius: Theme.consoleStyle ? 0 : 3
-          color: Theme.accent
+          color: Theme.here
         }
         HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bar.picked(cellItem.modelData.id) }

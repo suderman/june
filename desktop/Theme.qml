@@ -25,9 +25,16 @@ Singleton {
   readonly property color pageInk: pick("#1b1a1f", "#f4eeff", "#d7dbe3", "#24292f")
   readonly property color paper: pick("#f6f1e7", "#12101c", "#121418", "#f6f7f9")
   readonly property color muted: pick("#66636c", "#a8a0c8", "#8a93a5", "#636c76")
+  // Over a board while a sheet is up.
+  readonly property color scrim: pick("#4d1b1a1f", "#99000000", "#99000000", "#4d24292f")
   readonly property color backdrop: pick("#b80a0c14", "#cc05070a", "#cc05070a", "#990a0c14")
+  // What needs the user, and nothing else: a question, an error, something overdue, something new.
   readonly property color accent: pick("#bf3a27", "#ff4fa3", "#ff8f80", "#cf222e")
 
+  // Where the user is: the page on show, the row picked, the field with the keys, what is playing. Matches the phone's
+  // Palette.here, and link its Palette.link.
+  readonly property color here: pick("#6a4bc0", "#b79cff", "#c9a8ff", "#8250df")
+  readonly property color link: pick("#1c4f8f", "#72b8ff", "#8fb4ff", "#0550ae")
   // What is ready to go or switched on, as the phone's Palette.action (ComposeBar.kt): blue on paper, violet in neon.
   readonly property color action: pick("#5470b8", "#9d7bff", "#8fb4ff", "#0550ae")
   readonly property color actionInk: dark ? paper : "#ffffff"
@@ -35,7 +42,7 @@ Singleton {
   // June's balloons: warm cream with ink outlines in light; deep indigo with soft neon edges in dark.
   readonly property color balloon: pick("#fffcf5", "#1e1a33", "#1a1d23", "#ffffff")
   readonly property color balloonInk: pick("#1b1a1f", "#f4eeff", "#d7dbe3", "#24292f")
-  readonly property color balloonLine: pick("#1b1a1f", "#9d7bff", "#5c6577", "#818b95")
+  readonly property color balloonLine: pick("#1b1a1f", "#6c5aac", "#5c6577", "#818b95")
   readonly property color highlight: pick("#ffe27a", "#5a2d6b", "#3a4150", "#dde3ea")
   readonly property color thoughtInk: pick("#4a4750", "#c4b9e6", "#8a93a5", "#636c76")
   // The user's notes: light blue in light, deep midnight cobalt in dark, tailless, from outside the frame.
@@ -53,6 +60,7 @@ Singleton {
   readonly property color cardOk: "#86e08f"
   readonly property color cardFail: "#ff8f80"
   readonly property color cardBusy: "#ffd36b"
+  readonly property color cardHere: "#b79cff"
   readonly property color burstFill: pick("#ffd6cf", "#3d1828", "#262a33", "#eef0f3")
   readonly property color burstLine: pick("#1b1a1f", "#ff5c7a", "#ff8f80", "#cf222e")
   readonly property color burstInk: pick("#1b1a1f", "#ffd8e0", "#ff8f80", "#cf222e")
@@ -81,7 +89,7 @@ Singleton {
   readonly property color surface: pick("#fffcf5", "#1c1830", "#121418", "#f6f7f9")
   readonly property color surfaceInk: pick("#1b1a1f", "#f4eeff", "#d7dbe3", "#24292f")
   readonly property color surfaceMuted: pick("#66636c", "#ada5cc", "#8a93a5", "#636c76")
-  readonly property color edge: pick("#1b1a1f", "#9d7bff", "#5c6577", "#818b95")
+  readonly property color edge: pick("#1b1a1f", "#6c5aac", "#5c6577", "#818b95")
   readonly property color rule: pick("#261b1a1f", "#3a3258", "#2a2f38", "#d0d7de")
   readonly property color shadow: pick("#1b1a1f", "#ff4fa3", "transparent", "transparent")
   // Each state's meaning colour, as stamps and tags use it; each passes 4.5:1 on the surface.

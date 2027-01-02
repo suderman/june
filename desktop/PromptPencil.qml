@@ -8,7 +8,7 @@ Item {
   property var prompts: null
   property bool answering: false
   property color ink: Theme.muted
-  property color accent: Theme.accent
+  property color accent: Theme.here
   readonly property bool busy: prompts?.asking === true
   signal pressed()
   width: 36; height: 36

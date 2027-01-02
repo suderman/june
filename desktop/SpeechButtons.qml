@@ -46,7 +46,7 @@ Row {
         radius: buttons.bubble ? 13 : 4
         color: buttons.bubble ? Theme.balloon : play.hovered ? Theme.rule : Theme.surface
         border.width: buttons.bubble ? 2 : 1
-        border.color: play.activeFocus || play.activeItem || play.hovered ? Theme.accent : buttons.bubble ? Theme.balloonLine : Theme.rule
+        border.color: play.activeFocus || play.activeItem || play.hovered ? Theme.here : buttons.bubble ? Theme.balloonLine : Theme.rule
       }
       leftInset: buttons.bubble ? 3 : 0
       rightInset: leftInset; topInset: leftInset; bottomInset: leftInset

@@ -1109,7 +1109,7 @@ FloatingWindow {
     y: 0; height: 3; z: 25
     x: win.focusColumn === "agents" ? wideAgents.x : win.focusColumn === "projects" ? wideProjects.x : column.x + 16
     width: win.focusColumn === "agents" ? wideAgents.width : win.focusColumn === "projects" ? wideProjects.width : column.width - 32
-    color: Theme.accent
+    color: Theme.here
     Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
   }

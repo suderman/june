@@ -765,7 +765,7 @@ private fun TerminalTask(head: JSONObject, palette: Style.Palette, open: () -> U
         // A long project name is cut, so it never takes the title's room or squeezes "task ›" to a letter a line.
         if (project.isNotEmpty()) Text(project, Modifier.widthIn(max = 120.dp), color = palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(head.optString("taskTitle"), Modifier.weight(1f), color = palette.pageInk, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("task ›", color = palette.accent, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text("task ›", color = palette.link, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -928,7 +928,7 @@ private fun TerminalTaskChip(palette: Style.Palette, onClick: () -> Unit) {
             .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text("task ›", color = palette.accent, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+        Text("task ›", color = palette.link, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
     }
 }
 

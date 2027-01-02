@@ -119,7 +119,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
     val p = LocalPalette.current
     val cover = LocalSheetCover.current
     androidx.activity.compose.BackHandler(enabled = open && cover?.showing != false) { onDismiss() }
-    val scrim by animateFloatAsState(if (open) 0.28f else 0f, label = "scrim")
+    val scrim by animateFloatAsState(if (open) 1f else 0f, label = "scrim")
     val token = remember { Any() }
     androidx.compose.runtime.DisposableEffect(cover, open) {
         if (open && cover != null && token !in cover.open) cover.open.add(token)
@@ -129,7 +129,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
     val slot = remember(cover, token) { cover?.let { SheetSlot(it, token) } }
     Box(Modifier.fillMaxSize().clipToBounds()) {
         if (scrim > 0.01f) Box(
-            Modifier.fillMaxSize().background(p.pageInk.copy(alpha = scrim))
+            Modifier.fillMaxSize().background(p.scrim.copy(alpha = p.scrim.alpha * scrim))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = open) { onDismiss() },
         )
         AnimatedVisibility(
@@ -196,7 +196,7 @@ internal fun DetailSheet(open: Boolean, onDismiss: () -> Unit, content: @Composa
                     .clip(shape).background(p.page)
                     .drawWithContent {
                         drawContent()
-                        drawOutline(shape.createOutline(size, layoutDirection, this), p.pageInk, style = androidx.compose.ui.graphics.drawscope.Stroke(edge.toPx() * 2))
+                        drawOutline(shape.createOutline(size, layoutDirection, this), if (p.neon) p.line else p.pageInk, style = androidx.compose.ui.graphics.drawscope.Stroke(edge.toPx() * 2))
                     }
                     // Taps on the sheet stay on it, not the board behind.
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}

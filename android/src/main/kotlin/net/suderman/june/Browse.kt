@@ -191,7 +191,7 @@ internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Style.Palette,
                 val shape = if (p.console) RectangleShape else RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(shape)
-                        .background(if (on) (if (p.neon) p.chipFill else p.pageInk.copy(alpha = 0.08f)) else Color.Transparent)
+                        .background(if (on) (if (p.console) p.pageInk.copy(alpha = 0.08f) else p.chipFill) else Color.Transparent)
                         .semantics { role = Role.Tab; selected = on }
                         .clickable(enabled = opens) { onPick(date) }
                         .alpha(if (opens || c.optBoolean("today")) 1f else 0.45f)
@@ -201,7 +201,7 @@ internal fun JuneWeek(link: Link, decisions: Decisions?, palette: Style.Palette,
                     Text(c.optString("weekday").uppercase(), style = p.type.label.copy(fontSize = 9.sp, color = p.muted), maxLines = 1)
                     Text(c.optInt("day").toString(), style = p.type.title.copy(fontSize = 17.sp, lineHeight = 19.sp, color = p.pageInk, fontWeight = if (c.optBoolean("today")) FontWeight.Bold else null, textDecoration = if (c.optBoolean("today")) TextDecoration.Underline else null))
                     Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        repeat(c.optInt("dots")) { Box(Modifier.size(5.dp).background(p.accent, if (p.console) RectangleShape else CircleShape)) }
+                        repeat(c.optInt("dots")) { Box(Modifier.size(5.dp).background(p.chipLine, if (p.console) RectangleShape else CircleShape)) }
                     }
                 }
             }
@@ -249,14 +249,14 @@ internal fun JuneFind(
                 val on = h.id == marked
                 Column(
                     Modifier.fillMaxWidth().clip(shape).background(p.surface, shape)
-                        .border(if (on) 2.dp else 1.5.dp, if (on) p.accent else p.rule, shape)
+                        .border(if (on) 2.dp else 1.5.dp, if (on) p.here else p.rule, shape)
                         .semantics { role = Role.Button; selected = on }
                         .clickable { onHit(h) }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val clock = Instant.ofEpochMilli(h.at).atZone(ZoneId.systemDefault()).format(time)
                     Text(clock + " · " + (if (h.kind == "user") "you" else "June"), style = p.type.meta.copy(color = p.surfaceMuted))
-                    Text(markWords(h.text, query, p.accent), style = p.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp, color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(markWords(h.text, query, p.here), style = p.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp, color = p.surfaceInk), maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -319,7 +319,7 @@ private fun JuneMonth(link: Link, p: Style.Palette, onDay: (String) -> Unit, mod
                     val cell = if (p.console) RectangleShape else RoundedCornerShape(10.dp)
                     Box(
                         Modifier.weight(1f).height(44.dp).clip(cell)
-                            .background(if (current) p.accent else Color.Transparent, cell)
+                            .background(if (current) p.here else Color.Transparent, cell)
                             .border(2.dp, if (isToday && !current) p.line else Color.Transparent, cell)
                             .clickable(enabled = opens) { onDay(key) }
                             .then(if (waiting) Modifier.semantics { stateDescription = "needs a connection" } else Modifier)
@@ -333,7 +333,7 @@ private fun JuneMonth(link: Link, p: Style.Palette, onDay: (String) -> Unit, mod
                             )
                             Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 val dots = if (said > 0) minOf(3, kotlin.math.ceil(kotlin.math.log2(said + 1.0) / 2).toInt()) else 0
-                                repeat(dots) { Box(Modifier.size(5.dp).background(if (current) p.page else if (waiting) p.muted.copy(alpha = 0.45f) else p.accent, if (p.console) RectangleShape else CircleShape)) }
+                                repeat(dots) { Box(Modifier.size(5.dp).background(if (current) p.page else if (waiting) p.muted.copy(alpha = 0.45f) else p.chipLine, if (p.console) RectangleShape else CircleShape)) }
                             }
                         }
                     }

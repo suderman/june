@@ -461,7 +461,7 @@ ListView {
       z: 9
       visible: (list.marked !== "" && cell.pid === list.marked) || (list.keyboardFocused && (list.cursorIndex >= 0 ? cell.index === list.cursorIndex : cell.index === 0))
       color: "transparent"
-      border.color: Theme.accent
+      border.color: Theme.here
       border.width: (list.marked !== "" && cell.pid === list.marked) ? 4 : 2.5
     }
     TakeMenu {

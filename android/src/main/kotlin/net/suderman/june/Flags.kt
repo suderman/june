@@ -103,7 +103,7 @@ internal fun FlagChips(palette: Style.Palette, modifier: Modifier = Modifier) {
                     .clickable(onClickLabel = "Stop answering this", role = Role.Button) { Flags.toggle(flag) }.padding(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(FlagIcon, null, Modifier.size(14.dp), tint = palette.accent)
+                Icon(FlagIcon, null, Modifier.size(14.dp), tint = palette.here)
                 Text(
                     buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(flag.name) }; append(" " + flag.text.take(120)) },
                     Modifier.widthIn(max = if (flags.size == 1) 280.dp else 190.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,

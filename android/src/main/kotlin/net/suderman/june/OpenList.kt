@@ -128,7 +128,7 @@ internal fun OpenList(
                         Modifier.clickable(role = Role.Button, onClickLabel = "Take the done tasks off the list") {
                             scope.launch { done.forEach { launch { it.leave(taskbar) } } }
                         }.padding(horizontal = 14.dp, vertical = 6.dp),
-                        style = p.type.meta.copy(color = p.accent, fontWeight = FontWeight.Bold),
+                        style = p.type.meta.copy(color = p.link, fontWeight = FontWeight.Bold),
                     )
                 }
             }
@@ -266,8 +266,8 @@ private fun OpenRow(link: Link, taskbar: Taskbar, ticket: Ticket, who: String, h
     val shape = p.corner(10.dp)
     Row(
         modifier.fillMaxWidth().graphicsLayer { alpha = ticket.presence.value }.pushAside { close() }.clip(shape)
-            .background(p.page).then(if (on || held) Modifier.background(p.accent.copy(alpha = if (held) 0.28f else 0.16f)) else Modifier)
-            .border(1.dp, if (on || held) p.accent else Color.Transparent, shape)
+            .background(p.page).then(if (on || held) Modifier.background(p.here.copy(alpha = if (held) 0.28f else 0.16f)) else Modifier)
+            .border(1.dp, if (on || held) p.here else Color.Transparent, shape)
             .semantics {
                 selected = on
                 customActions = listOfNotNull(
@@ -307,7 +307,7 @@ private fun RecentFiles(
             if (!seeking && (all || total > 3)) Text(
                 if (all) "fewer" else "all $total",
                 Modifier.clickable(role = Role.Button, onClickLabel = if (all) "Show the last three files" else "Show all recent files") { onAll(!all) }.padding(horizontal = 12.dp, vertical = 11.dp),
-                style = p.type.meta.copy(color = p.accent, fontWeight = FontWeight.Bold),
+                style = p.type.meta.copy(color = p.link, fontWeight = FontWeight.Bold),
             )
         }
         LazyColumn(Modifier.padding(horizontal = 8.dp), contentPadding = PaddingValues(bottom = 6.dp)) {

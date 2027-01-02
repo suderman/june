@@ -86,7 +86,8 @@ fun Modifier.inked(shape: Shape = LocalPalette.current.corner(), edge: Color? = 
                 if (lift > 0.dp) {
                     val shift = lift.toPx() * 0.6f
                     translate(shift, shift) {
-                        for ((w, a) in listOf(lift * 3.4f to 0.07f, lift * 2f to 0.13f, lift to 0.24f)) drawOutline(outline, line.copy(alpha = a), style = Stroke(w.toPx()))
+                        // At rest one faint ring, so the panels lit are those with a meaning colour.
+                        for ((w, a) in if (line == p.line) listOf(lift * 1.4f to 0.18f) else listOf(lift * 3.4f to 0.07f, lift * 2f to 0.13f, lift to 0.24f)) drawOutline(outline, line.copy(alpha = a), style = Stroke(w.toPx()))
                     }
                 }
                 if (fill != null) drawOutline(outline, fill)
@@ -119,7 +120,7 @@ private fun toneTile(color: Color, pitch: Float, radius: Float): ImageBitmap {
 fun Modifier.screentone(shape: Shape = RectangleShape, density: Float = 0.16f, tint: Color? = null, pitch: Dp = 3.5.dp): Modifier {
     val p = LocalPalette.current
     if (p.console) return this
-    val color = (if (p.neon) tint ?: p.accent else tint ?: p.line).copy(alpha = density)
+    val color = (if (p.neon) tint ?: p.here else tint ?: p.line).copy(alpha = density)
     val px = with(LocalDensity.current) { pitch.toPx() }
     val brush = remember(color, px) { ShaderBrush(ImageShader(toneTile(color, px, px * 0.3f), TileMode.Repeated, TileMode.Repeated)) }
     return drawBehind { drawOutline(shape.createOutline(size, layoutDirection, this), brush) }
@@ -211,10 +212,10 @@ fun PressTab(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, k
     val pressed by source.collectIsPressedAsState()
     val danger = p.tone("TODO").let { if (p.console) p.fail else it }
     // Paper's primary is ink on ink shadow, so a cream edge keeps the key apart from its shadow.
-    val edge = when (kind) { Press.Danger -> danger; Press.Primary -> if (p.neon) p.accent else if (p.console) p.line else p.surface; else -> p.line }
+    val edge = when (kind) { Press.Danger -> danger; Press.Primary -> if (p.neon) p.action else if (p.console) p.line else p.surface; else -> p.line }
     val fill = when {
         kind == Press.Quiet -> null
-        kind == Press.Primary -> if (p.neon) p.accent else if (p.console) p.pageInk else p.line
+        kind == Press.Primary -> if (p.neon) p.action else if (p.console) p.pageInk else p.line
         else -> if (p.console) null else p.surface
     }
     val ink = when {
@@ -300,7 +301,7 @@ fun RuledField(
         Text(label.uppercase(), style = p.type.label.copy(color = muted))
         BasicTextField(
             value, onValueChange, Modifier.fillMaxWidth(), textStyle = text, singleLine = true,
-            cursorBrush = SolidColor(if (p.neon) p.accent else ink), keyboardOptions = keys, keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+            cursorBrush = SolidColor(if (p.neon) p.here else ink), keyboardOptions = keys, keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             decorationBox = { inner ->
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 40.dp).drawBehind {
@@ -328,7 +329,7 @@ fun MemoField(value: String, onValueChange: (String) -> Unit, placeholder: Strin
     val lineHeight = with(LocalDensity.current) { style.lineHeight.toPx() }
     val margin = if (p.console) 0.dp else 26.dp
     BasicTextField(
-        value, onValueChange, modifier.fillMaxWidth(), textStyle = style, minLines = lines, cursorBrush = SolidColor(if (p.neon) p.accent else p.surfaceInk),
+        value, onValueChange, modifier.fillMaxWidth(), textStyle = style, minLines = lines, cursorBrush = SolidColor(if (p.neon) p.here else p.surfaceInk),
         decorationBox = { inner ->
             Row(
                 Modifier.fillMaxWidth().inked(p.corner(4.dp), lift = if (p.console) 0.dp else 2.dp, width = if (p.neon) 1.5.dp else 1.75.dp)
@@ -339,7 +340,7 @@ fun MemoField(value: String, onValueChange: (String) -> Unit, placeholder: Strin
                         var y = top + lineHeight
                         while (y < size.height - 4.dp.toPx()) { drawLine(rule, Offset(4.dp.toPx(), y), Offset(size.width - 4.dp.toPx(), y), 1.dp.toPx()); y += lineHeight }
                         val x = margin.toPx() - 6.dp.toPx()
-                        drawLine(if (p.neon) p.accent.copy(alpha = 0.45f) else Color(0x66D8432F), Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 1.25.dp.toPx())
+                        drawLine(if (p.neon) p.here.copy(alpha = 0.45f) else Color(0x66D8432F), Offset(x, 2.dp.toPx()), Offset(x, size.height - 2.dp.toPx()), 1.25.dp.toPx())
                     }
                     .padding(start = if (p.console) 8.dp else margin, end = 10.dp, top = 10.dp, bottom = 10.dp),
             ) {

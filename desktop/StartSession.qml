@@ -125,7 +125,7 @@ Item {
         Words {
           readonly property var at: starter.accounts[starter.cursorIndex - starter.clankers.length] ?? null
           visible: keys.activeFocus && at !== null
-          role: "meta"; color: Theme.accent
+          role: "meta"; color: Theme.here
           text: at ? "Return: " + at.harness + " · " + at.label : ""
         }
         Words { visible: starter.clankers.length + starter.rows.length === 0; width: parent.width; wrapMode: Text.Wrap; role: "lettering"; text: "The floor has not said who can work yet."; color: Theme.muted }

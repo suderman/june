@@ -98,7 +98,7 @@ Item {
         onSelectedChanged: if (selected) picker.ensureVisible(customBox)
         width: parent.width
         height: typed.implicitHeight + 16
-        Inked { anchors.fill: parent; lift: 2; edge: customBox.selected ? Theme.accent : Theme.edge; lineWidth: customBox.selected ? 2.5 : 2 }
+        Inked { anchors.fill: parent; lift: 2; edge: customBox.selected ? Theme.here : Theme.edge; lineWidth: customBox.selected ? 2.5 : 2 }
         RuledField {
           id: typed
           x: 10; y: 6

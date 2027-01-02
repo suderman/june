@@ -467,7 +467,7 @@ internal val Style.Palette.pill get() = when {
 }
 /** The colour of what a tap does. */
 internal val Style.Palette.action get() = when {
-    neon -> line
+    neon -> Color(0xFF9D7BFF)
     console -> user
     else -> noteLine
 }

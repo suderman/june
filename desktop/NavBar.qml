@@ -156,10 +156,10 @@ Item {
             Rectangle {
               anchors.fill: parent
               radius: Theme.consoleStyle ? 0 : 12
-              color: pill.on ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+              color: pill.on ? Qt.tint(Theme.paper, Qt.alpha(Theme.here, 0.12))
                              : Qt.alpha(Theme.pageInk, pillHover.containsMouse && pill.usable ? 0.06 : 0)
               border.width: pill.on ? 2 : 0
-              border.color: Theme.accent
+              border.color: Theme.here
             }
             Row {
               id: pillRow
@@ -225,9 +225,9 @@ Item {
     width: 44; height: 36; radius: 10
     y: (bar.height - height) / 2
     x: (Math.max(0, at) + 0.5) * slot - width / 2
-    color: Qt.tint(Theme.paper, Qt.alpha(Theme.accent, 0.12))
+    color: Qt.tint(Theme.paper, Qt.alpha(Theme.here, 0.12))
     border.width: 2
-    border.color: Theme.accent
+    border.color: Theme.here
     // Not while the window is being sized, nor on the way in.
     onAtChanged: slides.restart()
     Timer { id: slides; interval: 260 }

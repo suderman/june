@@ -69,6 +69,12 @@ object Style {
     ) {
         val console get() = kind == Kind.Console
         val neon get() = kind == Kind.Neon
+        /** Where the user is: the row picked, the field with the keys, what is playing (Theme.qml here). ACCENT is only for what needs them. */
+        val here get() = when { neon -> Color(0xFFB79CFF); console && dark -> Color(0xFFC9A8FF); console -> Color(0xFF8250DF); else -> Color(0xFF6A4BC0) }
+        /** Words that go somewhere when tapped (Theme.qml link). */
+        val link get() = when { neon -> Color(0xFF72B8FF); console -> user; else -> Color(0xFF1C4F8F) }
+        /** Over a board while a sheet is up (Theme.qml scrim). */
+        val scrim get() = if (dark) Color(0x99000000) else ink.copy(alpha = 0.3f)
         /** A state's colour (TODO, WORK, …), or the line for one without. */
         fun tone(state: String): Color = tones[state] ?: line
         /** A state's transport-key colour, or the asterisk's for none. */
@@ -99,10 +105,10 @@ object Style {
             Color(0xFF12101C), Color(0xFFF4EEFF), Color(0xFFA8A0C8), Color(0xFF1C1830), Color(0xFF1B1A1F), Color(0xFFFF4FA3),
             Color(0xFFFFC247), Color(0xFF59D8FF), Color(0xFFA8F05A), Color(0xFFFF5C7A), Color(0xFFFFC247), Color(0xFFFF4FA3), true,
             kind = Kind.Neon, surface = Color(0xFF1C1830), surfaceInk = Color(0xFFF4EEFF), surfaceMuted = Color(0xFFADA5CC),
-            line = Color(0xFF9D7BFF), rule = Color(0xFF3A3258), shadow = Color(0xFFFF4FA3),
+            line = Color(0xFF6C5AAC), rule = Color(0xFF3A3258), shadow = Color(0xFFFF4FA3),
             tones = mapOf("TODO" to Color(0xFFFF5C7A), "WORK" to Color(0xFF3FE0F0), "LOOK" to Color(0xFFB48CFF), "HOLD" to Color(0xFFFFC247), "AUTO" to Color(0xFF4FF0C8), "DONE" to Color(0xFFA8F05A)),
             keyTones = mapOf("" to Color(0xFFB7B0CC), "TODO" to Color(0xFFFF5C6C), "AUTO" to Color(0xFF5B9DFF), "WORK" to Color(0xFF4BE38A), "LOOK" to Color(0xFFB07CFF), "HOLD" to Color(0xFFFFC247), "DONE" to Color(0xFFA29DB3)),
-            balloon = Color(0xFF1E1A33), balloonInk = Color(0xFFF4EEFF), balloonLine = Color(0xFF9D7BFF),
+            balloon = Color(0xFF1E1A33), balloonInk = Color(0xFFF4EEFF), balloonLine = Color(0xFF6C5AAC),
             balloonHighlight = Color(0xFF5A2D6B), thoughtInk = Color(0xFFC4B9E6), codeFill = Color(0xFF101322),
             noteFill = Color(0xFF162642), noteLine = Color(0xFF72B8FF), noteInk = Color(0xFFE3EFFF),
             chipFill = Color(0xFF2B214D), chipLine = Color(0xFF8F6FD6), chipInk = Color(0xFFDECFFF),

@@ -403,7 +403,7 @@ fun Strip(link: Link, decisions: Decisions, avatar: Avatar, palette: Style.Palet
             LazyColumn(Modifier.fillMaxSize().then(dismiss), state = list, reverseLayout = true, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(count, key = { shown.getJSONObject(count - 1 - it).getString("id") }) { i ->
                     val panel = shown.getJSONObject(count - 1 - i)
-                    Column(if (panel.getString("id") == marked) Modifier.border(4.dp, palette.accent) else Modifier) {
+                    Column(if (panel.getString("id") == marked) Modifier.border(4.dp, palette.here) else Modifier) {
                         PanelView(panel, newest = i == 0, width.value, m, decisions, avatar, art, now, sky, link, palette, revealed) { revealed = it }
                     }
                 }
@@ -924,7 +924,7 @@ private fun kindOf(e: JSONObject) = if (e.optString("kind") == "tools") (if (e.g
 internal fun juneText(e: JSONObject, palette: Style.Palette = Style.palette(console = false, dark = false)): AnnotatedString = buildAnnotatedString {
     // Paths and commands read as a terminal, as the tool card does: smaller, light on dark.
     append(orgText(e.optString("text"), code = palette.chipInk, stress = SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, background = palette.balloonHighlight), link = palette.noteLine, terminal = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.8.em, color = Style.cardInk, background = palette.codeFill)))
-    if (e.optBoolean("streaming") && !awaitingWords(e)) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
+    if (e.optBoolean("streaming") && !awaitingWords(e)) withStyle(SpanStyle(color = palette.here)) { append(" ▍") }
 }
 
 /** A reply balloon open before her first words: it shows typing dots instead of a lone cursor. */
@@ -1708,7 +1708,7 @@ fun ConsoleStrip(link: Link, decisions: Decisions, palette: Style.Palette, modif
                 items(count, key = { shown.getJSONObject(count - 1 - it).getString("id") }) { i ->
                     val panel = shown.getJSONObject(count - 1 - i)
                     val lines = panel.getJSONArray("lines")
-                    PanelActions(panel, link, Modifier.fillMaxWidth().then(if (panel.getString("id") == marked) Modifier.border(2.dp, palette.accent).padding(6.dp) else Modifier)) {
+                    PanelActions(panel, link, Modifier.fillMaxWidth().then(if (panel.getString("id") == marked) Modifier.border(2.dp, palette.here).padding(6.dp) else Modifier)) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for (j in 0 until lines.length()) ConsoleLine(lines.getJSONObject(j), palette)
                             SpeechButtons(panel, link, palette)
@@ -1749,7 +1749,7 @@ private fun ConsoleLine(line: JSONObject, palette: Style.Palette) {
             append('\n')
             withStyle(SpanStyle(color = palette.muted, fontSize = 13.sp)) { append(label) }
         }
-        if (line.optBoolean("streaming")) withStyle(SpanStyle(color = palette.accent)) { append(" ▍") }
+        if (line.optBoolean("streaming")) withStyle(SpanStyle(color = palette.here)) { append(" ▍") }
     }
     if (kind == "june" || kind == "user" || kind == "worker") {
         MessageWords(line.optLong("at")) { Text(text, color = palette.ink, fontFamily = FontFamily.Monospace, fontSize = 15.sp) }

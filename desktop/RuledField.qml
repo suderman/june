@@ -42,7 +42,7 @@ Item {
     placeholderText: Theme.consoleStyle ? (field.placeholder !== "" ? field.placeholder : "_") : field.placeholder
     placeholderTextColor: Qt.alpha(Theme.surfaceMuted, 0.85)
     color: Theme.surfaceInk
-    selectionColor: Qt.alpha(Theme.neon ? Theme.accent : Theme.edge, 0.3)
+    selectionColor: Qt.alpha(Theme.neon ? Theme.here : Theme.edge, 0.3)
     font.family: field.mono ? "monospace" : Theme.type.value.family
     font.pixelSize: Theme.type.value.size
     onAccepted: field.accepted()
@@ -59,7 +59,7 @@ Item {
       anchors.bottom: parent.bottom
       width: parent.width
       height: input.activeFocus ? 2 : 1.5
-      color: Theme.neon ? (input.activeFocus ? Theme.accent : Theme.edge) : Qt.alpha(Theme.surfaceInk, input.activeFocus ? 1 : 0.75)
+      color: Theme.neon ? (input.activeFocus ? Theme.here : Theme.edge) : Qt.alpha(Theme.surfaceInk, input.activeFocus ? 1 : 0.75)
     }
   }
 }

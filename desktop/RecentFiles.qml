@@ -40,7 +40,7 @@ Item {
       role: "meta"
       font.weight: Font.Bold
       font.underline: more.containsMouse
-      color: Theme.accent
+      color: Theme.link
       text: recent.all ? "fewer" : "all " + recent.files.length
       MouseArea {
         id: more

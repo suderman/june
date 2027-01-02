@@ -179,7 +179,7 @@ Item {
       elide: Text.ElideRight
       text: masthead.dated ? (masthead.current !== masthead.browser.today ? Strip.dayLabel(masthead.current, masthead.browser.today) : "today") + (masthead.saidCount > 0 ? " · " + masthead.saidCount + " said" : "") : (!masthead.linked ? (masthead.offline !== "" ? masthead.offline : masthead.refusals >= 2 ? "pairing needed: check this device's token" : "reconnecting to " + masthead.host + "…") : masthead.presence) + (masthead.quiet ? " · do not disturb" : "")
       font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
-      color: masthead.dated ? Theme.accent : masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
+      color: masthead.dated ? Theme.here : masthead.linked && !masthead.you ? (masthead.pageOpen ? Theme.pageInk : Theme.muted) : Theme.accent
       MouseArea {
         anchors.fill: parent
         anchors.margins: -4

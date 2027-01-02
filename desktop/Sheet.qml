@@ -28,8 +28,8 @@ Item {
   // The board above the sheet, dimmed; a click on it puts the sheet away.
   Rectangle {
     anchors.fill: parent
-    color: Theme.pageInk
-    opacity: sheet.open ? 0.22 : 0
+    color: Theme.scrim
+    opacity: sheet.open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: 180 } }
     MouseArea { anchors.fill: parent; enabled: sheet.open; onClicked: sheet.dismissed() }
   }
@@ -53,7 +53,7 @@ Item {
     layer.enabled: sheet.visible
     color: Theme.paper
     radius: Theme.consoleStyle ? 0 : 14
-    border.color: Theme.pageInk
+    border.color: Theme.neon ? Theme.edge : Theme.pageInk
     border.width: 1.5
 
     // Clicks on the sheet stay on it, not the board behind.

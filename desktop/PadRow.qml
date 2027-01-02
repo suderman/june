@@ -56,12 +56,12 @@ Item {
     anchors.margins: 2
     radius: 3
     visible: padRow.selected || (padRow.opens && hover.containsMouse)
-    color: padRow.selected ? Qt.alpha(Theme.accent, 0.14) : Qt.alpha(Theme.surfaceInk, 0.05)
+    color: padRow.selected ? Qt.alpha(Theme.here, 0.14) : Qt.alpha(Theme.surfaceInk, 0.05)
   }
   Rectangle {
     visible: padRow.selected
     x: 2; y: 4; width: 3; height: parent.height - 8; radius: 1.5
-    color: Theme.accent
+    color: Theme.here
   }
   Words {
     id: leadText
@@ -132,7 +132,7 @@ Item {
     width: actionText.implicitWidth + 20
     height: actionText.implicitHeight + 10
     radius: Theme.consoleStyle ? 0 : 6
-    color: actionHover.containsMouse ? Qt.alpha(Theme.accent, 0.12) : "transparent"
+    color: actionHover.containsMouse ? Qt.alpha(Theme.here, 0.12) : "transparent"
     border.color: Theme.rule
     border.width: 1.5
     Words { id: actionText; anchors.centerIn: parent; role: "meta"; text: padRow.action; color: Theme.chipInk }

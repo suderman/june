@@ -126,7 +126,7 @@ internal fun TerminalList(
                                 .clickable(role = Role.Button, onClickLabel = "Emacs on $h") { done(); if (on) link.openEditor() else link.switchEditorHost(h) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(h, Modifier.clip(p.corner(8.dp)).background(if (on) p.accent.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, if (on) p.accent else Color.Transparent, p.corner(8.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
+                            Text(h, Modifier.clip(p.corner(8.dp)).background(if (on) p.here.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, if (on) p.here else Color.Transparent, p.corner(8.dp)).padding(horizontal = 9.dp, vertical = 4.dp),
                                 style = p.type.meta.copy(color = if (on) p.pageInk else p.muted, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), maxLines = 1)
                         }
                     }
@@ -169,7 +169,7 @@ private fun LazyListScope.header(key: String, text: String, end: @Composable Row
 
 private fun LazyListScope.more(key: String, others: Int, show: () -> Unit) = item(key = "more|$key") {
     val p = LocalPalette.current
-    Text("$others more", Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Show $others more", onClick = show).padding(start = 44.dp, top = 10.dp, bottom = 12.dp), style = p.type.meta.copy(color = p.accent, fontWeight = FontWeight.Bold))
+    Text("$others more", Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Show $others more", onClick = show).padding(start = 44.dp, top = 10.dp, bottom = 12.dp), style = p.type.meta.copy(color = p.link, fontWeight = FontWeight.Bold))
 }
 
 @Composable
@@ -177,7 +177,7 @@ private fun ListRow(name: String, detail: String, note: String, loud: Boolean, c
     val p = LocalPalette.current
     val shape = p.corner(10.dp)
     Row(
-        modifier.fillMaxWidth().clip(shape).background(p.page).background(if (chosen) p.accent.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, if (chosen) p.accent else Color.Transparent, shape)
+        modifier.fillMaxWidth().clip(shape).background(p.page).background(if (chosen) p.here.copy(alpha = 0.16f) else Color.Transparent).border(1.dp, if (chosen) p.here else Color.Transparent, shape)
             .semantics { selected = chosen }.clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp).padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {

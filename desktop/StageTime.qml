@@ -12,7 +12,7 @@ Item {
   property bool fresh: false
   property bool strong: false
   signal clicked()
-  readonly property color ink: solid ? (on || fresh ? "#ffffff" : Theme.surfaceInk) : on || fresh ? Theme.accent : strong ? Theme.pageInk : Theme.muted
+  readonly property color ink: solid ? (on ? Theme.actionInk : fresh ? "#ffffff" : Theme.surfaceInk) : on ? Theme.here : fresh ? Theme.accent : strong ? Theme.pageInk : Theme.muted
   // Easy to hit with a thumb, whatever its drawn size.
   implicitWidth: line.width + (solid ? 26 : 16)
   implicitHeight: solid ? 34 : 36
@@ -20,7 +20,7 @@ Item {
   Accessible.role: Accessible.Button
   Accessible.name: (on && !paused ? "Pause " : "Replay ") + Talk.clock(time)
   Accessible.onPressAction: clicked()
-  Rectangle { visible: button.solid; anchors.fill: parent; radius: height / 2; color: button.on || button.fresh ? Theme.accent : Theme.surface; border.color: Theme.neon ? Theme.edge : Theme.ink; border.width: 2 }
+  Rectangle { visible: button.solid; anchors.fill: parent; radius: height / 2; color: button.on ? Theme.here : button.fresh ? Theme.accent : Theme.surface; border.color: Theme.neon ? Theme.edge : Theme.ink; border.width: 2 }
   Row {
     id: line
     anchors.centerIn: parent

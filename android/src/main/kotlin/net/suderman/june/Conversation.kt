@@ -862,7 +862,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                             val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
                             ListeningOr(palette) { mod -> if (dated) Text(
                                 (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
-                                style = palette.type.meta.copy(color = palette.accent), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = mod,
+                                style = palette.type.meta.copy(color = palette.here), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = mod,
                             ) else Text(
                                 presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
                                 style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),
@@ -905,7 +905,7 @@ fun Sheet(link: Link, settings: (() -> Unit)? = null, screen: Screen? = null, fr
                         val said = link.days.firstOrNull { it.first == shownDay }?.second ?: 0
                         ListeningOr(palette, drop = 4.dp) { mod -> if (dated) Text(
                             (if (shownDay != link.today) dayLabel(shownDay, link.today) else "today") + if (said > 0) " · $said said" else "",
-                            style = palette.type.meta.copy(color = palette.accent), maxLines = 1, modifier = mod,
+                            style = palette.type.meta.copy(color = palette.here), maxLines = 1, modifier = mod,
                         ) else Text(
                             presence?.optString("text")?.takeIf { linked } ?: statusLine(link),
                             style = palette.type.meta.copy(color = if (you || !linked) palette.accent else palette.muted),

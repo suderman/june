@@ -23,7 +23,7 @@ Column {
 
   component Meter: Rectangle {
     property real level: 0
-    property color fill: Theme.accent
+    property color fill: Theme.here
     height: 6; radius: Theme.consoleStyle ? 0 : 3
     color: Qt.alpha(Theme.surfaceInk, 0.12)
     Rectangle { width: parent.width * Math.max(0, Math.min(100, parent.level)) / 100; height: parent.height; radius: parent.radius; color: parent.fill }
@@ -49,8 +49,8 @@ Column {
     property bool picked: false
     signal clicked()
     height: inner.implicitHeight + 20
-    Inked { anchors.fill: parent; edge: card.picked ? Theme.accent : Theme.edge; lift: 2; lineWidth: card.picked ? 2.5 : 1.5 }
-    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.picked || (card.hot && cardHover.containsMouse); color: card.picked ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.05) }
+    Inked { anchors.fill: parent; edge: card.picked ? Theme.here : Theme.edge; lift: 2; lineWidth: card.picked ? 2.5 : 1.5 }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.picked || (card.hot && cardHover.containsMouse); color: card.picked ? Qt.alpha(Theme.here, 0.1) : Qt.alpha(Theme.surfaceInk, 0.05) }
     MouseArea { id: cardHover; anchors.fill: parent; enabled: card.hot; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.clicked() }
     Column { id: inner; x: 12; y: 10; width: parent.width - 24; spacing: 7 }
   }

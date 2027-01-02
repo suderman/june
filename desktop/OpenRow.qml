@@ -50,9 +50,9 @@ Item {
     anchors.fill: parent
     anchors.topMargin: 1; anchors.bottomMargin: 1
     radius: Theme.consoleStyle ? 0 : 10
-    color: row.chosen || row.held ? Qt.tint(Theme.paper, Qt.alpha(Theme.accent, row.held ? 0.28 : 0.12)) : Qt.alpha(Theme.pageInk, hit.containsMouse || shut.containsMouse ? 0.05 : 0)
+    color: row.chosen || row.held ? Qt.tint(Theme.paper, Qt.alpha(Theme.here, row.held ? 0.28 : 0.12)) : Qt.alpha(Theme.pageInk, hit.containsMouse || shut.containsMouse ? 0.05 : 0)
     border.width: row.keyed || row.held ? 2 : row.chosen ? 1 : 0
-    border.color: Theme.accent
+    border.color: Theme.here
   }
   StateKey { x: 9; y: 9; orgState: row.ticket?.taskState ?? ""; working: (row.work.shell.agentsBoard?.workers ?? []).some(w => w.taskKey === row.ticket?.key && w.status === "working") }
   Column {

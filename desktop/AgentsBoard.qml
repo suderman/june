@@ -840,8 +840,8 @@ Item {
     // The choices' delegate cannot see the board's id (Jon, 2026-12-19: a choice did nothing), so it asks the card.
     function snoozeUntil(until) { card.choosing = false; board.snooze(card.need.task, until); }
     height: inner.implicitHeight
-    Inked { anchors.fill: parent; edge: card.selected ? Theme.accent : card.urgent ? Theme.tone("TODO") : card.need.kind === "asks" ? Theme.accent : Theme.edge; lift: 3; lineWidth: card.selected || card.urgent ? 2.5 : 2 }
-    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.selected || hover.containsMouse; color: card.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
+    Inked { anchors.fill: parent; edge: card.selected ? Theme.here : card.urgent ? Theme.tone("TODO") : card.need.kind === "asks" ? Theme.accent : Theme.edge; lift: 3; lineWidth: card.selected || card.urgent ? 2.5 : 2 }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: card.selected || hover.containsMouse; color: card.selected ? Qt.alpha(Theme.here, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
     // The card opens the task's page; its button opens Herdr or Emacs straight away.
     TaskHit { id: hover; workspace: board.workspace; task: card.need.task ?? ""; onClicked: board.show(card.need.task ?? "", "") }
     Column {
@@ -937,8 +937,8 @@ Item {
     property var work
     property bool selected: false
     height: tileBody.implicitHeight
-    Inked { anchors.fill: parent; edge: tile.selected ? Theme.accent : Theme.edge; lift: 3; lineWidth: tile.selected ? 2.5 : 2 }
-    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: tile.selected || tileHover.containsMouse; color: tile.selected ? Qt.alpha(Theme.accent, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
+    Inked { anchors.fill: parent; edge: tile.selected ? Theme.here : Theme.edge; lift: 3; lineWidth: tile.selected ? 2.5 : 2 }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: tile.selected || tileHover.containsMouse; color: tile.selected ? Qt.alpha(Theme.here, 0.1) : Qt.alpha(Theme.surfaceInk, 0.04) }
     // The tile opens its session: by its Herdr link, or, for a session Herdr names no session for (the user's own),
     // by its host and terminal (Jon, 2026-12-10: those did nothing); its task strip opens the task.
     MouseArea {
@@ -1011,7 +1011,7 @@ Item {
           StateKey { size: 18; orgState: tile.work.state; working: tile.work.status === "working"; anchors.verticalCenter: parent.verticalCenter }
           Words { anchors.verticalCenter: parent.verticalCenter; role: "number"; text: tile.work.project; color: Theme.surfaceMuted }
         }
-        Words { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; role: "label"; text: "task ›"; color: Theme.accent }
+        Words { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; role: "label"; text: "task ›"; color: Theme.link }
         TaskHit { id: stripHover; workspace: board.workspace; task: tile.work.task ?? ""; onClicked: board.show(tile.work.task, "") }
       }
       Item { visible: tile.work.task === ""; width: 1; height: 4 }

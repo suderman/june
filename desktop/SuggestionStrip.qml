@@ -10,7 +10,7 @@ Item {
   property string text: ""
   property color ink: Theme.surfaceInk
   property color muted: Theme.surfaceMuted
-  property color accent: Theme.accent
+  property color accent: Theme.action
   property color onAccent: Theme.surface
   signal send()
   signal edit()

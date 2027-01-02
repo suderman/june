@@ -14,8 +14,8 @@ Item {
   readonly property bool down: mouse.pressed
   readonly property real lift: down || !enabled || kind === "quiet" || Theme.consoleStyle ? 0 : depth
   readonly property color danger: Theme.consoleStyle ? Theme.consoleFail : Theme.tone("TODO")
-  readonly property color edgeColour: kind === "danger" ? danger : kind === "primary" ? (Theme.neon ? Theme.accent : Theme.consoleStyle ? Theme.edge : Theme.surface) : Theme.edge
-  readonly property color fillColour: kind === "primary" ? (Theme.neon ? Theme.accent : Theme.consoleStyle ? Theme.pageInk : Theme.edge) : Theme.surface
+  readonly property color edgeColour: kind === "danger" ? danger : kind === "primary" ? (Theme.neon ? Theme.action : Theme.consoleStyle ? Theme.edge : Theme.surface) : Theme.edge
+  readonly property color fillColour: kind === "primary" ? (Theme.neon ? Theme.action : Theme.consoleStyle ? Theme.pageInk : Theme.edge) : Theme.surface
   readonly property color inkColour: kind === "primary" ? (Theme.neon || Theme.consoleStyle ? Theme.paper : Theme.surface)
     : kind === "danger" ? danger : Theme.consoleStyle || kind === "quiet" ? Theme.pageInk : Theme.surfaceInk
 

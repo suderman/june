@@ -44,7 +44,7 @@ Item {
       anchors.centerIn: parent
       text: arrow.back ? "‹" : "›"
       role: "title"
-      color: arrowHover.hovered && arrow.can ? Theme.accent : Theme.pageInk
+      color: arrowHover.hovered && arrow.can ? Theme.here : Theme.pageInk
     }
     HoverHandler { id: arrowHover; enabled: arrow.can; cursorShape: Qt.PointingHandCursor }
     TapHandler { enabled: arrow.can; onTapped: rail.page(arrow.back ? -1 : 1) }
@@ -102,7 +102,7 @@ Item {
             spacing: 2
             Repeater {
               model: cell.modelData.dots
-              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5; color: Theme.accent }
+              delegate: Rectangle { width: 5; height: 5; radius: Theme.consoleStyle ? 0 : 2.5; color: Theme.chipLine }
             }
           }
         }

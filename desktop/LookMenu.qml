@@ -32,7 +32,7 @@ Column {
       anchors.fill: choice; anchors.margins: -3
       radius: Theme.consoleStyle ? 0 : height / 2
       color: "transparent"
-      border.color: Theme.accent; border.width: 2
+      border.color: Theme.here; border.width: 2
     }
     SectionBar {
       id: choice
@@ -50,7 +50,7 @@ Column {
     Accessible.name: "console style"
     Rectangle { anchors.fill: parent; radius: Theme.consoleStyle ? 0 : 6; color: Theme.pageInk; opacity: looks.at === 1 ? 0.1 : 0 }
     Words { anchors.verticalCenter: parent.verticalCenter; x: 10; role: "button"; text: "console style"; color: Theme.pageInk }
-    Words { visible: Theme.consoleStyle; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 12; role: "button"; text: "✓"; color: Theme.accent }
+    Words { visible: Theme.consoleStyle; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 12; role: "button"; text: "✓"; color: Theme.here }
     MouseArea { objectName: "menuConsole"; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: looks.at = 1; onClicked: looks.consoled() }
   }
   Rectangle { width: parent.width; height: 1; color: Theme.rule }

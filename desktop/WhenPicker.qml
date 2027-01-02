@@ -196,7 +196,7 @@ Rectangle {
               Rectangle {
                 anchors.centerIn: parent
                 width: 28; height: 28; radius: 14
-                color: cell.chosen ? (picker.focusArea === "date" ? Theme.accent : Theme.pageInk) : "transparent"
+                color: cell.chosen ? (picker.focusArea === "date" ? Theme.here : Theme.pageInk) : "transparent"
                 border.color: Theme.pageInk
                 border.width: cell.modelData.today && !cell.chosen ? 1.5 : 0
               }
@@ -223,8 +223,8 @@ Rectangle {
       width: parent.width
       height: timeGroup.implicitHeight + (picker.focusArea === "time" ? 12 : 0)
       radius: 8
-      color: picker.focusArea === "time" ? Qt.alpha(Theme.accent, 0.1) : "transparent"
-      border.color: picker.focusArea === "time" ? Theme.accent : "transparent"
+      color: picker.focusArea === "time" ? Qt.alpha(Theme.here, 0.1) : "transparent"
+      border.color: picker.focusArea === "time" ? Theme.here : "transparent"
       border.width: picker.focusArea === "time" ? 1.5 : 0
       Column {
         id: timeGroup
@@ -249,7 +249,7 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             text: picker.time === "" ? "all day" : picker.time
             font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 14
-            color: picker.focusArea === "time" ? Theme.accent : Theme.pageInk
+            color: picker.focusArea === "time" ? Theme.here : Theme.pageInk
           }
           Pill { text: "+15"; onClicked: { picker.focusArea = "time"; picker.step(15); } }
         }
@@ -289,8 +289,8 @@ Rectangle {
     width: pillLabel.implicitWidth + 18
     height: 28
     radius: 14
-    color: on ? (accent ? Theme.accent : Theme.pageInk) : "transparent"
-    border.color: on && accent ? Theme.accent : Theme.pageInk
+    color: on ? (accent ? Theme.here : Theme.pageInk) : "transparent"
+    border.color: on && accent ? Theme.here : Theme.pageInk
     border.width: 2
     Text { id: pillLabel; anchors.centerIn: parent; text: pill.text; font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: 12; color: pill.on ? Theme.paper : Theme.pageInk }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pill.clicked() }

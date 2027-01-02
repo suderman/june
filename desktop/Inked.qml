@@ -22,9 +22,10 @@ Item {
     radius: inked.r
     color: Theme.shadow
   }
-  // Neon's glow: three widening, fading rings, offset a little as the shadow would be.
+  // Neon's glow: three widening, fading rings, offset a little as the shadow would be. A panel at rest has one faint
+  // ring, so the ones lit are those with a meaning colour.
   Repeater {
-    model: Theme.neon && inked.lift > 0 ? [[3.4, 0.07], [2, 0.13], [1, 0.24]] : []
+    model: !Theme.neon || inked.lift <= 0 ? [] : Qt.colorEqual(inked.edge, Theme.edge) ? [[1.4, 0.18]] : [[3.4, 0.07], [2, 0.13], [1, 0.24]]
     delegate: Rectangle {
       required property var modelData
       readonly property real w: inked.lift * modelData[0]

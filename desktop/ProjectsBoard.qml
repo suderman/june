@@ -528,8 +528,8 @@ Item {
         width: parent.width
         height: createText.implicitHeight + 20
         radius: Theme.consoleStyle ? 0 : 10
-        color: createHover.hovered || selected ? Qt.alpha(Theme.accent, 0.1) : "transparent"
-        border.color: selected ? Theme.accent : Theme.edge
+        color: createHover.hovered || selected ? Qt.alpha(Theme.here, 0.1) : "transparent"
+        border.color: selected ? Theme.here : Theme.edge
         border.width: 1.5
         Words {
           id: createText
@@ -553,8 +553,8 @@ Item {
         width: parent.width
         height: captureText.implicitHeight + 20
         radius: Theme.consoleStyle ? 0 : 10
-        color: captureHover.hovered || selected ? Qt.alpha(Theme.accent, 0.1) : "transparent"
-        border.color: selected ? Theme.accent : Theme.rule
+        color: captureHover.hovered || selected ? Qt.alpha(Theme.here, 0.1) : "transparent"
+        border.color: selected ? Theme.here : Theme.rule
         border.width: 1.5
         Words {
           id: captureText
@@ -611,8 +611,8 @@ Item {
     width: Theme.barHeight
     height: Theme.barHeight
     radius: Theme.consoleStyle ? 0 : height / 2
-    color: newTaskHover.hovered ? Theme.accent : Theme.surface
-    border.color: newTaskHover.hovered ? Theme.accent : Theme.rule
+    color: newTaskHover.hovered ? Theme.here : Theme.surface
+    border.color: newTaskHover.hovered ? Theme.here : Theme.rule
     border.width: 1
     Words {
       anchors.centerIn: parent

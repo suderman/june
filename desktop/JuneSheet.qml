@@ -145,7 +145,7 @@ Sheet {
     implicitHeight: Math.max(40, words.implicitHeight + 16, trailText.visible ? trailText.implicitHeight + 24 : 0)
     Rectangle { visible: !line.first; x: 10; width: line.width - 20; height: 1; color: Theme.rule }
     Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 3; visible: line.opens && hover.containsMouse && !line.selected; color: Qt.alpha(Theme.surfaceInk, 0.05) }
-    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: line.selected; color: Qt.alpha(Theme.accent, 0.12); border.color: Theme.accent }
+    Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 4; visible: line.selected; color: Qt.alpha(Theme.here, 0.12); border.color: Theme.here }
     // A time, or a day and its time ("tomorrow 05:00"), wrapped on two lines when it must.
     Words {
       id: trailText
@@ -228,7 +228,7 @@ Sheet {
         x: 4
         height: parent.height
         spacing: 8
-        TabIcon { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; kind: "chat"; on: true; ink: Theme.accent; paper: Theme.paper }
+        TabIcon { anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; kind: "chat"; on: true; ink: Theme.here; paper: Theme.paper }
         Words { objectName: "junePageTitle"; anchors.verticalCenter: parent.verticalCenter; role: "masthead"; text: (Theme.consoleStyle ? "$ " : "") + (sheet.settingsMode ? "settings" : "plans"); color: Theme.pageInk }
       }
     }
@@ -269,7 +269,7 @@ Sheet {
               anchors.fill: styleSwitch; anchors.margins: -3
               radius: Theme.consoleStyle ? 0 : height / 2
               color: "transparent"
-              border.color: Theme.accent; border.width: 2
+              border.color: Theme.here; border.width: 2
             }
             SectionBar {
               id: styleSwitch
@@ -294,7 +294,7 @@ Sheet {
               anchors.fill: consolePill; anchors.margins: -3
               radius: Theme.consoleStyle ? 0 : height / 2
               color: "transparent"
-              border.color: Theme.accent; border.width: 2
+              border.color: Theme.here; border.width: 2
             }
             Rectangle {
               id: consolePill
@@ -406,9 +406,9 @@ Sheet {
                 Rectangle {
                   anchors.fill: parent
                   radius: Theme.consoleStyle ? 0 : 8
-                  color: tile.selected ? Qt.alpha(Theme.accent, 0.12) : tileHover.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.surface
+                  color: tile.selected ? Qt.alpha(Theme.here, 0.12) : tileHover.containsMouse ? Qt.alpha(Theme.surfaceInk, 0.06) : Theme.surface
                   border.width: tile.selected ? 2 : tile.modelData.editable ? 1.5 : 0
-                  border.color: tile.selected ? Theme.accent : Theme.rule
+                  border.color: tile.selected ? Theme.here : Theme.rule
                 }
                 Shape {
                   visible: !tile.modelData.editable
@@ -476,7 +476,7 @@ Sheet {
           visible: sheet.editing
           text: "save"
           font.family: Theme.caption; font.weight: Font.Bold; font.pixelSize: Theme.type.meta.size
-          color: Theme.accent
+          color: Theme.link
           MouseArea {
             anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor
             onClicked: sheet.shell.saveIdentity(text.text)

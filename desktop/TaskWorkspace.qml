@@ -450,7 +450,7 @@ Item {
       anchors.top: tally.top
       role: "meta"
       font.weight: Font.Bold
-      color: Theme.accent
+      color: Theme.link
       font.underline: clearing.containsMouse
       text: workspaceRoot.finished.length === 1 ? "close it" : "close them"
       MouseArea {

@@ -503,6 +503,6 @@ internal fun Deck(doing: String, time: String, before: Boolean, waiting: Int, op
             Box(Modifier.weight(1f))
             if (asks && folds) more(tuck) else if (folds) DeckKey(if (open || live) "down" else "up", if (open) "Fold June away" else "Bring June up", tuck, p, !live) { act("fold") }
         }
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = share() }.background(p.accent))
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = share() }.background(p.here))
     }
 }

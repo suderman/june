@@ -325,7 +325,7 @@ Item {
                   textFormat: Text.StyledText
                   text: visible ? Heading.runsHtml(Heading.inlineRuns(orderRow.block.text.replace(/\n/g, " "))) : ""
                   color: Theme.surfaceInk
-                  linkColor: Theme.tone("WORK")
+                  linkColor: Theme.link
                   onLinkActivated: link => Qt.openUrlExternally(link)
                 }
                 Repeater {
@@ -344,7 +344,7 @@ Item {
                       textFormat: Text.StyledText
                       text: Heading.runsHtml(Heading.inlineRuns(modelData.text.replace(/\n/g, " ")))
                       color: Theme.surfaceInk
-                      linkColor: Theme.tone("WORK")
+                      linkColor: Theme.link
                       onLinkActivated: link => Qt.openUrlExternally(link)
                     }
                   }
